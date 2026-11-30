@@ -6,13 +6,14 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database.crud.transaction import create_transaction, emit_transaction_side_effects
 from app.database.models import GuestPurchase, PaymentMethod, PayredPayment, Transaction, TransactionType, User
 from app.services import payred_service
+from app.services.payment_method_config_service import get_enabled_methods_for_user
 from app.services.payred_service import PayredAPIError, PayredValidationError
 
 
@@ -77,6 +78,22 @@ async def _get_locked_payment(db: AsyncSession, payment_id: int) -> PayredPaymen
     )
 
 
+async def get_payred_checkout_policy(db: AsyncSession, user: User) -> dict | None:
+    if not settings.is_payred_enabled() or user.restriction_topup:
+        return None
+    completed_deposit = await db.scalar(
+        select(
+            exists().where(
+                Transaction.user_id == user.id,
+                Transaction.type == TransactionType.DEPOSIT.value,
+                Transaction.is_completed.is_(True),
+            )
+        )
+    )
+    methods = await get_enabled_methods_for_user(db, user, is_first_topup=not completed_deposit)
+    return next((method for method in methods if method['id'] == 'payred'), None)
+
+
 class PayredPaymentMixin:
     async def create_payred_payment(
         self,
@@ -100,8 +117,6 @@ class PayredPaymentMixin:
 
         low, high = settings.PAYRED_MIN_AMOUNT_KOPEKS, settings.PAYRED_MAX_AMOUNT_KOPEKS
         if user is not None:
-            from app.services.payment_method_config_service import get_payred_checkout_policy
-
             config = await get_payred_checkout_policy(db, user)
             if config is None:
                 return None

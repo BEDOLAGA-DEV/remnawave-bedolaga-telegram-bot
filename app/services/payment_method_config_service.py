@@ -1,12 +1,12 @@
 """Service for managing payment method display configurations in cabinet."""
 
 import structlog
-from sqlalchemy import exists, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import settings
-from app.database.models import PaymentMethodConfig, PromoGroup, Transaction, TransactionType
+from app.database.models import PaymentMethodConfig, PromoGroup
 
 
 logger = structlog.get_logger(__name__)
@@ -811,22 +811,6 @@ async def get_payhot_checkout_policy(db: AsyncSession, user) -> dict | None:
         'max_amount_kopeks': default['default_max'],
         'options': default['available_sub_options'],
     }
-
-
-async def get_payred_checkout_policy(db: AsyncSession, user: 'User') -> dict | None:
-    if not settings.is_payred_enabled() or user.restriction_topup:
-        return None
-    completed_deposit = await db.scalar(
-        select(
-            exists().where(
-                Transaction.user_id == user.id,
-                Transaction.type == TransactionType.DEPOSIT.value,
-                Transaction.is_completed.is_(True),
-            )
-        )
-    )
-    methods = await get_enabled_methods_for_user(db, user, is_first_topup=not completed_deposit)
-    return next((method for method in methods if method['id'] == 'payred'), None)
 
 
 async def get_cispay_checkout_policy(

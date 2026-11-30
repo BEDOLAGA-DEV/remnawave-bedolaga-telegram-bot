@@ -60,10 +60,10 @@ from app.database.models import (
 )
 from app.services.faq_service import FaqService
 from app.services.maintenance_service import maintenance_service
+from app.services.payment.payred import get_payred_checkout_policy
 from app.services.payment_method_config_service import (
     get_anore_checkout_policy,
     get_payhot_checkout_policy,
-    get_payred_checkout_policy,
 )
 from app.services.payment_service import PaymentService, get_wata_payment_by_link_id
 from app.services.pricing_engine import PricingEngine

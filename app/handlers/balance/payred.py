@@ -9,7 +9,7 @@ from app.database.crud.payred import get_payred_payment_by_id
 from app.database.models import User
 from app.keyboards.topup_amounts import get_topup_amount_keyboard
 from app.localization.texts import get_texts
-from app.services.payment_method_config_service import get_payred_checkout_policy
+from app.services.payment.payred import get_payred_checkout_policy
 from app.services.payment_service import PaymentService
 from app.states import BalanceStates
 from app.utils.decorators import error_handler
