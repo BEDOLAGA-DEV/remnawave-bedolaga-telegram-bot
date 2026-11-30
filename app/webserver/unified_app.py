@@ -227,6 +227,7 @@ def create_unified_app(
         'anore': settings.is_anore_enabled(),
         'payhot': settings.is_payhot_enabled(),
         'heleket': settings.is_heleket_enabled(),
+        'payred': settings.is_payred_enabled(),
         'apple_iap': settings.is_apple_iap_enabled(),
         'freekassa': settings.is_freekassa_enabled(),
         'riopay': settings.is_riopay_enabled(),

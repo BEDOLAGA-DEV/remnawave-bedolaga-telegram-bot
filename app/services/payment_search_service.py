@@ -35,6 +35,7 @@ from app.database.models import (
     ParityPayPayment,
     PayHotPayment,
     PaymentMethod,
+    PayredPayment,
     PlategaPayment,
     RioPayPayment,
     RollyPayPayment,
@@ -1074,6 +1075,47 @@ async def _search_payhot(db: AsyncSession, params: SearchParams) -> list[Pending
     return records
 
 
+async def _search_payred(db: AsyncSession, params: SearchParams) -> list[PendingPayment]:
+    stmt = select(PayredPayment).options(selectinload(PayredPayment.user)).order_by(desc(PayredPayment.created_at))
+    stmt = _apply_date_filter(stmt, PayredPayment.created_at, params.cutoff, params.upper_bound)
+
+    if params.search:
+        kind = _detect_user_search_kind(params.search)
+        if kind == _UserSearchKind.TELEGRAM_ID:
+            digits = params.search.strip().lstrip('0')
+            if not digits.isdecimal() or len(digits) > 19:
+                return []
+            search_id = int(digits)
+            if search_id >= 2**63:
+                return []
+            stmt = stmt.where(
+                or_(
+                    PayredPayment.payred_invoice_id == search_id,
+                    PayredPayment.user.has(User.telegram_id == search_id),
+                )
+            )
+        elif kind == _UserSearchKind.INVOICE:
+            stmt = stmt.where(PayredPayment.order_id.ilike(f'%{_escape_like(params.search)}%'))
+        else:
+            stmt = _apply_user_join_filter(stmt, PayredPayment, kind, params.search)
+
+    payments = await db.scalars(stmt.limit(MAX_RECORDS_PER_PROVIDER))
+    records: list[PendingPayment] = []
+    for payment in payments:
+        record = _build_record(
+            PaymentMethod.PAYRED,
+            payment,
+            identifier=payment.order_id,
+            amount_kopeks=payment.amount_kopeks,
+            status=payment.status,
+            is_paid=payment.is_paid,
+            expires_at=payment.expires_at,
+        )
+        if record:
+            records.append(record)
+    return records
+
+
 async def _search_cispay(db: AsyncSession, params: SearchParams) -> list[PendingPayment]:
     stmt = select(CisPayPayment).options(selectinload(CisPayPayment.user)).order_by(desc(CisPayPayment.created_at))
     stmt = _apply_date_filter(stmt, CisPayPayment.created_at, params.cutoff, params.upper_bound)
@@ -1246,6 +1288,7 @@ _PROVIDER_SEARCH_MAP: dict[PaymentMethod, Any] = {
     PaymentMethod.CISPAY: _search_cispay,
     PaymentMethod.CASHERA: _search_cashera,
     PaymentMethod.PAYHOT: _search_payhot,
+    PaymentMethod.PAYRED: _search_payred,
     PaymentMethod.ANORE: _search_anore,
     PaymentMethod.TABPAY: _search_tabpay,
     PaymentMethod.PARITYPAY: _search_paritypay,

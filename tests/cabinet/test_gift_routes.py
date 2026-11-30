@@ -495,7 +495,17 @@ async def test_purchase_gift_self_gift_prevention(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_purchase_gift_gateway_success(monkeypatch):
+@pytest.mark.parametrize(
+    ('payment_method', 'payred_limits', 'expected_error'),
+    [
+        pytest.param('yookassa', None, None, id='legacy-provider'),
+        pytest.param('payred', (10000, 50000), None, id='payred-enabled'),
+        pytest.param('payred', None, 'Payment method is not available', id='payred-disabled'),
+        pytest.param('payred', (31000, 50000), 'Payment amount is out of range', id='payred-below-minimum'),
+        pytest.param('payred', (10000, 29000), 'Payment amount is out of range', id='payred-above-maximum'),
+    ],
+)
+async def test_purchase_gift_gateway_respects_payred_policy(monkeypatch, payment_method, payred_limits, expected_error):
     """Gateway mode creates a payment via PaymentService and does not debit user balance."""
     async with memory_session(monkeypatch, _TABLES) as db:
         db.add(SystemSetting(key=GIFT_ENABLED_KEY, value='true'))
@@ -515,13 +525,28 @@ async def test_purchase_gift_gateway_success(monkeypatch):
             return_value={'payment_url': 'https://pay.provider.example/checkout/123'}
         )
         monkeypatch.setattr('app.services.payment_service.PaymentService', lambda **kw: fake_payment_service)
+        methods = (
+            [{'id': 'payred', 'min_amount_kopeks': payred_limits[0], 'max_amount_kopeks': payred_limits[1]}]
+            if payred_limits is not None
+            else []
+        )
+        monkeypatch.setattr(gift_routes, 'get_enabled_methods_for_user', AsyncMock(return_value=methods))
 
         req = GiftPurchaseRequest(
             tariff_id=1,
             period_days=30,
             payment_mode='gateway',
-            payment_method='yookassa',
+            payment_method=payment_method,
         )
+        if expected_error:
+            with pytest.raises(HTTPException) as exc:
+                await gift_routes.create_gift_purchase(body=req, user=user, db=db)
+            assert exc.value.status_code == 400
+            assert exc.value.detail == expected_error
+            fake_payment_service.create_guest_payment.assert_not_awaited()
+            assert await db.scalar(select(func.count(GuestPurchase.id))) == 0
+            return
+
         response = await gift_routes.create_gift_purchase(body=req, user=user, db=db)
 
         assert response.status == 'created'
@@ -532,7 +557,7 @@ async def test_purchase_gift_gateway_success(monkeypatch):
         res = await db.execute(select(GuestPurchase).where(GuestPurchase.buyer_user_id == 10))
         purchase = res.scalars().first()
         assert purchase is not None
-        assert purchase.payment_method == 'yookassa'
+        assert purchase.payment_method == payment_method
         assert purchase.status == GuestPurchaseStatus.PENDING.value
         assert purchase.amount_kopeks == 30000
 

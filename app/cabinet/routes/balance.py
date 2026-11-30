@@ -510,6 +510,21 @@ async def create_topup(
                     detail='Failed to create Platega payment',
                 )
 
+        elif request.payment_method == 'payred':
+            if not settings.is_payred_enabled():
+                raise HTTPException(status_code=400, detail='Payred payment method is unavailable')
+            result = await PaymentService().create_payred_payment(
+                db,
+                user_id=user.id,
+                amount_kopeks=request.amount_kopeks,
+                return_url=cabinet_success_url,
+                cancel_url=cabinet_failed_url,
+            )
+            if not result:
+                raise HTTPException(status_code=502, detail='Failed to create Payred payment')
+            payment_url = result['payment_url']
+            payment_id = str(result['local_payment_id'])
+
         elif request.payment_method == 'heleket':
             if not settings.is_heleket_enabled():
                 raise HTTPException(
@@ -1346,6 +1361,14 @@ def _get_status_info(record: PendingPayment) -> tuple[str, str]:
         }
         return mapping.get(status, ('❓', 'Неизвестно'))
 
+    if record.method == PaymentMethod.PAYRED:
+        return {
+            'pending': ('⏳', 'Ожидает оплаты'),
+            'paid': ('✅', 'Оплачено'),
+            'expired': ('⌛', 'Истёк'),
+            'cancelled': ('❌', 'Отменено'),
+        }.get(status, ('❓', 'Неизвестно'))
+
     if record.method == PaymentMethod.HELEKET:
         if status in {'pending', 'created', 'waiting', 'check', 'processing'}:
             return '⏳', 'Ожидает оплаты'
@@ -1547,6 +1570,8 @@ def _is_checkable(record: PendingPayment) -> bool:
         return status in {'opened', 'pending', 'processing', 'inprogress', 'in_progress'}
     if record.method == PaymentMethod.PLATEGA:
         return status in {'pending', 'inprogress', 'in_progress'}
+    if record.method == PaymentMethod.PAYRED:
+        return not record.is_paid and status in {'pending', 'expired'}
     if record.method == PaymentMethod.HELEKET:
         return status not in {'paid', 'paid_over', 'cancel', 'canceled', 'fail', 'failed', 'expired'}
     if record.method == PaymentMethod.YOOKASSA:
@@ -1703,6 +1728,7 @@ async def get_latest_payment_by_method(
         OverpayPayment,
         Pal24Payment,
         PayHotPayment,
+        PayredPayment,
         PlategaPayment,
         RioPayPayment,
         RollyPayPayment,
@@ -1719,6 +1745,7 @@ async def get_latest_payment_by_method(
         PaymentMethod.YOOKASSA: YooKassaPayment,
         PaymentMethod.CRYPTOBOT: CryptoBotPayment,
         PaymentMethod.HELEKET: HeleketPayment,
+        PaymentMethod.PAYRED: PayredPayment,
         PaymentMethod.MULENPAY: MulenPayPayment,
         PaymentMethod.PAL24: Pal24Payment,
         PaymentMethod.WATA: WataPayment,
@@ -1748,6 +1775,8 @@ async def get_latest_payment_by_method(
         .order_by(desc(model.created_at))
         .limit(1)
     )
+    if payment_method == PaymentMethod.PAYRED:
+        stmt = stmt.where(PayredPayment.payred_invoice_id.is_not(None))
     result = await db.execute(stmt)
     payment = result.scalars().first()
 

@@ -735,6 +735,14 @@ class Settings(BaseSettings):
     CRYPTOBOT_ASSETS: str = 'USDT,TON,BTC,ETH'
     CRYPTOBOT_INVOICE_EXPIRES_HOURS: int = 24
 
+    PAYRED_ENABLED: bool = False
+    PAYRED_API_KEY: str | None = None
+    PAYRED_WEBHOOK_SECRET: str | None = None
+    PAYRED_WEBHOOK_URL: str | None = None
+    PAYRED_WEBHOOK_PATH: str = '/payred-webhook'
+    PAYRED_MIN_AMOUNT_KOPEKS: int = 10000
+    PAYRED_MAX_AMOUNT_KOPEKS: int = 10000000
+
     HELEKET_ENABLED: bool = False
     HELEKET_DISPLAY_NAME: str = 'Heleket Crypto'
     HELEKET_MERCHANT_ID: str | None = None
@@ -2762,6 +2770,19 @@ class Settings(BaseSettings):
     def get_cryptobot_display_name(self) -> str:
         name = (self.CRYPTOBOT_DISPLAY_NAME or '').strip()
         return name or 'CryptoBot'
+
+    def is_payred_configured(self) -> bool:
+        return bool(
+            self.PAYRED_API_KEY
+            and self.PAYRED_API_KEY.startswith('pr_live_')
+            and self.PAYRED_WEBHOOK_SECRET
+            and self.PAYRED_WEBHOOK_SECRET.startswith('whsec_')
+        )
+
+    def is_payred_enabled(self) -> bool:
+        from app.services.payred_service import valid_https_url
+
+        return self.PAYRED_ENABLED and self.is_payred_configured() and valid_https_url(self.PAYRED_WEBHOOK_URL)
 
     def is_heleket_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""

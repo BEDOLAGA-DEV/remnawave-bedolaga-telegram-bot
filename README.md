@@ -158,6 +158,7 @@ Bedolaga поддерживает полный кросс-канальный ж�
 | 🏦 | **YooKassa СБП** | Система быстрых платежей | RUB |
 | 🪙 | **CryptoBot** | USDT, TON, BTC, ETH | Crypto |
 | 🪙 | **Heleket** | USDT, мульти-сеть | Crypto |
+| 🪙 | **[Payred](https://payred.io/)** | Криптовалюты и сети, включённые в проекте Payred | RUB |
 | 💳 | **CloudPayments** | Карты, 3D-Secure | RUB |
 | 💳 | **Freekassa** | NSPK СБП, карты | RUB |
 | 💳 | **Kassa AI** | СБП, карты, SberPay | RUB |

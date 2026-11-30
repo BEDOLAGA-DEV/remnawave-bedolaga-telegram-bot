@@ -147,6 +147,7 @@ async def _process_payment_service_callback(
     payment_service: PaymentService,
     payload: dict,
     method_name: str,
+    **callback_kwargs,
 ) -> bool:
     async with _get_webhook_callback_semaphore():
         db_generator = get_db()
@@ -157,7 +158,7 @@ async def _process_payment_service_callback(
 
         try:
             process_callback = getattr(payment_service, method_name)
-            return await process_callback(db, payload)
+            return await process_callback(db, payload, **callback_kwargs)
         finally:
             try:
                 await db_generator.__anext__()
@@ -1856,6 +1857,56 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.exception('Lava webhook processing error', error=e)
             # Lava ожидает HTTP 200 как подтверждение приёма; иначе будет повтор до 5 раз раз в 150с
             return JSONResponse({'status': 'ok'}, status_code=status.HTTP_200_OK)
+
+        routes_registered = True
+
+    if settings.is_payred_configured():
+
+        async def run_payred_followup(payment_id: int, purchase_id: int | None) -> None:
+            from app.database.database import AsyncSessionLocal
+
+            try:
+                async with AsyncSessionLocal() as db:
+                    await payment_service._after_payred_payment(db, payment_id, purchase_id)
+            except Exception:
+                logger.warning('Payred payment follow-up unavailable', local_payment_id=payment_id)
+
+        def schedule_payred_followup(payment_id: int, purchase_id: int | None) -> None:
+            _spawn_webhook_bg(run_payred_followup(payment_id, purchase_id))
+
+        @router.get(settings.PAYRED_WEBHOOK_PATH)
+        async def payred_health() -> JSONResponse:
+            return JSONResponse({'status': 'ok', 'service': 'payred_webhook', 'enabled': settings.is_payred_enabled()})
+
+        @router.post(settings.PAYRED_WEBHOOK_PATH)
+        async def payred_webhook(request: Request) -> JSONResponse:
+            from app.services.payred_service import PayredValidationError, verify_payred_webhook
+
+            raw_body = bytearray()
+            async with aclosing(request.stream()) as stream:
+                async for chunk in stream:
+                    if len(raw_body) + len(chunk) > 65_536:
+                        return JSONResponse({'status': 'error'}, status_code=413)
+                    raw_body.extend(chunk)
+            try:
+                payload = verify_payred_webhook(
+                    bytes(raw_body),
+                    request.headers.get('X-Payred-Timestamp'),
+                    request.headers.get('X-Payred-Signature'),
+                    request.headers.get('X-Payred-Event-Id'),
+                    settings.PAYRED_WEBHOOK_SECRET or '',
+                )
+                accepted = await _process_payment_service_callback(
+                    payment_service, payload, 'process_payred_callback', schedule_followup=schedule_payred_followup
+                )
+            except PayredValidationError:
+                return JSONResponse({'status': 'error'}, status_code=400)
+            except Exception:
+                logger.warning('Payred webhook processing unavailable')
+                accepted = False
+            if not accepted:
+                return JSONResponse({'status': 'error'}, status_code=503)
+            return JSONResponse({'status': 'ok'})
 
         routes_registered = True
 

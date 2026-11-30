@@ -75,6 +75,13 @@ def _get_method_defaults(*, include_disabled_sub_options: bool = False) -> dict:
             'default_max': 10000000,
             'available_sub_options': None,
         },
+        'payred': {
+            'default_display_name': 'Payred',
+            'is_configured': settings.is_payred_enabled(),
+            'default_min': settings.PAYRED_MIN_AMOUNT_KOPEKS,
+            'default_max': settings.PAYRED_MAX_AMOUNT_KOPEKS,
+            'available_sub_options': None,
+        },
         'heleket': {
             'default_display_name': settings.get_heleket_display_name(),
             'is_configured': settings.is_heleket_enabled(),
@@ -394,6 +401,7 @@ DEFAULT_METHOD_ORDER = [
     'tribute',
     'cryptobot',
     'heleket',
+    'payred',
     'yookassa',
     'mulenpay',
     'pal24',
@@ -803,6 +811,26 @@ async def get_payhot_checkout_policy(db: AsyncSession, user) -> dict | None:
         'max_amount_kopeks': default['default_max'],
         'options': default['available_sub_options'],
     }
+
+
+async def get_payred_checkout_policy(db: AsyncSession, user: 'User') -> dict | None:
+    from sqlalchemy import exists
+
+    from app.database.models import Transaction, TransactionType
+
+    if not settings.is_payred_enabled() or user.restriction_topup:
+        return None
+    completed_deposit = await db.scalar(
+        select(
+            exists().where(
+                Transaction.user_id == user.id,
+                Transaction.type == TransactionType.DEPOSIT.value,
+                Transaction.is_completed.is_(True),
+            )
+        )
+    )
+    methods = await get_enabled_methods_for_user(db, user, is_first_topup=not completed_deposit)
+    return next((method for method in methods if method['id'] == 'payred'), None)
 
 
 async def get_cispay_checkout_policy(

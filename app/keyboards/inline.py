@@ -1889,6 +1889,17 @@ def get_payment_methods_keyboard(amount_kopeks: int, language: str = DEFAULT_LAN
         )
         has_direct_payment_methods = True
 
+    if settings.is_payred_enabled():
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    text=texts.t('PAYMENT_PAYRED', '🪙 Криптовалюта (Payred)'),
+                    callback_data=_build_callback('payred'),
+                )
+            ]
+        )
+        has_direct_payment_methods = True
+
     if settings.is_heleket_enabled():
         keyboard.append(
             [

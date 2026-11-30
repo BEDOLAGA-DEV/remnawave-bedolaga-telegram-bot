@@ -150,6 +150,13 @@ def _get_status_info(record: PendingPayment) -> tuple[str, str]:
             'refunded': ('↩️', 'Возвращено'),
         }.get(status_str, ('⏳', 'Ожидает проверки'))
 
+    if record.method == PaymentMethod.PAYRED:
+        return {
+            'pending': ('⏳', 'Ожидает оплаты'),
+            'cancelled': ('❌', 'Отменено'),
+            'expired': ('⌛', 'Истёк'),
+        }.get(status_str, ('❓', 'Неизвестно'))
+
     if record.method == PaymentMethod.ANORE:
         return {
             'new': ('⏳', 'Ожидает оплаты'),
@@ -247,6 +254,13 @@ def _is_checkable(record: PendingPayment) -> bool:
 
     if record.method == PaymentMethod.ANORE:
         return not record.is_paid and status_str == 'new'
+    if record.method == PaymentMethod.PAYRED:
+        return (
+            record.source == 'provider'
+            and not record.is_paid
+            and status_str == 'pending'
+            and record.payment.payred_invoice_id is not None
+        )
     if record.method == PaymentMethod.WATA:
         return status_str in {'opened', 'pending', 'processing', 'inprogress', 'in_progress'}
     if record.method == PaymentMethod.PLATEGA:

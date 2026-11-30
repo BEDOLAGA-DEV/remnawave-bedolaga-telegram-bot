@@ -7058,5 +7058,17 @@
   "SUBSCRIPTION_MIRROR_MAIN": "Primary",
   "SUBSCRIPTION_MIRROR_SELECTOR": "Link: {label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "Choose a connection link:",
-  "SUBSCRIPTION_MIRROR_SELECTED": "Link for this connection: {label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "Link for this connection: {label}",
+  "PAYMENT_PAYRED": "🪙 Cryptocurrency (Payred)",
+  "PAYRED_AMOUNT_PROMPT": "Enter a Payred top-up amount from {minimum} to {maximum}.",
+  "PAYRED_PAYMENT_CREATED": "Pay with Payred — {amount}. We’ll credit your balance once the payment is confirmed.",
+  "PAYRED_OPEN_CHECKOUT": "Open checkout",
+  "PAYRED_CHECK_PAYMENT": "Check payment",
+  "PAYMENT_METHOD_PAYRED_NAME": "🪙 <b>Cryptocurrency (Payred)</b>",
+  "PAYMENT_METHOD_PAYRED_DESCRIPTION": "via Payred",
+  "PAYRED_NOT_FOUND": "Invoice not found",
+  "PAYRED_PAID": "Payment confirmed",
+  "PAYRED_EXPIRED": "Invoice expired",
+  "PAYRED_CANCELLED": "Invoice cancelled",
+  "PAYRED_PENDING": "Waiting for payment confirmation"
 }

@@ -48,6 +48,7 @@ from app.services.payment.overpay import OverpayPaymentMixin
 from app.services.payment.paritypay import ParityPayPaymentMixin
 from app.services.payment.payer_identity import resolve_guest_payer
 from app.services.payment.payhot import PayHotPaymentMixin
+from app.services.payment.payred import PayredPaymentMixin
 from app.services.payment.riopay import RioPayPaymentMixin
 from app.services.payment.rollypay import RollyPayPaymentMixin
 from app.services.payment.severpay import SeverPayPaymentMixin
@@ -832,6 +833,7 @@ class PaymentService(
     TabPayPaymentMixin,
     AnorePaymentMixin,
     PayHotPaymentMixin,
+    PayredPaymentMixin,
     ParityPayPaymentMixin,
     CasheraPaymentMixin,
 ):
@@ -1477,6 +1479,24 @@ class PaymentService(
                     'payment_url': result.get('payment_url'),
                     'payment_id': result.get('order_id'),
                     'provider': 'cispay',
+                }
+            return None
+
+        if payment_method == 'payred':
+            result = await self.create_payred_payment(
+                db,
+                user_id=None,
+                amount_kopeks=amount_kopeks,
+                description=description,
+                return_url=return_url,
+                cancel_url=return_url,
+                metadata=guest_metadata,
+            )
+            if result:
+                return {
+                    'payment_url': result['payment_url'],
+                    'payment_id': result['order_id'],
+                    'provider': 'payred',
                 }
             return None
 

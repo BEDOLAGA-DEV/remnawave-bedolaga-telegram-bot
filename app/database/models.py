@@ -155,6 +155,7 @@ class PaymentMethod(Enum):
     YOOKASSA = 'yookassa'
     CRYPTOBOT = 'cryptobot'
     HELEKET = 'heleket'
+    PAYRED = 'payred'
     MULENPAY = 'mulenpay'
     PAL24 = 'pal24'
     WATA = 'wata'
@@ -1744,6 +1745,36 @@ class LavaPayment(Base):
         return (
             f'<LavaPayment(id={self.id}, order_id={self.order_id}, amount={self.amount_rubles}₽, status={self.status})>'
         )
+
+
+class PayredPayment(Base):
+    __tablename__ = 'payred_payments'
+    __table_args__ = (CheckConstraint("amount_kopeks > 0 AND currency = 'RUB'", name='ck_payred_rub_principal'),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), index=True)
+    order_id = Column(String(64), nullable=False, unique=True)
+    payred_invoice_id = Column(BigInteger, unique=True)
+    payred_project_id = Column(BigInteger)
+    amount_kopeks = Column(Integer, nullable=False)
+    currency = Column(String(3), nullable=False, default='RUB')
+    description = Column(Text)
+    payment_url = Column(Text)
+    status = Column(String(16), nullable=False, default='pending')
+    is_paid = Column(Boolean, nullable=False, default=False)
+    metadata_json = Column(JSON)
+    expires_at = Column(AwareDateTime())
+    paid_at = Column(AwareDateTime())
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), index=True)
+    updated_at = Column(AwareDateTime(), nullable=False, default=func.now(), onupdate=func.now())
+    transaction_id = Column(Integer, ForeignKey('transactions.id', ondelete='SET NULL'), unique=True)
+
+    user = relationship('User', backref='payred_payments')
+    transaction = relationship('Transaction', backref='payred_payment')
+
+    @property
+    def amount_rubles(self) -> float:
+        return self.amount_kopeks / 100
 
 
 class CisPayPayment(Base):
