@@ -7046,6 +7046,7 @@
   "HOTREC_PAYMENT_METHOD": "Payment method: {method}",
   "SETTINGS_CATEGORY_PAYHOT_LABEL": "💳 HOT Pay",
   "SETTINGS_CATEGORY_PAYHOT_DESCRIPTION": "HOT Pay: RUB, cards, SBP, SberPay, cryptocurrency and wallets. Signed webhooks.",
+  "SETTINGS_CATEGORY_PAYRED_DESCRIPTION": "Payred: invoices in rubles, a Payred-hosted payment page, and signed webhooks.",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_DESCRIPTION": "HOT Pay recurring card and SBP payments for signed-in bot and cabinet users.",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_FORMAT": "Boolean value (yes/no).",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_WARNING": "The first confirmation pays for the period now. The next charge is due at the end of the paid period. Disabling this setting prevents new enrollment but does not revoke existing mandates: cancel them in the subscription details.",
