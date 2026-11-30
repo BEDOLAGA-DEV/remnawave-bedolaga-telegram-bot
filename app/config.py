@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import time
 from pathlib import Path
 from typing import ClassVar, Literal
-from urllib.parse import quote as _url_quote, urlparse
+from urllib.parse import quote as _url_quote, urlparse, urlsplit
 from zoneinfo import ZoneInfo
 
 import structlog
@@ -19,6 +19,25 @@ DEFAULT_DISPLAY_NAME_BANNED_KEYWORDS: list[str] = [
 ]
 
 USER_TAG_PATTERN = re.compile(r'^[A-Z0-9_]{1,16}$')
+
+
+def valid_https_url(url: str | None, *, host: str | None = None) -> bool:
+    if not url or any(ord(char) <= 32 or ord(char) == 127 for char in url):
+        return False
+    try:
+        parsed = urlsplit(url)
+        return bool(
+            parsed.scheme == 'https'
+            and parsed.hostname
+            and (host is None or parsed.hostname == host)
+            and parsed.port in (None, 443)
+            and parsed.username is None
+            and parsed.password is None
+            and not parsed.fragment
+        )
+    except ValueError:
+        return False
+
 
 # Транслитерация кириллицы для идентификаторов RemnaWave: панель принимает только
 # [A-Za-z0-9_-], поэтому без неё кириллические имена выпадают из username целиком.
@@ -734,6 +753,14 @@ class Settings(BaseSettings):
     CRYPTOBOT_DEFAULT_ASSET: str = 'USDT'
     CRYPTOBOT_ASSETS: str = 'USDT,TON,BTC,ETH'
     CRYPTOBOT_INVOICE_EXPIRES_HOURS: int = 24
+
+    PAYRED_ENABLED: bool = False
+    PAYRED_API_KEY: str | None = None
+    PAYRED_WEBHOOK_SECRET: str | None = None
+    PAYRED_WEBHOOK_URL: str | None = None
+    PAYRED_WEBHOOK_PATH: str = '/payred-webhook'
+    PAYRED_MIN_AMOUNT_KOPEKS: int = 10000
+    PAYRED_MAX_AMOUNT_KOPEKS: int = 10000000
 
     HELEKET_ENABLED: bool = False
     HELEKET_DISPLAY_NAME: str = 'Heleket Crypto'
@@ -2762,6 +2789,17 @@ class Settings(BaseSettings):
     def get_cryptobot_display_name(self) -> str:
         name = (self.CRYPTOBOT_DISPLAY_NAME or '').strip()
         return name or 'CryptoBot'
+
+    def is_payred_configured(self) -> bool:
+        return bool(
+            self.PAYRED_API_KEY
+            and self.PAYRED_API_KEY.startswith('pr_live_')
+            and self.PAYRED_WEBHOOK_SECRET
+            and self.PAYRED_WEBHOOK_SECRET.startswith('whsec_')
+        )
+
+    def is_payred_enabled(self) -> bool:
+        return self.PAYRED_ENABLED and self.is_payred_configured() and valid_https_url(self.PAYRED_WEBHOOK_URL)
 
     def is_heleket_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""

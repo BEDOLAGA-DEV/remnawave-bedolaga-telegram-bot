@@ -75,6 +75,13 @@ def _get_method_defaults(*, include_disabled_sub_options: bool = False) -> dict:
             'default_max': 10000000,
             'available_sub_options': None,
         },
+        'payred': {
+            'default_display_name': 'Payred',
+            'is_configured': settings.is_payred_enabled(),
+            'default_min': settings.PAYRED_MIN_AMOUNT_KOPEKS,
+            'default_max': settings.PAYRED_MAX_AMOUNT_KOPEKS,
+            'available_sub_options': None,
+        },
         'heleket': {
             'default_display_name': settings.get_heleket_display_name(),
             'is_configured': settings.is_heleket_enabled(),
@@ -394,6 +401,7 @@ DEFAULT_METHOD_ORDER = [
     'tribute',
     'cryptobot',
     'heleket',
+    'payred',
     'yookassa',
     'mulenpay',
     'pal24',

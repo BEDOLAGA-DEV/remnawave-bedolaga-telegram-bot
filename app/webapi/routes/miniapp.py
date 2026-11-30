@@ -24,6 +24,7 @@ from app.database.crud.discount_offer import (
     list_active_discount_offers_for_user,
     mark_offer_claimed,
 )
+from app.database.crud.payred import get_payred_payment_by_id, get_payred_payment_by_invoice_id
 from app.database.crud.promo_group import get_auto_assign_promo_groups
 from app.database.crud.promo_offer_template import get_promo_offer_template_by_id
 from app.database.crud.rules import get_rules_by_language
@@ -59,7 +60,11 @@ from app.database.models import (
 )
 from app.services.faq_service import FaqService
 from app.services.maintenance_service import maintenance_service
-from app.services.payment_method_config_service import get_anore_checkout_policy, get_payhot_checkout_policy
+from app.services.payment.payred import get_payred_checkout_policy
+from app.services.payment_method_config_service import (
+    get_anore_checkout_policy,
+    get_payhot_checkout_policy,
+)
 from app.services.payment_service import PaymentService, get_wata_payment_by_link_id
 from app.services.pricing_engine import PricingEngine
 from app.services.privacy_policy_service import PrivacyPolicyService
@@ -810,6 +815,19 @@ async def get_payment_methods(
                 ],
             )
         )
+    payred_policy = await get_payred_checkout_policy(db, user)
+    if payred_policy:
+        methods.append(
+            MiniAppPaymentMethod(
+                id='payred',
+                name=payred_policy['name'],
+                icon='💳',
+                requires_amount=True,
+                min_amount_kopeks=payred_policy['min_amount_kopeks'],
+                max_amount_kopeks=payred_policy['max_amount_kopeks'],
+                integration_type=MiniAppPaymentIntegrationType.REDIRECT,
+            )
+        )
     if settings.is_wata_enabled():
         methods.append(
             MiniAppPaymentMethod(
@@ -930,6 +948,7 @@ async def get_payment_methods(
         'platega': 8,
         'wata': 9,
         'payhot': 10,
+        'payred': 10,
         'anore': 10,
         'cryptobot': 10,
         'heleket': 11,
@@ -1171,6 +1190,42 @@ async def create_payment_link(
                 'correlation_id': result.get('correlation_id'),
                 'selected_option': str(method_code),
                 'payload': result.get('payload'),
+                'requested_at': _current_request_timestamp(),
+            },
+        )
+
+    if method == 'payred':
+        policy = await get_payred_checkout_policy(db, user)
+        if policy is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='Payment method is unavailable')
+        if amount_kopeks is None or amount_kopeks <= 0:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='Amount must be positive')
+        if amount_kopeks < policy['min_amount_kopeks']:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='Amount is below minimum')
+        if amount_kopeks > policy['max_amount_kopeks']:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='Amount exceeds maximum')
+
+        result = await PaymentService().create_payred_payment(
+            db,
+            user_id=user.id,
+            amount_kopeks=amount_kopeks,
+            description=settings.get_balance_payment_description(
+                amount_kopeks, telegram_user_id=user.telegram_id, user_db_id=user.id
+            ),
+        )
+        if not result or not result.get('payment_url'):
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail='Failed to create payment')
+
+        invoice_id = str(result['payment_id'])
+        return MiniAppPaymentCreateResponse(
+            method=method,
+            payment_url=result['payment_url'],
+            amount_kopeks=amount_kopeks,
+            extra={
+                'local_payment_id': result['local_payment_id'],
+                'invoice_id': invoice_id,
+                'payment_id': invoice_id,
+                'order_id': result['order_id'],
                 'requested_at': _current_request_timestamp(),
             },
         )
@@ -1658,6 +1713,8 @@ async def _resolve_payment_status_entry(
         return await _resolve_mulenpay_payment_status(payment_service, db, user, query)
     if method == 'platega':
         return await _resolve_platega_payment_status(payment_service, db, user, query)
+    if method == 'payred':
+        return await _resolve_payred_payment_status(payment_service, db, user, query)
     if method == 'payhot':
         return await _resolve_payhot_payment_status(payment_service, db, user, query)
 
@@ -4699,6 +4756,7 @@ def _format_payment_method_title(method: str) -> str:
         'pal24': 'Pal24',
         'wata': 'WataPay',
         'payhot': settings.get_payhot_display_name(),
+        'payred': 'Payred',
         'anore': settings.get_anore_display_name(),
         'heleket': 'Heleket',
         'tribute': 'Tribute',
@@ -8122,6 +8180,42 @@ async def _resolve_anore_payment_status(
         external_id=payment.anore_payment_id,
         message='Sandbox payment: no funds credited' if payment.is_test else None,
         extra={'local_payment_id': payment.id, 'payment_id': payment.anore_payment_id, 'order_id': payment.order_id},
+    )
+
+
+async def _resolve_payred_payment_status(
+    payment_service: PaymentService,
+    db: AsyncSession,
+    user: User,
+    query: MiniAppPaymentStatusQuery,
+) -> MiniAppPaymentStatusResult:
+    user_id = user.id
+    payment = None
+    invoice_id = query.payment_id or query.invoice_id
+    if query.local_payment_id is not None:
+        if 0 < query.local_payment_id < 2**31:
+            payment = await get_payred_payment_by_id(db, query.local_payment_id)
+    elif invoice_id and re.fullmatch(r'[0-9]{1,19}', invoice_id) and 0 < int(invoice_id) < 2**63:
+        payment = await get_payred_payment_by_invoice_id(db, int(invoice_id))
+
+    if payment is not None and payment.user_id == user_id:
+        result = await payment_service.check_payred_payment_status(db, payment.id)
+        payment = result.get('payment') if result else None
+    if payment is None or payment.user_id != user_id:
+        return MiniAppPaymentStatusResult(method='payred', status='pending', message='Payment not found')
+
+    state = _classify_status(payment.status, payment.is_paid)
+    external_id = str(payment.payred_invoice_id) if payment.payred_invoice_id is not None else None
+    return MiniAppPaymentStatusResult(
+        method='payred',
+        status=state,
+        is_paid=payment.is_paid,
+        amount_kopeks=payment.amount_kopeks,
+        currency=payment.currency,
+        completed_at=payment.paid_at,
+        transaction_id=payment.transaction_id,
+        external_id=external_id,
+        extra={'local_payment_id': payment.id, 'payment_id': external_id, 'order_id': payment.order_id},
     )
 
 

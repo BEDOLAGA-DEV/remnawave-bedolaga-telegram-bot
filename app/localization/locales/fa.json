@@ -7046,6 +7046,7 @@
   "HOTREC_PAYMENT_METHOD": "روش پرداخت: {method}",
   "SETTINGS_CATEGORY_PAYHOT_LABEL": "💳 HOT Pay",
   "SETTINGS_CATEGORY_PAYHOT_DESCRIPTION": "HOT Pay: روبل، کارت، SBP، SberPay، رمزارز و کیف پول. وب‌هوک‌های امضاشده.",
+  "SETTINGS_CATEGORY_PAYRED_DESCRIPTION": "Payred: صورت‌حساب به روبل، صفحهٔ پرداخت میزبانی‌شده توسط Payred و وب‌هوک‌های امضاشده.",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_DESCRIPTION": "پرداخت خودکار HOT Pay با کارت و SBP برای کاربران واردشده در ربات و پنل کاربری.",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_FORMAT": "مقدار بولی (بله/خیر).",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_WARNING": "با نخستین تأیید، هزینه دوره همین حالا پرداخت می‌شود. برداشت بعدی در پایان دوره پرداخت‌شده انجام می‌شود. غیرفعال کردن این تنظیم مانع ثبت مجوز جدید می‌شود، اما مجوزهای موجود را لغو نمی‌کند؛ آن‌ها را در جزئیات اشتراک لغو کنید.",
@@ -7058,5 +7059,17 @@
   "SUBSCRIPTION_MIRROR_MAIN": "اصلی",
   "SUBSCRIPTION_MIRROR_SELECTOR": "پیوند: {label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "پیوند اتصال را انتخاب کنید:",
-  "SUBSCRIPTION_MIRROR_SELECTED": "پیوند این اتصال: {label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "پیوند این اتصال: {label}",
+  "PAYMENT_PAYRED": "🪙 رمزارز (Payred)",
+  "PAYRED_AMOUNT_PROMPT": "مبلغ شارژ از طریق Payred را بین {minimum} تا {maximum} وارد کنید.",
+  "PAYRED_PAYMENT_CREATED": "پرداخت {amount} از طریق Payred. پس از تأیید پرداخت، مبلغ به موجودی شما اضافه می‌شود.",
+  "PAYRED_OPEN_CHECKOUT": "رفتن به صفحه پرداخت",
+  "PAYRED_CHECK_PAYMENT": "بررسی وضعیت پرداخت",
+  "PAYMENT_METHOD_PAYRED_NAME": "🪙 <b>رمزارز (Payred)</b>",
+  "PAYMENT_METHOD_PAYRED_DESCRIPTION": "از طریق Payred",
+  "PAYRED_NOT_FOUND": "صورتحساب پیدا نشد",
+  "PAYRED_PAID": "پرداخت تأیید شد",
+  "PAYRED_EXPIRED": "مهلت پرداخت تمام شده است",
+  "PAYRED_CANCELLED": "صورتحساب لغو شد",
+  "PAYRED_PENDING": "در انتظار تأیید پرداخت"
 }

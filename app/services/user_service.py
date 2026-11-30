@@ -1223,9 +1223,8 @@ class UserService:
             except Exception as e:
                 logger.error('❌ Ошибка удаления KassaAi платежей', error=e)
 
-            # Платёжные провайдеры, которые ссылаются на transactions через FK без ON DELETE,
-            # но раньше не очищались в этом блоке. Без них DELETE FROM transactions падал с
-            # ForeignKeyViolationError (например, rollypay_payments_transaction_id_fkey).
+            # При полном удалении аккаунта удаляем его счета до удаления транзакций.
+            # У некоторых провайдеров FK на transactions не имеет ON DELETE.
             from app.database.models import (
                 AnorePayment,
                 AntilopayPayment,
@@ -1240,6 +1239,7 @@ class UserService:
                 OverpayPayment,
                 ParityPayPayment,
                 PayHotPayment,
+                PayredPayment,
                 RioPayPayment,
                 RollyPayPayment,
                 SeverPayPayment,
@@ -1259,6 +1259,7 @@ class UserService:
                 LavaPayment,
                 CisPayPayment,
                 PayHotPayment,
+                PayredPayment,
                 AnorePayment,
                 TabPayPayment,
                 ParityPayPayment,

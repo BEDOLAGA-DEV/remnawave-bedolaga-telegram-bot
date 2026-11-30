@@ -328,6 +328,20 @@ async def create_gift_purchase(
                 detail='Price is not configured for this period',
             ) from exc
 
+        if body.payment_method == 'payred':
+            enabled_methods = await get_enabled_methods_for_user(db, user=locked_user)
+            payred = next((method for method in enabled_methods if method['id'] == 'payred'), None)
+            if payred is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail='Payment method is not available',
+                )
+            if not payred['min_amount_kopeks'] <= quote.final_price_kopeks <= payred['max_amount_kopeks']:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail='Payment amount is out of range',
+                )
+
         if locked_user.email:
             buyer_contact_type = 'email'
             buyer_contact_value = locked_user.email

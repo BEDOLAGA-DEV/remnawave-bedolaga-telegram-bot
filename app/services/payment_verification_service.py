@@ -37,6 +37,7 @@ from app.database.models import (
     ParityPayPayment,
     PayHotPayment,
     PaymentMethod,
+    PayredPayment,
     PlategaPayment,
     RioPayPayment,
     RollyPayPayment,
@@ -95,6 +96,7 @@ SUPPORTED_MANUAL_CHECK_METHODS: frozenset[PaymentMethod] = frozenset(
         PaymentMethod.AURAPAY,
         PaymentMethod.CISPAY,
         PaymentMethod.PAYHOT,
+        PaymentMethod.PAYRED,
         PaymentMethod.ANORE,
         PaymentMethod.ANTILOPAY,
         PaymentMethod.TABPAY,
@@ -127,6 +129,7 @@ SUPPORTED_AUTO_CHECK_METHODS: frozenset[PaymentMethod] = frozenset(
         PaymentMethod.AURAPAY,
         PaymentMethod.CISPAY,
         PaymentMethod.PAYHOT,
+        PaymentMethod.PAYRED,
         PaymentMethod.ANORE,
         PaymentMethod.ANTILOPAY,
         PaymentMethod.TABPAY,
@@ -185,6 +188,8 @@ def method_display_name(method: PaymentMethod) -> str:
         return settings.get_cashera_display_name()
     if method == PaymentMethod.PAYHOT:
         return settings.get_payhot_display_name()
+    if method == PaymentMethod.PAYRED:
+        return 'Payred'
 
     if method == PaymentMethod.ANORE:
         return settings.get_anore_display_name()
@@ -244,6 +249,8 @@ def _method_is_enabled(method: PaymentMethod) -> bool:
         return settings.is_cashera_enabled()
     if method == PaymentMethod.PAYHOT:
         return settings.is_payhot_configured()
+    if method == PaymentMethod.PAYRED:
+        return settings.is_payred_configured()
 
     if method == PaymentMethod.ANORE:
         return settings.is_anore_configured()
@@ -1283,6 +1290,35 @@ async def _fetch_payhot_payments(db: AsyncSession, cutoff: datetime) -> list[Pen
     return records
 
 
+async def _fetch_payred_payments(db: AsyncSession, cutoff: datetime) -> list[PendingPayment]:
+    payments = await db.scalars(
+        select(PayredPayment)
+        .options(selectinload(PayredPayment.user))
+        .where(
+            PayredPayment.created_at >= cutoff,
+            PayredPayment.user_id.is_not(None),
+            PayredPayment.status == 'pending',
+            PayredPayment.is_paid.is_(False),
+            PayredPayment.payred_invoice_id.is_not(None),
+        )
+        .order_by(desc(PayredPayment.created_at))
+    )
+    records: list[PendingPayment] = []
+    for payment in payments:
+        record = _build_record(
+            PaymentMethod.PAYRED,
+            payment,
+            identifier=payment.order_id,
+            amount_kopeks=payment.amount_kopeks,
+            status=payment.status,
+            is_paid=payment.is_paid,
+            expires_at=payment.expires_at,
+        )
+        if record:
+            records.append(record)
+    return records
+
+
 async def _fetch_cashera_payments(db: AsyncSession, cutoff: datetime) -> list[PendingPayment]:
     stmt = (
         select(CasheraPayment)
@@ -1434,6 +1470,7 @@ async def list_recent_pending_payments(
         await _fetch_cashera_payments(db, cutoff),
         await _fetch_tabpay_payments(db, cutoff),
         await _fetch_payhot_payments(db, cutoff),
+        await _fetch_payred_payments(db, cutoff),
         await _fetch_anore_payments(db, cutoff),
         await _fetch_paritypay_payments(db, cutoff),
         await _fetch_stars_transactions(db, cutoff),
@@ -1798,8 +1835,9 @@ async def get_payment_record(
             expires_at=getattr(payment, 'expires_at', None),
         )
 
-    if method == PaymentMethod.ANORE:
-        payment = await db.get(AnorePayment, local_payment_id)
+    if method == PaymentMethod.ANORE or method == PaymentMethod.PAYRED:
+        model = AnorePayment if method == PaymentMethod.ANORE else PayredPayment
+        payment = await db.get(model, local_payment_id)
         if not payment:
             return None
         await db.refresh(payment, attribute_names=['user'])
@@ -1994,6 +2032,9 @@ async def run_manual_check(
                 payment = result.get('payment') if result else None
             else:
                 payment = None
+        elif method == PaymentMethod.PAYRED:
+            result = await payment_service.check_payred_payment_status(db, local_payment_id)
+            payment = result.get('payment') if result else None
         elif method == PaymentMethod.PARITYPAY:
             paritypay_payment = await db.get(ParityPayPayment, local_payment_id)
             if paritypay_payment:

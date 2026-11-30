@@ -4,7 +4,7 @@ Every gateway payment table inserts a row at payment INITIATION (pending) and
 flips it on the provider webhook, so for a period:
     success_rate = paid / total_created.
 
-The "paid" signal is the ``is_paid`` Boolean column on 20 of the 22 gateways;
+Most gateways use the ``is_paid`` Boolean column for the "paid" signal.
 CryptoBot and Heleket expose ``is_paid`` only as a Python property (computed from
 ``status``), so for those we match the status string directly in SQL.
 
@@ -38,6 +38,7 @@ from app.database.models import (
     ParityPayPayment,
     PayHotPayment,
     PaymentMethod,
+    PayredPayment,
     PlategaPayment,
     RioPayPayment,
     RollyPayPayment,
@@ -49,7 +50,7 @@ from app.database.models import (
 
 
 # (PaymentMethod value, payment model, "successfully paid" SQL predicate).
-# 20 gateways use the is_paid Boolean column; CryptoBot/Heleket match status.
+# CryptoBot/Heleket match status; other gateways use the is_paid Boolean column.
 _GATEWAY_REGISTRY: list[tuple[str, type, object]] = [
     (PaymentMethod.YOOKASSA.value, YooKassaPayment, YooKassaPayment.is_paid.is_(True)),
     (PaymentMethod.CRYPTOBOT.value, CryptoBotPayment, CryptoBotPayment.status == 'paid'),
@@ -74,6 +75,7 @@ _GATEWAY_REGISTRY: list[tuple[str, type, object]] = [
     (PaymentMethod.CISPAY.value, CisPayPayment, CisPayPayment.is_paid.is_(True) & CisPayPayment.is_sandbox.is_(False)),
     (PaymentMethod.CASHERA.value, CasheraPayment, CasheraPayment.is_paid.is_(True)),
     (PaymentMethod.PAYHOT.value, PayHotPayment, PayHotPayment.is_paid.is_(True)),
+    (PaymentMethod.PAYRED.value, PayredPayment, PayredPayment.is_paid.is_(True)),
     (PaymentMethod.ANORE.value, AnorePayment, AnorePayment.is_paid.is_(True) & AnorePayment.is_test.is_(False)),
     (PaymentMethod.TABPAY.value, TabPayPayment, TabPayPayment.is_paid.is_(True)),
     (PaymentMethod.PARITYPAY.value, ParityPayPayment, ParityPayPayment.is_paid.is_(True)),

@@ -7046,6 +7046,7 @@
   "HOTREC_PAYMENT_METHOD": "付款方式：{method}",
   "SETTINGS_CATEGORY_PAYHOT_LABEL": "💳 HOT Pay",
   "SETTINGS_CATEGORY_PAYHOT_DESCRIPTION": "HOT Pay：RUB、银行卡、SBP、SberPay、加密货币和电子钱包。支持签名 webhook。",
+  "SETTINGS_CATEGORY_PAYRED_DESCRIPTION": "Payred：卢布账单、Payred 托管的支付页面和带签名的 Webhook。",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_DESCRIPTION": "已登录机器人和用户中心的用户可通过 HOT Pay 使用银行卡或 SBP 自动付款。",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_FORMAT": "布尔值（是/否）。",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_WARNING": "首次确认会立即支付所选周期的费用。下次扣款在已付期限结束时进行。关闭此设置会阻止新的开通，但不会撤销已有付款授权；请在订阅详情中取消授权。",
@@ -7058,5 +7059,17 @@
   "SUBSCRIPTION_MIRROR_MAIN": "主链接",
   "SUBSCRIPTION_MIRROR_SELECTOR": "链接：{label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "选择连接链接：",
-  "SUBSCRIPTION_MIRROR_SELECTED": "此次连接的链接：{label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "此次连接的链接：{label}",
+  "PAYMENT_PAYRED": "🪙 加密货币（Payred）",
+  "PAYRED_AMOUNT_PROMPT": "请输入 Payred 充值金额，范围为 {minimum} 至 {maximum}。",
+  "PAYRED_PAYMENT_CREATED": "使用 Payred 支付 {amount}。付款确认后，款项将计入您的余额。",
+  "PAYRED_OPEN_CHECKOUT": "前往支付",
+  "PAYRED_CHECK_PAYMENT": "查询付款状态",
+  "PAYMENT_METHOD_PAYRED_NAME": "🪙 <b>加密货币（Payred）</b>",
+  "PAYMENT_METHOD_PAYRED_DESCRIPTION": "通过 Payred",
+  "PAYRED_NOT_FOUND": "未找到账单",
+  "PAYRED_PAID": "付款已确认",
+  "PAYRED_EXPIRED": "账单已过期",
+  "PAYRED_CANCELLED": "账单已取消",
+  "PAYRED_PENDING": "等待付款确认"
 }

@@ -2041,6 +2041,7 @@ async def _find_succeeded_provider_payment(
         MulenPayPayment,
         Pal24Payment,
         PayHotPayment,
+        PayredPayment,
         PlategaPayment,
         RioPayPayment,
         SeverPayPayment,
@@ -2085,6 +2086,14 @@ async def _find_succeeded_provider_payment(
         model = HeleketPayment
         payment_id_attr = 'uuid'
         extra_conditions = [HeleketPayment.status.in_(['paid', 'paid_over'])]
+    elif base_method == 'payred':
+        model = PayredPayment
+        payment_id_attr = 'order_id'
+        extra_conditions = [
+            PayredPayment.is_paid.is_(True),
+            PayredPayment.payred_invoice_id.is_not(None),
+            PayredPayment.metadata_json['purpose'].as_string() == 'guest_purchase',
+        ]
     elif base_method == 'mulenpay':
         model = MulenPayPayment
         payment_id_attr = 'uuid'

@@ -114,6 +114,13 @@ async def route_payment_by_method(
             await process_cryptobot_payment_amount(message, db_user, db, amount_kopeks, state)
         return True
 
+    if payment_method == 'payred':
+        from .payred import process_payred_payment_amount
+
+        async with AsyncSessionLocal() as db:
+            await process_payred_payment_amount(message, db_user, db, amount_kopeks, state)
+        return True
+
     if payment_method == 'heleket':
         from .heleket import process_heleket_payment_amount
 
@@ -871,6 +878,11 @@ def register_balance_handlers(dp: Dispatcher):
     from .cryptobot import check_cryptobot_payment_status
 
     dp.callback_query.register(check_cryptobot_payment_status, F.data.startswith('check_cryptobot_'))
+
+    from .payred import check_payred_payment_status, start_payred_payment
+
+    dp.callback_query.register(start_payred_payment, F.data == 'topup_payred')
+    dp.callback_query.register(check_payred_payment_status, F.data.startswith('check_payred_'))
 
     from .heleket import check_heleket_payment_status, start_heleket_payment
 

@@ -7046,6 +7046,7 @@
   "HOTREC_PAYMENT_METHOD": "Способ оплаты: {method}",
   "SETTINGS_CATEGORY_PAYHOT_LABEL": "💳 HOT Pay",
   "SETTINGS_CATEGORY_PAYHOT_DESCRIPTION": "HOT Pay: RUB, карты, СБП, SberPay, криптовалюта и кошельки. Подписанные webhook.",
+  "SETTINGS_CATEGORY_PAYRED_DESCRIPTION": "Payred: рублёвые счета, страница оплаты Payred и подписанные вебхуки.",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_DESCRIPTION": "Автоплатежи HOT Pay картой и СБП для авторизованных пользователей бота и кабинета.",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_FORMAT": "Булево значение (да/нет).",
   "SETTINGS_HINT_PAYHOT_RECURRENT_ENABLED_WARNING": "Первое подтверждение оплачивает период сейчас. Следующее списание — по окончании оплаченного срока. Отключение настройки закрывает новые подключения, но не отменяет привязки: отменяйте их в карточке подписки.",
@@ -7058,5 +7059,17 @@
   "SUBSCRIPTION_MIRROR_MAIN": "Основная",
   "SUBSCRIPTION_MIRROR_SELECTOR": "Ссылка: {label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "Выберите ссылку для подключения:",
-  "SUBSCRIPTION_MIRROR_SELECTED": "Ссылка для этого подключения: {label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "Ссылка для этого подключения: {label}",
+  "PAYMENT_PAYRED": "🪙 Криптовалюта (Payred)",
+  "PAYRED_AMOUNT_PROMPT": "Введите сумму пополнения через Payred от {minimum} до {maximum}.",
+  "PAYRED_PAYMENT_CREATED": "Оплата через Payred — {amount}. Баланс пополнится после подтверждения оплаты.",
+  "PAYRED_OPEN_CHECKOUT": "Перейти к оплате",
+  "PAYRED_CHECK_PAYMENT": "Проверить оплату",
+  "PAYMENT_METHOD_PAYRED_NAME": "🪙 <b>Криптовалюта (Payred)</b>",
+  "PAYMENT_METHOD_PAYRED_DESCRIPTION": "через Payred",
+  "PAYRED_NOT_FOUND": "Счёт не найден",
+  "PAYRED_PAID": "Платёж подтверждён",
+  "PAYRED_EXPIRED": "Срок оплаты истёк",
+  "PAYRED_CANCELLED": "Счёт отменён",
+  "PAYRED_PENDING": "Ожидаем подтверждение оплаты"
 }

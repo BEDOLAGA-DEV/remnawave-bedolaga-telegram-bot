@@ -100,6 +100,17 @@ def get_available_payment_methods() -> list[dict[str, str]]:
             }
         )
 
+    if settings.is_payred_enabled():
+        methods.append(
+            {
+                'id': 'payred',
+                'name': 'Криптовалюта',
+                'icon': '🪙',
+                'description': 'через Payred',
+                'callback': 'topup_payred',
+            }
+        )
+
     if settings.is_heleket_enabled():
         methods.append(
             {
@@ -676,6 +687,8 @@ def is_payment_method_available(method_id: str) -> bool:
         return settings.is_pal24_enabled()
     if method_id == 'cryptobot':
         return settings.is_cryptobot_enabled()
+    if method_id == 'payred':
+        return settings.is_payred_enabled()
     if method_id == 'heleket':
         return settings.is_heleket_enabled()
     if method_id == 'platega':
@@ -779,6 +792,7 @@ def get_payment_method_status() -> dict[str, bool]:
         'wata': settings.is_wata_enabled(),
         'pal24': settings.is_pal24_enabled(),
         'cryptobot': settings.is_cryptobot_enabled(),
+        'payred': settings.is_payred_enabled(),
         'heleket': settings.is_heleket_enabled(),
         'platega': settings.is_platega_enabled() and bool(settings.get_platega_active_methods()),
         'cloudpayments': settings.is_cloudpayments_enabled(),
@@ -823,6 +837,8 @@ def get_enabled_payment_methods_count() -> int:
     if settings.is_pal24_enabled():
         count += 1
     if settings.is_cryptobot_enabled():
+        count += 1
+    if settings.is_payred_enabled():
         count += 1
     if settings.is_heleket_enabled():
         count += 1

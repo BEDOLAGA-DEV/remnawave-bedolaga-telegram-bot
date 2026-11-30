@@ -60,6 +60,8 @@ def _method_display(method: PaymentMethod, language: str = 'ru') -> str:
         return settings.get_cashera_display_name()
     if method == PaymentMethod.PAYHOT:
         return settings.get_payhot_display_name()
+    if method == PaymentMethod.PAYRED:
+        return 'Payred'
 
     if method == PaymentMethod.ANORE:
         return settings.get_anore_display_name()
@@ -92,6 +94,14 @@ def _status_info(
         if status in {'cancelled', 'refunded'}:
             return '❌', texts.t('ADMIN_PAYMENT_STATUS_CANCELED')
         return '⏳', texts.t('ADMIN_PAYMENT_STATUS_PENDING')
+
+    if record.method == PaymentMethod.PAYRED:
+        if status == 'cancelled':
+            return '❌', texts.t('ADMIN_PAYMENT_STATUS_CANCELED')
+        if status == 'expired':
+            return '⌛', texts.t('ADMIN_PAYMENT_STATUS_EXPIRED')
+        if status == 'pending':
+            return '⏳', texts.t('ADMIN_PAYMENT_STATUS_PENDING')
 
     if record.method == PaymentMethod.PAL24:
         mapping = {
@@ -207,6 +217,13 @@ def _is_checkable(record: PendingPayment) -> bool:
         from app.services.payhot_service import CHECKABLE_STATUSES
 
         return not record.is_paid and status in CHECKABLE_STATUSES
+    if record.method == PaymentMethod.PAYRED:
+        return (
+            record.source == 'provider'
+            and not record.is_paid
+            and status == 'pending'
+            and record.payment.payred_invoice_id is not None
+        )
     if record.method == PaymentMethod.PAL24:
         return status in {'new', 'process'}
     if record.method == PaymentMethod.MULENPAY:
@@ -470,6 +487,9 @@ def _build_payment_details_text(record: PendingPayment, *, texts, language: str)
             lines.append(
                 f'🧾 {texts.t("ADMIN_PAYMENT_GATEWAY_ID", "Gateway ID")}: {html.escape(str(payment.mulen_payment_id))}'
             )
+
+    if record.method == PaymentMethod.PAYRED and getattr(payment, 'payred_invoice_id', None) is not None:
+        lines.append(f'🧾 {texts.t("ADMIN_PAYMENT_GATEWAY_ID", "Gateway ID")}: {payment.payred_invoice_id}')
 
     if record.method == PaymentMethod.WATA:
         if getattr(payment, 'order_id', None):
