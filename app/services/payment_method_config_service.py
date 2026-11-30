@@ -1,12 +1,12 @@
 """Service for managing payment method display configurations in cabinet."""
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import settings
-from app.database.models import PaymentMethodConfig, PromoGroup
+from app.database.models import PaymentMethodConfig, PromoGroup, Transaction, TransactionType
 
 
 logger = structlog.get_logger(__name__)
@@ -814,10 +814,6 @@ async def get_payhot_checkout_policy(db: AsyncSession, user) -> dict | None:
 
 
 async def get_payred_checkout_policy(db: AsyncSession, user: 'User') -> dict | None:
-    from sqlalchemy import exists
-
-    from app.database.models import Transaction, TransactionType
-
     if not settings.is_payred_enabled() or user.restriction_topup:
         return None
     completed_deposit = await db.scalar(

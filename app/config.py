@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import time
 from pathlib import Path
 from typing import ClassVar, Literal
-from urllib.parse import quote as _url_quote, urlparse
+from urllib.parse import quote as _url_quote, urlparse, urlsplit
 from zoneinfo import ZoneInfo
 
 import structlog
@@ -19,6 +19,25 @@ DEFAULT_DISPLAY_NAME_BANNED_KEYWORDS: list[str] = [
 ]
 
 USER_TAG_PATTERN = re.compile(r'^[A-Z0-9_]{1,16}$')
+
+
+def valid_https_url(url: str | None, *, host: str | None = None) -> bool:
+    if not url or any(ord(char) <= 32 or ord(char) == 127 for char in url):
+        return False
+    try:
+        parsed = urlsplit(url)
+        return bool(
+            parsed.scheme == 'https'
+            and parsed.hostname
+            and (host is None or parsed.hostname == host)
+            and parsed.port in (None, 443)
+            and parsed.username is None
+            and parsed.password is None
+            and not parsed.fragment
+        )
+    except ValueError:
+        return False
+
 
 # Транслитерация кириллицы для идентификаторов RemnaWave: панель принимает только
 # [A-Za-z0-9_-], поэтому без неё кириллические имена выпадают из username целиком.
@@ -2780,8 +2799,6 @@ class Settings(BaseSettings):
         )
 
     def is_payred_enabled(self) -> bool:
-        from app.services.payred_service import valid_https_url
-
         return self.PAYRED_ENABLED and self.is_payred_configured() and valid_https_url(self.PAYRED_WEBHOOK_URL)
 
     def is_heleket_configured(self) -> bool:

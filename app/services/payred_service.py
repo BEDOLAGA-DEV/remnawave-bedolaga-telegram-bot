@@ -6,11 +6,10 @@ import json
 import re
 import time
 from asyncio import timeout
-from urllib.parse import urlsplit
 
 import httpx
 
-from app.config import settings
+from app.config import settings, valid_https_url
 
 
 API_ORIGIN = 'https://api.payred.io'
@@ -48,24 +47,6 @@ def verify_payred_webhook(
     if not isinstance(event, dict) or event.get('eventId') != event_id:
         raise PayredValidationError('Invalid webhook event ID')
     return event
-
-
-def valid_https_url(url: str | None, *, host: str | None = None) -> bool:
-    if not url or any(ord(char) <= 32 or ord(char) == 127 for char in url):
-        return False
-    try:
-        parsed = urlsplit(url)
-        return bool(
-            parsed.scheme == 'https'
-            and parsed.hostname
-            and (host is None or parsed.hostname == host)
-            and parsed.port in (None, 443)
-            and parsed.username is None
-            and parsed.password is None
-            and not parsed.fragment
-        )
-    except ValueError:
-        return False
 
 
 async def _request(method: str, path: str, **kwargs) -> dict:
