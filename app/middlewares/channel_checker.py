@@ -195,11 +195,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
             normalized = _normalize_channels(all_channels_fresh)
             texts = get_texts(user_lang)
             channel_sub_kb = get_channel_sub_keyboard(normalized, language=user_lang)
-            text = texts.t(
-                'CHANNEL_REQUIRED_TEXT',
-                '🔒 Для использования бота подпишитесь на новостной канал, '
-                'чтобы получать уведомления о новых возможностях и обновлениях бота. Спасибо!',
-            )
+            text = texts.t('CHANNEL_REQUIRED_TEXT')
 
             try:
                 await event.message.edit_text(text, reply_markup=channel_sub_kb)
@@ -219,10 +215,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
 
             try:
                 await event.answer(
-                    texts.t(
-                        'CHANNEL_CHECK_NOT_SUBSCRIBED',
-                        'You are not subscribed to all required channels. Please subscribe and try again.',
-                    ),
+                    texts.t('CHANNEL_CHECK_NOT_SUBSCRIBED'),
                     show_alert=True,
                 )
             except TelegramAPIError:
@@ -256,11 +249,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
 
         texts = get_texts(language)
         channel_sub_kb = get_channel_sub_keyboard(normalized, language=language)
-        text = texts.t(
-            'CHANNEL_REQUIRED_TEXT',
-            '🔒 Для использования бота подпишитесь на новостной канал, '
-            'чтобы получать уведомления о новых возможностях и обновлениях бота. Спасибо!',
-        )
+        text = texts.t('CHANNEL_REQUIRED_TEXT')
 
         try:
             if isinstance(event, Message):
@@ -537,17 +526,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                         normalized = _normalize_channels(channels)
                         texts = get_texts(user.language or DEFAULT_LANGUAGE)
                         if settings.is_multi_tariff_enabled() and len(deactivated_subs) > 1:
-                            notification_text = texts.t(
-                                'SUBSCRIPTION_DEACTIVATED_CHANNEL_UNSUBSCRIBE_MULTI',
-                                '🚫 Ваши подписки приостановлены, так как вы отписались от обязательного канала.\n\n'
-                                'Подпишитесь на все каналы для восстановления доступа к VPN.',
-                            )
+                            notification_text = texts.t('SUBSCRIPTION_DEACTIVATED_CHANNEL_UNSUBSCRIBE_MULTI')
                         else:
-                            notification_text = texts.t(
-                                'SUBSCRIPTION_DEACTIVATED_CHANNEL_UNSUBSCRIBE',
-                                '🚫 Ваша подписка приостановлена, так как вы отписались от канала.\n\n'
-                                'Подпишитесь на канал снова, чтобы восстановить доступ к VPN.',
-                            )
+                            notification_text = texts.t('SUBSCRIPTION_DEACTIVATED_CHANNEL_UNSUBSCRIBE')
                         channel_kb = get_channel_sub_keyboard(normalized, language=user.language)
                         await bot.send_message(telegram_id, notification_text, reply_markup=channel_kb)
                     except Exception as notify_error:
@@ -633,15 +614,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                         return
                     texts = get_texts(user.language or DEFAULT_LANGUAGE)
                     if settings.is_multi_tariff_enabled() and len(disabled_subs) > 1:
-                        notification_text = texts.t(
-                            'SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE_MULTI',
-                            '✅ Ваши подписки восстановлены!\n\nСпасибо, что подписались на канал. VPN снова работает.',
-                        )
+                        notification_text = texts.t('SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE_MULTI')
                     else:
-                        notification_text = texts.t(
-                            'SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE',
-                            '✅ Ваша подписка восстановлена!\n\nСпасибо, что подписались на канал. VPN снова работает.',
-                        )
+                        notification_text = texts.t('SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE')
                     await bot.send_message(telegram_id, notification_text)
                 except Exception as notify_error:
                     logger.warning(

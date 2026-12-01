@@ -45,10 +45,7 @@ async def handle_add_countries(callback: types.CallbackQuery, db_user: User, db:
     if not await _should_show_countries_management(db_user):
         texts = get_texts(db_user.language)
         await callback.answer(
-            texts.t(
-                'COUNTRY_MANAGEMENT_UNAVAILABLE',
-                'ℹ️ Управление серверами недоступно - доступен только один сервер',
-            ),
+            texts.t('COUNTRY_MANAGEMENT_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -60,7 +57,7 @@ async def handle_add_countries(callback: types.CallbackQuery, db_user: User, db:
 
     if not subscription or subscription.is_trial:
         await callback.answer(
-            texts.t('PAID_FEATURE_ONLY', '⚠ Эта функция доступна только для платных подписок'),
+            texts.t('PAID_FEATURE_ONLY'),
             show_alert=True,
         )
         return
@@ -83,23 +80,10 @@ async def handle_add_countries(callback: types.CallbackQuery, db_user: User, db:
     current_list = (
         '\n'.join(f'• {name}' for name in current_countries_names)
         if current_countries_names
-        else texts.t('COUNTRY_MANAGEMENT_NONE', 'Нет подключенных стран')
+        else texts.t('COUNTRY_MANAGEMENT_NONE')
     )
 
-    text = texts.t(
-        'COUNTRY_MANAGEMENT_PROMPT',
-        (
-            '🌍 <b>Управление странами подписки</b>\n\n'
-            '📋 <b>Текущие страны ({current_count}):</b>\n'
-            '{current_list}\n\n'
-            '💡 <b>Инструкция:</b>\n'
-            '✅ - страна подключена\n'
-            '➕ - будет добавлена (платно)\n'
-            '➖ - будет отключена (бесплатно)\n'
-            '⚪ - не выбрана\n\n'
-            '⚠️ <b>Важно:</b> Повторное подключение отключенных стран будет платным!'
-        ),
-    ).format(
+    text = texts.t('COUNTRY_MANAGEMENT_PROMPT').format(
         current_count=len(current_countries),
         current_list=current_list,
     )
@@ -174,7 +158,7 @@ async def handle_manage_country(callback: types.CallbackQuery, db_user: User, db
     if not subscription or subscription.is_trial:
         texts = get_texts(db_user.language)
         await callback.answer(
-            texts.t('PAID_FEATURE_ONLY_SHORT', '⚠ Только для платных подписок'),
+            texts.t('PAID_FEATURE_ONLY_SHORT'),
             show_alert=True,
         )
         return
@@ -188,10 +172,7 @@ async def handle_manage_country(callback: types.CallbackQuery, db_user: User, db
     if country_uuid not in allowed_country_ids:
         texts = get_texts(db_user.language)
         await callback.answer(
-            texts.t(
-                'COUNTRY_NOT_AVAILABLE_PROMOGROUP',
-                '❌ Сервер недоступен для вашей промогруппы',
-            ),
+            texts.t('COUNTRY_NOT_AVAILABLE_PROMOGROUP'),
             show_alert=True,
         )
         return
@@ -259,7 +240,7 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
 
     if not added and not removed:
         await callback.answer(
-            texts.t('COUNTRY_CHANGES_NOT_FOUND', '⚠️ Изменения не обнаружены'),
+            texts.t('COUNTRY_CHANGES_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -333,19 +314,10 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
 
     if total_cost > 0 and db_user.balance_kopeks < total_cost:
         missing_kopeks = total_cost - db_user.balance_kopeks
-        required_text = texts.t('SUBSCRIPTION_UI_PRICE_FOR_DAYS', '{price} (за {days} дн.)').format(
+        required_text = texts.t('SUBSCRIPTION_UI_PRICE_FOR_DAYS').format(
             price=texts.format_price(total_cost), days=charged_days
         )
-        message_text = texts.t(
-            'ADDON_INSUFFICIENT_FUNDS_MESSAGE',
-            (
-                '⚠️ <b>Недостаточно средств</b>\n\n'
-                'Стоимость услуги: {required}\n'
-                'На балансе: {balance}\n'
-                'Не хватает: {missing}\n\n'
-                'Выберите способ пополнения. Сумма подставится автоматически.'
-            ),
-        ).format(
+        message_text = texts.t('ADDON_INSUFFICIENT_FUNDS_MESSAGE').format(
             required=required_text,
             balance=texts.format_price(db_user.balance_kopeks, round_kopeks=False),
             missing=texts.format_price(missing_kopeks, round_kopeks=False),
@@ -366,10 +338,7 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
     # Проверяем, что пользователь не пытается отключить все страны (должна остаться хотя бы 1 страна)
     if len(selected_countries) == 0:
         await callback.answer(
-            texts.t(
-                'COUNTRIES_MINIMUM_REQUIRED',
-                '❌ Нельзя отключить все страны. Должна быть подключена хотя бы одна страна.',
-            ),
+            texts.t('COUNTRIES_MINIMUM_REQUIRED'),
             show_alert=True,
         )
         return
@@ -381,7 +350,7 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
             )
             if not success:
                 await callback.answer(
-                    texts.t('PAYMENT_CHARGE_ERROR', '⚠️ Ошибка списания средств'),
+                    texts.t('PAYMENT_CHARGE_ERROR'),
                     show_alert=True,
                 )
                 return
@@ -440,54 +409,29 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
         except Exception as e:
             logger.error('Ошибка отправки уведомления об изменении серверов', error=e)
 
-        success_text = texts.t(
-            'COUNTRY_CHANGES_SUCCESS_HEADER',
-            '✅ <b>Страны успешно обновлены!</b>\n\n',
-        )
+        success_text = texts.t('COUNTRY_CHANGES_SUCCESS_HEADER')
 
         if added_names:
-            success_text += texts.t(
-                'COUNTRY_CHANGES_ADDED_HEADER',
-                '➕ <b>Добавлены страны:</b>\n',
-            )
+            success_text += texts.t('COUNTRY_CHANGES_ADDED_HEADER')
             success_text += '\n'.join(f'• {name}' for name in added_names)
             if total_cost > 0:
-                success_text += '\n' + texts.t(
-                    'COUNTRY_CHANGES_CHARGED',
-                    '💰 Списано: {amount} (за {days} дн.)',
-                ).format(
+                success_text += '\n' + texts.t('COUNTRY_CHANGES_CHARGED').format(
                     amount=texts.format_price(total_cost),
                     days=charged_days,
                 )
                 if total_discount > 0:
-                    success_text += texts.t(
-                        'COUNTRY_CHANGES_DISCOUNT_INFO',
-                        ' (скидка {percent}%: -{amount})',
-                    ).format(
+                    success_text += texts.t('COUNTRY_CHANGES_DISCOUNT_INFO').format(
                         percent=servers_discount_percent,
                         amount=texts.format_price(total_discount),
                     )
             success_text += '\n'
 
         if removed_names:
-            success_text += '\n' + texts.t(
-                'COUNTRY_CHANGES_REMOVED_HEADER',
-                '➖ <b>Отключены страны:</b>\n',
-            )
+            success_text += '\n' + texts.t('COUNTRY_CHANGES_REMOVED_HEADER')
             success_text += '\n'.join(f'• {name}' for name in removed_names)
-            success_text += (
-                '\n'
-                + texts.t(
-                    'COUNTRY_CHANGES_REMOVED_WARNING',
-                    'ℹ️ Повторное подключение будет платным',
-                )
-                + '\n'
-            )
+            success_text += '\n' + texts.t('COUNTRY_CHANGES_REMOVED_WARNING') + '\n'
 
-        success_text += '\n' + texts.t(
-            'COUNTRY_CHANGES_ACTIVE_COUNT',
-            '🌐 <b>Активных стран:</b> {count}',
-        ).format(count=len(selected_countries))
+        success_text += '\n' + texts.t('COUNTRY_CHANGES_ACTIVE_COUNT').format(count=len(selected_countries))
 
         await callback.message.edit_text(
             success_text, reply_markup=get_back_keyboard(db_user.language), parse_mode='HTML'
@@ -516,7 +460,7 @@ async def select_country(callback: types.CallbackQuery, state: FSMContext, db_us
 
     if 'period_days' not in data:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_CHECKOUT_STALE', '❌ Данные подписки устарели. Начните оформление заново.'),
+            texts.t('SUBSCRIPTION_UI_CHECKOUT_STALE'),
             show_alert=True,
         )
         return
@@ -532,7 +476,7 @@ async def select_country(callback: types.CallbackQuery, state: FSMContext, db_us
 
     if country_uuid not in allowed_country_ids and country_uuid not in selected_countries:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_SERVER_GROUP_UNAVAILABLE', '❌ Сервер недоступен для вашей промогруппы'),
+            texts.t('SUBSCRIPTION_UI_SERVER_GROUP_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -563,7 +507,7 @@ async def countries_continue(callback: types.CallbackQuery, state: FSMContext, d
 
     if not data.get('countries'):
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_SELECT_COUNTRY', '⚠️ Выберите хотя бы одну страну!'),
+            texts.t('SUBSCRIPTION_UI_SELECT_COUNTRY'),
             show_alert=True,
         )
         return
@@ -586,7 +530,7 @@ async def countries_continue(callback: types.CallbackQuery, state: FSMContext, d
 def _localize_fallback_countries(countries: list[dict], language: str | None) -> list[dict]:
     """Localize only our synthetic fallback; keep cached/operator names intact."""
     return [
-        {**country, 'name': get_texts(language).t('SUBSCRIPTION_UI_FREE_SERVER', '🆓 Бесплатный сервер')}
+        {**country, 'name': get_texts(language).t('SUBSCRIPTION_UI_FREE_SERVER')}
         if country.get('uuid') == 'default-free'
         else country
         for country in countries
@@ -729,9 +673,7 @@ async def handle_add_country_to_subscription(
 
     if country_uuid not in allowed_country_ids and country_uuid not in selected_countries:
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t(
-                'SUBSCRIPTION_UI_SERVER_GROUP_UNAVAILABLE', '❌ Сервер недоступен для вашей промогруппы'
-            ),
+            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_SERVER_GROUP_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -853,7 +795,7 @@ async def confirm_add_countries_to_subscription(
 
     if not new_countries and not removed_countries:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_NO_CHANGES', '⚠️ Изменения не обнаружены'),
+            texts.t('SUBSCRIPTION_UI_NO_CHANGES'),
             show_alert=True,
         )
         return
@@ -905,16 +847,7 @@ async def confirm_add_countries_to_subscription(
 
     if new_countries and total_price > 0 and db_user.balance_kopeks < total_price:
         missing_kopeks = total_price - db_user.balance_kopeks
-        message_text = texts.t(
-            'ADDON_INSUFFICIENT_FUNDS_MESSAGE',
-            (
-                '⚠️ <b>Недостаточно средств</b>\n\n'
-                'Стоимость услуги: {required}\n'
-                'На балансе: {balance}\n'
-                'Не хватает: {missing}\n\n'
-                'Выберите способ пополнения. Сумма подставится автоматически.'
-            ),
-        ).format(
+        message_text = texts.t('ADDON_INSUFFICIENT_FUNDS_MESSAGE').format(
             required=texts.format_price(total_price, round_kopeks=False),
             balance=texts.format_price(db_user.balance_kopeks, round_kopeks=False),
             missing=texts.format_price(missing_kopeks, round_kopeks=False),
@@ -936,10 +869,7 @@ async def confirm_add_countries_to_subscription(
         # Проверяем, что пользователь не пытается отключить все страны (должна остаться хотя бы 1 страна)
         if len(selected_countries) == 0:
             await callback.answer(
-                texts.t(
-                    'COUNTRIES_MINIMUM_REQUIRED',
-                    '❌ Нельзя отключить все страны. Должна быть подключена хотя бы одна страна.',
-                ),
+                texts.t('COUNTRIES_MINIMUM_REQUIRED'),
                 show_alert=True,
             )
             return
@@ -951,7 +881,7 @@ async def confirm_add_countries_to_subscription(
 
             if not success:
                 await callback.answer(
-                    texts.t('SUBSCRIPTION_UI_DEBIT_FAILED', '❌ Ошибка списания средств'),
+                    texts.t('SUBSCRIPTION_UI_DEBIT_FAILED'),
                     show_alert=True,
                 )
                 return
@@ -974,31 +904,27 @@ async def confirm_add_countries_to_subscription(
         await db.refresh(db_user)
         await db.refresh(subscription)
 
-        success_text = texts.t('SUBSCRIPTION_UI_COUNTRIES_UPDATED', '✅ Страны успешно обновлены!\n\n')
+        success_text = texts.t('SUBSCRIPTION_UI_COUNTRIES_UPDATED')
 
         if new_countries_names:
-            success_text += texts.t('SUBSCRIPTION_UI_COUNTRIES_ADDED', '➕ Добавлены страны:\n{countries}\n').format(
+            success_text += texts.t('SUBSCRIPTION_UI_COUNTRIES_ADDED').format(
                 countries=chr(10).join(f'• {name}' for name in new_countries_names)
             )
             if total_price > 0:
-                success_text += texts.t('SUBSCRIPTION_UI_CHARGED_AMOUNT', '💰 Списано: {amount}').format(
-                    amount=texts.format_price(total_price)
-                )
+                success_text += texts.t('SUBSCRIPTION_UI_CHARGED_AMOUNT').format(amount=texts.format_price(total_price))
                 if total_discount_value > 0:
-                    success_text += texts.t(
-                        'SUBSCRIPTION_UI_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount})'
-                    ).format(percent=servers_discount_percent, amount=texts.format_price(total_discount_value))
+                    success_text += texts.t('SUBSCRIPTION_UI_DISCOUNT_SUFFIX').format(
+                        percent=servers_discount_percent, amount=texts.format_price(total_discount_value)
+                    )
                 success_text += '\n'
 
         if removed_countries_names:
-            success_text += texts.t(
-                'SUBSCRIPTION_UI_COUNTRIES_REMOVED', '\n➖ Отключены страны:\n{countries}\n'
-            ).format(countries=chr(10).join(f'• {name}' for name in removed_countries_names))
-            success_text += texts.t('SUBSCRIPTION_UI_RECONNECT_PAID', 'ℹ️ Повторное подключение будет платным\n')
+            success_text += texts.t('SUBSCRIPTION_UI_COUNTRIES_REMOVED').format(
+                countries=chr(10).join(f'• {name}' for name in removed_countries_names)
+            )
+            success_text += texts.t('SUBSCRIPTION_UI_RECONNECT_PAID')
 
-        success_text += texts.t('SUBSCRIPTION_UI_COUNTRIES_ACTIVE', '\n🌍 Активных стран: {count}').format(
-            count=len(selected_countries)
-        )
+        success_text += texts.t('SUBSCRIPTION_UI_COUNTRIES_ACTIVE').format(count=len(selected_countries))
 
         await callback.message.edit_text(success_text, reply_markup=get_back_keyboard(db_user.language))
 

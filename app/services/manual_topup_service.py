@@ -323,13 +323,7 @@ async def _notify_user(
             texts = get_texts(user.language)
             await bot.send_message(
                 user.telegram_id,
-                texts.t(
-                    'MANUAL_TOPUP_SUCCESS',
-                    '✅ <b>Баланс пополнен</b>\n\n'
-                    '💰 Сумма: {amount}\n'
-                    '💳 Текущий баланс: {balance}\n'
-                    '🆔 Транзакция: {transaction_id}',
-                ).format(
+                texts.t('MANUAL_TOPUP_SUCCESS').format(
                     amount=settings.format_price(amount_kopeks),
                     balance=settings.format_price(user.balance_kopeks),
                     transaction_id=transaction.id,

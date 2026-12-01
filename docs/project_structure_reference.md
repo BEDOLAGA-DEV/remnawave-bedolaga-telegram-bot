@@ -1408,8 +1408,12 @@
 - `app/localization/default_locales/`
 - `app/localization/loader.py` — Python-модуль
   Классы: нет
-  Функции: `ensure_locale_templates`, `load_locale`, `clear_locale_cache`
+  Функции: `ensure_locale_templates` — Создать каталог переопределений оператора (``LOCALES_PATH``), если его нет., `load_locale`, `clear_locale_cache`
+- `app/localization/locale_keys.py` — Python-модуль
+  Классы: нет
+  Функции: `normalize_language_code`, `normalize_key`, `flatten_locale_dict`, `normalize_locale_dict`, `locale_text_fingerprint` — Отпечаток текста локали: код языка, нормализованный ключ и значение.
 - `app/localization/locales/`
+- `app/localization/shipped_text_fingerprints.txt` — файл
 - `app/localization/texts.py` — Python-модуль
   Классы: `Texts` (9 методов)
   Функции: `get_texts`, `get_rules_from_db`, `get_privacy_policy`, `get_default_rules` — Правила из локали — когда в базе их нет или они пустые., `get_rules_sync`, `get_rules`, `refresh_rules_cache`, `clear_rules_cache`, `reload_locales`
@@ -3328,6 +3332,9 @@
 - `scripts/check_release_versions.py` — Python-модуль
   Классы: нет
   Функции: `check_versions`, `main`
+- `scripts/generate_shipped_locale_fingerprints.py` — Python-модуль
+  Классы: нет
+  Функции: `collect`, `main`
 - `scripts/generate_structure_reference.py` — Python-модуль
   Классы: нет
   Функции: `tracked_paths` — Файлы проекта: отслеживаемые плюс новые, которые git не игнорирует., `describe_module` — Строки «Классы:» и «Функции:» для модуля., `render_entries`, `render`, `build`, `main`
@@ -3398,7 +3405,10 @@
   Функции: `test_legacy_subscription_offers_only_move_to_tariff`, `test_expired_legacy_subscription_still_moves_to_tariff` — Истёкшая старая подписка тоже переводится на тариф той же строкой, а не покупкой с нуля., `test_subscription_with_tariff_keeps_renew_and_autopay`, `test_classic_mode_subscription_keeps_renew` — В классическом режиме подписка без тарифа — обычная, продление на месте., `test_legacy_subscription_has_no_traffic_topup_even_if_classic_topup_is_on` — Классические настройки докупки трафика к старой подписке не применяются., `test_legacy_subscription_settings_offer_no_classic_addons` — В «Настройках» старой подписки нет стран, трафика и устройств по классическим ценам., `test_classic_subscription_settings_keep_classic_addons` — В классическом режиме подписка без тарифа — обычная, её настройки не трогаем., `test_subscriptions_list_hides_buy_another_while_a_legacy_subscription_exists` — Пока у человека есть старая подписка, «Купить ещё тариф» не предлагаем: сперва переход на тариф.
 - `tests/test_locale_integrity.py` — Python-модуль
   Классы: нет
-  Функции: `locales`, `test_all_locales_have_identical_keys`, `test_placeholders_consistent_across_locales` — Every {placeholder} must be identical across languages — the code calls, `test_t_calls_without_default_exist_in_ru` — texts.t('KEY') with NO fallback raises KeyError if the key is absent from ru., `test_t_calls_with_static_default_exist_in_ru` — texts.t('KEY', 'статический дефолт') с ключом вне ru.json отдаёт русский, `test_invite_only_keys_exist_in_every_locale`, `test_admin_keyboard_wrapper_keys_exist_in_all_locales` — The _t(texts, key, fallback) wrapper must not bypass the locale guard.
+  Функции: `locales`, `test_all_locales_have_identical_keys`, `test_placeholders_consistent_across_locales` — Every {placeholder} must be identical across languages — the code calls, `test_t_calls_without_default_exist_in_ru` — texts.t('KEY') with NO fallback raises KeyError if the key is absent from ru., `test_t_calls_with_static_default_exist_in_ru` — texts.t('KEY', 'статический дефолт') с ключом вне ru.json отдаёт русский, `test_lookups_of_locale_keys_carry_no_fallback` — Запасной текст при ключе из локалей не показывается никогда: ключ найдётся в, `test_invite_only_keys_exist_in_every_locale`, `test_admin_keyboard_wrapper_keys_exist_in_all_locales` — The _t(texts, key, fallback) wrapper must not bypass the locale guard.
+- `tests/test_locale_overrides.py` — Python-модуль
+  Классы: нет
+  Функции: `operator_dir`, `test_start_does_not_copy_builtin_locales`, `test_old_copy_made_by_the_bot_is_ignored`, `test_operator_text_still_wins_next_to_an_old_copy`, `test_incomplete_default_language_falls_back_to_builtin_russian`, `test_lowercase_key_finds_its_translation`
 - `tests/test_locale_path_safety.py` — Python-модуль
   Классы: нет
   Функции: `test_locale_cannot_read_external_file`, `test_custom_locale_names_remain_supported`, `test_invalid_language_uses_default_locale`, `test_locale_symlink_cannot_escape_to_directory_with_same_prefix`
@@ -3423,6 +3433,9 @@
 - `tests/test_no_undefined_names.py` — Python-модуль
   Классы: нет
   Функции: `test_no_new_undefined_names`, `test_baseline_does_not_rot` — Исправленное имя обязано выпадать из базы, иначе она копит ложь.
+- `tests/test_payment_texts_follow_settings.py` — Python-модуль
+  Классы: нет
+  Функции: `no_saved_name_overrides`, `test_payment_buttons_show_configured_display_names`, `test_platega_prompt_matches_the_configured_limits`, `test_pal24_prompt_names_the_enabled_methods`
 - `tests/test_pg_shard.py` — Python-модуль
   Классы: `Item` (1 методов)
   Функции: `test_partitions_cover_all_items_once_and_are_order_independent`, `test_invalid_partition_is_an_error`
@@ -5041,7 +5054,7 @@
   Функции: `test_autopay_button_present_for_active_subscription`, `test_autopay_button_uses_legacy_callback_without_sub_id` — The button intentionally uses the existing `subscription_autopay` exact-match, `test_autopay_button_hidden_on_expired_subscription`, `test_autopay_button_hidden_on_disabled_subscription`, `test_autopay_button_present_when_status_unknown` — When sub=None, the keyboard treats the subscription as active (is_inactive=False)., `test_show_subscription_detail_writes_active_subscription_id_to_fsm` — The whole multi-tariff autopay fix hinges on this side effect: opening a, `test_show_subscription_detail_does_not_write_fsm_on_idor_miss` — When the subscription doesn't belong to the requesting user (IDOR check returns
 - `tests/handlers/test_subscription_gift_button_fallbacks.py` — Python-модуль
   Классы: `TestGiftButtonFallbacks` (7 методов)
-  Функции: `mock_user`, `simulate_missing_gift_keys` — Simulate missing GIFT_* keys in locale files while preserving other keys.
+  Функции: `mock_user`, `gift_keys_missing_in_english` — The English locale has no GIFT_* keys, the built-in Russian one has them.
 - `tests/handlers/test_subscription_gift_catalog.py` — Python-модуль
   Классы: `TestSubscriptionGiftEntryVisibility` (10 методов), `TestSubscriptionGiftCatalogFlow` (12 методов), `TestGiftHandlerRegistrationAndCollision` (1 методов)
   Функции: `mock_db_user`, `mock_db`, `mock_callback`, `memory_state`

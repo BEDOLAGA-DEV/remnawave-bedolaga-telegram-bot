@@ -311,10 +311,7 @@ async def show_blocked_users_menu(
     if scan_result:
         text += (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_BLOCKED_LAST_SCAN',
-                '\n\n📊 <b>Последнее сканирование:</b>\n• Заблокированных: {blocked}\n• Активных: {active}',
-            )
+            .t('ADMIN_BLOCKED_LAST_SCAN')
             .format(blocked=scan_result.get('blocked_count', 0), active=scan_result.get('active_users', 0))
         )
 
@@ -440,7 +437,7 @@ async def show_blocked_list(
     blocked_list: list[dict[str, Any]] = data.get('blocked_users_list', [])
 
     if not blocked_list:
-        await callback.answer(texts.t('ADMIN_BLOCKED_EMPTY', 'Нет заблокированных пользователей'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_BLOCKED_EMPTY'), show_alert=True)
         return
 
     # Пагинация
@@ -454,7 +451,7 @@ async def show_blocked_list(
     text = BlockedUsersText.BLOCKED_LIST_TITLE.localized(texts).format(count=len(blocked_list))
 
     for user_data in page_users:
-        name = user_data.get('full_name') or user_data.get('username') or texts.t('ADMIN_BLOCKED_NO_NAME', 'Без имени')
+        name = user_data.get('full_name') or user_data.get('username') or texts.t('ADMIN_BLOCKED_NO_NAME')
         telegram_id = user_data.get('telegram_id', '?')
         text += BlockedUsersText.BLOCKED_USER_ROW.localized(texts).format(
             name=html.escape(name),
@@ -500,7 +497,7 @@ async def show_action_confirm(
     count = len(blocked_list)
 
     if count == 0:
-        await callback.answer(texts.t('ADMIN_BLOCKED_NO_USERS', 'Нет пользователей для обработки'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_BLOCKED_NO_USERS'), show_alert=True)
         return
 
     await state.set_state(BlockedUsersStates.confirming_action)
@@ -594,11 +591,11 @@ async def handle_confirm_action(
     action = action_map.get(action_code)
 
     if not action:
-        await callback.answer(texts.t('ADMIN_BLOCKED_UNKNOWN_ACTION', 'Неизвестное действие'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_BLOCKED_UNKNOWN_ACTION'), show_alert=True)
         return
 
     if not blocked_list:
-        await callback.answer(texts.t('ADMIN_BLOCKED_NO_USERS', 'Нет пользователей для обработки'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_BLOCKED_NO_USERS'), show_alert=True)
         return
 
     await state.set_state(BlockedUsersStates.processing_cleanup)

@@ -58,14 +58,12 @@ async def handle_connect_subscription(
                     _t = await _get_tariff(db, sub.tariff_id)
                     tariff_name = _t.name if _t else f'#{sub.id}'
                 else:
-                    tariff_name = texts.t('SUBSCRIPTION_UI_NAME_ID', 'Подписка #{id}').format(id=sub.id)
+                    tariff_name = texts.t('SUBSCRIPTION_UI_NAME_ID').format(id=sub.id)
                 days_left = local_days_until(sub.end_date) if sub.end_date else 0
                 keyboard.append(
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('SUBSCRIPTION_UI_CONNECT_DAYS', '🔗 {name} ({days}д.)').format(
-                                name=tariff_name, days=days_left
-                            ),
+                            text=texts.t('SUBSCRIPTION_UI_CONNECT_DAYS').format(name=tariff_name, days=days_left),
                             callback_data=f'sl:{sub.id}',
                         )
                     ]
@@ -73,13 +71,13 @@ async def handle_connect_subscription(
             keyboard.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('SUBSCRIPTION_UI_BACK', '◀️ Назад'),
+                        text=texts.t('SUBSCRIPTION_UI_BACK'),
                         callback_data='back_to_menu',
                     )
                 ]
             )
             await callback.message.edit_text(
-                texts.t('SUBSCRIPTION_UI_CONNECT_SELECT', '🔗 <b>Подключиться</b>\n\nВыберите подписку:'),
+                texts.t('SUBSCRIPTION_UI_CONNECT_SELECT'),
                 reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
             )
             await callback.answer()
@@ -94,10 +92,7 @@ async def handle_connect_subscription(
 
     if not subscription_link:
         await callback.answer(
-            texts.t(
-                'SUBSCRIPTION_NO_ACTIVE_LINK',
-                '⚠ У вас нет активной подписки или ссылка еще генерируется',
-            ),
+            texts.t('SUBSCRIPTION_NO_ACTIVE_LINK'),
             show_alert=True,
         )
         return
@@ -109,7 +104,7 @@ async def handle_connect_subscription(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('CONNECT_BUTTON', '🔗 Подключиться'),
+                        text=texts.t('CONNECT_BUTTON'),
                         web_app=types.WebAppInfo(url=subscription_link),
                     )
                 ],
@@ -118,12 +113,7 @@ async def handle_connect_subscription(
         )
 
         await callback.message.edit_text(
-            texts.t(
-                'SUBSCRIPTION_CONNECT_MINIAPP_MESSAGE',
-                """📱 <b>Подключить подписку</b>
-
-🚀 Нажмите кнопку ниже, чтобы открыть подписку в мини-приложении Telegram:""",
-            ),
+            texts.t('SUBSCRIPTION_CONNECT_MINIAPP_MESSAGE'),
             reply_markup=add_subscription_mirror_selector(keyboard, subscription, db_user.language),
             parse_mode='HTML',
         )
@@ -131,10 +121,7 @@ async def handle_connect_subscription(
     elif connect_mode == 'miniapp_custom':
         if not settings.MINIAPP_CUSTOM_URL:
             await callback.answer(
-                texts.t(
-                    'CUSTOM_MINIAPP_URL_NOT_SET',
-                    '⚠ Кастомная ссылка для мини-приложения не настроена',
-                ),
+                texts.t('CUSTOM_MINIAPP_URL_NOT_SET'),
                 show_alert=True,
             )
             return
@@ -143,7 +130,7 @@ async def handle_connect_subscription(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('CONNECT_BUTTON', '🔗 Подключиться'),
+                        text=texts.t('CONNECT_BUTTON'),
                         web_app=types.WebAppInfo(url=settings.MINIAPP_CUSTOM_URL),
                     )
                 ],
@@ -152,18 +139,13 @@ async def handle_connect_subscription(
         )
 
         await callback.message.edit_text(
-            texts.t(
-                'SUBSCRIPTION_CONNECT_CUSTOM_MESSAGE',
-                """🚀 <b>Подключить подписку</b>
-
-📱 Нажмите кнопку ниже, чтобы открыть приложение:""",
-            ),
+            texts.t('SUBSCRIPTION_CONNECT_CUSTOM_MESSAGE'),
             reply_markup=add_subscription_mirror_selector(keyboard, subscription, db_user.language),
             parse_mode='HTML',
         )
 
     elif connect_mode == 'link':
-        rows = [[InlineKeyboardButton(text=texts.t('CONNECT_BUTTON', '🔗 Подключиться'), url=subscription_link)]]
+        rows = [[InlineKeyboardButton(text=texts.t('CONNECT_BUTTON'), url=subscription_link)]]
         happ_row = get_happ_download_button_row(texts)
         if happ_row:
             rows.append(happ_row)
@@ -172,12 +154,7 @@ async def handle_connect_subscription(
         keyboard = InlineKeyboardMarkup(inline_keyboard=rows)
 
         await callback.message.edit_text(
-            texts.t(
-                'SUBSCRIPTION_CONNECT_LINK_MESSAGE',
-                """🚀 <b>Подключить подписку</b>",
-
-🔗 Нажмите кнопку ниже, чтобы открыть ссылку подписки:""",
-            ),
+            texts.t('SUBSCRIPTION_CONNECT_LINK_MESSAGE'),
             reply_markup=add_subscription_mirror_selector(keyboard, subscription, db_user.language),
             parse_mode='HTML',
         )
@@ -185,7 +162,7 @@ async def handle_connect_subscription(
         rows = [
             [
                 InlineKeyboardButton(
-                    text=texts.t('CONNECT_BUTTON', '🔗 Подключиться'),
+                    text=texts.t('CONNECT_BUTTON'),
                     callback_data=f'open_subscription_link:{sub_id}'
                     if settings.is_multi_tariff_enabled()
                     else 'open_subscription_link',
@@ -200,12 +177,7 @@ async def handle_connect_subscription(
         keyboard = InlineKeyboardMarkup(inline_keyboard=rows)
 
         await callback.message.edit_text(
-            texts.t(
-                'SUBSCRIPTION_CONNECT_LINK_MESSAGE',
-                """🚀 <b>Подключить подписку</b>",
-
-🔗 Нажмите кнопку ниже, чтобы открыть ссылку подписки:""",
-            ),
+            texts.t('SUBSCRIPTION_CONNECT_LINK_MESSAGE'),
             reply_markup=add_subscription_mirror_selector(keyboard, subscription, db_user.language),
             parse_mode='HTML',
         )
@@ -221,12 +193,7 @@ async def handle_connect_subscription(
 
         if not platforms:
             await callback.message.edit_text(
-                texts.t(
-                    'GUIDE_CONFIG_NOT_SET',
-                    '⚠️ <b>Конфигурация не настроена</b>\n\n'
-                    'Администратор ещё не настроил конфигурацию приложений.\n'
-                    'Обратитесь к администратору.',
-                ),
+                texts.t('GUIDE_CONFIG_NOT_SET'),
                 reply_markup=InlineKeyboardMarkup(
                     inline_keyboard=[
                         [InlineKeyboardButton(text=texts.BACK, callback_data=back_cb)],
@@ -238,24 +205,9 @@ async def handle_connect_subscription(
             return
 
         if hide_subscription_link:
-            device_text = texts.t(
-                'SUBSCRIPTION_CONNECT_DEVICE_MESSAGE_HIDDEN',
-                """📱 <b>Подключить подписку</b>
-
-ℹ️ Ссылка подписки доступна по кнопкам ниже или в разделе "Моя подписка".
-
-💡 <b>Выберите ваше устройство</b> для получения подробной инструкции по настройке:""",
-            )
+            device_text = texts.t('SUBSCRIPTION_CONNECT_DEVICE_MESSAGE_HIDDEN')
         else:
-            device_text = texts.t(
-                'SUBSCRIPTION_CONNECT_DEVICE_MESSAGE',
-                """📱 <b>Подключить подписку</b>
-
-🔗 <b>Ссылка подписки:</b>
-<code>{subscription_url}</code>
-
-💡 <b>Выберите ваше устройство</b> для получения подробной инструкции по настройке:""",
-            ).format(subscription_url=subscription_link)
+            device_text = texts.t('SUBSCRIPTION_CONNECT_DEVICE_MESSAGE').format(subscription_url=subscription_link)
 
         await callback.message.edit_text(
             device_text,
@@ -282,7 +234,7 @@ async def handle_open_subscription_link(
 
     if not subscription_link:
         await callback.answer(
-            texts.t('SUBSCRIPTION_LINK_UNAVAILABLE', '❌ Ссылка подписки недоступна'),
+            texts.t('SUBSCRIPTION_LINK_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -291,32 +243,17 @@ async def handle_open_subscription_link(
         redirect_link = get_happ_cryptolink_redirect_link(subscription_link)
         happ_scheme_link = convert_subscription_link_to_happ_scheme(subscription_link)
         happ_message = (
-            texts.t(
-                'SUBSCRIPTION_HAPP_OPEN_TITLE',
-                '🔗 <b>Подключение через Happ</b>',
-            )
+            texts.t('SUBSCRIPTION_HAPP_OPEN_TITLE')
             + '\n\n'
-            + texts.t(
-                'SUBSCRIPTION_HAPP_OPEN_LINK',
-                '<a href="{subscription_link}">🔓 Открыть ссылку в Happ</a>',
-            ).format(subscription_link=happ_scheme_link)
+            + texts.t('SUBSCRIPTION_HAPP_OPEN_LINK').format(subscription_link=happ_scheme_link)
             + '\n\n'
-            + texts.t(
-                'SUBSCRIPTION_HAPP_OPEN_HINT',
-                '💡 Если ссылка не открывается автоматически, скопируйте её вручную:',
-            )
+            + texts.t('SUBSCRIPTION_HAPP_OPEN_HINT')
         )
 
         if redirect_link:
-            happ_message += '\n\n' + texts.t(
-                'SUBSCRIPTION_HAPP_OPEN_BUTTON_HINT',
-                '▶️ Нажмите кнопку "Подключиться" ниже, чтобы открыть Happ и добавить подписку автоматически.',
-            )
+            happ_message += '\n\n' + texts.t('SUBSCRIPTION_HAPP_OPEN_BUTTON_HINT')
 
-        happ_message += '\n\n' + texts.t(
-            'SUBSCRIPTION_HAPP_CRYPTOLINK_BLOCK',
-            '<blockquote expandable><code>{crypto_link}</code></blockquote>',
-        ).format(crypto_link=subscription_link)
+        happ_message += '\n\n' + texts.t('SUBSCRIPTION_HAPP_CRYPTOLINK_BLOCK').format(crypto_link=subscription_link)
 
         keyboard = get_happ_cryptolink_keyboard(
             subscription_link,
@@ -334,36 +271,21 @@ async def handle_open_subscription_link(
         return
 
     link_text = (
-        texts.t('SUBSCRIPTION_DEVICE_LINK_TITLE', '🔗 <b>Ссылка подписки:</b>')
+        texts.t('SUBSCRIPTION_DEVICE_LINK_TITLE')
         + '\n\n'
         + f'<code>{subscription_link}</code>\n\n'
-        + texts.t('SUBSCRIPTION_LINK_USAGE_TITLE', '📱 <b>Как использовать:</b>')
+        + texts.t('SUBSCRIPTION_LINK_USAGE_TITLE')
         + '\n'
         + '\n'.join(
             [
-                texts.t(
-                    'SUBSCRIPTION_LINK_STEP1',
-                    '1. Нажмите на ссылку выше чтобы её скопировать',
-                ),
-                texts.t(
-                    'SUBSCRIPTION_LINK_STEP2',
-                    '2. Откройте ваше VPN приложение',
-                ),
-                texts.t(
-                    'SUBSCRIPTION_LINK_STEP3',
-                    '3. Найдите функцию "Добавить подписку" или "Import"',
-                ),
-                texts.t(
-                    'SUBSCRIPTION_LINK_STEP4',
-                    '4. Вставьте скопированную ссылку',
-                ),
+                texts.t('SUBSCRIPTION_LINK_STEP1'),
+                texts.t('SUBSCRIPTION_LINK_STEP2'),
+                texts.t('SUBSCRIPTION_LINK_STEP3'),
+                texts.t('SUBSCRIPTION_LINK_STEP4'),
             ]
         )
         + '\n\n'
-        + texts.t(
-            'SUBSCRIPTION_LINK_HINT',
-            '💡 Если ссылка не скопировалась, выделите её вручную и скопируйте.',
-        )
+        + texts.t('SUBSCRIPTION_LINK_HINT')
     )
 
     await callback.message.edit_text(
@@ -373,7 +295,7 @@ async def handle_open_subscription_link(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('CONNECT_BUTTON', '🔗 Подключиться'),
+                            text=texts.t('CONNECT_BUTTON'),
                             callback_data=f'subscription_connect:{sub_id}'
                             if settings.is_multi_tariff_enabled()
                             else 'subscription_connect',
@@ -398,30 +320,26 @@ async def handle_subscription_mirrors(callback: types.CallbackQuery, db_user: Us
     match = re.fullmatch(r'sub_mirrors:([1-9][0-9]{0,18}):([0-9]{1,6}):(main|[a-f0-9]{16})', callback.data or '')
     pick = re.fullmatch(r'sub_mirror_pick:([1-9][0-9]{0,18}):(main|[a-f0-9]{16})', callback.data or '')
     if not match and not pick:
-        await callback.answer(texts.t('SUBSCRIPTION_UI_INVALID_FORMAT', 'Неверный формат'), show_alert=True)
+        await callback.answer(texts.t('SUBSCRIPTION_UI_INVALID_FORMAT'), show_alert=True)
         return
     if callback.message is None or isinstance(callback.message, InaccessibleMessage):
         await callback.answer()
         return
     sub_id = int((match or pick).group(1))
     if sub_id > 2**31 - 1:
-        await callback.answer(texts.t('SUBSCRIPTION_UI_INVALID_FORMAT', 'Неверный формат'), show_alert=True)
+        await callback.answer(texts.t('SUBSCRIPTION_UI_INVALID_FORMAT'), show_alert=True)
         return
     subscription = await get_subscription_by_id_for_user(db, sub_id, db_user.id)
     url = getattr(subscription, 'subscription_url', None)
     mirrors = get_subscription_mirrors(url) if subscription else []
     if not url or not mirrors:
-        await callback.answer(
-            texts.t('SUBSCRIPTION_LINK_UNAVAILABLE', '❌ Ссылка подписки недоступна'), show_alert=True
-        )
+        await callback.answer(texts.t('SUBSCRIPTION_LINK_UNAVAILABLE'), show_alert=True)
         return
-    choices = [{'id': 'main', 'label': texts.t('SUBSCRIPTION_MIRROR_MAIN', 'Основная'), 'url': url}, *mirrors]
+    choices = [{'id': 'main', 'label': texts.t('SUBSCRIPTION_MIRROR_MAIN'), 'url': url}, *mirrors]
     selected_id = match.group(3) if match else pick.group(2)
     selected = next((choice for choice in choices if choice['id'] == selected_id), None)
     if selected is None:
-        await callback.answer(
-            texts.t('SUBSCRIPTION_LINK_UNAVAILABLE', '❌ Ссылка подписки недоступна'), show_alert=True
-        )
+        await callback.answer(texts.t('SUBSCRIPTION_LINK_UNAVAILABLE'), show_alert=True)
         return
     back_cb = f'sm:{sub_id}' if settings.is_multi_tariff_enabled() else 'menu_subscription'
     rows = []
@@ -429,7 +347,7 @@ async def handle_subscription_mirrors(callback: types.CallbackQuery, db_user: Us
         page = int(match.group(2))
         pages = (len(choices) + 5) // 6
         if page >= pages:
-            await callback.answer(texts.t('SUBSCRIPTION_UI_INVALID_FORMAT', 'Неверный формат'), show_alert=True)
+            await callback.answer(texts.t('SUBSCRIPTION_UI_INVALID_FORMAT'), show_alert=True)
             return
         for choice in choices[page * 6 : (page + 1) * 6]:
             rows.append(
@@ -448,25 +366,23 @@ async def handle_subscription_mirrors(callback: types.CallbackQuery, db_user: Us
                 )
         if navigation:
             rows.append(navigation)
-        message = texts.t('SUBSCRIPTION_MIRROR_CHOOSE', 'Выберите ссылку для подключения:') + f' ({page + 1}/{pages})'
+        message = texts.t('SUBSCRIPTION_MIRROR_CHOOSE') + f' ({page + 1}/{pages})'
     else:
         button_args = (
             {'web_app': types.WebAppInfo(url=selected['url'])}
             if settings.CONNECT_BUTTON_MODE == 'miniapp_subscription'
             else {'url': selected['url']}
         )
-        rows.append([InlineKeyboardButton(text=texts.t('CONNECT_BUTTON', '🔗 Подключиться'), **button_args)])
+        rows.append([InlineKeyboardButton(text=texts.t('CONNECT_BUTTON'), **button_args)])
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_MIRROR_SELECTOR', 'Ссылка: {label} ▾').format(label=selected['label']),
+                    text=texts.t('SUBSCRIPTION_MIRROR_SELECTOR').format(label=selected['label']),
                     callback_data=f'sub_mirrors:{sub_id}:0:{selected_id}',
                 )
             ]
         )
-        message = texts.t('SUBSCRIPTION_MIRROR_SELECTED', 'Ссылка для этого подключения: {label}').format(
-            label=html.escape(selected['label'])
-        )
+        message = texts.t('SUBSCRIPTION_MIRROR_SELECTED').format(label=html.escape(selected['label']))
         message += f'\n\n<code>{html.escape(selected["url"])}</code>'
     rows.append([InlineKeyboardButton(text=texts.BACK, callback_data=back_cb)])
     await callback.message.edit_text(

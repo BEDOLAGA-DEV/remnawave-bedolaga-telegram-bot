@@ -45,62 +45,32 @@ async def _build_overview(
     normalized_language = PublicOfferService.normalize_language(db_user.language)
     has_content = bool(offer and offer.content and offer.content.strip())
 
-    description = texts.t(
-        'ADMIN_PUBLIC_OFFER_DESCRIPTION',
-        'Публичная оферта отображается в разделе «Инфо».',
-    )
+    description = texts.t('ADMIN_PUBLIC_OFFER_DESCRIPTION')
 
-    status_text = texts.t(
-        'ADMIN_PUBLIC_OFFER_STATUS_DISABLED',
-        '⚠️ Показ оферты выключен или текст отсутствует.',
-    )
+    status_text = texts.t('ADMIN_PUBLIC_OFFER_STATUS_DISABLED')
     if offer and offer.is_enabled and has_content:
-        status_text = texts.t(
-            'ADMIN_PUBLIC_OFFER_STATUS_ENABLED',
-            '✅ Оферта активна и показывается пользователям.',
-        )
+        status_text = texts.t('ADMIN_PUBLIC_OFFER_STATUS_ENABLED')
     elif offer and offer.is_enabled:
-        status_text = texts.t(
-            'ADMIN_PUBLIC_OFFER_STATUS_ENABLED_EMPTY',
-            '⚠️ Оферта включена, но текст пуст — пользователи её не увидят.',
-        )
+        status_text = texts.t('ADMIN_PUBLIC_OFFER_STATUS_ENABLED_EMPTY')
 
     updated_at = _format_timestamp(getattr(offer, 'updated_at', None))
     updated_block = ''
     if updated_at:
-        updated_block = texts.t(
-            'ADMIN_PUBLIC_OFFER_UPDATED_AT',
-            'Последнее обновление: {timestamp}',
-        ).format(timestamp=updated_at)
+        updated_block = texts.t('ADMIN_PUBLIC_OFFER_UPDATED_AT').format(timestamp=updated_at)
 
-    preview_block = texts.t(
-        'ADMIN_PUBLIC_OFFER_PREVIEW_EMPTY',
-        'Текст ещё не задан.',
-    )
+    preview_block = texts.t('ADMIN_PUBLIC_OFFER_PREVIEW_EMPTY')
     if has_content:
-        preview_title = texts.t(
-            'ADMIN_PUBLIC_OFFER_PREVIEW_TITLE',
-            '<b>Превью текста:</b>',
-        )
+        preview_title = texts.t('ADMIN_PUBLIC_OFFER_PREVIEW_TITLE')
         preview_raw = offer.content.strip()
         preview_trimmed = preview_raw[:400]
         if len(preview_raw) > 400:
             preview_trimmed += '...'
         preview_block = f'{preview_title}\n<code>{html.escape(preview_trimmed)}</code>'
 
-    language_block = texts.t(
-        'ADMIN_PUBLIC_OFFER_LANGUAGE',
-        'Язык: <code>{lang}</code>',
-    ).format(lang=normalized_language)
+    language_block = texts.t('ADMIN_PUBLIC_OFFER_LANGUAGE').format(lang=normalized_language)
 
-    header = texts.t(
-        'ADMIN_PUBLIC_OFFER_HEADER',
-        '📄 <b>Публичная оферта</b>',
-    )
-    actions_prompt = texts.t(
-        'ADMIN_PUBLIC_OFFER_ACTION_PROMPT',
-        'Выберите действие:',
-    )
+    header = texts.t('ADMIN_PUBLIC_OFFER_HEADER')
+    actions_prompt = texts.t('ADMIN_PUBLIC_OFFER_ACTION_PROMPT')
 
     message_parts = [
         header,
@@ -122,10 +92,7 @@ async def _build_overview(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PUBLIC_OFFER_EDIT_BUTTON',
-                    '✏️ Изменить текст',
-                ),
+                text=texts.t('ADMIN_PUBLIC_OFFER_EDIT_BUTTON'),
                 callback_data='admin_public_offer_edit',
             )
         ]
@@ -135,24 +102,15 @@ async def _build_overview(
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PUBLIC_OFFER_VIEW_BUTTON',
-                        '👀 Просмотреть текущий текст',
-                    ),
+                    text=texts.t('ADMIN_PUBLIC_OFFER_VIEW_BUTTON'),
                     callback_data='admin_public_offer_view',
                 )
             ]
         )
 
-    toggle_text = texts.t(
-        'ADMIN_PUBLIC_OFFER_ENABLE_BUTTON',
-        '✅ Включить показ',
-    )
+    toggle_text = texts.t('ADMIN_PUBLIC_OFFER_ENABLE_BUTTON')
     if offer and offer.is_enabled:
-        toggle_text = texts.t(
-            'ADMIN_PUBLIC_OFFER_DISABLE_BUTTON',
-            '🚫 Отключить показ',
-        )
+        toggle_text = texts.t('ADMIN_PUBLIC_OFFER_DISABLE_BUTTON')
 
     buttons.append(
         [
@@ -166,10 +124,9 @@ async def _build_overview(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PUBLIC_OFFER_DISPLAY_MODE_BUTTON',
-                    '👁 Отображение: {mode}',
-                ).format(mode=display_mode_label(settings.PUBLIC_OFFER_DISPLAY_MODE, language=db_user.language)),
+                text=texts.t('ADMIN_PUBLIC_OFFER_DISPLAY_MODE_BUTTON').format(
+                    mode=display_mode_label(settings.PUBLIC_OFFER_DISPLAY_MODE, language=db_user.language)
+                ),
                 callback_data='admin_public_offer_display_mode',
             )
         ]
@@ -178,10 +135,7 @@ async def _build_overview(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PUBLIC_OFFER_HTML_HELP',
-                    'ℹ️ HTML помощь',
-                ),
+                text=texts.t('ADMIN_PUBLIC_OFFER_HTML_HELP'),
                 callback_data='admin_public_offer_help',
             )
         ]
@@ -230,9 +184,7 @@ async def toggle_public_offer(
         'enabled' if updated_offer.is_enabled else 'disabled',
     )
     status_message = (
-        texts.t('ADMIN_PUBLIC_OFFER_ENABLED', '✅ Оферта включена')
-        if updated_offer.is_enabled
-        else texts.t('ADMIN_PUBLIC_OFFER_DISABLED', '🚫 Оферта отключена')
+        texts.t('ADMIN_PUBLIC_OFFER_ENABLED') if updated_offer.is_enabled else texts.t('ADMIN_PUBLIC_OFFER_DISABLED')
     )
 
     overview_text, markup, _ = await _build_overview(db_user, db)
@@ -261,10 +213,7 @@ async def cycle_public_offer_display_mode(
         reply_markup=markup,
     )
     await callback.answer(
-        texts.t(
-            'ADMIN_DISPLAY_MODE_CHANGED',
-            'Отображение: {mode}',
-        ).format(mode=display_mode_label(new_mode, language=db_user.language))
+        texts.t('ADMIN_DISPLAY_MODE_CHANGED').format(mode=display_mode_label(new_mode, language=db_user.language))
     )
 
 
@@ -289,43 +238,25 @@ async def start_edit_public_offer(
         preview = offer.content.strip()[:400]
         if len(offer.content.strip()) > 400:
             preview += '...'
-        current_preview = (
-            texts.t(
-                'ADMIN_PUBLIC_OFFER_CURRENT_PREVIEW',
-                'Текущий текст (превью):',
-            )
-            + f'\n<code>{html.escape(preview)}</code>\n\n'
-        )
+        current_preview = texts.t('ADMIN_PUBLIC_OFFER_CURRENT_PREVIEW') + f'\n<code>{html.escape(preview)}</code>\n\n'
 
-    prompt = texts.t(
-        'ADMIN_PUBLIC_OFFER_EDIT_PROMPT',
-        'Отправьте новый текст публичной оферты. Допускается HTML-разметка.',
-    )
+    prompt = texts.t('ADMIN_PUBLIC_OFFER_EDIT_PROMPT')
 
-    hint = texts.t(
-        'ADMIN_PUBLIC_OFFER_EDIT_HINT',
-        'Используйте /html_help для справки по тегам.',
-    )
+    hint = texts.t('ADMIN_PUBLIC_OFFER_EDIT_HINT')
 
-    message_text = (
-        f'📝 <b>{texts.t("ADMIN_PUBLIC_OFFER_EDIT_TITLE", "Редактирование оферты")}</b>\n\n'
-        f'{current_preview}{prompt}\n\n{hint}'
-    )
+    message_text = f'📝 <b>{texts.t("ADMIN_PUBLIC_OFFER_EDIT_TITLE")}</b>\n\n{current_preview}{prompt}\n\n{hint}'
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PUBLIC_OFFER_HTML_HELP',
-                        'ℹ️ HTML помощь',
-                    ),
+                    text=texts.t('ADMIN_PUBLIC_OFFER_HTML_HELP'),
                     callback_data='admin_public_offer_help',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_PUBLIC_OFFER_CANCEL', '❌ Отмена'),
+                    text=texts.t('ADMIN_PUBLIC_OFFER_CANCEL'),
                     callback_data='admin_public_offer_cancel',
                 )
             ],
@@ -351,12 +282,7 @@ async def cancel_edit_public_offer(
         overview_text,
         reply_markup=markup,
     )
-    await callback.answer(
-        get_texts(db_user.language).t(
-            'ADMIN_PUBLIC_OFFER_EDIT_CANCELLED',
-            'Редактирование оферты отменено.',
-        )
-    )
+    await callback.answer(get_texts(db_user.language).t('ADMIN_PUBLIC_OFFER_EDIT_CANCELLED'))
 
 
 @admin_required
@@ -371,22 +297,12 @@ async def process_public_offer_edit(
     new_text = message.text or ''
 
     if len(new_text) > 4000:
-        await message.answer(
-            texts.t(
-                'ADMIN_PUBLIC_OFFER_TOO_LONG',
-                '❌ Текст оферты слишком длинный. Максимум 4000 символов.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_PUBLIC_OFFER_TOO_LONG'))
         return
 
     is_valid, error_message = validate_html_tags(new_text)
     if not is_valid:
-        await message.answer(
-            texts.t(
-                'ADMIN_PUBLIC_OFFER_HTML_ERROR',
-                '❌ Ошибка в HTML: {error}',
-            ).format(error=error_message)
-        )
+        await message.answer(texts.t('ADMIN_PUBLIC_OFFER_HTML_ERROR').format(error=error_message))
         return
 
     await PublicOfferService.save_offer(db, db_user.language, new_text)
@@ -395,19 +311,13 @@ async def process_public_offer_edit(
     )
     await state.clear()
 
-    success_text = texts.t(
-        'ADMIN_PUBLIC_OFFER_SAVED',
-        '✅ Публичная оферта обновлена.',
-    )
+    success_text = texts.t('ADMIN_PUBLIC_OFFER_SAVED')
 
     reply_markup = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PUBLIC_OFFER_BACK_BUTTON',
-                        '⬅️ К настройкам оферты',
-                    ),
+                    text=texts.t('ADMIN_PUBLIC_OFFER_BACK_BUTTON'),
                     callback_data='admin_public_offer',
                 )
             ]
@@ -433,10 +343,7 @@ async def view_public_offer(
 
     if not offer or not offer.content or not offer.content.strip():
         await callback.answer(
-            texts.t(
-                'ADMIN_PUBLIC_OFFER_PREVIEW_EMPTY_ALERT',
-                'Текст оферты пока не задан.',
-            ),
+            texts.t('ADMIN_PUBLIC_OFFER_PREVIEW_EMPTY_ALERT'),
             show_alert=True,
         )
         return
@@ -447,10 +354,7 @@ async def view_public_offer(
 
     if not pages:
         await callback.answer(
-            texts.t(
-                'ADMIN_PUBLIC_OFFER_PREVIEW_EMPTY_ALERT',
-                'Текст оферты пока не задан.',
-            ),
+            texts.t('ADMIN_PUBLIC_OFFER_PREVIEW_EMPTY_ALERT'),
             show_alert=True,
         )
         return
@@ -458,35 +362,23 @@ async def view_public_offer(
     preview = pages[0]
     truncated = len(pages) > 1
 
-    header = texts.t(
-        'ADMIN_PUBLIC_OFFER_VIEW_TITLE',
-        '👀 <b>Текущий текст оферты</b>',
-    )
+    header = texts.t('ADMIN_PUBLIC_OFFER_VIEW_TITLE')
 
     note = ''
     if truncated:
-        note = texts.t(
-            'ADMIN_PUBLIC_OFFER_VIEW_TRUNCATED',
-            '\n\n⚠️ Текст сокращён для отображения. Полную версию увидят пользователи в меню.',
-        )
+        note = texts.t('ADMIN_PUBLIC_OFFER_VIEW_TRUNCATED')
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PUBLIC_OFFER_BACK_BUTTON',
-                        '⬅️ К настройкам оферты',
-                    ),
+                    text=texts.t('ADMIN_PUBLIC_OFFER_BACK_BUTTON'),
                     callback_data='admin_public_offer',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PUBLIC_OFFER_EDIT_BUTTON',
-                        '✏️ Изменить текст',
-                    ),
+                    text=texts.t('ADMIN_PUBLIC_OFFER_EDIT_BUTTON'),
                     callback_data='admin_public_offer_edit',
                 )
             ],
@@ -519,10 +411,7 @@ async def show_public_offer_html_help(
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PUBLIC_OFFER_RETURN_TO_EDIT',
-                        '⬅️ Назад к редактированию',
-                    ),
+                    text=texts.t('ADMIN_PUBLIC_OFFER_RETURN_TO_EDIT'),
                     callback_data='admin_public_offer_edit',
                 )
             ]
@@ -531,10 +420,7 @@ async def show_public_offer_html_help(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PUBLIC_OFFER_BACK_BUTTON',
-                    '⬅️ К настройкам оферты',
-                ),
+                text=texts.t('ADMIN_PUBLIC_OFFER_BACK_BUTTON'),
                 callback_data='admin_public_offer',
             )
         ]

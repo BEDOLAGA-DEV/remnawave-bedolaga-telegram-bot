@@ -630,7 +630,7 @@ class NotificationDeliveryService:
         """Notify user about account ban."""
         texts = get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
         context = {
-            'reason': reason or texts.t('NOTIFY_DEFAULT_BAN_REASON', ''),
+            'reason': reason or texts.t('NOTIFY_DEFAULT_BAN_REASON'),
         }
 
         return await self.send_notification(
@@ -684,11 +684,9 @@ class NotificationDeliveryService:
         if bonus_days > 0:
             texts = get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
             tariff_suffix = (
-                texts.t('NOTIFY_REFERRAL_TARIFF_SUFFIX', '').format(tariff_name=tariff_name) if tariff_name else ''
+                texts.t('NOTIFY_REFERRAL_TARIFF_SUFFIX').format(tariff_name=tariff_name) if tariff_name else ''
             )
-            reward_parts.append(
-                texts.t('NOTIFY_REFERRAL_DAYS', '').format(days=bonus_days, tariff_suffix=tariff_suffix)
-            )
+            reward_parts.append(texts.t('NOTIFY_REFERRAL_DAYS').format(days=bonus_days, tariff_suffix=tariff_suffix))
 
         context = {
             'bonus_kopeks': bonus_kopeks,

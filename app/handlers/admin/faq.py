@@ -53,81 +53,45 @@ async def _build_overview(
     total_pages = len(pages)
     active_pages = sum(1 for page in pages if page.is_active)
 
-    description = texts.t(
-        'ADMIN_FAQ_DESCRIPTION',
-        'FAQ отображается в разделе «Инфо».',
-    )
+    description = texts.t('ADMIN_FAQ_DESCRIPTION')
 
     if setting and not setting.is_enabled:
-        status_text = texts.t(
-            'ADMIN_FAQ_STATUS_DISABLED',
-            '⚠️ Показ FAQ выключен.',
-        )
+        status_text = texts.t('ADMIN_FAQ_STATUS_DISABLED')
     elif active_pages:
-        status_text = texts.t(
-            'ADMIN_FAQ_STATUS_ENABLED',
-            '✅ FAQ включён. Активных страниц: {count}.',
-        ).format(count=active_pages)
+        status_text = texts.t('ADMIN_FAQ_STATUS_ENABLED').format(count=active_pages)
     elif total_pages:
-        status_text = texts.t(
-            'ADMIN_FAQ_STATUS_ENABLED_EMPTY',
-            '⚠️ FAQ включён, но нет активных страниц.',
-        )
+        status_text = texts.t('ADMIN_FAQ_STATUS_ENABLED_EMPTY')
     else:
-        status_text = texts.t(
-            'ADMIN_FAQ_STATUS_EMPTY',
-            '⚠️ FAQ ещё не настроен.',
-        )
+        status_text = texts.t('ADMIN_FAQ_STATUS_EMPTY')
 
-    pages_overview = texts.t(
-        'ADMIN_FAQ_PAGES_EMPTY',
-        'Страницы ещё не созданы.',
-    )
+    pages_overview = texts.t('ADMIN_FAQ_PAGES_EMPTY')
 
     if pages:
         rows: list[str] = []
         for index, page in enumerate(pages, start=1):
             title = (page.title or '').strip()
             if not title:
-                title = texts.t('FAQ_PAGE_UNTITLED', 'Без названия')
+                title = texts.t('FAQ_PAGE_UNTITLED')
             if len(title) > 60:
                 title = f'{title[:57]}...'
 
-            status_label = texts.t(
-                'ADMIN_FAQ_PAGE_STATUS_ACTIVE',
-                '✅ Активна',
-            )
+            status_label = texts.t('ADMIN_FAQ_PAGE_STATUS_ACTIVE')
             if not page.is_active:
-                status_label = texts.t(
-                    'ADMIN_FAQ_PAGE_STATUS_INACTIVE',
-                    '🚫 Выключена',
-                )
+                status_label = texts.t('ADMIN_FAQ_PAGE_STATUS_INACTIVE')
 
             updated = _format_timestamp(getattr(page, 'updated_at', None))
             updated_block = f' ({updated})' if updated else ''
             rows.append(f'{index}. {html.escape(title)} — {status_label}{updated_block}')
 
-        pages_list_header = texts.t(
-            'ADMIN_FAQ_PAGES_OVERVIEW',
-            '<b>Список страниц:</b>\n{items}',
-        )
+        pages_list_header = texts.t('ADMIN_FAQ_PAGES_OVERVIEW')
         pages_overview = pages_list_header.format(items='\n'.join(rows))
 
-    language_block = texts.t(
-        'ADMIN_FAQ_LANGUAGE',
-        'Язык: <code>{lang}</code>',
-    ).format(lang=normalized_language)
+    language_block = texts.t('ADMIN_FAQ_LANGUAGE').format(lang=normalized_language)
 
-    stats_block = texts.t(
-        'ADMIN_FAQ_PAGE_STATS',
-        'Всего страниц: {total}',
-    ).format(total=total_pages)
+    stats_block = texts.t('ADMIN_FAQ_PAGE_STATS').format(total=total_pages)
 
-    header = texts.t('ADMIN_FAQ_HEADER', '❓ <b>FAQ</b>')
-    actions_prompt = texts.t(
-        'ADMIN_FAQ_ACTION_PROMPT',
-        'Выберите действие:',
-    )
+    header = texts.t('ADMIN_FAQ_HEADER')
+    actions_prompt = texts.t('ADMIN_FAQ_ACTION_PROMPT')
 
     message_parts = [
         header,
@@ -146,10 +110,7 @@ async def _build_overview(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_FAQ_ADD_PAGE_BUTTON',
-                    '➕ Добавить страницу',
-                ),
+                text=texts.t('ADMIN_FAQ_ADD_PAGE_BUTTON'),
                 callback_data='admin_faq_create',
             )
         ]
@@ -158,7 +119,7 @@ async def _build_overview(
     for page in pages[:25]:
         title = (page.title or '').strip()
         if not title:
-            title = texts.t('FAQ_PAGE_UNTITLED', 'Без названия')
+            title = texts.t('FAQ_PAGE_UNTITLED')
         if len(title) > 40:
             title = f'{title[:37]}...'
         buttons.append(
@@ -170,15 +131,9 @@ async def _build_overview(
             ]
         )
 
-    toggle_text = texts.t(
-        'ADMIN_FAQ_ENABLE_BUTTON',
-        '✅ Включить показ',
-    )
+    toggle_text = texts.t('ADMIN_FAQ_ENABLE_BUTTON')
     if setting and setting.is_enabled:
-        toggle_text = texts.t(
-            'ADMIN_FAQ_DISABLE_BUTTON',
-            '🚫 Отключить показ',
-        )
+        toggle_text = texts.t('ADMIN_FAQ_DISABLE_BUTTON')
 
     buttons.append(
         [
@@ -192,10 +147,9 @@ async def _build_overview(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_FAQ_DISPLAY_MODE_BUTTON',
-                    '👁 Отображение: {mode}',
-                ).format(mode=display_mode_label(settings.FAQ_DISPLAY_MODE, language=db_user.language)),
+                text=texts.t('ADMIN_FAQ_DISPLAY_MODE_BUTTON').format(
+                    mode=display_mode_label(settings.FAQ_DISPLAY_MODE, language=db_user.language)
+                ),
                 callback_data='admin_faq_display_mode',
             )
         ]
@@ -204,7 +158,7 @@ async def _build_overview(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_FAQ_HTML_HELP', 'ℹ️ HTML помощь'),
+                text=texts.t('ADMIN_FAQ_HTML_HELP'),
                 callback_data='admin_faq_help',
             )
         ]
@@ -249,15 +203,9 @@ async def toggle_faq(
     setting = await FaqService.toggle_enabled(db, db_user.language)
 
     if setting.is_enabled:
-        alert_text = texts.t(
-            'ADMIN_FAQ_ENABLED_ALERT',
-            '✅ FAQ включён.',
-        )
+        alert_text = texts.t('ADMIN_FAQ_ENABLED_ALERT')
     else:
-        alert_text = texts.t(
-            'ADMIN_FAQ_DISABLED_ALERT',
-            '🚫 FAQ отключён.',
-        )
+        alert_text = texts.t('ADMIN_FAQ_DISABLED_ALERT')
 
     overview_text, markup = await _build_overview(db_user, db)
 
@@ -286,10 +234,7 @@ async def cycle_faq_display_mode(
         reply_markup=markup,
     )
     await callback.answer(
-        texts.t(
-            'ADMIN_DISPLAY_MODE_CHANGED',
-            'Отображение: {mode}',
-        ).format(mode=display_mode_label(new_mode, language=db_user.language))
+        texts.t('ADMIN_DISPLAY_MODE_CHANGED').format(mode=display_mode_label(new_mode, language=db_user.language))
     )
 
 
@@ -307,18 +252,12 @@ async def start_create_faq_page(
     await state.update_data(faq_language=db_user.language)
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_FAQ_ENTER_TITLE',
-            'Введите заголовок для новой страницы FAQ:',
-        ),
+        texts.t('ADMIN_FAQ_ENTER_TITLE'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t(
-                            'ADMIN_FAQ_CANCEL_BUTTON',
-                            '⬅️ Отмена',
-                        ),
+                        text=texts.t('ADMIN_FAQ_CANCEL_BUTTON'),
                         callback_data='admin_faq_cancel',
                     )
                 ]
@@ -352,32 +291,17 @@ async def process_new_faq_title(
     title = (message.text or '').strip()
 
     if not title:
-        await message.answer(
-            texts.t(
-                'ADMIN_FAQ_TITLE_EMPTY',
-                '❌ Заголовок не может быть пустым.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_FAQ_TITLE_EMPTY'))
         return
 
     if len(title) > 255:
-        await message.answer(
-            texts.t(
-                'ADMIN_FAQ_TITLE_TOO_LONG',
-                '❌ Заголовок слишком длинный. Максимум 255 символов.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_FAQ_TITLE_TOO_LONG'))
         return
 
     await state.update_data(faq_title=title)
     await state.set_state(AdminStates.creating_faq_content)
 
-    await message.answer(
-        texts.t(
-            'ADMIN_FAQ_ENTER_CONTENT',
-            'Отправьте содержимое страницы FAQ. Допускается HTML.',
-        )
-    )
+    await message.answer(texts.t('ADMIN_FAQ_ENTER_CONTENT'))
 
 
 @admin_required
@@ -392,35 +316,20 @@ async def process_new_faq_content(
     content = message.text or ''
 
     if len(content) > 6000:
-        await message.answer(
-            texts.t(
-                'ADMIN_FAQ_CONTENT_TOO_LONG',
-                '❌ Текст слишком длинный. Максимум 6000 символов.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_FAQ_CONTENT_TOO_LONG'))
         return
 
     if not content.strip():
-        await message.answer(
-            texts.t(
-                'ADMIN_FAQ_CONTENT_EMPTY',
-                '❌ Текст не может быть пустым.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_FAQ_CONTENT_EMPTY'))
         return
 
     is_valid, error_message = validate_html_tags(content)
     if not is_valid:
-        await message.answer(
-            texts.t(
-                'ADMIN_FAQ_HTML_ERROR',
-                '❌ Ошибка в HTML: {error}',
-            ).format(error=error_message)
-        )
+        await message.answer(texts.t('ADMIN_FAQ_HTML_ERROR').format(error=error_message))
         return
 
     data = await state.get_data()
-    title = data.get('faq_title') or texts.t('FAQ_PAGE_UNTITLED', 'Без названия')
+    title = data.get('faq_title') or texts.t('FAQ_PAGE_UNTITLED')
     language = data.get('faq_language', db_user.language)
 
     await FaqService.create_page(
@@ -434,19 +343,13 @@ async def process_new_faq_content(
 
     await state.clear()
 
-    success_text = texts.t(
-        'ADMIN_FAQ_PAGE_CREATED',
-        '✅ Страница FAQ создана.',
-    )
+    success_text = texts.t('ADMIN_FAQ_PAGE_CREATED')
 
     reply_markup = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_FAQ_BACK_TO_LIST',
-                        '⬅️ К настройкам FAQ',
-                    ),
+                    text=texts.t('ADMIN_FAQ_BACK_TO_LIST'),
                     callback_data='admin_faq',
                 )
             ]
@@ -482,57 +385,34 @@ async def show_faq_page_details(
 
     if not page:
         await callback.answer(
-            texts.t(
-                'ADMIN_FAQ_PAGE_NOT_FOUND',
-                '⚠️ Страница не найдена.',
-            ),
+            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND'),
             show_alert=True,
         )
         return
 
-    header = texts.t('ADMIN_FAQ_PAGE_HEADER', '📄 <b>Страница FAQ</b>')
-    title = (page.title or '').strip() or texts.t('FAQ_PAGE_UNTITLED', 'Без названия')
-    status_label = texts.t(
-        'ADMIN_FAQ_PAGE_STATUS_ACTIVE',
-        '✅ Активна',
-    )
+    header = texts.t('ADMIN_FAQ_PAGE_HEADER')
+    title = (page.title or '').strip() or texts.t('FAQ_PAGE_UNTITLED')
+    status_label = texts.t('ADMIN_FAQ_PAGE_STATUS_ACTIVE')
     if not page.is_active:
-        status_label = texts.t(
-            'ADMIN_FAQ_PAGE_STATUS_INACTIVE',
-            '🚫 Выключена',
-        )
+        status_label = texts.t('ADMIN_FAQ_PAGE_STATUS_INACTIVE')
 
     updated_at = _format_timestamp(getattr(page, 'updated_at', None))
     updated_block = ''
     if updated_at:
-        updated_block = texts.t(
-            'ADMIN_FAQ_PAGE_UPDATED',
-            'Обновлено: {timestamp}',
-        ).format(timestamp=updated_at)
+        updated_block = texts.t('ADMIN_FAQ_PAGE_UPDATED').format(timestamp=updated_at)
 
     preview = (page.content or '').strip()
-    preview_text = texts.t(
-        'ADMIN_FAQ_PAGE_PREVIEW_EMPTY',
-        'Текст ещё не задан.',
-    )
+    preview_text = texts.t('ADMIN_FAQ_PAGE_PREVIEW_EMPTY')
     if preview:
         preview_trimmed = preview[:400]
         if len(preview) > 400:
             preview_trimmed += '...'
-        preview_text = texts.t('ADMIN_FAQ_PAGE_PREVIEW', '<b>Превью:</b>\n{content}').format(
-            content=html.escape(preview_trimmed)
-        )
+        preview_text = texts.t('ADMIN_FAQ_PAGE_PREVIEW').format(content=html.escape(preview_trimmed))
 
     message_parts = [
         header,
-        texts.t(
-            'ADMIN_FAQ_PAGE_TITLE',
-            '<b>Заголовок:</b> {title}',
-        ).format(title=html.escape(title)),
-        texts.t(
-            'ADMIN_FAQ_PAGE_STATUS',
-            'Статус: {status}',
-        ).format(status=status_label),
+        texts.t('ADMIN_FAQ_PAGE_TITLE').format(title=html.escape(title)),
+        texts.t('ADMIN_FAQ_PAGE_STATUS').format(status=status_label),
         preview_text,
         updated_block,
     ]
@@ -544,7 +424,7 @@ async def show_faq_page_details(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_FAQ_EDIT_TITLE_BUTTON', '✏️ Изменить заголовок'),
+                text=texts.t('ADMIN_FAQ_EDIT_TITLE_BUTTON'),
                 callback_data=f'admin_faq_edit_title:{page.id}',
             )
         ]
@@ -552,18 +432,15 @@ async def show_faq_page_details(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_FAQ_EDIT_CONTENT_BUTTON', '📝 Изменить текст'),
+                text=texts.t('ADMIN_FAQ_EDIT_CONTENT_BUTTON'),
                 callback_data=f'admin_faq_edit_content:{page.id}',
             )
         ]
     )
 
-    toggle_text = texts.t('ADMIN_FAQ_PAGE_ENABLE_BUTTON', '✅ Включить страницу')
+    toggle_text = texts.t('ADMIN_FAQ_PAGE_ENABLE_BUTTON')
     if page.is_active:
-        toggle_text = texts.t(
-            'ADMIN_FAQ_PAGE_DISABLE_BUTTON',
-            '🚫 Выключить страницу',
-        )
+        toggle_text = texts.t('ADMIN_FAQ_PAGE_DISABLE_BUTTON')
 
     buttons.append(
         [
@@ -577,11 +454,11 @@ async def show_faq_page_details(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_FAQ_PAGE_MOVE_UP', '⬆️ Выше'),
+                text=texts.t('ADMIN_FAQ_PAGE_MOVE_UP'),
                 callback_data=f'admin_faq_move:{page.id}:up',
             ),
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_FAQ_PAGE_MOVE_DOWN', '⬇️ Ниже'),
+                text=texts.t('ADMIN_FAQ_PAGE_MOVE_DOWN'),
                 callback_data=f'admin_faq_move:{page.id}:down',
             ),
         ]
@@ -590,7 +467,7 @@ async def show_faq_page_details(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_FAQ_PAGE_DELETE_BUTTON', '🗑️ Удалить'),
+                text=texts.t('ADMIN_FAQ_PAGE_DELETE_BUTTON'),
                 callback_data=f'admin_faq_delete:{page.id}',
             )
         ]
@@ -599,7 +476,7 @@ async def show_faq_page_details(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_FAQ_BACK_TO_LIST', '⬅️ К настройкам FAQ'),
+                text=texts.t('ADMIN_FAQ_BACK_TO_LIST'),
                 callback_data='admin_faq',
             )
         ]
@@ -639,10 +516,7 @@ async def start_edit_faq_title(
 
     if not page:
         await callback.answer(
-            texts.t(
-                'ADMIN_FAQ_PAGE_NOT_FOUND',
-                '⚠️ Страница не найдена.',
-            ),
+            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -651,18 +525,12 @@ async def start_edit_faq_title(
     await state.update_data(faq_page_id=page.id)
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_FAQ_EDIT_TITLE_PROMPT',
-            'Введите новый заголовок для страницы:',
-        ),
+        texts.t('ADMIN_FAQ_EDIT_TITLE_PROMPT'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t(
-                            'ADMIN_FAQ_CANCEL_BUTTON',
-                            '⬅️ Отмена',
-                        ),
+                        text=texts.t('ADMIN_FAQ_CANCEL_BUTTON'),
                         callback_data=f'admin_faq_page:{page.id}',
                     )
                 ]
@@ -684,21 +552,11 @@ async def process_edit_faq_title(
     title = (message.text or '').strip()
 
     if not title:
-        await message.answer(
-            texts.t(
-                'ADMIN_FAQ_TITLE_EMPTY',
-                '❌ Заголовок не может быть пустым.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_FAQ_TITLE_EMPTY'))
         return
 
     if len(title) > 255:
-        await message.answer(
-            texts.t(
-                'ADMIN_FAQ_TITLE_TOO_LONG',
-                '❌ Заголовок слишком длинный. Максимум 255 символов.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_FAQ_TITLE_TOO_LONG'))
         return
 
     data = await state.get_data()
@@ -706,7 +564,7 @@ async def process_edit_faq_title(
 
     if not page_id:
         await state.clear()
-        await message.answer(texts.t('ADMIN_FAQ_UNEXPECTED_STATE', '⚠️ Состояние сброшено.'))
+        await message.answer(texts.t('ADMIN_FAQ_UNEXPECTED_STATE'))
         return
 
     page = await FaqService.get_page(
@@ -719,7 +577,7 @@ async def process_edit_faq_title(
 
     if not page:
         await message.answer(
-            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND', '⚠️ Страница не найдена.'),
+            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND'),
         )
         await state.clear()
         return
@@ -728,12 +586,12 @@ async def process_edit_faq_title(
     await state.clear()
 
     await message.answer(
-        texts.t('ADMIN_FAQ_TITLE_UPDATED', '✅ Заголовок обновлён.'),
+        texts.t('ADMIN_FAQ_TITLE_UPDATED'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_FAQ_BACK_TO_LIST', '⬅️ К настройкам FAQ'),
+                        text=texts.t('ADMIN_FAQ_BACK_TO_LIST'),
                         callback_data='admin_faq',
                     )
                 ]
@@ -769,7 +627,7 @@ async def start_edit_faq_content(
 
     if not page:
         await callback.answer(
-            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND', '⚠️ Страница не найдена.'),
+            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -778,18 +636,12 @@ async def start_edit_faq_content(
     await state.update_data(faq_page_id=page.id)
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_FAQ_EDIT_CONTENT_PROMPT',
-            'Отправьте новый текст для страницы FAQ.',
-        ),
+        texts.t('ADMIN_FAQ_EDIT_CONTENT_PROMPT'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t(
-                            'ADMIN_FAQ_CANCEL_BUTTON',
-                            '⬅️ Отмена',
-                        ),
+                        text=texts.t('ADMIN_FAQ_CANCEL_BUTTON'),
                         callback_data=f'admin_faq_page:{page.id}',
                     )
                 ]
@@ -811,31 +663,16 @@ async def process_edit_faq_content(
     content = message.text or ''
 
     if len(content) > 6000:
-        await message.answer(
-            texts.t(
-                'ADMIN_FAQ_CONTENT_TOO_LONG',
-                '❌ Текст слишком длинный. Максимум 6000 символов.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_FAQ_CONTENT_TOO_LONG'))
         return
 
     if not content.strip():
-        await message.answer(
-            texts.t(
-                'ADMIN_FAQ_CONTENT_EMPTY',
-                '❌ Текст не может быть пустым.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_FAQ_CONTENT_EMPTY'))
         return
 
     is_valid, error_message = validate_html_tags(content)
     if not is_valid:
-        await message.answer(
-            texts.t(
-                'ADMIN_FAQ_HTML_ERROR',
-                '❌ Ошибка в HTML: {error}',
-            ).format(error=error_message)
-        )
+        await message.answer(texts.t('ADMIN_FAQ_HTML_ERROR').format(error=error_message))
         return
 
     data = await state.get_data()
@@ -843,7 +680,7 @@ async def process_edit_faq_content(
 
     if not page_id:
         await state.clear()
-        await message.answer(texts.t('ADMIN_FAQ_UNEXPECTED_STATE', '⚠️ Состояние сброшено.'))
+        await message.answer(texts.t('ADMIN_FAQ_UNEXPECTED_STATE'))
         return
 
     page = await FaqService.get_page(
@@ -856,7 +693,7 @@ async def process_edit_faq_content(
 
     if not page:
         await message.answer(
-            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND', '⚠️ Страница не найдена.'),
+            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND'),
         )
         await state.clear()
         return
@@ -865,12 +702,12 @@ async def process_edit_faq_content(
     await state.clear()
 
     await message.answer(
-        texts.t('ADMIN_FAQ_CONTENT_UPDATED', '✅ Текст страницы обновлён.'),
+        texts.t('ADMIN_FAQ_CONTENT_UPDATED'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_FAQ_BACK_TO_LIST', '⬅️ К настройкам FAQ'),
+                        text=texts.t('ADMIN_FAQ_BACK_TO_LIST'),
                         callback_data='admin_faq',
                     )
                 ]
@@ -905,22 +742,16 @@ async def toggle_faq_page(
 
     if not page:
         await callback.answer(
-            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND', '⚠️ Страница не найдена.'),
+            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND'),
             show_alert=True,
         )
         return
 
     updated_page = await FaqService.update_page(db, page, is_active=not page.is_active)
 
-    alert_text = texts.t(
-        'ADMIN_FAQ_PAGE_ENABLED_ALERT',
-        '✅ Страница включена.',
-    )
+    alert_text = texts.t('ADMIN_FAQ_PAGE_ENABLED_ALERT')
     if not updated_page.is_active:
-        alert_text = texts.t(
-            'ADMIN_FAQ_PAGE_DISABLED_ALERT',
-            '🚫 Страница выключена.',
-        )
+        alert_text = texts.t('ADMIN_FAQ_PAGE_DISABLED_ALERT')
 
     await callback.answer(alert_text, show_alert=True)
     await show_faq_page_details(callback, db_user, db)
@@ -952,7 +783,7 @@ async def delete_faq_page(
 
     if not page:
         await callback.answer(
-            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND', '⚠️ Страница не найдена.'),
+            texts.t('ADMIN_FAQ_PAGE_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -974,7 +805,7 @@ async def delete_faq_page(
         await FaqService.reorder_pages(db, db_user.language, remaining_sorted)
 
     await callback.answer(
-        texts.t('ADMIN_FAQ_PAGE_DELETED', '🗑️ Страница удалена.'),
+        texts.t('ADMIN_FAQ_PAGE_DELETED'),
         show_alert=True,
     )
 
@@ -1034,7 +865,7 @@ async def move_faq_page(
     await FaqService.reorder_pages(db, db_user.language, pages_sorted)
 
     await callback.answer(
-        texts.t('ADMIN_FAQ_PAGE_REORDERED', '✅ Порядок обновлён.'),
+        texts.t('ADMIN_FAQ_PAGE_REORDERED'),
         show_alert=True,
     )
     await show_faq_page_details(callback, db_user, db)
@@ -1054,7 +885,7 @@ async def show_faq_html_help(
     buttons = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_FAQ_BACK_TO_LIST', '⬅️ К настройкам FAQ'),
+                text=texts.t('ADMIN_FAQ_BACK_TO_LIST'),
                 callback_data='admin_faq',
             )
         ]

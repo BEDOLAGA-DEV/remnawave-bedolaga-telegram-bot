@@ -582,10 +582,7 @@ class WataPaymentMixin:
                     user.telegram_id,
                     (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t(
-                            'PAYMENT_NOTICE_006',
-                            '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n🦊 Способ: WATA\n🆔 Транзакция: {v1}\n\nБаланс пополнен автоматически!',
-                        )
+                        .t('PAYMENT_NOTICE_006')
                         .format(v0=settings.format_price(payment.amount_kopeks), v1=transaction.id)
                     ),
                     parse_mode='HTML',

@@ -108,7 +108,7 @@ async def get_current_devices_detailed(db_user: User, subscription=None) -> dict
 async def get_servers_display_names(squad_uuids: list[str], language: str | None = None) -> str:
     texts = get_texts(language)
     if not squad_uuids:
-        return texts.t('SUBSCRIPTION_UI_NO_SERVERS', 'Нет серверов')
+        return texts.t('SUBSCRIPTION_UI_NO_SERVERS')
 
     try:
         from app.database.crud.server_squad import get_server_squad_by_uuid
@@ -136,20 +136,20 @@ async def get_servers_display_names(squad_uuids: list[str], language: str | None
 
         if not server_names:
             if len(squad_uuids) == 1:
-                return texts.t('SUBSCRIPTION_UI_TEST_SERVER', '🎯 Тестовый сервер')
-            return texts.t('SUBSCRIPTION_UI_COUNTRIES_COUNT_PLAIN', '{count} стран').format(count=len(squad_uuids))
+                return texts.t('SUBSCRIPTION_UI_TEST_SERVER')
+            return texts.t('SUBSCRIPTION_UI_COUNTRIES_COUNT_PLAIN').format(count=len(squad_uuids))
 
         if len(server_names) > 6:
             displayed = ', '.join(server_names[:6])
             remaining = len(server_names) - 6
-            return texts.t('SUBSCRIPTION_UI_AND_MORE', '{names} и ещё {count}').format(names=displayed, count=remaining)
+            return texts.t('SUBSCRIPTION_UI_AND_MORE').format(names=displayed, count=remaining)
         return ', '.join(server_names)
 
     except Exception as e:
         logger.error('Ошибка получения названий серверов', error=e)
         if len(squad_uuids) == 1:
-            return texts.t('SUBSCRIPTION_UI_TEST_SERVER', '🎯 Тестовый сервер')
-        return texts.t('SUBSCRIPTION_UI_COUNTRIES_COUNT_PLAIN', '{count} стран').format(count=len(squad_uuids))
+            return texts.t('SUBSCRIPTION_UI_TEST_SERVER')
+        return texts.t('SUBSCRIPTION_UI_COUNTRIES_COUNT_PLAIN').format(count=len(squad_uuids))
 
 
 async def get_current_devices_count(db_user: User, subscription=None) -> str:
@@ -185,7 +185,7 @@ async def handle_change_devices(
 
     if not subscription or subscription.is_trial:
         await callback.answer(
-            texts.t('PAID_FEATURE_ONLY', '⚠️ Эта функция доступна только для платных подписок'),
+            texts.t('PAID_FEATURE_ONLY'),
             show_alert=True,
         )
         return
@@ -193,17 +193,14 @@ async def handle_change_devices(
     if is_legacy_subscription(subscription):
         # Старая подписка (без тарифа при включённых тарифах): докупок нет, сперва переход на тариф.
         await callback.answer(
-            texts.t(
-                'LEGACY_ADDONS_UNAVAILABLE',
-                '⚠️ Сначала перейдите на тариф — докупки для этой подписки недоступны',
-            ),
+            texts.t('LEGACY_ADDONS_UNAVAILABLE'),
             show_alert=True,
         )
         return
 
     if subscription.device_limit == 0:
         await callback.answer(
-            texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'),
+            texts.t('DEVICES_SELECTION_DISABLED'),
             show_alert=True,
         )
         return
@@ -220,14 +217,14 @@ async def handle_change_devices(
     if tariff:
         if tariff_device_price is None or tariff_device_price <= 0:
             await callback.answer(
-                texts.t('TARIFF_DEVICES_DISABLED', '⚠️ Изменение устройств недоступно для вашего тарифа'),
+                texts.t('TARIFF_DEVICES_DISABLED'),
                 show_alert=True,
             )
             return
     # Для обычных подписок проверяем глобальную настройку
     elif not settings.is_devices_selection_enabled():
         await callback.answer(
-            texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'),
+            texts.t('DEVICES_SELECTION_DISABLED'),
             show_alert=True,
         )
         return
@@ -245,30 +242,9 @@ async def handle_change_devices(
     if tariff:
         price_per_device = tariff_device_price
         price_text = texts.format_price(price_per_device)
-        prompt_text = texts.t(
-            'CHANGE_DEVICES_PROMPT_TARIFF',
-            (
-                '📱 <b>Изменение количества устройств</b>\n\n'
-                'Текущий лимит: {current_devices} устройств\n'
-                'Цена за доп. устройство: {price}/мес\n'
-                'Выберите новое количество устройств:\n\n'
-                '💡 <b>Важно:</b>\n'
-                '• При увеличении - доплата пропорционально оставшемуся времени\n'
-                '• При уменьшении - возврат средств не производится'
-            ),
-        ).format(current_devices=current_devices, price=price_text)
+        prompt_text = texts.t('CHANGE_DEVICES_PROMPT_TARIFF').format(current_devices=current_devices, price=price_text)
     else:
-        prompt_text = texts.t(
-            'CHANGE_DEVICES_PROMPT',
-            (
-                '📱 <b>Изменение количества устройств</b>\n\n'
-                'Текущий лимит: {current_devices} устройств\n'
-                'Выберите новое количество устройств:\n\n'
-                '💡 <b>Важно:</b>\n'
-                '• При увеличении - доплата пропорционально оставшемуся времени\n'
-                '• При уменьшении - возврат средств не производится'
-            ),
-        ).format(current_devices=current_devices)
+        prompt_text = texts.t('CHANGE_DEVICES_PROMPT').format(current_devices=current_devices)
 
     # В мульти-тарифе кнопка "назад" ведёт к детальному виду подписки
     back_cb = f'sm:{sub_id}' if settings.is_multi_tariff_enabled() and sub_id else 'subscription_settings'
@@ -295,7 +271,7 @@ async def confirm_change_devices(
     try:
         new_devices_count = int(callback.data.split('_')[2])
     except (ValueError, IndexError):
-        await callback.answer(texts.t('INVALID_REQUEST', 'Invalid request'), show_alert=True)
+        await callback.answer(texts.t('INVALID_REQUEST'), show_alert=True)
         return
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
@@ -303,7 +279,7 @@ async def confirm_change_devices(
 
     if subscription.device_limit == 0:
         await callback.answer(
-            texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'),
+            texts.t('DEVICES_SELECTION_DISABLED'),
             show_alert=True,
         )
         return
@@ -320,7 +296,7 @@ async def confirm_change_devices(
     if tariff:
         if tariff_device_price is None or tariff_device_price <= 0:
             await callback.answer(
-                texts.t('TARIFF_DEVICES_DISABLED', '⚠️ Изменение устройств недоступно для вашего тарифа'),
+                texts.t('TARIFF_DEVICES_DISABLED'),
                 show_alert=True,
             )
             return
@@ -328,7 +304,7 @@ async def confirm_change_devices(
     else:
         if not settings.is_devices_selection_enabled():
             await callback.answer(
-                texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'),
+                texts.t('DEVICES_SELECTION_DISABLED'),
                 show_alert=True,
             )
             return
@@ -338,7 +314,7 @@ async def confirm_change_devices(
 
     if new_devices_count == current_devices:
         await callback.answer(
-            texts.t('DEVICES_NO_CHANGE', 'ℹ️ Количество устройств не изменилось'),
+            texts.t('DEVICES_NO_CHANGE'),
             show_alert=True,
         )
         return
@@ -350,10 +326,7 @@ async def confirm_change_devices(
     )
     if effective_max and new_devices_count > effective_max:
         await callback.answer(
-            texts.t(
-                'DEVICES_LIMIT_EXCEEDED',
-                '⚠️ Превышен максимальный лимит устройств ({limit})',
-            ).format(limit=effective_max),
+            texts.t('DEVICES_LIMIT_EXCEEDED').format(limit=effective_max),
             show_alert=True,
         )
         return
@@ -365,10 +338,7 @@ async def confirm_change_devices(
     min_devices_count = resolve_min_device_limit(tariff)
     if new_devices_count < min_devices_count:
         await callback.answer(
-            texts.t(
-                'DEVICES_MIN_LIMIT_REACHED',
-                '⚠️ Минимальное количество устройств: {limit}',
-            ).format(limit=min_devices_count),
+            texts.t('DEVICES_MIN_LIMIT_REACHED').format(limit=min_devices_count),
             show_alert=True,
         )
         return
@@ -414,26 +384,17 @@ async def confirm_change_devices(
         price, charged_days = calculate_prorated_price(discounted_per_month, subscription.end_date)
         total_discount = int(discount_per_month * charged_days / 30)
         period_label = (
-            texts.t('SUBSCRIPTION_UI_DAYS_SHORT', '{days} дн.').format(days=charged_days)
+            texts.t('SUBSCRIPTION_UI_DAYS_SHORT').format(days=charged_days)
             if charged_days > 1
-            else texts.t('SUBSCRIPTION_UI_ONE_DAY', '1 день')
+            else texts.t('SUBSCRIPTION_UI_ONE_DAY')
         )
 
         if price > 0 and db_user.balance_kopeks < price:
             missing_kopeks = price - db_user.balance_kopeks
-            required_text = texts.t('SUBSCRIPTION_UI_PRICE_FOR_PERIOD', '{price} (за {period})').format(
+            required_text = texts.t('SUBSCRIPTION_UI_PRICE_FOR_PERIOD').format(
                 price=texts.format_price(price), period=period_label
             )
-            message_text = texts.t(
-                'ADDON_INSUFFICIENT_FUNDS_MESSAGE',
-                (
-                    '⚠️ <b>Недостаточно средств</b>\n\n'
-                    'Стоимость услуги: {required}\n'
-                    'На балансе: {balance}\n'
-                    'Не хватает: {missing}\n\n'
-                    'Выберите способ пополнения. Сумма подставится автоматически.'
-                ),
-            ).format(
+            message_text = texts.t('ADDON_INSUFFICIENT_FUNDS_MESSAGE').format(
                 required=required_text,
                 balance=texts.format_price(db_user.balance_kopeks),
                 missing=texts.format_price(missing_kopeks),
@@ -471,37 +432,25 @@ async def confirm_change_devices(
             await callback.answer()
             return
 
-        action_text = texts.t(
-            'DEVICE_CHANGE_ACTION_INCREASE',
-            'увеличить до {count}',
-        ).format(count=new_devices_count)
+        action_text = texts.t('DEVICE_CHANGE_ACTION_INCREASE').format(count=new_devices_count)
         if price > 0:
-            cost_text = texts.t(
-                'DEVICE_CHANGE_EXTRA_COST',
-                'Доплата: {amount} (за {period})',
-            ).format(
+            cost_text = texts.t('DEVICE_CHANGE_EXTRA_COST').format(
                 amount=texts.format_price(price),
                 period=period_label,
                 months=period_label,
             )
             if total_discount > 0:
-                cost_text += texts.t(
-                    'DEVICE_CHANGE_DISCOUNT_INFO',
-                    ' (скидка {percent}%: -{amount})',
-                ).format(
+                cost_text += texts.t('DEVICE_CHANGE_DISCOUNT_INFO').format(
                     percent=devices_discount_percent,
                     amount=texts.format_price(total_discount),
                 )
         else:
-            cost_text = texts.t('DEVICE_CHANGE_FREE', 'Бесплатно')
+            cost_text = texts.t('DEVICE_CHANGE_FREE')
 
     else:
         price = 0
-        action_text = texts.t(
-            'DEVICE_CHANGE_ACTION_DECREASE',
-            'уменьшить до {count}',
-        ).format(count=new_devices_count)
-        cost_text = texts.t('DEVICE_CHANGE_NO_REFUND', 'Возврат средств не производится')
+        action_text = texts.t('DEVICE_CHANGE_ACTION_DECREASE').format(count=new_devices_count)
+        cost_text = texts.t('DEVICE_CHANGE_NO_REFUND')
 
     # Проверяем количество подключённых устройств для предупреждения
     devices_warning = ''
@@ -514,29 +463,13 @@ async def confirm_change_devices(
                 if isinstance(devices_info, dict):
                     connected_count = devices_info.get('total', 0)
                     if connected_count > new_devices_count:
-                        devices_warning = texts.t(
-                            'DEVICE_CHANGE_RESET_WARNING',
-                            (
-                                '\n⚠️ <b>Внимание!</b>\n'
-                                'У вас подключено {connected} устройств.\n'
-                                'При уменьшении лимита до {new} все устройства будут сброшены.\n'
-                                'Вам нужно будет заново подключить нужные устройства.\n'
-                            ),
-                        ).format(connected=connected_count, new=new_devices_count)
+                        devices_warning = texts.t('DEVICE_CHANGE_RESET_WARNING').format(
+                            connected=connected_count, new=new_devices_count
+                        )
         except Exception as e:
             logger.error('Ошибка проверки устройств', error=e)
 
-    confirm_text = texts.t(
-        'DEVICE_CHANGE_CONFIRMATION',
-        (
-            '📱 <b>Подтверждение изменения</b>\n\n'
-            'Текущее количество: {current} устройств\n'
-            'Новое количество: {new} устройств\n\n'
-            'Действие: {action}\n'
-            '💰 {cost}\n\n'
-            'Подтвердить изменение?'
-        ),
-    ).format(
+    confirm_text = texts.t('DEVICE_CHANGE_CONFIRMATION').format(
         current=current_devices,
         new=new_devices_count,
         action=action_text,
@@ -567,7 +500,7 @@ async def execute_change_devices(
     try:
         new_devices_count = int(callback_parts[3])
     except (ValueError, IndexError):
-        await callback.answer(texts.t('INVALID_REQUEST', 'Invalid request'), show_alert=True)
+        await callback.answer(texts.t('INVALID_REQUEST'), show_alert=True)
         return
 
     db_user = await lock_user_for_pricing(db, db_user.id)
@@ -575,13 +508,13 @@ async def execute_change_devices(
     subscription, _ = await _resolve_subscription(callback, db_user, db, state)
     if not subscription:
         await callback.answer(
-            texts.t('NO_ACTIVE_SUBSCRIPTION', '⚠️ У вас нет активной подписки'),
+            texts.t('NO_ACTIVE_SUBSCRIPTION'),
             show_alert=True,
         )
         return
     if subscription.device_limit == 0:
         await callback.answer(
-            texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'),
+            texts.t('DEVICES_SELECTION_DISABLED'),
             show_alert=True,
         )
         return
@@ -600,14 +533,14 @@ async def execute_change_devices(
         tariff_device_price = getattr(tariff, 'device_price_kopeks', None)
         if tariff_device_price is None or tariff_device_price <= 0:
             await callback.answer(
-                texts.t('TARIFF_DEVICES_DISABLED', '⚠️ Изменение устройств недоступно для вашего тарифа'),
+                texts.t('TARIFF_DEVICES_DISABLED'),
                 show_alert=True,
             )
             return
         price_per_device = tariff_device_price
     elif not settings.is_devices_selection_enabled():
         await callback.answer(
-            texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'),
+            texts.t('DEVICES_SELECTION_DISABLED'),
             show_alert=True,
         )
         return
@@ -621,10 +554,7 @@ async def execute_change_devices(
     min_devices_count = resolve_min_device_limit(tariff)
     if new_devices_count < min_devices_count:
         await callback.answer(
-            texts.t(
-                'DEVICES_MIN_LIMIT_REACHED',
-                '⚠️ Минимальное количество устройств: {limit}',
-            ).format(limit=min_devices_count),
+            texts.t('DEVICES_MIN_LIMIT_REACHED').format(limit=min_devices_count),
             show_alert=True,
         )
         return
@@ -669,7 +599,7 @@ async def execute_change_devices(
 
             if not success:
                 await callback.answer(
-                    texts.t('PAYMENT_CHARGE_ERROR', '⚠️ Ошибка списания средств'),
+                    texts.t('PAYMENT_CHARGE_ERROR'),
                     show_alert=True,
                 )
                 return
@@ -706,10 +636,7 @@ async def execute_change_devices(
                 )
                 await db.commit()
             await callback.answer(
-                texts.t(
-                    'SUBSCRIPTION_UI_DEVICES_UNLIMITED_REFUND',
-                    '⚠️ У подписки теперь безлимит устройств. Баланс возвращён.',
-                ),
+                texts.t('SUBSCRIPTION_UI_DEVICES_UNLIMITED_REFUND'),
                 show_alert=True,
             )
             return
@@ -741,15 +668,9 @@ async def execute_change_devices(
                     await db.commit()
                 await callback.answer(
                     (
-                        texts.t(
-                            'SUBSCRIPTION_UI_DEVICES_UNLIMITED_REFUND',
-                            '⚠️ У подписки теперь безлимит устройств. Баланс возвращён.',
-                        )
+                        texts.t('SUBSCRIPTION_UI_DEVICES_UNLIMITED_REFUND')
                         if subscription.device_limit == 0
-                        else texts.t(
-                            'SUBSCRIPTION_UI_DEVICE_LIMIT_REFUNDED',
-                            '⚠️ Лимит устройств ({limit}) превышен. Баланс возвращён.',
-                        ).format(limit=max_devices)
+                        else texts.t('SUBSCRIPTION_UI_DEVICE_LIMIT_REFUNDED').format(limit=max_devices)
                     ),
                     show_alert=True,
                 )
@@ -774,7 +695,7 @@ async def execute_change_devices(
                 )
                 await db.commit()
                 await callback.answer(
-                    texts.t('SUBSCRIPTION_UI_CHANGE_APPLIED_REFUND', '⚠️ Изменение уже применено. Баланс возвращён.'),
+                    texts.t('SUBSCRIPTION_UI_CHANGE_APPLIED_REFUND'),
                     show_alert=True,
                 )
                 return
@@ -851,37 +772,16 @@ async def execute_change_devices(
             logger.error('Ошибка отправки уведомления об изменении устройств', error=e)
 
         if new_devices_count > current_devices:
-            success_text = texts.t(
-                'DEVICE_CHANGE_INCREASE_SUCCESS',
-                '✅ Количество устройств увеличено!\n\n',
-            )
-            success_text += texts.t(
-                'DEVICE_CHANGE_RESULT_LINE',
-                '📱 Было: {old} → Стало: {new}\n',
-            ).format(old=current_devices, new=new_devices_count)
+            success_text = texts.t('DEVICE_CHANGE_INCREASE_SUCCESS')
+            success_text += texts.t('DEVICE_CHANGE_RESULT_LINE').format(old=current_devices, new=new_devices_count)
             if price > 0:
-                success_text += texts.t(
-                    'DEVICE_CHANGE_CHARGED',
-                    '💰 Списано: {amount}',
-                ).format(amount=texts.format_price(price))
+                success_text += texts.t('DEVICE_CHANGE_CHARGED').format(amount=texts.format_price(price))
         else:
-            success_text = texts.t(
-                'DEVICE_CHANGE_DECREASE_SUCCESS',
-                '✅ Количество устройств уменьшено!\n\n',
-            )
-            success_text += texts.t(
-                'DEVICE_CHANGE_RESULT_LINE',
-                '📱 Было: {old} → Стало: {new}\n',
-            ).format(old=current_devices, new=new_devices_count)
+            success_text = texts.t('DEVICE_CHANGE_DECREASE_SUCCESS')
+            success_text += texts.t('DEVICE_CHANGE_RESULT_LINE').format(old=current_devices, new=new_devices_count)
             if devices_reset_count > 0:
-                success_text += texts.t(
-                    'DEVICE_CHANGE_DEVICES_REMOVED',
-                    '\n🗑 Удалено устройств: {count}\n',
-                ).format(count=devices_reset_count)
-            success_text += texts.t(
-                'DEVICE_CHANGE_NO_REFUND_INFO',
-                'ℹ️ Возврат средств не производится',
-            )
+                success_text += texts.t('DEVICE_CHANGE_DEVICES_REMOVED').format(count=devices_reset_count)
+            success_text += texts.t('DEVICE_CHANGE_NO_REFUND_INFO')
 
         await callback.message.edit_text(success_text, reply_markup=get_back_keyboard(db_user.language))
 
@@ -910,7 +810,7 @@ async def handle_device_management(
 
     if not subscription or subscription.is_trial:
         await callback.answer(
-            texts.t('PAID_FEATURE_ONLY', '⚠️ Эта функция доступна только для платных подписок'),
+            texts.t('PAID_FEATURE_ONLY'),
             show_alert=True,
         )
         return
@@ -918,7 +818,7 @@ async def handle_device_management(
     panel_user_id = _get_panel_user_id(subscription, db_user)
     if not panel_user_id:
         await callback.answer(
-            texts.t('DEVICE_UUID_NOT_FOUND', '❌ UUID пользователя не найден'),
+            texts.t('DEVICE_UUID_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -937,7 +837,7 @@ async def handle_device_management(
 
                 if total_devices == 0:
                     await callback.message.edit_text(
-                        texts.t('DEVICE_NONE_CONNECTED', 'ℹ️ У вас нет подключенных устройств'),
+                        texts.t('DEVICE_NONE_CONNECTED'),
                         reply_markup=get_back_keyboard(db_user.language),
                     )
                     await callback.answer()
@@ -946,20 +846,14 @@ async def handle_device_management(
                 await show_devices_page(callback, db_user, devices_list, page=1, sub_id=sub_id)
             else:
                 await callback.answer(
-                    texts.t(
-                        'DEVICE_FETCH_INFO_ERROR',
-                        '❌ Ошибка получения информации об устройствах',
-                    ),
+                    texts.t('DEVICE_FETCH_INFO_ERROR'),
                     show_alert=True,
                 )
 
     except Exception as e:
         logger.error('Ошибка получения списка устройств', error=e)
         await callback.answer(
-            texts.t(
-                'DEVICE_FETCH_INFO_ERROR',
-                '❌ Ошибка получения информации об устройствах',
-            ),
+            texts.t('DEVICE_FETCH_INFO_ERROR'),
             show_alert=True,
         )
 
@@ -997,20 +891,12 @@ async def show_devices_page(
 
     pagination = paginate_list(devices_list, page=page, per_page=devices_per_page)
 
-    devices_text = texts.t(
-        'DEVICE_MANAGEMENT_OVERVIEW',
-        (
-            '🔄 <b>Управление устройствами</b>\n\n'
-            '📊 Всего подключено: {total} устройств\n'
-            '📄 Страница {page} из {pages}\n\n'
-        ),
-    ).format(total=len(devices_list), page=pagination.page, pages=pagination.total_pages)
+    devices_text = texts.t('DEVICE_MANAGEMENT_OVERVIEW').format(
+        total=len(devices_list), page=pagination.page, pages=pagination.total_pages
+    )
 
     if pagination.items:
-        devices_text += texts.t(
-            'DEVICE_MANAGEMENT_CONNECTED_HEADER',
-            '<b>Подключенные устройства:</b>\n',
-        )
+        devices_text += texts.t('DEVICE_MANAGEMENT_CONNECTED_HEADER')
         for device in pagination.items:
             local_name = (device.get('local_name') or '').strip()
             if local_name:
@@ -1023,22 +909,11 @@ async def show_devices_page(
             if len(device_info) > 35:
                 device_info = device_info[:32] + '...'
 
-            devices_text += texts.t(
-                'DEVICE_MANAGEMENT_LIST_ITEM',
-                '• {device}\n',
-            ).format(device=html_mod.escape(device_info))
+            devices_text += texts.t('DEVICE_MANAGEMENT_LIST_ITEM').format(device=html_mod.escape(device_info))
             if hwid := device.get('hwid'):
                 devices_text += f'  <code>{html_mod.escape(hwid)}</code>\n'
 
-    devices_text += texts.t(
-        'DEVICE_MANAGEMENT_ACTIONS',
-        (
-            '\n💡 <b>Действия:</b>\n'
-            '• ✏️ — переименовать устройство (видно только вам)\n'
-            '• 🔄 — сбросить устройство\n'
-            '• Или сбросьте все устройства сразу'
-        ),
-    )
+    devices_text += texts.t('DEVICE_MANAGEMENT_ACTIONS')
 
     await callback.message.edit_text(
         devices_text,
@@ -1070,14 +945,14 @@ async def handle_devices_page(callback: types.CallbackQuery, db_user: User, db: 
                 await show_devices_page(callback, db_user, devices_list, page=page, sub_id=sub_id)
             else:
                 await callback.answer(
-                    texts.t('DEVICE_FETCH_ERROR', '❌ Ошибка получения устройств'),
+                    texts.t('DEVICE_FETCH_ERROR'),
                     show_alert=True,
                 )
 
     except Exception as e:
         logger.error('Ошибка перехода на страницу устройств', error=e)
         await callback.answer(
-            texts.t('DEVICE_PAGE_LOAD_ERROR', '❌ Ошибка загрузки страницы'),
+            texts.t('DEVICE_PAGE_LOAD_ERROR'),
             show_alert=True,
         )
 
@@ -1093,7 +968,7 @@ async def start_device_rename(callback: types.CallbackQuery, db_user: User, db: 
     panel_user_id = _get_panel_user_id(subscription, db_user) if subscription else db_user.remnawave_id
     if not panel_user_id:
         await callback.answer(
-            texts.t('DEVICE_UUID_NOT_FOUND', '❌ UUID пользователя не найден'),
+            texts.t('DEVICE_UUID_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -1102,7 +977,7 @@ async def start_device_rename(callback: types.CallbackQuery, db_user: User, db: 
         callback_parts = callback.data.split('_')
         if len(callback_parts) < 4:
             await callback.answer(
-                texts.t('DEVICE_RENAME_INVALID_REQUEST', '❌ Ошибка: некорректный запрос'),
+                texts.t('DEVICE_RENAME_INVALID_REQUEST'),
                 show_alert=True,
             )
             return
@@ -1111,7 +986,7 @@ async def start_device_rename(callback: types.CallbackQuery, db_user: User, db: 
     except (ValueError, IndexError) as exc:
         logger.error('❌ Ошибка парсинга rename callback_data', callback_data=callback.data, error=exc)
         await callback.answer(
-            texts.t('DEVICE_RENAME_PARSE_ERROR', '❌ Ошибка обработки запроса'),
+            texts.t('DEVICE_RENAME_PARSE_ERROR'),
             show_alert=True,
         )
         return
@@ -1125,7 +1000,7 @@ async def start_device_rename(callback: types.CallbackQuery, db_user: User, db: 
     except Exception as exc:
         logger.error('Ошибка получения устройств перед переименованием', error=exc)
         await callback.answer(
-            texts.t('DEVICE_FETCH_INFO_ERROR', '❌ Ошибка получения информации об устройствах'),
+            texts.t('DEVICE_FETCH_INFO_ERROR'),
             show_alert=True,
         )
         return
@@ -1134,7 +1009,7 @@ async def start_device_rename(callback: types.CallbackQuery, db_user: User, db: 
     pagination = paginate_list(devices_list, page=page, per_page=5)
     if device_index >= len(pagination.items):
         await callback.answer(
-            texts.t('DEVICE_RENAME_NOT_FOUND', '❌ Устройство не найдено'),
+            texts.t('DEVICE_RENAME_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -1143,7 +1018,7 @@ async def start_device_rename(callback: types.CallbackQuery, db_user: User, db: 
     hwid = (device.get('hwid') or '').strip()
     if not hwid:
         await callback.answer(
-            texts.t('DEVICE_RENAME_NO_HWID', '❌ У устройства нет идентификатора'),
+            texts.t('DEVICE_RENAME_NO_HWID'),
             show_alert=True,
         )
         return
@@ -1155,16 +1030,7 @@ async def start_device_rename(callback: types.CallbackQuery, db_user: User, db: 
         await state.set_state(SubscriptionStates.renaming_device)
         await state.update_data(rename_hwid=hwid, rename_page=page, rename_sub_id=sub_id)
 
-    prompt = texts.t(
-        'DEVICE_RENAME_PROMPT',
-        (
-            '✏️ <b>Новое имя устройства</b>\n\n'
-            'Текущее: <code>{current}</code>\n\n'
-            'Введите новое имя (до {max_len} символов).\n'
-            'Чтобы убрать имя — отправьте <code>-</code> или <code>/clear</code>.\n'
-            'Отмена — /cancel'
-        ),
-    ).format(
+    prompt = texts.t('DEVICE_RENAME_PROMPT').format(
         current=html_mod.escape(current or '—'),
         max_len=ALIAS_MAX_LENGTH,
     )
@@ -1172,7 +1038,7 @@ async def start_device_rename(callback: types.CallbackQuery, db_user: User, db: 
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('DEVICE_RENAME_CANCEL_BTN', '✖️ Отмена'),
+                    text=texts.t('DEVICE_RENAME_CANCEL_BTN'),
                     callback_data='device_rename_cancel',
                 )
             ]
@@ -1194,39 +1060,30 @@ async def process_device_rename(message: types.Message, db_user: User, db: Async
     sub_id = data.get('rename_sub_id')
 
     if not hwid:
-        await message.answer(texts.t('DEVICE_RENAME_STATE_LOST', '❌ Сессия истекла, повторите.'))
+        await message.answer(texts.t('DEVICE_RENAME_STATE_LOST'))
         if state is not None:
             await state.clear()
         return
 
     raw = (message.text or '').strip()
     if raw.lower() in {'/cancel', 'cancel', 'отмена'}:
-        await message.answer(texts.t('DEVICE_RENAME_CANCELLED', '✖️ Переименование отменено'))
+        await message.answer(texts.t('DEVICE_RENAME_CANCELLED'))
         # NB: НЕ выходим здесь — проваливаемся ниже, чтобы перерисовать список
         # устройств. Иначе пользователь остаётся без списка и без кнопки «назад».
     elif raw in {'-', '—', '/clear', 'clear'} or not raw:
         await delete_alias(db, db_user.id, hwid)
-        await message.answer(texts.t('DEVICE_RENAME_CLEARED', '✅ Имя устройства сброшено к стандартному'))
+        await message.answer(texts.t('DEVICE_RENAME_CLEARED'))
     else:
         new_alias = normalize_alias(raw)
         if not new_alias:
-            await message.answer(
-                texts.t('DEVICE_RENAME_EMPTY', '❌ Имя не может быть пустым (или используйте «-» для сброса)')
-            )
+            await message.answer(texts.t('DEVICE_RENAME_EMPTY'))
             return  # оставляем FSM-состояние, чтобы юзер мог повторить ввод
         if len(new_alias) > ALIAS_MAX_LENGTH:
             # Доп. защита; normalize_alias уже режет, но даём явный feedback.
-            await message.answer(
-                texts.t(
-                    'DEVICE_RENAME_TOO_LONG',
-                    '⚠️ Имя слишком длинное, сократили до {max_len} символов.',
-                ).format(max_len=ALIAS_MAX_LENGTH)
-            )
+            await message.answer(texts.t('DEVICE_RENAME_TOO_LONG').format(max_len=ALIAS_MAX_LENGTH))
         saved = await upsert_alias(db, db_user.id, hwid, new_alias)
         await message.answer(
-            texts.t('DEVICE_RENAME_SAVED', '✅ Имя устройства обновлено: <code>{name}</code>').format(
-                name=html_mod.escape(saved)
-            ),
+            texts.t('DEVICE_RENAME_SAVED').format(name=html_mod.escape(saved)),
             parse_mode='HTML',
         )
 
@@ -1257,7 +1114,7 @@ async def process_device_rename(message: types.Message, db_user: User, db: Async
         back_cb = f'sm:{sub_id}' if settings.is_multi_tariff_enabled() and sub_id else 'subscription_settings'
 
         await message.answer(
-            texts.t('DEVICE_RENAME_OPEN_LIST', '📱 Откройте список устройств, чтобы продолжить'),
+            texts.t('DEVICE_RENAME_OPEN_LIST'),
             reply_markup=get_devices_management_keyboard(
                 pagination.items, pagination, db_user.language, back_callback=back_cb
             ),
@@ -1294,14 +1151,14 @@ async def cancel_device_rename(
                 devices_info = await api.get_user_devices(panel_user_id)
             devices_list = (devices_info or {}).get('devices', []) or []
             await show_devices_page(callback, db_user, devices_list, page=page, sub_id=sub_id)
-            await callback.answer(texts.t('DEVICE_RENAME_CANCELLED', '✖️ Переименование отменено'))
+            await callback.answer(texts.t('DEVICE_RENAME_CANCELLED'))
             return
         except Exception as exc:
             logger.warning('Failed to reopen devices list after rename cancel', error=str(exc)[:200])
 
     # Fallback: список не достали — хотя бы внятно сообщаем и не оставляем пустоту.
     await callback.message.edit_text(
-        texts.t('DEVICE_RENAME_CANCELLED', '✖️ Переименование отменено'),
+        texts.t('DEVICE_RENAME_CANCELLED'),
         reply_markup=get_back_keyboard(db_user.language),
     )
     await callback.answer()
@@ -1318,7 +1175,7 @@ async def handle_single_device_reset(
         if len(callback_parts) < 4:
             logger.error('Некорректный формат callback_data', callback_data=callback.data)
             await callback.answer(
-                texts.t('DEVICE_RESET_INVALID_REQUEST', '❌ Ошибка: некорректный запрос'),
+                texts.t('DEVICE_RESET_INVALID_REQUEST'),
                 show_alert=True,
             )
             return
@@ -1331,7 +1188,7 @@ async def handle_single_device_reset(
     except (ValueError, IndexError) as e:
         logger.error('❌ Ошибка парсинга callback_data', callback_data=callback.data, error=e)
         await callback.answer(
-            texts.t('DEVICE_RESET_PARSE_ERROR', '❌ Ошибка обработки запроса'),
+            texts.t('DEVICE_RESET_PARSE_ERROR'),
             show_alert=True,
         )
         return
@@ -1358,7 +1215,7 @@ async def handle_single_device_reset(
                         # remove_device не бросает исключений — сообщаем об отказе явно
                         if not await api.remove_device(panel_user_id, device_hwid):
                             await callback.answer(
-                                texts.t('DEVICE_RESET_ERROR', '❌ Ошибка сброса устройства'),
+                                texts.t('DEVICE_RESET_ERROR'),
                                 show_alert=True,
                             )
                             return
@@ -1368,10 +1225,7 @@ async def handle_single_device_reset(
                         device_info = f'{platform} - {device_model}'
 
                         await callback.answer(
-                            texts.t(
-                                'DEVICE_RESET_SUCCESS',
-                                '✅ Устройство {device} успешно сброшено!',
-                            ).format(device=device_info),
+                            texts.t('DEVICE_RESET_SUCCESS').format(device=device_info),
                             show_alert=True,
                         )
 
@@ -1389,10 +1243,7 @@ async def handle_single_device_reset(
                                 await show_devices_page(callback, db_user, updated_devices, page=page, sub_id=sub_id)
                             else:
                                 await callback.message.edit_text(
-                                    texts.t(
-                                        'DEVICE_RESET_ALL_DONE',
-                                        'ℹ️ Все устройства сброшены',
-                                    ),
+                                    texts.t('DEVICE_RESET_ALL_DONE'),
                                     reply_markup=get_back_keyboard(db_user.language),
                                 )
 
@@ -1403,27 +1254,24 @@ async def handle_single_device_reset(
                         )
                     else:
                         await callback.answer(
-                            texts.t(
-                                'DEVICE_RESET_ID_FAILED',
-                                '❌ Не удалось получить ID устройства',
-                            ),
+                            texts.t('DEVICE_RESET_ID_FAILED'),
                             show_alert=True,
                         )
                 else:
                     await callback.answer(
-                        texts.t('DEVICE_RESET_NOT_FOUND', '❌ Устройство не найдено'),
+                        texts.t('DEVICE_RESET_NOT_FOUND'),
                         show_alert=True,
                     )
             else:
                 await callback.answer(
-                    texts.t('DEVICE_FETCH_ERROR', '❌ Ошибка получения устройств'),
+                    texts.t('DEVICE_FETCH_ERROR'),
                     show_alert=True,
                 )
 
     except Exception as e:
         logger.error('Ошибка сброса устройства', error=e)
         await callback.answer(
-            texts.t('DEVICE_RESET_ERROR', '❌ Ошибка сброса устройства'),
+            texts.t('DEVICE_RESET_ERROR'),
             show_alert=True,
         )
 
@@ -1437,7 +1285,7 @@ async def handle_all_devices_reset_from_management(
 
     if not panel_user_id:
         await callback.answer(
-            texts.t('DEVICE_UUID_NOT_FOUND', '❌ UUID пользователя не найден'),
+            texts.t('DEVICE_UUID_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -1452,10 +1300,7 @@ async def handle_all_devices_reset_from_management(
 
             if not isinstance(devices_info, dict):
                 await callback.answer(
-                    texts.t(
-                        'DEVICE_LIST_FETCH_ERROR',
-                        '❌ Ошибка получения списка устройств',
-                    ),
+                    texts.t('DEVICE_LIST_FETCH_ERROR'),
                     show_alert=True,
                 )
                 return
@@ -1464,7 +1309,7 @@ async def handle_all_devices_reset_from_management(
 
             if not devices_list:
                 await callback.answer(
-                    texts.t('DEVICE_NONE_CONNECTED', 'ℹ️ У вас нет подключенных устройств'),
+                    texts.t('DEVICE_NONE_CONNECTED'),
                     show_alert=True,
                 )
                 return
@@ -1491,15 +1336,7 @@ async def handle_all_devices_reset_from_management(
             if success_count > 0:
                 if failed_count == 0:
                     await callback.message.edit_text(
-                        texts.t(
-                            'DEVICE_RESET_ALL_SUCCESS_MESSAGE',
-                            (
-                                '✅ <b>Все устройства успешно сброшены!</b>\n\n'
-                                '🔄 Сброшено: {count} устройств\n'
-                                '📱 Теперь вы можете заново подключить свои устройства\n\n'
-                                "💡 Используйте ссылку из раздела 'Моя подписка' для повторного подключения"
-                            ),
-                        ).format(count=success_count),
+                        texts.t('DEVICE_RESET_ALL_SUCCESS_MESSAGE').format(count=success_count),
                         reply_markup=get_back_keyboard(db_user.language),
                         parse_mode='HTML',
                     )
@@ -1510,15 +1347,7 @@ async def handle_all_devices_reset_from_management(
                     )
                 else:
                     await callback.message.edit_text(
-                        texts.t(
-                            'DEVICE_RESET_PARTIAL_MESSAGE',
-                            (
-                                '⚠️ <b>Частичный сброс устройств</b>\n\n'
-                                '✅ Удалено: {success} устройств\n'
-                                '❌ Не удалось удалить: {failed} устройств\n\n'
-                                'Попробуйте еще раз или обратитесь в поддержку.'
-                            ),
-                        ).format(success=success_count, failed=failed_count),
+                        texts.t('DEVICE_RESET_PARTIAL_MESSAGE').format(success=success_count, failed=failed_count),
                         reply_markup=get_back_keyboard(db_user.language),
                         parse_mode='HTML',
                     )
@@ -1530,14 +1359,7 @@ async def handle_all_devices_reset_from_management(
                     )
             else:
                 await callback.message.edit_text(
-                    texts.t(
-                        'DEVICE_RESET_ALL_FAILED_MESSAGE',
-                        (
-                            '❌ <b>Не удалось сбросить устройства</b>\n\n'
-                            'Попробуйте еще раз позже или обратитесь в техподдержку.\n\n'
-                            'Всего устройств: {total}'
-                        ),
-                    ).format(total=len(devices_list)),
+                    texts.t('DEVICE_RESET_ALL_FAILED_MESSAGE').format(total=len(devices_list)),
                     reply_markup=get_back_keyboard(db_user.language),
                     parse_mode='HTML',
                 )
@@ -1561,7 +1383,7 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
 
     if subscription.device_limit == 0:
         await callback.answer(
-            texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'),
+            texts.t('DEVICES_SELECTION_DISABLED'),
             show_alert=True,
         )
         return
@@ -1578,7 +1400,7 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
     if tariff:
         if tariff_device_price is None or tariff_device_price <= 0:
             await callback.answer(
-                texts.t('TARIFF_DEVICES_DISABLED', '⚠️ Добавление устройств недоступно для вашего тарифа'),
+                texts.t('TARIFF_DEVICES_DISABLED'),
                 show_alert=True,
             )
             return
@@ -1586,7 +1408,7 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
     else:
         if not settings.is_devices_selection_enabled():
             await callback.answer(
-                texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'),
+                texts.t('DEVICES_SELECTION_DISABLED'),
                 show_alert=True,
             )
             return
@@ -1601,10 +1423,9 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
     effective_max = tariff_max_devices or (settings.MAX_DEVICES_LIMIT if settings.MAX_DEVICES_LIMIT > 0 else None)
     if effective_max and new_total_devices > effective_max:
         await callback.answer(
-            texts.t(
-                'DEVICES_LIMIT_EXCEEDED_DETAIL',
-                '⚠️ Превышен максимальный лимит устройств ({limit}). У вас: {current}, добавляете: {adding}',
-            ).format(limit=effective_max, current=subscription.device_limit, adding=devices_count),
+            texts.t('DEVICES_LIMIT_EXCEEDED_DETAIL').format(
+                limit=effective_max, current=subscription.device_limit, adding=devices_count
+            ),
             show_alert=True,
         )
         return
@@ -1651,9 +1472,9 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
         price, charged_days = calculate_prorated_price(discounted_per_month, subscription.end_date)
         total_discount = int(discount_per_month * charged_days / 30)
         period_label = (
-            texts.t('SUBSCRIPTION_UI_DAYS_SHORT', '{days} дн.').format(days=charged_days)
+            texts.t('SUBSCRIPTION_UI_DAYS_SHORT').format(days=charged_days)
             if charged_days > 1
-            else texts.t('SUBSCRIPTION_UI_ONE_DAY', '1 день')
+            else texts.t('SUBSCRIPTION_UI_ONE_DAY')
         )
     else:
         # Для обычных тарифов - по дням (как в кабинете)
@@ -1674,9 +1495,9 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
         price, charged_days = calculate_prorated_price(discounted_per_month, subscription.end_date)
         total_discount = int(discount_per_month * charged_days / 30)
         period_label = (
-            texts.t('SUBSCRIPTION_UI_DAYS_SHORT', '{days} дн.').format(days=charged_days)
+            texts.t('SUBSCRIPTION_UI_DAYS_SHORT').format(days=charged_days)
             if charged_days > 1
-            else texts.t('SUBSCRIPTION_UI_ONE_DAY', '1 день')
+            else texts.t('SUBSCRIPTION_UI_ONE_DAY')
         )
 
     logger.info(
@@ -1690,19 +1511,10 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
 
     if price > 0 and db_user.balance_kopeks < price:
         missing_kopeks = price - db_user.balance_kopeks
-        required_text = texts.t('SUBSCRIPTION_UI_PRICE_FOR_PERIOD', '{price} (за {period})').format(
+        required_text = texts.t('SUBSCRIPTION_UI_PRICE_FOR_PERIOD').format(
             price=texts.format_price(price), period=period_label
         )
-        message_text = texts.t(
-            'ADDON_INSUFFICIENT_FUNDS_MESSAGE',
-            (
-                '⚠️ <b>Недостаточно средств</b>\n\n'
-                'Стоимость услуги: {required}\n'
-                'На балансе: {balance}\n'
-                'Не хватает: {missing}\n\n'
-                'Выберите способ пополнения. Сумма подставится автоматически.'
-            ),
-        ).format(
+        message_text = texts.t('ADDON_INSUFFICIENT_FUNDS_MESSAGE').format(
             required=required_text,
             balance=texts.format_price(db_user.balance_kopeks),
             missing=texts.format_price(missing_kopeks),
@@ -1748,7 +1560,7 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
 
         if not success:
             await callback.answer(
-                texts.t('SUBSCRIPTION_UI_DEBIT_WARNING_EMOJI', '⚠️ Ошибка списания средств'),
+                texts.t('SUBSCRIPTION_UI_DEBIT_WARNING_EMOJI'),
                 show_alert=True,
             )
             return
@@ -1778,15 +1590,9 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
             await db.commit()
             await callback.answer(
                 (
-                    texts.t(
-                        'SUBSCRIPTION_UI_DEVICES_UNLIMITED_REFUND',
-                        '⚠️ У подписки теперь безлимит устройств. Баланс возвращён.',
-                    )
+                    texts.t('SUBSCRIPTION_UI_DEVICES_UNLIMITED_REFUND')
                     if subscription.device_limit == 0
-                    else texts.t(
-                        'SUBSCRIPTION_UI_DEVICE_LIMIT_REFUNDED',
-                        '⚠️ Лимит устройств ({limit}) превышен. Баланс возвращён.',
-                    ).format(limit=max_devices)
+                    else texts.t('SUBSCRIPTION_UI_DEVICE_LIMIT_REFUNDED').format(limit=max_devices)
                 ),
                 show_alert=True,
             )
@@ -1832,15 +1638,14 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
         except Exception as e:
             logger.error('Ошибка отправки уведомления о докупке устройств', error=e)
 
-        success_text = texts.t(
-            'SUBSCRIPTION_UI_DEVICES_ADDED_DETAILS',
-            '✅ Устройства успешно добавлены!\n\n📱 Добавлено: {added} устройств\nНовый лимит: {limit} устройств\n',
-        ).format(added=devices_count, limit=subscription.device_limit)
-        success_text += texts.t('SUBSCRIPTION_UI_CHARGED_FOR_PERIOD', '💰 Списано: {amount} (за {period})').format(
+        success_text = texts.t('SUBSCRIPTION_UI_DEVICES_ADDED_DETAILS').format(
+            added=devices_count, limit=subscription.device_limit
+        )
+        success_text += texts.t('SUBSCRIPTION_UI_CHARGED_FOR_PERIOD').format(
             amount=texts.format_price(price), period=period_label
         )
         if total_discount > 0:
-            success_text += texts.t('SUBSCRIPTION_UI_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount})').format(
+            success_text += texts.t('SUBSCRIPTION_UI_DISCOUNT_SUFFIX').format(
                 percent=devices_discount_percent, amount=texts.format_price(total_discount)
             )
 
@@ -1882,7 +1687,7 @@ async def handle_device_guide(callback: types.CallbackQuery, db_user: User, db: 
 
     if not subscription_link:
         await callback.answer(
-            texts.t('SUBSCRIPTION_LINK_UNAVAILABLE', '❌ Ссылка подписки недоступна'),
+            texts.t('SUBSCRIPTION_LINK_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -1893,7 +1698,7 @@ async def handle_device_guide(callback: types.CallbackQuery, db_user: User, db: 
 
     if not apps:
         await callback.answer(
-            texts.t('SUBSCRIPTION_DEVICE_APPS_NOT_FOUND', '❌ Приложения для этого устройства не найдены'),
+            texts.t('SUBSCRIPTION_DEVICE_APPS_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -1910,66 +1715,37 @@ async def handle_device_guide(callback: types.CallbackQuery, db_user: User, db: 
 
     if hide_subscription_link:
         link_section = (
-            texts.t('SUBSCRIPTION_DEVICE_LINK_TITLE', '🔗 <b>Ссылка подписки:</b>')
-            + '\n'
-            + texts.t(
-                'SUBSCRIPTION_LINK_HIDDEN_NOTICE',
-                'ℹ️ Ссылка подписки доступна по кнопкам ниже или в разделе "Моя подписка".',
-            )
-            + '\n\n'
+            texts.t('SUBSCRIPTION_DEVICE_LINK_TITLE') + '\n' + texts.t('SUBSCRIPTION_LINK_HIDDEN_NOTICE') + '\n\n'
         )
     else:
         link_section = (
-            texts.t('SUBSCRIPTION_DEVICE_LINK_TITLE', '🔗 <b>Ссылка подписки:</b>')
-            + f'\n<code>{html_mod.escape(subscription_link)}</code>\n\n'
+            texts.t('SUBSCRIPTION_DEVICE_LINK_TITLE') + f'\n<code>{html_mod.escape(subscription_link)}</code>\n\n'
         )
 
     guide_text = (
-        texts.t(
-            'SUBSCRIPTION_DEVICE_GUIDE_TITLE',
-            '📱 <b>Настройка для {device_name}</b>',
-        ).format(device_name=html_mod.escape(get_device_name(device_type, db_user.language)))
+        texts.t('SUBSCRIPTION_DEVICE_GUIDE_TITLE').format(
+            device_name=html_mod.escape(get_device_name(device_type, db_user.language))
+        )
         + '\n\n'
         + link_section
-        + texts.t(
-            'SUBSCRIPTION_DEVICE_FEATURED_APP',
-            '📋 <b>Рекомендуемое приложение:</b> {app_name}',
-        ).format(app_name=html_mod.escape(featured_app.get('name', '')))
+        + texts.t('SUBSCRIPTION_DEVICE_FEATURED_APP').format(app_name=html_mod.escape(featured_app.get('name', '')))
     )
 
     if other_app_names:
-        guide_text += '\n\n' + texts.t(
-            'SUBSCRIPTION_DEVICE_OTHER_APPS',
-            '📦 <b>Другие приложения:</b> {app_list}',
-        ).format(app_list=other_app_names)
-        guide_text += '\n' + texts.t(
-            'SUBSCRIPTION_DEVICE_OTHER_APPS_HINT',
-            'Нажмите кнопку "Другие приложения" ниже, чтобы выбрать приложение.',
-        )
+        guide_text += '\n\n' + texts.t('SUBSCRIPTION_DEVICE_OTHER_APPS').format(app_list=other_app_names)
+        guide_text += '\n' + texts.t('SUBSCRIPTION_DEVICE_OTHER_APPS_HINT')
 
     blocks_text = render_guide_blocks(featured_app.get('blocks', []), db_user.language)
     if blocks_text:
         guide_text += '\n\n' + blocks_text
 
-    guide_text += '\n\n' + texts.t('SUBSCRIPTION_DEVICE_HOW_TO_TITLE', '💡 <b>Как подключить:</b>')
+    guide_text += '\n\n' + texts.t('SUBSCRIPTION_DEVICE_HOW_TO_TITLE')
     guide_text += '\n' + '\n'.join(
         [
-            texts.t(
-                'SUBSCRIPTION_DEVICE_HOW_TO_STEP1',
-                '1. Установите приложение по ссылке выше',
-            ),
-            texts.t(
-                'SUBSCRIPTION_DEVICE_HOW_TO_STEP2',
-                '2. Нажмите кнопку "Подключиться" ниже',
-            ),
-            texts.t(
-                'SUBSCRIPTION_DEVICE_HOW_TO_STEP3',
-                '3. Откройте приложение и вставьте ссылку',
-            ),
-            texts.t(
-                'SUBSCRIPTION_DEVICE_HOW_TO_STEP4',
-                '4. Подключитесь к серверу',
-            ),
+            texts.t('SUBSCRIPTION_DEVICE_HOW_TO_STEP1'),
+            texts.t('SUBSCRIPTION_DEVICE_HOW_TO_STEP2'),
+            texts.t('SUBSCRIPTION_DEVICE_HOW_TO_STEP3'),
+            texts.t('SUBSCRIPTION_DEVICE_HOW_TO_STEP4'),
         ]
     )
 
@@ -2000,18 +1776,17 @@ async def handle_app_selection(callback: types.CallbackQuery, db_user: User, db:
 
     if not apps:
         await callback.answer(
-            texts.t('SUBSCRIPTION_DEVICE_APPS_NOT_FOUND', '❌ Приложения для этого устройства не найдены'),
+            texts.t('SUBSCRIPTION_DEVICE_APPS_NOT_FOUND'),
             show_alert=True,
         )
         return
 
     app_text = (
-        texts.t(
-            'SUBSCRIPTION_APPS_TITLE',
-            '📱 <b>Приложения для {device_name}</b>',
-        ).format(device_name=html_mod.escape(get_device_name(device_type, db_user.language)))
+        texts.t('SUBSCRIPTION_APPS_TITLE').format(
+            device_name=html_mod.escape(get_device_name(device_type, db_user.language))
+        )
         + '\n\n'
-        + texts.t('SUBSCRIPTION_APPS_PROMPT', 'Выберите приложение для подключения:')
+        + texts.t('SUBSCRIPTION_APPS_PROMPT')
     )
 
     await callback.message.edit_text(
@@ -2037,7 +1812,7 @@ async def handle_specific_app_guide(
 
     if not subscription_link:
         await callback.answer(
-            texts.t('SUBSCRIPTION_LINK_UNAVAILABLE', '❌ Ссылка подписки недоступна'),
+            texts.t('SUBSCRIPTION_LINK_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -2047,7 +1822,7 @@ async def handle_specific_app_guide(
 
     if not app:
         await callback.answer(
-            texts.t('SUBSCRIPTION_APP_NOT_FOUND', '❌ Приложение не найдено'),
+            texts.t('SUBSCRIPTION_APP_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -2056,25 +1831,15 @@ async def handle_specific_app_guide(
 
     if hide_subscription_link:
         link_section = (
-            texts.t('SUBSCRIPTION_DEVICE_LINK_TITLE', '🔗 <b>Ссылка подписки:</b>')
-            + '\n'
-            + texts.t(
-                'SUBSCRIPTION_LINK_HIDDEN_NOTICE',
-                'ℹ️ Ссылка подписки доступна по кнопкам ниже или в разделе "Моя подписка".',
-            )
-            + '\n\n'
+            texts.t('SUBSCRIPTION_DEVICE_LINK_TITLE') + '\n' + texts.t('SUBSCRIPTION_LINK_HIDDEN_NOTICE') + '\n\n'
         )
     else:
         link_section = (
-            texts.t('SUBSCRIPTION_DEVICE_LINK_TITLE', '🔗 <b>Ссылка подписки:</b>')
-            + f'\n<code>{html_mod.escape(subscription_link)}</code>\n\n'
+            texts.t('SUBSCRIPTION_DEVICE_LINK_TITLE') + f'\n<code>{html_mod.escape(subscription_link)}</code>\n\n'
         )
 
     guide_text = (
-        texts.t(
-            'SUBSCRIPTION_SPECIFIC_APP_TITLE',
-            '📱 <b>{app_name} - {device_name}</b>',
-        ).format(
+        texts.t('SUBSCRIPTION_SPECIFIC_APP_TITLE').format(
             app_name=html_mod.escape(app.get('name', '')),
             device_name=html_mod.escape(get_device_name(device_type, db_user.language)),
         )
@@ -2114,26 +1879,18 @@ async def show_device_connection_help(
 
     if not subscription_link:
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t(
-                'SUBSCRIPTION_UI_LINK_UNAVAILABLE', '❌ Ссылка подписки недоступна'
-            ),
+            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_LINK_UNAVAILABLE'),
             show_alert=True,
         )
         return
 
     if settings.should_hide_subscription_link():
         texts = get_texts(db_user.language)
-        help_text = texts.t(
-            'SUBSCRIPTION_LINK_HIDDEN_NOTICE',
-            'ℹ️ Ссылка подписки доступна по кнопкам ниже или в разделе "Моя подписка".',
-        )
+        help_text = texts.t('SUBSCRIPTION_LINK_HIDDEN_NOTICE')
     else:
         help_text = (
             get_texts(getattr(db_user, 'language', None))
-            .t(
-                'SUBSCRIPTION_UI_DEVICE_RECONNECT_HELP',
-                '\n📱 <b>Как подключить устройство заново</b>\n\nПосле сброса устройства вам нужно:\n\n<b>1. Получить ссылку подписки:</b>\n📋 Скопируйте ссылку ниже или найдите её в разделе "Моя подписка"\n\n<b>2. Настроить VPN приложение:</b>\n• Откройте ваше VPN приложение\n• Найдите функцию "Добавить подписку" или "Import"\n• Вставьте скопированную ссылку\n\n<b>3. Подключиться:</b>\n• Выберите сервер\n• Нажмите "Подключить"\n\n<b>🔗 Ваша ссылка подписки:</b>\n<code>{link}</code>\n\n💡 <b>Совет:</b> Сохраните эту ссылку - она понадобится для подключения новых устройств\n',
-            )
+            .t('SUBSCRIPTION_UI_DEVICE_RECONNECT_HELP')
             .format(link=html_mod.escape(subscription_link))
         )
 

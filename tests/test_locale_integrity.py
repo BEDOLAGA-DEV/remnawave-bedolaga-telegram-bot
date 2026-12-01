@@ -118,6 +118,39 @@ def test_t_calls_with_static_default_exist_in_ru(locales):
     )
 
 
+def test_lookups_of_locale_keys_carry_no_fallback(locales):
+    """Запасной текст при ключе из локалей не показывается никогда: ключ найдётся в
+    языке пользователя, в языке по умолчанию или во встроенной русской локали. Такой
+    текст только расходится с локалью и вводит читателя кода в заблуждение. Запасной
+    текст оставлен там, где ключа в локалях нет намеренно: строка из настроек, которую
+    оператор может переопределить своим ключом."""
+    from app.localization.locale_keys import normalize_key
+
+    ru = {normalize_key(key) for key in locales['ru']}
+    offenders = set()
+    for path in APP_DIR.rglob('*.py'):
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        for node in ast.walk(tree):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                continue
+            is_lookup = node.func.attr == 't' or (
+                node.func.attr == 'get' and isinstance(node.func.value, ast.Name) and node.func.value.id == 'texts'
+            )
+            has_fallback = len(node.args) > 1 or any(keyword.arg == 'default' for keyword in node.keywords)
+            if is_lookup and has_fallback and normalize_key(node.args[0].value) in ru:
+                offenders.add(f'{node.args[0].value}  ({path.relative_to(APP_DIR.parent)}:{node.lineno})')
+    assert not offenders, (
+        'Запасной текст для ключа из локалей не показывается никогда — уберите его, '
+        'текст живёт в locales/*.json:\n' + '\n'.join(sorted(offenders)[:25])
+    )
+
+
 @pytest.mark.parametrize(
     'key',
     [

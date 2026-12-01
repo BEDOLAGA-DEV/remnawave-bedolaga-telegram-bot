@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database.models import TransactionType, User
+from app.localization.texts import get_texts
 from app.services.subscription_auto_purchase_service import auto_purchase_saved_cart_after_topup
 from app.services.subscription_purchase_service import (
     PurchaseDevicesConfig,
@@ -45,8 +46,8 @@ def _grant_cart_topup_intent(monkeypatch):
 
 
 class DummyTexts:
-    def t(self, key: str, default: str):
-        return default
+    def t(self, key: str, default: str | None = None):
+        return get_texts('ru').t(key, default)
 
     def format_price(self, value: int) -> str:
         return f'{value / 100:.0f} ₽'

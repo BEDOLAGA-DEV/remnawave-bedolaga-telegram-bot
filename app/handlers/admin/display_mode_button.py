@@ -15,9 +15,7 @@ async def cycle_display_mode_setting(
 ) -> str | None:
     if BotConfigurationService.is_env_overridden(key):
         await callback.answer(
-            get_texts(language).t(
-                'DISPLAY_MODE_ENV_OVERRIDE', '🔒 Значение задано через .env, измените переменную окружения'
-            ),
+            get_texts(language).t('DISPLAY_MODE_ENV_OVERRIDE'),
             show_alert=True,
         )
         return None

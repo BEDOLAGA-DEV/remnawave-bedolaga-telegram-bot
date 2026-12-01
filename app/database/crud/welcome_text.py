@@ -223,7 +223,7 @@ def replace_placeholders(text: str, user) -> str:
     first_name = first_name.strip() if first_name else None
     username = username.strip() if username else None
 
-    fallback_name = get_texts(getattr(user, 'language', None) or 'ru').t('WELCOME_FALLBACK_NAME', 'друг')
+    fallback_name = get_texts(getattr(user, 'language', None) or 'ru').t('WELCOME_FALLBACK_NAME')
     user_name = html.escape(first_name or username or fallback_name)
     display_first_name = html.escape(first_name or fallback_name)
     display_username = f'@{html.escape(username)}' if username else html.escape(first_name or fallback_name)
@@ -265,16 +265,8 @@ async def get_welcome_text_for_user(db: AsyncSession, user) -> str:
 def get_available_placeholders(language: str = 'ru') -> dict:
     texts = get_texts(language)
     return {
-        '{user_name}': texts.t(
-            'ADMIN_WELCOME_PLACEHOLDER_000', 'Имя или username пользователя (приоритет: имя → username → "друг")'
-        ),
-        '{first_name}': texts.t(
-            'ADMIN_WELCOME_PLACEHOLDER_001', 'Только имя пользователя (или "друг" если не указано)'
-        ),
-        '{username}': texts.t(
-            'ADMIN_WELCOME_PLACEHOLDER_002', 'Username с символом @ (или имя если username не указан)'
-        ),
-        '{username_clean}': texts.t(
-            'ADMIN_WELCOME_PLACEHOLDER_003', 'Username без символа @ (или имя если username не указан)'
-        ),
+        '{user_name}': texts.t('ADMIN_WELCOME_PLACEHOLDER_000'),
+        '{first_name}': texts.t('ADMIN_WELCOME_PLACEHOLDER_001'),
+        '{username}': texts.t('ADMIN_WELCOME_PLACEHOLDER_002'),
+        '{username_clean}': texts.t('ADMIN_WELCOME_PLACEHOLDER_003'),
     }

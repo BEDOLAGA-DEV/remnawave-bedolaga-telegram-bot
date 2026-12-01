@@ -29,27 +29,17 @@ async def start_yookassa_payment(callback: types.CallbackQuery, db_user: User, s
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await callback.message.edit_text(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
         await callback.answer()
@@ -57,7 +47,7 @@ async def start_yookassa_payment(callback: types.CallbackQuery, db_user: User, s
 
     if not settings.is_yookassa_enabled():
         await callback.answer(
-            texts.t('PAYMENT_UI_YOOKASSA_CARD_UNAVAILABLE', '❌ Оплата картой через YooKassa временно недоступна'),
+            texts.t('PAYMENT_UI_YOOKASSA_CARD_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -65,10 +55,9 @@ async def start_yookassa_payment(callback: types.CallbackQuery, db_user: User, s
     min_amount_rub = settings.YOOKASSA_MIN_AMOUNT_KOPEKS / 100
     max_amount_rub = settings.YOOKASSA_MAX_AMOUNT_KOPEKS / 100
 
-    message_text = texts.t(
-        'PAYMENT_UI_YOOKASSA_CARD_PROMPT',
-        '💳 <b>Оплата банковской картой</b>\n\nВведите сумму для пополнения от {value1} до {value2} рублей:',
-    ).format(value1=format(min_amount_rub, '.0f'), value2=format(max_amount_rub, ',.0f'))
+    message_text = texts.t('PAYMENT_UI_YOOKASSA_CARD_PROMPT').format(
+        value1=format(min_amount_rub, '.0f'), value2=format(max_amount_rub, ',.0f')
+    )
 
     keyboard = await get_topup_amount_keyboard('yookassa', db_user.language, back_callback='back_to_menu')
 
@@ -89,45 +78,32 @@ async def start_yookassa_sbp_payment(callback: types.CallbackQuery, db_user: Use
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await callback.message.edit_text(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
         await callback.answer()
         return
 
     if not settings.is_yookassa_enabled() or not settings.YOOKASSA_SBP_ENABLED:
-        await callback.answer(
-            texts.t('SUBSCRIPTION_UI_SBP_UNAVAILABLE', '❌ Оплата через СБП временно недоступна'), show_alert=True
-        )
+        await callback.answer(texts.t('SUBSCRIPTION_UI_SBP_UNAVAILABLE'), show_alert=True)
         return
 
     min_amount_rub = settings.YOOKASSA_MIN_AMOUNT_KOPEKS / 100
     max_amount_rub = settings.YOOKASSA_MAX_AMOUNT_KOPEKS / 100
 
-    message_text = texts.t(
-        'PAYMENT_UI_YOOKASSA_SBP_PROMPT',
-        '🏦 <b>Оплата через СБП</b>\n\nВведите сумму для пополнения от {value1} до {value2} рублей:',
-    ).format(value1=format(min_amount_rub, '.0f'), value2=format(max_amount_rub, ',.0f'))
+    message_text = texts.t('PAYMENT_UI_YOOKASSA_SBP_PROMPT').format(
+        value1=format(min_amount_rub, '.0f'), value2=format(max_amount_rub, ',.0f')
+    )
 
     keyboard = await get_topup_amount_keyboard('yookassa_sbp', db_user.language, back_callback='back_to_menu')
 
@@ -150,27 +126,17 @@ async def process_yookassa_payment_amount(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await message.answer(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
             parse_mode='HTML',
         )
@@ -178,9 +144,7 @@ async def process_yookassa_payment_amount(
         return
 
     if not settings.is_yookassa_enabled():
-        await message.answer(
-            texts.t('SUBSCRIPTION_UI_YOOKASSA_UNAVAILABLE', '❌ Оплата через YooKassa временно недоступна')
-        )
+        await message.answer(texts.t('SUBSCRIPTION_UI_YOOKASSA_UNAVAILABLE'))
         return
 
     if amount_kopeks < settings.YOOKASSA_MIN_AMOUNT_KOPEKS:
@@ -222,35 +186,22 @@ async def process_yookassa_payment_amount(
         )
 
         if not payment_result:
-            await message.answer(
-                texts.t(
-                    'PAYMENT_UI_CREATE_ERROR_SUPPORT',
-                    '❌ Ошибка создания платежа. Попробуйте позже или обратитесь в поддержку.',
-                )
-            )
+            await message.answer(texts.t('PAYMENT_UI_CREATE_ERROR_SUPPORT'))
             await state.clear()
             return
 
         confirmation_url = payment_result.get('confirmation_url')
         if not confirmation_url:
-            await message.answer(
-                texts.t(
-                    'PAYMENT_UI_LINK_ERROR_SUPPORT', '❌ Ошибка получения ссылки для оплаты. Обратитесь в поддержку.'
-                )
-            )
+            await message.answer(texts.t('PAYMENT_UI_LINK_ERROR_SUPPORT'))
             await state.clear()
             return
 
         keyboard = types.InlineKeyboardMarkup(
             inline_keyboard=[
+                [types.InlineKeyboardButton(text=texts.t('PAYMENT_UI_PAY_CARD_BUTTON'), url=confirmation_url)],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('PAYMENT_UI_PAY_CARD_BUTTON', '💳 Оплатить картой'), url=confirmation_url
-                    )
-                ],
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('SUBSCRIPTION_UI_CHECK_STATUS', '📊 Проверить статус'),
+                        text=texts.t('SUBSCRIPTION_UI_CHECK_STATUS'),
                         callback_data=f'check_yookassa_{payment_result["local_payment_id"]}',
                     )
                 ],
@@ -274,10 +225,7 @@ async def process_yookassa_payment_amount(
                 logger.warning('Не удалось удалить сообщение с запросом суммы YooKassa', delete_error=delete_error)
 
         invoice_message = await message.answer(
-            texts.t(
-                'PAYMENT_UI_YOOKASSA_CARD_INSTRUCTIONS',
-                "💳 <b>Оплата банковской картой</b>\n\n💰 Сумма: {value1}\n🆔 ID платежа: {value2}...\n\n📱 <b>Инструкция:</b>\n1. Нажмите кнопку 'Оплатить картой'\n2. Введите данные вашей карты\n3. Подтвердите платеж\n4. Деньги поступят на баланс автоматически\n\n🔒 Оплата происходит через защищенную систему YooKassa\n✅ Принимаем карты: Visa, MasterCard, МИР\n\n❓ Если возникнут проблемы, обратитесь в {value3}",
-            ).format(
+            texts.t('PAYMENT_UI_YOOKASSA_CARD_INSTRUCTIONS').format(
                 value1=settings.format_price(amount_kopeks),
                 value2=payment_result['yookassa_payment_id'][:8],
                 value3=settings.get_support_contact_display_html(),
@@ -320,12 +268,7 @@ async def process_yookassa_payment_amount(
 
     except Exception as e:
         logger.error('Ошибка создания YooKassa платежа', error=e)
-        await message.answer(
-            texts.t(
-                'PAYMENT_UI_CREATE_ERROR_SUPPORT',
-                '❌ Ошибка создания платежа. Попробуйте позже или обратитесь в поддержку.',
-            )
-        )
+        await message.answer(texts.t('PAYMENT_UI_CREATE_ERROR_SUPPORT'))
         await state.clear()
 
 
@@ -337,27 +280,17 @@ async def process_yookassa_sbp_payment_amount(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await message.answer(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
             parse_mode='HTML',
         )
@@ -365,7 +298,7 @@ async def process_yookassa_sbp_payment_amount(
         return
 
     if not settings.is_yookassa_enabled() or not settings.YOOKASSA_SBP_ENABLED:
-        await message.answer(texts.t('SUBSCRIPTION_UI_SBP_UNAVAILABLE', '❌ Оплата через СБП временно недоступна'))
+        await message.answer(texts.t('SUBSCRIPTION_UI_SBP_UNAVAILABLE'))
         return
 
     if amount_kopeks < settings.YOOKASSA_MIN_AMOUNT_KOPEKS:
@@ -407,12 +340,7 @@ async def process_yookassa_sbp_payment_amount(
         )
 
         if not payment_result:
-            await message.answer(
-                texts.t(
-                    'PAYMENT_UI_SBP_CREATE_ERROR',
-                    '❌ Ошибка создания платежа через СБП. Попробуйте позже или обратитесь в поддержку.',
-                )
-            )
+            await message.answer(texts.t('PAYMENT_UI_SBP_CREATE_ERROR'))
             await state.clear()
             return
 
@@ -420,12 +348,7 @@ async def process_yookassa_sbp_payment_amount(
         qr_confirmation_data = payment_result.get('qr_confirmation_data')
 
         if not confirmation_url and not qr_confirmation_data:
-            await message.answer(
-                texts.t(
-                    'PAYMENT_UI_SBP_DATA_ERROR',
-                    '❌ Ошибка получения данных для оплаты через СБП. Обратитесь в поддержку.',
-                )
-            )
+            await message.answer(texts.t('PAYMENT_UI_SBP_DATA_ERROR'))
             await state.clear()
             return
 
@@ -490,18 +413,14 @@ async def process_yookassa_sbp_payment_amount(
         # Добавляем кнопку оплаты, если доступна ссылка
         if confirmation_url:
             keyboard_buttons.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('SUBSCRIPTION_UI_OPEN_PAYMENT', '🔗 Перейти к оплате'), url=confirmation_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('SUBSCRIPTION_UI_OPEN_PAYMENT'), url=confirmation_url)]
             )
         else:
             # Если ссылка недоступна, предлагаем оплатить через ID платежа в приложении банка
             keyboard_buttons.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('SUBSCRIPTION_UI_BANK_APP_PAYMENT', '📱 Оплатить в приложении банка'),
+                        text=texts.t('SUBSCRIPTION_UI_BANK_APP_PAYMENT'),
                         callback_data='temp_disabled',
                     )
                 ]
@@ -511,7 +430,7 @@ async def process_yookassa_sbp_payment_amount(
         keyboard_buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_CHECK_STATUS', '📊 Проверить статус'),
+                    text=texts.t('SUBSCRIPTION_UI_CHECK_STATUS'),
                     callback_data=f'check_yookassa_{payment_result["local_payment_id"]}',
                 )
             ]
@@ -538,22 +457,19 @@ async def process_yookassa_sbp_payment_amount(
                 )
 
         # Подготавливаем текст сообщения
-        message_text = texts.t(
-            'PAYMENT_UI_SBP_PAYMENT_HEADER',
-            '🔗 <b>Оплата через СБП</b>\n\n💰 Сумма: {value1}\n🆔 ID платежа: {value2}...\n\n',
-        ).format(value1=settings.format_price(amount_kopeks), value2=payment_result['yookassa_payment_id'][:8])
+        message_text = texts.t('PAYMENT_UI_SBP_PAYMENT_HEADER').format(
+            value1=settings.format_price(amount_kopeks), value2=payment_result['yookassa_payment_id'][:8]
+        )
 
         # Добавляем инструкции в зависимости от доступных способов оплаты
         if not confirmation_url:
-            message_text += texts.t(
-                'PAYMENT_UI_SBP_BANK_INSTRUCTIONS',
-                '📱 <b>Инструкция по оплате:</b>\n1. Откройте приложение вашего банка\n2. Найдите функцию оплаты по реквизитам или перевод по СБП\n3. Введите ID платежа: <code>{value1}</code>\n4. Подтвердите платеж в приложении банка\n5. Деньги поступят на баланс автоматически\n\n',
-            ).format(value1=payment_result['yookassa_payment_id'])
+            message_text += texts.t('PAYMENT_UI_SBP_BANK_INSTRUCTIONS').format(
+                value1=payment_result['yookassa_payment_id']
+            )
 
-        message_text += texts.t(
-            'PAYMENT_UI_YOOKASSA_SBP_FOOTER',
-            '🔒 Оплата происходит через защищенную систему YooKassa\n✅ Принимаем СБП от всех банков-участников\n\n❓ Если возникнут проблемы, обратитесь в {value1}',
-        ).format(value1=settings.get_support_contact_display_html())
+        message_text += texts.t('PAYMENT_UI_YOOKASSA_SBP_FOOTER').format(
+            value1=settings.get_support_contact_display_html()
+        )
 
         # Отправляем сообщение с инструкциями и клавиатурой
         # Если есть QR-код, отправляем его как медиа-сообщение
@@ -600,12 +516,7 @@ async def process_yookassa_sbp_payment_amount(
 
     except Exception as e:
         logger.error('Ошибка создания YooKassa СБП платежа', error=e)
-        await message.answer(
-            texts.t(
-                'PAYMENT_UI_SBP_CREATE_ERROR',
-                '❌ Ошибка создания платежа через СБП. Попробуйте позже или обратитесь в поддержку.',
-            )
-        )
+        await message.answer(texts.t('PAYMENT_UI_SBP_CREATE_ERROR'))
         await state.clear()
 
 
@@ -617,7 +528,7 @@ async def check_yookassa_payment_status(callback: types.CallbackQuery, db: Async
         or DEFAULT_LANGUAGE
     )
     if db_user is None:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
     try:
         local_payment_id = int(callback.data.split('_')[-1])
@@ -627,7 +538,7 @@ async def check_yookassa_payment_status(callback: types.CallbackQuery, db: Async
         payment = await get_yookassa_payment_by_local_id(db, local_payment_id)
 
         if not payment or payment.user_id != db_user.id:
-            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
             return
 
         status_emoji = {
@@ -639,20 +550,17 @@ async def check_yookassa_payment_status(callback: types.CallbackQuery, db: Async
         }
 
         status_text = {
-            'pending': texts.t('WATA_STATUS_OPENED', 'Ожидает оплаты'),
-            'waiting_for_capture': texts.t('PAYMENT_UI_STATUS_WAITING_CONFIRMATION', 'Ожидает подтверждения'),
-            'succeeded': texts.t('WATA_STATUS_PAID', 'Оплачен'),
-            'canceled': texts.t('PAYMENT_UI_STATUS_CANCELLED', 'Отменен'),
-            'failed': texts.t('ADMIN_PAYMENT_STATUS_FAILED', 'Ошибка'),
+            'pending': texts.t('WATA_STATUS_OPENED'),
+            'waiting_for_capture': texts.t('PAYMENT_UI_STATUS_WAITING_CONFIRMATION'),
+            'succeeded': texts.t('WATA_STATUS_PAID'),
+            'canceled': texts.t('PAYMENT_UI_STATUS_CANCELLED'),
+            'failed': texts.t('ADMIN_PAYMENT_STATUS_FAILED'),
         }
 
         emoji = status_emoji.get(payment.status, '❓')
-        status = status_text.get(payment.status, texts.t('WATA_STATUS_UNKNOWN', 'Неизвестно'))
+        status = status_text.get(payment.status, texts.t('WATA_STATUS_UNKNOWN'))
 
-        message_text = texts.t(
-            'PAYMENT_UI_CARD_STATUS',
-            '💳 Статус платежа:\n\n🆔 ID: {value1}...\n💰 Сумма: {value2}\n📊 Статус: {value3} {value4}\n📅 Создан: {value5}\n',
-        ).format(
+        message_text = texts.t('PAYMENT_UI_CARD_STATUS').format(
             value1=payment.yookassa_payment_id[:8],
             value2=settings.format_price(payment.amount_kopeks),
             value3=emoji,
@@ -661,20 +569,16 @@ async def check_yookassa_payment_status(callback: types.CallbackQuery, db: Async
         )
 
         if payment.is_succeeded:
-            message_text += texts.t(
-                'PAYMENT_UI_SUCCESS_CREDITED', '\n✅ Платеж успешно завершен!\n\nСредства зачислены на баланс.'
-            )
+            message_text += texts.t('PAYMENT_UI_SUCCESS_CREDITED')
         elif payment.is_pending:
-            message_text += texts.t(
-                'PAYMENT_UI_WAITING_PAY_BUTTON', "\n⏳ Платеж ожидает оплаты. Нажмите кнопку 'Оплатить' выше."
-            )
+            message_text += texts.t('PAYMENT_UI_WAITING_PAY_BUTTON')
         elif payment.is_failed:
-            message_text += texts.t(
-                'PAYMENT_UI_PAYMENT_FAILED_SUPPORT', '\n❌ Платеж не прошел. Обратитесь в {value1}'
-            ).format(value1=settings.get_support_contact_display())
+            message_text += texts.t('PAYMENT_UI_PAYMENT_FAILED_SUPPORT').format(
+                value1=settings.get_support_contact_display()
+            )
 
         await callback.answer(message_text, show_alert=True)
 
     except Exception as e:
         logger.error('Ошибка проверки статуса платежа', error=e)
-        await callback.answer(texts.t('PAYMENT_UI_STATUS_ERROR', '❌ Ошибка проверки статуса'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_STATUS_ERROR'), show_alert=True)

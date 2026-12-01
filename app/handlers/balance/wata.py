@@ -33,46 +33,27 @@ async def start_wata_payment(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await callback.message.edit_text(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
         await callback.answer()
         return
 
     if not settings.is_wata_enabled():
-        await callback.answer(
-            texts.t('SUBSCRIPTION_UI_WATA_UNAVAILABLE', '❌ Оплата через WATA временно недоступна'), show_alert=True
-        )
+        await callback.answer(texts.t('SUBSCRIPTION_UI_WATA_UNAVAILABLE'), show_alert=True)
         return
 
-    message_text = texts.t(
-        'WATA_TOPUP_PROMPT',
-        (
-            '💳 <b>Оплата через WATA</b>\n\n'
-            'Введите сумму пополнения. Минимальная сумма — {min_amount}, максимальная — {max_amount}.\n'
-            'Оплата происходит через защищенную форму WATA.'
-        ),
-    ).format(
+    message_text = texts.t('WATA_TOPUP_PROMPT').format(
         min_amount=settings.format_price(settings.WATA_MIN_AMOUNT_KOPEKS),
         max_amount=settings.format_price(settings.WATA_MAX_AMOUNT_KOPEKS),
     )
@@ -106,27 +87,17 @@ async def process_wata_payment_amount(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await message.answer(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
             parse_mode='HTML',
         )
@@ -134,7 +105,7 @@ async def process_wata_payment_amount(
         return
 
     if not settings.is_wata_enabled():
-        await message.answer(texts.t('SUBSCRIPTION_UI_WATA_UNAVAILABLE', '❌ Оплата через WATA временно недоступна'))
+        await message.answer(texts.t('SUBSCRIPTION_UI_WATA_UNAVAILABLE'))
         return
 
     if amount_kopeks < settings.WATA_MIN_AMOUNT_KOPEKS:
@@ -170,12 +141,7 @@ async def process_wata_payment_amount(
         result = None
 
     if not result or not result.get('payment_url'):
-        await message.answer(
-            texts.t(
-                'WATA_PAYMENT_ERROR',
-                '❌ Ошибка создания платежа WATA. Попробуйте позже или обратитесь в поддержку.',
-            )
-        )
+        await message.answer(texts.t('WATA_PAYMENT_ERROR'))
         await state.clear()
         return
 
@@ -187,13 +153,13 @@ async def process_wata_payment_amount(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('WATA_PAY_BUTTON', '💳 Оплатить через WATA'),
+                    text=texts.t('WATA_PAY_BUTTON'),
                     url=payment_url,
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('CHECK_STATUS_BUTTON', '📊 Проверить статус'),
+                    text=texts.t('CHECK_STATUS_BUTTON'),
                     callback_data=f'check_wata_{local_payment_id}',
                 )
             ],
@@ -201,20 +167,7 @@ async def process_wata_payment_amount(
         ]
     )
 
-    message_template = texts.t(
-        'WATA_PAYMENT_INSTRUCTIONS',
-        (
-            '💳 <b>Оплата через WATA</b>\n\n'
-            '💰 Сумма: {amount}\n'
-            '🆔 ID платежа: {payment_id}\n\n'
-            '📱 <b>Инструкция:</b>\n'
-            "1. Нажмите кнопку 'Оплатить через WATA'\n"
-            '2. Следуйте подсказкам платежной системы\n'
-            '3. Подтвердите перевод\n'
-            '4. Средства зачислятся автоматически\n\n'
-            '❓ Если возникнут проблемы, обратитесь в {support}'
-        ),
-    )
+    message_template = texts.t('WATA_PAYMENT_INSTRUCTIONS')
 
     message_text = message_template.format(
         amount=settings.format_price(amount_kopeks),
@@ -289,67 +242,54 @@ async def check_wata_payment_status(
         or DEFAULT_LANGUAGE
     )
     if db_user is None:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
     try:
         local_payment_id = int(callback.data.split('_')[-1])
     except (ValueError, IndexError):
-        await callback.answer(
-            texts.t('PAYMENT_UI_INVALID_ID', '❌ Некорректный идентификатор платежа'), show_alert=True
-        )
+        await callback.answer(texts.t('PAYMENT_UI_INVALID_ID'), show_alert=True)
         return
 
     from app.database.crud.wata import get_wata_payment_by_id
 
     payment = await get_wata_payment_by_id(db, local_payment_id)
     if not payment or payment.user_id != db_user.id:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
 
     payment_service = PaymentService(callback.bot)
     status_info = await payment_service.get_wata_payment_status(db, local_payment_id)
 
     if not status_info:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
 
     payment = status_info['payment']
 
     status_labels: dict[str, dict[str, str]] = {
-        'Opened': {'emoji': '⏳', 'label': texts.t('WATA_STATUS_OPENED', 'Ожидает оплаты')},
-        'Closed': {'emoji': '⌛', 'label': texts.t('WATA_STATUS_CLOSED', 'Обрабатывается')},
-        'Paid': {'emoji': '✅', 'label': texts.t('WATA_STATUS_PAID', 'Оплачен')},
-        'Declined': {'emoji': '❌', 'label': texts.t('WATA_STATUS_DECLINED', 'Отклонен')},
+        'Opened': {'emoji': '⏳', 'label': texts.t('WATA_STATUS_OPENED')},
+        'Closed': {'emoji': '⌛', 'label': texts.t('WATA_STATUS_CLOSED')},
+        'Paid': {'emoji': '✅', 'label': texts.t('WATA_STATUS_PAID')},
+        'Declined': {'emoji': '❌', 'label': texts.t('WATA_STATUS_DECLINED')},
     }
 
-    label_info = status_labels.get(
-        payment.status, {'emoji': '❓', 'label': texts.t('WATA_STATUS_UNKNOWN', 'Неизвестно')}
-    )
+    label_info = status_labels.get(payment.status, {'emoji': '❓', 'label': texts.t('WATA_STATUS_UNKNOWN')})
 
     message_lines = [
-        texts.t('WATA_STATUS_TITLE', '💳 <b>Статус платежа WATA</b>'),
+        texts.t('WATA_STATUS_TITLE'),
         '',
         f'🆔 ID: {payment.payment_link_id}',
-        texts.t('PAYMENT_UI_AMOUNT', '💰 Сумма: {value1}').format(value1=settings.format_price(payment.amount_kopeks)),
-        texts.t('PAYMENT_UI_STATUS', '📊 Статус: {value1} {value2}').format(
-            value1=label_info['emoji'], value2=label_info['label']
-        ),
-        texts.t('PAYMENT_UI_CREATED', '📅 Создан: {value1}').format(
+        texts.t('PAYMENT_UI_AMOUNT').format(value1=settings.format_price(payment.amount_kopeks)),
+        texts.t('PAYMENT_UI_STATUS').format(value1=label_info['emoji'], value2=label_info['label']),
+        texts.t('PAYMENT_UI_CREATED').format(
             value1=format_local_datetime(payment.created_at, '%d.%m.%Y %H:%M') if payment.created_at else '—'
         ),
     ]
 
     if payment.is_paid:
-        message_lines.append(
-            texts.t('PAYMENT_UI_SUCCESS_CREDITED_SHORT', '\n✅ Платеж успешно завершен! Средства уже на балансе.')
-        )
+        message_lines.append(texts.t('PAYMENT_UI_SUCCESS_CREDITED_SHORT'))
     elif payment.status in {'Opened', 'Closed'}:
-        message_lines.append(
-            texts.t(
-                'PAYMENT_UI_WAITING_PAYMENT_LINK',
-                '\n⏳ Платеж еще не завершен. Завершите оплату по ссылке и проверьте статус позже.',
-            )
-        )
+        message_lines.append(texts.t('PAYMENT_UI_WAITING_PAYMENT_LINK'))
 
     await callback.message.answer('\n'.join(message_lines), parse_mode='HTML')
     await callback.answer()

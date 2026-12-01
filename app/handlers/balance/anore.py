@@ -46,19 +46,17 @@ def _check_topup_restriction(db_user: User, texts) -> InlineKeyboardMarkup | Non
     keyboard = []
     support_url = settings.get_support_contact_url()
     if support_url:
-        keyboard.append(
-            [InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url)]
-        )
+        keyboard.append([InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)])
     keyboard.append([InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
 def _display_name_for_method(payment_method: str, texts) -> str:
     label = {
-        'sbp': texts.t('PAYMENT_UI_SBP_LABEL', 'СБП'),
-        'card': texts.t('PAYMENT_UI_CARD_LABEL', 'Карта'),
-        'yoomoney': texts.t('PAYMENT_UI_YOOMONEY_LABEL', 'ЮMoney'),
-        'crypto': texts.t('PAYMENT_UI_CRYPTO_LABEL', 'Криптовалюта'),
+        'sbp': texts.t('PAYMENT_UI_SBP_LABEL'),
+        'card': texts.t('PAYMENT_UI_CARD_LABEL'),
+        'yoomoney': texts.t('PAYMENT_UI_YOOMONEY_LABEL'),
+        'crypto': texts.t('PAYMENT_UI_CRYPTO_LABEL'),
     }.get(_extract_service_type(payment_method))
     return f'{settings.get_anore_display_name()} — {label}' if label else settings.get_anore_display_name()
 
@@ -92,10 +90,7 @@ async def _create_anore_payment_and_respond(
     )
 
     if not result or not result.get('payment_url'):
-        error_text = texts.t(
-            'PAYMENT_CREATE_ERROR',
-            'Не удалось создать платёж. Попробуйте позже.',
-        )
+        error_text = texts.t('PAYMENT_CREATE_ERROR')
         if edit_message:
             await message_or_callback.edit_text(
                 error_text,
@@ -109,7 +104,7 @@ async def _create_anore_payment_and_respond(
     payment_url = result['payment_url']
     display_name = settings.get_anore_display_name_html()
 
-    pay_button_text = texts.t('PAY_BUTTON', '\U0001f4b3 Оплатить {amount}₽').format(
+    pay_button_text = texts.t('PAY_BUTTON').format(
         amount=f'{amount_rub:.2f}',
     )
 
@@ -118,20 +113,14 @@ async def _create_anore_payment_and_respond(
             [InlineKeyboardButton(text=pay_button_text, url=payment_url)],
             [
                 InlineKeyboardButton(
-                    text=texts.t('BACK_BUTTON', '◀️ Назад'),
+                    text=texts.t('BACK_BUTTON'),
                     callback_data='menu_balance',
                 )
             ],
         ]
     )
 
-    response_text = texts.t(
-        'ANORE_PAYMENT_CREATED',
-        '\U0001f4b3 <b>Оплата через {name}</b>\n\n'
-        'Сумма: <b>{amount}₽</b>\n\n'
-        'Нажмите кнопку ниже, чтобы перейти на страницу оплаты.\n'
-        'Баланс будет пополнен автоматически после подтверждения платежа.',
-    ).format(name=display_name, amount=f'{amount_rub:.2f}')
+    response_text = texts.t('ANORE_PAYMENT_CREATED').format(name=display_name, amount=f'{amount_rub:.2f}')
 
     if edit_message:
         await message_or_callback.edit_text(response_text, reply_markup=keyboard, parse_mode='HTML')
@@ -154,14 +143,9 @@ async def process_anore_payment_amount(
 
     restriction_kb = _check_topup_restriction(db_user, texts)
     if restriction_kb:
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         await message.answer(
-            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT', '🚫 <b>Пополнение ограничено</b>\n\n{reason}').format(
-                reason=reason
-            ),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT').format(reason=reason),
             parse_mode='HTML',
             reply_markup=restriction_kb,
         )
@@ -173,7 +157,7 @@ async def process_anore_payment_amount(
     payment_method = data.get('payment_method', 'anore')
     option = _extract_service_type(payment_method)
     if policy is None or (option and option not in {item['id'] for item in policy['options']}):
-        await message.answer(texts.t('PAYMENT_UNAVAILABLE', 'Способ оплаты недоступен'))
+        await message.answer(texts.t('PAYMENT_UNAVAILABLE'))
         await state.clear()
         return
     min_amount = policy['min_amount_kopeks']
@@ -221,19 +205,14 @@ async def _start_anore_topup_impl(
     policy = await get_anore_checkout_policy(db, db_user)
     option = _extract_service_type(payment_method)
     if policy is None or (option and option not in {item['id'] for item in policy['options']}):
-        await callback.answer(texts.t('PAYMENT_UNAVAILABLE', 'Способ оплаты недоступен'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UNAVAILABLE'), show_alert=True)
         return
 
     restriction_kb = _check_topup_restriction(db_user, texts)
     if restriction_kb:
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         await callback.message.edit_text(
-            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT', '🚫 <b>Пополнение ограничено</b>\n\n{reason}').format(
-                reason=reason
-            ),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT').format(reason=reason),
             parse_mode='HTML',
             reply_markup=restriction_kb,
         )
@@ -250,13 +229,7 @@ async def _start_anore_topup_impl(
     keyboard = await get_topup_amount_keyboard(payment_method, db_user.language)
 
     await callback.message.edit_text(
-        texts.t(
-            'ANORE_ENTER_AMOUNT',
-            '\U0001f4b3 <b>Пополнение через {name}</b>\n\n'
-            'Введите сумму пополнения в рублях.\n\n'
-            'Минимум: {min_amount}₽\n'
-            'Максимум: {max_amount}₽',
-        ).format(
+        texts.t('ANORE_ENTER_AMOUNT').format(
             name=display_name,
             min_amount=min_amount,
             max_amount=f'{max_amount:,}'.replace(',', ' '),

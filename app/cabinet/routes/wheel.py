@@ -293,14 +293,12 @@ async def create_stars_invoice(
         async with create_bot() as bot:
             texts = get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
             invoice_url = await bot.create_invoice_link(
-                title=texts.t('STARS_WHEEL_TITLE', 'Колесо удачи'),
-                description=texts.t('STARS_WHEEL_DESCRIPTION', 'Спин колеса удачи ({stars} ⭐)').format(
-                    stars=stars_amount
-                ),
+                title=texts.t('STARS_WHEEL_TITLE'),
+                description=texts.t('STARS_WHEEL_DESCRIPTION').format(stars=stars_amount),
                 payload=payload,
                 provider_token='',
                 currency='XTR',
-                prices=[LabeledPrice(label=texts.t('STARS_WHEEL_LABEL', 'Спин колеса'), amount=stars_amount)],
+                prices=[LabeledPrice(label=texts.t('STARS_WHEEL_LABEL'), amount=stars_amount)],
             )
 
         logger.info('Created Stars invoice for wheel spin: user=, stars', user_id=user.id, stars_amount=stars_amount)

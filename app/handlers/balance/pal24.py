@@ -59,12 +59,7 @@ async def _send_pal24_payment_message(
         )
 
         if not payment_result:
-            await message.answer(
-                texts.t(
-                    'PAL24_PAYMENT_ERROR',
-                    '❌ Ошибка создания платежа PayPalych. Попробуйте позже или обратитесь в поддержку.',
-                )
-            )
+            await message.answer(texts.t('PAL24_PAYMENT_ERROR'))
             await state.clear()
             return
 
@@ -73,12 +68,7 @@ async def _send_pal24_payment_message(
         fallback_url = payment_result.get('link_page_url') or payment_result.get('link_url')
 
         if not (sbp_url or card_url or fallback_url):
-            await message.answer(
-                texts.t(
-                    'PAL24_PAYMENT_ERROR',
-                    '❌ Ошибка создания платежа PayPalych. Попробуйте позже или обратитесь в поддержку.',
-                )
-            )
+            await message.answer(texts.t('PAL24_PAYMENT_ERROR'))
             await state.clear()
             return
 
@@ -92,10 +82,7 @@ async def _send_pal24_payment_message(
         steps: list[str] = []
         step_counter = 1
 
-        default_sbp_text = texts.t(
-            'PAL24_SBP_PAY_BUTTON',
-            '🏦 Оплатить через PayPalych (СБП)',
-        )
+        default_sbp_text = texts.t('PAL24_SBP_PAY_BUTTON')
         sbp_button_text = settings.get_pal24_sbp_button_text(default_sbp_text)
 
         if sbp_url and settings.is_pal24_sbp_button_visible():
@@ -108,17 +95,11 @@ async def _send_pal24_payment_message(
                 ]
             )
             steps.append(
-                texts.t(
-                    'PAL24_INSTRUCTION_BUTTON',
-                    '{step}. Нажмите кнопку «{button}»',
-                ).format(step=step_counter, button=html.escape(sbp_button_text))
+                texts.t('PAL24_INSTRUCTION_BUTTON').format(step=step_counter, button=html.escape(sbp_button_text))
             )
             step_counter += 1
 
-        default_card_text = texts.t(
-            'PAL24_CARD_PAY_BUTTON',
-            '💳 Оплатить банковской картой (PayPalych)',
-        )
+        default_card_text = texts.t('PAL24_CARD_PAY_BUTTON')
         card_button_text = settings.get_pal24_card_button_text(default_card_text)
 
         if card_url and card_url != sbp_url and settings.is_pal24_card_button_visible():
@@ -131,10 +112,7 @@ async def _send_pal24_payment_message(
                 ]
             )
             steps.append(
-                texts.t(
-                    'PAL24_INSTRUCTION_BUTTON',
-                    '{step}. Нажмите кнопку «{button}»',
-                ).format(step=step_counter, button=html.escape(card_button_text))
+                texts.t('PAL24_INSTRUCTION_BUTTON').format(step=step_counter, button=html.escape(card_button_text))
             )
             step_counter += 1
 
@@ -148,48 +126,27 @@ async def _send_pal24_payment_message(
                 ]
             )
             steps.append(
-                texts.t(
-                    'PAL24_INSTRUCTION_BUTTON',
-                    '{step}. Нажмите кнопку «{button}»',
-                ).format(step=step_counter, button=html.escape(sbp_button_text))
+                texts.t('PAL24_INSTRUCTION_BUTTON').format(step=step_counter, button=html.escape(sbp_button_text))
             )
             step_counter += 1
 
-        follow_template = texts.t(
-            'PAL24_INSTRUCTION_FOLLOW',
-            '{step}. Следуйте подсказкам платёжной системы',
-        )
+        follow_template = texts.t('PAL24_INSTRUCTION_FOLLOW')
         steps.append(follow_template.format(step=step_counter))
         step_counter += 1
 
-        confirm_template = texts.t(
-            'PAL24_INSTRUCTION_CONFIRM',
-            '{step}. Подтвердите перевод',
-        )
+        confirm_template = texts.t('PAL24_INSTRUCTION_CONFIRM')
         steps.append(confirm_template.format(step=step_counter))
         step_counter += 1
 
-        success_template = texts.t(
-            'PAL24_INSTRUCTION_COMPLETE',
-            '{step}. Средства зачислятся автоматически',
-        )
+        success_template = texts.t('PAL24_INSTRUCTION_COMPLETE')
         steps.append(success_template.format(step=step_counter))
 
-        message_template = texts.t(
-            'PAL24_PAYMENT_INSTRUCTIONS',
-            (
-                '🏦 <b>Оплата через PayPalych</b>\n\n'
-                '💰 Сумма: {amount}\n'
-                '🆔 ID счета: {bill_id}\n\n'
-                '📱 <b>Инструкция:</b>\n{steps}\n\n'
-                '❓ Если возникнут проблемы, обратитесь в {support}'
-            ),
-        )
+        message_template = texts.t('PAL24_PAYMENT_INSTRUCTIONS')
 
         keyboard_rows = pay_buttons + [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('CHECK_STATUS_BUTTON', '📊 Проверить статус'),
+                    text=texts.t('CHECK_STATUS_BUTTON'),
                     callback_data=f'check_pal24_{local_payment_id}',
                 )
             ],
@@ -247,12 +204,7 @@ async def _send_pal24_payment_message(
 
     except Exception as error:
         logger.error('Ошибка создания PayPalych платежа', error=error)
-        await message.answer(
-            texts.t(
-                'PAL24_PAYMENT_ERROR',
-                '❌ Ошибка создания платежа PayPalych. Попробуйте позже или обратитесь в поддержку.',
-            )
-        )
+        await message.answer(texts.t('PAL24_PAYMENT_ERROR'))
         await state.clear()
 
 
@@ -266,27 +218,17 @@ async def start_pal24_payment(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await callback.message.edit_text(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
         await callback.answer()
@@ -294,30 +236,23 @@ async def start_pal24_payment(
 
     if not settings.is_pal24_enabled():
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_PAL24_UNAVAILABLE', '❌ Оплата через PayPalych временно недоступна'),
+            texts.t('SUBSCRIPTION_UI_PAL24_UNAVAILABLE'),
             show_alert=True,
         )
         return
 
     # Формируем текст сообщения в зависимости от доступных способов оплаты
     if settings.is_pal24_sbp_button_visible() and settings.is_pal24_card_button_visible():
-        payment_methods_text = texts.t('PAYMENT_UI_SBP_AND_CARD', 'СБП и банковской картой')
+        payment_methods_text = texts.t('PAYMENT_UI_SBP_AND_CARD')
     elif settings.is_pal24_sbp_button_visible():
-        payment_methods_text = texts.t('PAYMENT_UI_SBP_LABEL', 'СБП')
+        payment_methods_text = texts.t('PAYMENT_UI_SBP_LABEL')
     elif settings.is_pal24_card_button_visible():
-        payment_methods_text = texts.t('PAYMENT_UI_BANK_CARD', 'банковской картой')
+        payment_methods_text = texts.t('PAYMENT_UI_BANK_CARD')
     else:
         # Если обе кнопки отключены, используем общий текст
-        payment_methods_text = texts.t('PAYMENT_UI_AVAILABLE_METHODS', 'доступными способами')
+        payment_methods_text = texts.t('PAYMENT_UI_AVAILABLE_METHODS')
 
-    message_text = texts.t(
-        'PAL24_TOPUP_PROMPT',
-        (
-            f'🏦 <b>Оплата через PayPalych ({payment_methods_text})</b>\n\n'
-            'Введите сумму для пополнения от 100 до 1 000 000 ₽.\n'
-            f'Оплата проходит через PayPalych ({payment_methods_text}).'
-        ),
-    )
+    message_text = texts.t('PAL24_TOPUP_PROMPT').format(methods=payment_methods_text)
 
     keyboard = await get_topup_amount_keyboard('pal24', db_user.language, back_callback='back_to_menu')
 
@@ -348,27 +283,17 @@ async def process_pal24_payment_amount(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await message.answer(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
             parse_mode='HTML',
         )
@@ -376,9 +301,7 @@ async def process_pal24_payment_amount(
         return
 
     if not settings.is_pal24_enabled():
-        await message.answer(
-            texts.t('SUBSCRIPTION_UI_PAL24_UNAVAILABLE', '❌ Оплата через PayPalych временно недоступна')
-        )
+        await message.answer(texts.t('SUBSCRIPTION_UI_PAL24_UNAVAILABLE'))
         return
 
     if amount_kopeks < settings.PAL24_MIN_AMOUNT_KOPEKS:
@@ -435,9 +358,7 @@ async def process_pal24_payment_amount(
         method_buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=settings.get_pal24_sbp_button_text(
-                        texts.t('PAL24_SBP_PAY_BUTTON', '🏦 Оплатить через PayPalych (СБП)')
-                    ),
+                    text=settings.get_pal24_sbp_button_text(texts.t('PAL24_SBP_PAY_BUTTON')),
                     callback_data='pal24_method_sbp',
                 )
             ]
@@ -446,9 +367,7 @@ async def process_pal24_payment_amount(
         method_buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=settings.get_pal24_card_button_text(
-                        texts.t('PAL24_CARD_PAY_BUTTON', '💳 Оплатить банковской картой (PayPalych)')
-                    ),
+                    text=settings.get_pal24_card_button_text(texts.t('PAL24_CARD_PAY_BUTTON')),
                     callback_data='pal24_method_card',
                 )
             ]
@@ -457,10 +376,7 @@ async def process_pal24_payment_amount(
     method_buttons.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='balance_topup')])
 
     await message.answer(
-        texts.t(
-            'PAL24_SELECT_PAYMENT_METHOD',
-            'Выберите способ оплаты PayPalych:',
-        ),
+        texts.t('PAL24_SELECT_PAYMENT_METHOD'),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=method_buttons),
     )
 
@@ -476,10 +392,7 @@ async def handle_pal24_method_selection(
     if not amount_kopeks:
         texts = get_texts(db_user.language)
         await callback.answer(
-            texts.t(
-                'PAL24_PAYMENT_ERROR',
-                '❌ Ошибка создания платежа PayPalych. Попробуйте позже или обратитесь в поддержку.',
-            ),
+            texts.t('PAL24_PAYMENT_ERROR'),
             show_alert=True,
         )
         await state.clear()
@@ -512,7 +425,7 @@ async def check_pal24_payment_status(
         or DEFAULT_LANGUAGE
     )
     if db_user is None:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
     try:
         local_payment_id = int(callback.data.split('_')[-1])
@@ -520,28 +433,28 @@ async def check_pal24_payment_status(
 
         payment = await get_pal24_payment_by_id(db, local_payment_id)
         if not payment or payment.user_id != db_user.id:
-            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
             return
 
         payment_service = PaymentService(callback.bot)
         status_info = await payment_service.get_pal24_payment_status(db, local_payment_id)
 
         if not status_info:
-            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
             return
 
         payment = status_info['payment']
 
         status_labels = {
-            'NEW': ('⏳', texts.t('WATA_STATUS_OPENED', 'Ожидает оплаты')),
-            'PROCESS': ('⌛', texts.t('WATA_STATUS_CLOSED', 'Обрабатывается')),
-            'SUCCESS': ('✅', texts.t('WATA_STATUS_PAID', 'Оплачен')),
-            'FAIL': ('❌', texts.t('PAYMENT_UI_STATUS_CANCELLED', 'Отменен')),
-            'UNDERPAID': ('⚠️', texts.t('PAYMENT_UI_STATUS_UNDERPAID', 'Недоплата')),
-            'OVERPAID': ('⚠️', texts.t('PAYMENT_UI_STATUS_OVERPAID', 'Переплата')),
+            'NEW': ('⏳', texts.t('WATA_STATUS_OPENED')),
+            'PROCESS': ('⌛', texts.t('WATA_STATUS_CLOSED')),
+            'SUCCESS': ('✅', texts.t('WATA_STATUS_PAID')),
+            'FAIL': ('❌', texts.t('PAYMENT_UI_STATUS_CANCELLED')),
+            'UNDERPAID': ('⚠️', texts.t('PAYMENT_UI_STATUS_UNDERPAID')),
+            'OVERPAID': ('⚠️', texts.t('PAYMENT_UI_STATUS_OVERPAID')),
         }
 
-        emoji, status_text = status_labels.get(payment.status, ('❓', texts.t('WATA_STATUS_UNKNOWN', 'Неизвестно')))
+        emoji, status_text = status_labels.get(payment.status, ('❓', texts.t('WATA_STATUS_UNKNOWN')))
 
         metadata = payment.metadata_json or {}
         links_meta = metadata.get('links') if isinstance(metadata, dict) else None
@@ -611,52 +524,35 @@ async def check_pal24_payment_status(
             card_link = payment.link_page_url
 
         message_lines = [
-            texts.t('PAYMENT_UI_PAL24_STATUS_TITLE', '🏦 Статус платежа PayPalych:'),
+            texts.t('PAYMENT_UI_PAL24_STATUS_TITLE'),
             '',
-            texts.t('PAYMENT_UI_BILL_ID', '🆔 ID счета: {value1}').format(value1=payment.bill_id),
-            texts.t('PAYMENT_UI_AMOUNT', '💰 Сумма: {value1}').format(
-                value1=settings.format_price(payment.amount_kopeks)
-            ),
-            texts.t('PAYMENT_UI_STATUS', '📊 Статус: {value1} {value2}').format(value1=emoji, value2=status_text),
-            texts.t('PAYMENT_UI_CREATED', '📅 Создан: {value1}').format(
-                value1=format_local_datetime(payment.created_at, '%d.%m.%Y %H:%M')
-            ),
+            texts.t('PAYMENT_UI_BILL_ID').format(value1=payment.bill_id),
+            texts.t('PAYMENT_UI_AMOUNT').format(value1=settings.format_price(payment.amount_kopeks)),
+            texts.t('PAYMENT_UI_STATUS').format(value1=emoji, value2=status_text),
+            texts.t('PAYMENT_UI_CREATED').format(value1=format_local_datetime(payment.created_at, '%d.%m.%Y %H:%M')),
         ]
 
         if payment.is_paid:
             message_lines.append('')
-            message_lines.append(
-                texts.t('PAYMENT_UI_SUCCESS_CREDITED_NO_BREAK', '✅ Платеж успешно завершен! Средства уже на балансе.')
-            )
+            message_lines.append(texts.t('PAYMENT_UI_SUCCESS_CREDITED_NO_BREAK'))
         elif payment.status in {'NEW', 'PROCESS'}:
             message_lines.append('')
-            message_lines.append(
-                texts.t(
-                    'PAYMENT_UI_WAITING_INVOICE', '⏳ Платеж еще не завершен. Оплатите счет и проверьте статус позже.'
-                )
-            )
+            message_lines.append(texts.t('PAYMENT_UI_WAITING_INVOICE'))
             if sbp_link:
                 message_lines.append('')
-                message_lines.append(texts.t('PAYMENT_UI_SBP_LINK', '🏦 СБП: {value1}').format(value1=sbp_link))
+                message_lines.append(texts.t('PAYMENT_UI_SBP_LINK').format(value1=sbp_link))
             if card_link and card_link != sbp_link:
-                message_lines.append(
-                    texts.t('PAYMENT_UI_CARD_LINK', '💳 Банковская карта: {value1}').format(value1=card_link)
-                )
+                message_lines.append(texts.t('PAYMENT_UI_CARD_LINK').format(value1=card_link))
         elif payment.status in {'FAIL', 'UNDERPAID', 'OVERPAID'}:
             message_lines.append('')
             message_lines.append(
-                texts.t('PAYMENT_UI_FAILED_SUPPORT', '❌ Платеж не завершен корректно. Обратитесь в {value1}').format(
-                    value1=settings.get_support_contact_display()
-                )
+                texts.t('PAYMENT_UI_FAILED_SUPPORT').format(value1=settings.get_support_contact_display())
             )
 
         pay_rows: list[list[types.InlineKeyboardButton]] = []
 
         if not payment.is_paid and payment.status in {'NEW', 'PROCESS'}:
-            default_sbp_text = texts.t(
-                'PAL24_SBP_PAY_BUTTON',
-                '🏦 Оплатить через PayPalych (СБП)',
-            )
+            default_sbp_text = texts.t('PAL24_SBP_PAY_BUTTON')
             sbp_button_text = settings.get_pal24_sbp_button_text(default_sbp_text)
 
             if sbp_link and settings.is_pal24_sbp_button_visible():
@@ -669,10 +565,7 @@ async def check_pal24_payment_status(
                     ]
                 )
 
-            default_card_text = texts.t(
-                'PAL24_CARD_PAY_BUTTON',
-                '💳 Оплатить банковской картой (PayPalych)',
-            )
+            default_card_text = texts.t('PAL24_CARD_PAY_BUTTON')
             card_button_text = settings.get_pal24_card_button_text(default_card_text)
 
             if card_link and settings.is_pal24_card_button_visible():
@@ -689,7 +582,7 @@ async def check_pal24_payment_status(
         keyboard_rows = pay_rows + [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('CHECK_STATUS_BUTTON', '📊 Проверить статус'),
+                    text=texts.t('CHECK_STATUS_BUTTON'),
                     callback_data=f'check_pal24_{local_payment_id}',
                 )
             ],
@@ -707,10 +600,10 @@ async def check_pal24_payment_status(
             )
         except TelegramBadRequest as error:
             if 'message is not modified' in str(error).lower():
-                await callback.answer(texts.t('CHECK_STATUS_NO_CHANGES', 'Статус не изменился'))
+                await callback.answer(texts.t('CHECK_STATUS_NO_CHANGES'))
             else:
                 raise
 
     except Exception as e:
         logger.error('Ошибка проверки статуса PayPalych', error=e)
-        await callback.answer(texts.t('PAYMENT_UI_STATUS_ERROR', '❌ Ошибка проверки статуса'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_STATUS_ERROR'), show_alert=True)

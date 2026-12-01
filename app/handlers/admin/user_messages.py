@@ -41,25 +41,25 @@ def get_user_messages_keyboard(language: str = 'ru'):
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_USER_MESSAGE_032', '📝 Добавить сообщение'),
+                    text=texts.t('ADMIN_USER_MESSAGE_032'),
                     callback_data='add_user_message',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_USER_MESSAGE_033', '📋 Список сообщений'),
+                    text=texts.t('ADMIN_USER_MESSAGE_033'),
                     callback_data='list_user_messages:0',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_USER_MESSAGE_034', '📊 Статистика'),
+                    text=texts.t('ADMIN_USER_MESSAGE_034'),
                     callback_data='user_messages_stats',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_USER_MESSAGE_035', '🔙 Назад в админку'),
+                    text=texts.t('ADMIN_USER_MESSAGE_035'),
                     callback_data='admin_panel',
                 )
             ],
@@ -71,30 +71,26 @@ def get_message_actions_keyboard(message_id: int, is_active: bool, language: str
     texts = get_texts(language)
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-    status_text = (
-        texts.t('ADMIN_USER_MESSAGE_004', '🔴 Деактивировать')
-        if is_active
-        else texts.t('ADMIN_USER_MESSAGE_005', '🟢 Активировать')
-    )
+    status_text = texts.t('ADMIN_USER_MESSAGE_004') if is_active else texts.t('ADMIN_USER_MESSAGE_005')
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_USER_MESSAGE_036', '✏️ Редактировать'),
+                    text=texts.t('ADMIN_USER_MESSAGE_036'),
                     callback_data=f'edit_user_message:{message_id}',
                 )
             ],
             [InlineKeyboardButton(text=status_text, callback_data=f'toggle_user_message:{message_id}')],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_USER_MESSAGE_037', '🗑️ Удалить'),
+                    text=texts.t('ADMIN_USER_MESSAGE_037'),
                     callback_data=f'delete_user_message:{message_id}',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_USER_MESSAGE_038', '🔙 К списку'),
+                    text=texts.t('ADMIN_USER_MESSAGE_038'),
                     callback_data='list_user_messages:0',
                 )
             ],
@@ -107,10 +103,7 @@ def get_message_actions_keyboard(message_id: int, is_active: bool, language: str
 async def show_user_messages_panel(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     texts = get_texts(db_user.language)
 
-    text = texts.t(
-        'ADMIN_USER_MESSAGE_000',
-        '📢 <b>Управление сообщениями в главном меню</b>\n\nЗдесь вы можете добавлять сообщения, которые будут показываться пользователям в главном меню между информацией о подписке и кнопками действий.\n\n• Сообщения поддерживают HTML теги\n• Можно создать несколько сообщений\n• Активные сообщения показываются случайно\n• Неактивные сообщения не показываются',
-    )
+    text = texts.t('ADMIN_USER_MESSAGE_000')
 
     await callback.message.edit_text(text, reply_markup=get_user_messages_keyboard(db_user.language), parse_mode='HTML')
     await callback.answer()
@@ -120,12 +113,7 @@ async def show_user_messages_panel(callback: types.CallbackQuery, db_user: User,
 @error_handler
 async def add_user_message_start(callback: types.CallbackQuery, state: FSMContext, db_user: User, db: AsyncSession):
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_USER_MESSAGE_010',
-            '📝 <b>Добавление нового сообщения</b>\n\nВведите текст сообщения, которое будет показываться в главном меню.\n\n{value1}\n\nОтправьте /cancel для отмены.',
-        )
-        .format(value1=get_html_help_text(db_user.language)),
+        get_texts(db_user.language).t('ADMIN_USER_MESSAGE_010').format(value1=get_html_help_text(db_user.language)),
         parse_mode='HTML',
     )
 
@@ -140,7 +128,7 @@ async def process_new_message_text(message: types.Message, state: FSMContext, db
     if message.text == '/cancel':
         await state.clear()
         await message.answer(
-            texts.t('ADMIN_USER_MESSAGE_013', '❌ Добавление сообщения отменено.'),
+            texts.t('ADMIN_USER_MESSAGE_013'),
             reply_markup=get_user_messages_keyboard(db_user.language),
         )
         return
@@ -148,21 +136,13 @@ async def process_new_message_text(message: types.Message, state: FSMContext, db
     message_text = message.text.strip()
 
     if len(message_text) > 4000:
-        await message.answer(
-            texts.t(
-                'ADMIN_USER_MESSAGE_014',
-                '❌ Сообщение слишком длинное. Максимум 4000 символов.\nПопробуйте еще раз или отправьте /cancel для отмены.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_USER_MESSAGE_014'))
         return
 
     is_valid, error_msg = validate_html_tags(message_text, db_user.language)
     if not is_valid:
         await message.answer(
-            texts.t(
-                'ADMIN_USER_MESSAGE_015',
-                '❌ Ошибка в HTML разметке: {value1}\n\nИсправьте ошибку и попробуйте еще раз, или отправьте /cancel для отмены.',
-            ).format(value1=error_msg),
+            texts.t('ADMIN_USER_MESSAGE_015').format(value1=error_msg),
             parse_mode=None,
         )
         return
@@ -173,14 +153,11 @@ async def process_new_message_text(message: types.Message, state: FSMContext, db
         await state.clear()
 
         await message.answer(
-            texts.t(
-                'ADMIN_USER_MESSAGE_016',
-                '✅ <b>Сообщение добавлено!</b>\n\n<b>ID:</b> {value1}\n<b>Статус:</b> {value2}\n<b>Создано:</b> {value3}\n\n<b>Предварительный просмотр:</b>\n<blockquote>{value4}</blockquote>',
-            ).format(
+            texts.t('ADMIN_USER_MESSAGE_016').format(
                 value1=new_message.id,
-                value2=texts.t('ADMIN_USER_MESSAGE_006', '🟢 Активно')
+                value2=texts.t('ADMIN_USER_MESSAGE_006')
                 if new_message.is_active
-                else texts.t('ADMIN_USER_MESSAGE_007', '🔴 Неактивно'),
+                else texts.t('ADMIN_USER_MESSAGE_007'),
                 value3=format_local_datetime(new_message.created_at, '%d.%m.%Y %H:%M'),
                 value4=message_text,
             ),
@@ -192,7 +169,7 @@ async def process_new_message_text(message: types.Message, state: FSMContext, db
         logger.error('Ошибка создания сообщения', error=e)
         await state.clear()
         await message.answer(
-            texts.t('ADMIN_USER_MESSAGE_024', '❌ Произошла ошибка при создании сообщения. Попробуйте еще раз.'),
+            texts.t('ADMIN_USER_MESSAGE_024'),
             reply_markup=get_user_messages_keyboard(db_user.language),
         )
 
@@ -216,15 +193,13 @@ async def _render_user_messages_list(message: types.Message, db: AsyncSession, l
 
     if not messages:
         await message.edit_text(
-            texts.t(
-                'ADMIN_USER_MESSAGE_017', '📋 <b>Список сообщений</b>\n\nСообщений пока нет. Добавьте первое сообщение!'
-            ),
+            texts.t('ADMIN_USER_MESSAGE_017'),
             reply_markup=get_user_messages_keyboard(language),
             parse_mode='HTML',
         )
         return
 
-    text = texts.t('ADMIN_USER_MESSAGE_001', '📋 <b>Список сообщений</b>\n\n')
+    text = texts.t('ADMIN_USER_MESSAGE_001')
 
     for msg in messages:
         status_emoji = '🟢' if msg.is_active else '🔴'
@@ -245,19 +220,17 @@ async def _render_user_messages_list(message: types.Message, db: AsyncSession, l
     if page > 0:
         nav_buttons.append(
             InlineKeyboardButton(
-                text=texts.t('ADMIN_USER_MESSAGE_025', '⬅️ Назад'),
+                text=texts.t('ADMIN_USER_MESSAGE_025'),
                 callback_data=f'list_user_messages:{page - 1}',
             )
         )
 
-    nav_buttons.append(
-        InlineKeyboardButton(text=texts.t('ADMIN_USER_MESSAGE_018', '➕ Добавить'), callback_data='add_user_message')
-    )
+    nav_buttons.append(InlineKeyboardButton(text=texts.t('ADMIN_USER_MESSAGE_018'), callback_data='add_user_message'))
 
     if len(messages) == limit:
         nav_buttons.append(
             InlineKeyboardButton(
-                text=texts.t('ADMIN_USER_MESSAGE_026', 'Вперед ➡️'),
+                text=texts.t('ADMIN_USER_MESSAGE_026'),
                 callback_data=f'list_user_messages:{page + 1}',
             )
         )
@@ -265,9 +238,7 @@ async def _render_user_messages_list(message: types.Message, db: AsyncSession, l
     if nav_buttons:
         keyboard.append(nav_buttons)
 
-    keyboard.append(
-        [InlineKeyboardButton(text=texts.t('ADMIN_USER_MESSAGE_027', '🔙 Назад'), callback_data='user_messages_panel')]
-    )
+    keyboard.append([InlineKeyboardButton(text=texts.t('ADMIN_USER_MESSAGE_027'), callback_data='user_messages_panel')])
 
     await message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard), parse_mode='HTML')
 
@@ -293,27 +264,20 @@ async def view_user_message(callback: types.CallbackQuery, db_user: User, db: As
     try:
         message_id = int(callback.data.split(':')[1])
     except (ValueError, IndexError):
-        await callback.answer(texts.t('ADMIN_USER_MESSAGE_028', '❌ Неверный ID сообщения'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USER_MESSAGE_028'), show_alert=True)
         return
 
     message = await get_user_message_by_id(db, message_id)
 
     if not message:
-        await callback.answer(texts.t('ADMIN_USER_MESSAGE_019', '❌ Сообщение не найдено'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USER_MESSAGE_019'), show_alert=True)
         return
 
     safe_content = sanitize_html(message.message_text)
 
-    status_text = (
-        texts.t('ADMIN_USER_MESSAGE_006', '🟢 Активно')
-        if message.is_active
-        else texts.t('ADMIN_USER_MESSAGE_007', '🔴 Неактивно')
-    )
+    status_text = texts.t('ADMIN_USER_MESSAGE_006') if message.is_active else texts.t('ADMIN_USER_MESSAGE_007')
 
-    text = texts.t(
-        'ADMIN_USER_MESSAGE_002',
-        '📋 <b>Сообщение ID {value1}</b>\n\n<b>Статус:</b> {value2}\n<b>Создано:</b> {value3}\n<b>Обновлено:</b> {value4}\n\n<b>Содержимое:</b>\n<blockquote>{value5}</blockquote>',
-    ).format(
+    text = texts.t('ADMIN_USER_MESSAGE_002').format(
         value1=message.id,
         value2=status_text,
         value3=format_local_datetime(message.created_at, '%d.%m.%Y %H:%M'),
@@ -336,21 +300,17 @@ async def toggle_message_status(callback: types.CallbackQuery, db_user: User, db
     try:
         message_id = int(callback.data.split(':')[1])
     except (ValueError, IndexError):
-        await callback.answer(texts.t('ADMIN_USER_MESSAGE_028', '❌ Неверный ID сообщения'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USER_MESSAGE_028'), show_alert=True)
         return
 
     message = await toggle_user_message_status(db, message_id)
 
     if not message:
-        await callback.answer(texts.t('ADMIN_USER_MESSAGE_019', '❌ Сообщение не найдено'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USER_MESSAGE_019'), show_alert=True)
         return
 
-    status_text = (
-        texts.t('ADMIN_USER_MESSAGE_008', 'активировано')
-        if message.is_active
-        else texts.t('ADMIN_USER_MESSAGE_009', 'деактивировано')
-    )
-    await callback.answer(texts.t('ADMIN_USER_MESSAGE_011', '✅ Сообщение {value1}').format(value1=status_text))
+    status_text = texts.t('ADMIN_USER_MESSAGE_008') if message.is_active else texts.t('ADMIN_USER_MESSAGE_009')
+    await callback.answer(texts.t('ADMIN_USER_MESSAGE_011').format(value1=status_text))
 
     await view_user_message(callback, db_user, db)
 
@@ -363,18 +323,18 @@ async def delete_message_confirm(callback: types.CallbackQuery, db_user: User, d
     try:
         message_id = int(callback.data.split(':')[1])
     except (ValueError, IndexError):
-        await callback.answer(texts.t('ADMIN_USER_MESSAGE_028', '❌ Неверный ID сообщения'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USER_MESSAGE_028'), show_alert=True)
         return
 
     success = await delete_user_message(db, message_id)
 
     if success:
-        await callback.answer(texts.t('ADMIN_USER_MESSAGE_020', '✅ Сообщение удалено'))
+        await callback.answer(texts.t('ADMIN_USER_MESSAGE_020'))
         # Рендерим список напрямую (callback уже отвечен выше) — без фейкового
         # CallbackQuery, который терял привязку к боту.
         await _render_user_messages_list(callback.message, db, db_user.language, 0)
     else:
-        await callback.answer(texts.t('ADMIN_USER_MESSAGE_021', '❌ Ошибка удаления сообщения'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USER_MESSAGE_021'), show_alert=True)
 
 
 @admin_required
@@ -383,10 +343,9 @@ async def show_messages_stats(callback: types.CallbackQuery, db_user: User, db: 
     texts = get_texts(db_user.language)
     stats = await get_user_messages_stats(db)
 
-    text = texts.t(
-        'ADMIN_USER_MESSAGE_003',
-        '📊 <b>Статистика сообщений</b>\n\n📝 Всего сообщений: <b>{value1}</b>\n🟢 Активных: <b>{value2}</b>\n🔴 Неактивных: <b>{value3}</b>\n\nАктивные сообщения показываются пользователям случайным образом в главном меню между информацией о подписке и кнопками действий.',
-    ).format(value1=stats['total_messages'], value2=stats['active_messages'], value3=stats['inactive_messages'])
+    text = texts.t('ADMIN_USER_MESSAGE_003').format(
+        value1=stats['total_messages'], value2=stats['active_messages'], value3=stats['inactive_messages']
+    )
 
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -394,7 +353,7 @@ async def show_messages_stats(callback: types.CallbackQuery, db_user: User, db: 
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_USER_MESSAGE_027', '🔙 Назад'),
+                    text=texts.t('ADMIN_USER_MESSAGE_027'),
                     callback_data='user_messages_panel',
                 )
             ]
@@ -412,20 +371,17 @@ async def edit_user_message_start(callback: types.CallbackQuery, state: FSMConte
     try:
         message_id = int(callback.data.split(':')[1])
     except (ValueError, IndexError):
-        await callback.answer(texts.t('ADMIN_USER_MESSAGE_028', '❌ Неверный ID сообщения'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USER_MESSAGE_028'), show_alert=True)
         return
 
     message = await get_user_message_by_id(db, message_id)
 
     if not message:
-        await callback.answer(texts.t('ADMIN_USER_MESSAGE_019', '❌ Сообщение не найдено'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USER_MESSAGE_019'), show_alert=True)
         return
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_USER_MESSAGE_012',
-            '✏️ <b>Редактирование сообщения ID {value1}</b>\n\n<b>Текущий текст:</b>\n<blockquote>{value2}</blockquote>\n\nВведите новый текст сообщения или отправьте /cancel для отмены:',
-        ).format(value1=message.id, value2=sanitize_html(message.message_text)),
+        texts.t('ADMIN_USER_MESSAGE_012').format(value1=message.id, value2=sanitize_html(message.message_text)),
         parse_mode='HTML',
     )
 
@@ -441,7 +397,7 @@ async def process_edit_message_text(message: types.Message, state: FSMContext, d
     if message.text == '/cancel':
         await state.clear()
         await message.answer(
-            texts.t('ADMIN_USER_MESSAGE_022', '❌ Редактирование отменено.'),
+            texts.t('ADMIN_USER_MESSAGE_022'),
             reply_markup=get_user_messages_keyboard(db_user.language),
         )
         return
@@ -451,27 +407,19 @@ async def process_edit_message_text(message: types.Message, state: FSMContext, d
 
     if not message_id:
         await state.clear()
-        await message.answer(texts.t('ADMIN_USER_MESSAGE_023', '❌ Ошибка: ID сообщения не найден'))
+        await message.answer(texts.t('ADMIN_USER_MESSAGE_023'))
         return
 
     new_text = message.text.strip()
 
     if len(new_text) > 4000:
-        await message.answer(
-            texts.t(
-                'ADMIN_USER_MESSAGE_014',
-                '❌ Сообщение слишком длинное. Максимум 4000 символов.\nПопробуйте еще раз или отправьте /cancel для отмены.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_USER_MESSAGE_014'))
         return
 
     is_valid, error_msg = validate_html_tags(new_text, db_user.language)
     if not is_valid:
         await message.answer(
-            texts.t(
-                'ADMIN_USER_MESSAGE_015',
-                '❌ Ошибка в HTML разметке: {value1}\n\nИсправьте ошибку и попробуйте еще раз, или отправьте /cancel для отмены.',
-            ).format(value1=error_msg),
+            texts.t('ADMIN_USER_MESSAGE_015').format(value1=error_msg),
             parse_mode=None,
         )
         return
@@ -482,10 +430,7 @@ async def process_edit_message_text(message: types.Message, state: FSMContext, d
         if updated_message:
             await state.clear()
             await message.answer(
-                texts.t(
-                    'ADMIN_USER_MESSAGE_029',
-                    '✅ <b>Сообщение обновлено!</b>\n\n<b>ID:</b> {value1}\n<b>Обновлено:</b> {value2}\n\n<b>Новый текст:</b>\n<blockquote>{value3}</blockquote>',
-                ).format(
+                texts.t('ADMIN_USER_MESSAGE_029').format(
                     value1=updated_message.id,
                     value2=format_local_datetime(updated_message.updated_at, '%d.%m.%Y %H:%M'),
                     value3=sanitize_html(new_text),
@@ -496,7 +441,7 @@ async def process_edit_message_text(message: types.Message, state: FSMContext, d
         else:
             await state.clear()
             await message.answer(
-                texts.t('ADMIN_USER_MESSAGE_030', '❌ Сообщение не найдено или ошибка обновления.'),
+                texts.t('ADMIN_USER_MESSAGE_030'),
                 reply_markup=get_user_messages_keyboard(db_user.language),
             )
 
@@ -504,7 +449,7 @@ async def process_edit_message_text(message: types.Message, state: FSMContext, d
         logger.error('Ошибка обновления сообщения', error=e)
         await state.clear()
         await message.answer(
-            texts.t('ADMIN_USER_MESSAGE_031', '❌ Произошла ошибка при обновлении сообщения.'),
+            texts.t('ADMIN_USER_MESSAGE_031'),
             reply_markup=get_user_messages_keyboard(db_user.language),
         )
 

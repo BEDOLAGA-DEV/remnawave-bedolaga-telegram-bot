@@ -599,11 +599,11 @@ class MonitoringService:
         elif not user.telegram_id:
             texts = get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
             if is_final:
-                reason_text = texts.t('MONITOR_AUTOPAY_FINAL_REASON', '')
+                reason_text = texts.t('MONITOR_AUTOPAY_FINAL_REASON')
             elif cause == 'charge_error':
-                reason_text = texts.t('MONITOR_AUTOPAY_CHARGE_REASON', '')
+                reason_text = texts.t('MONITOR_AUTOPAY_CHARGE_REASON')
             else:
-                reason_text = texts.t('MONITOR_AUTOPAY_BALANCE_REASON', '')
+                reason_text = texts.t('MONITOR_AUTOPAY_BALANCE_REASON')
             await notification_delivery_service.notify_autopay_failed(user=user, reason=reason_text)
 
         apply_autopay_fail_notification(state, reason, now_ts)
@@ -1661,7 +1661,7 @@ class MonitoringService:
                                 await self.bot.send_message(
                                     chat_id=user.telegram_id,
                                     text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                                        'MONITOR_LEGACY_AUTOPAY_NOTICE', ''
+                                        'MONITOR_LEGACY_AUTOPAY_NOTICE'
                                     ),
                                     parse_mode='HTML',
                                 )
@@ -1965,18 +1965,14 @@ class MonitoringService:
                     tariff_label = f' «{html.escape(tariff_name)}»'
                 elif hasattr(subscription, 'tariff') and subscription.tariff:
                     tariff_label = f' «{html.escape(subscription.tariff.name)}»'
-            message = texts.t('MONITOR_SUBSCRIPTION_EXPIRED', '').format(tariff_label=tariff_label)
+            message = texts.t('MONITOR_SUBSCRIPTION_EXPIRED').format(tariff_label=tariff_label)
 
             from aiogram.types import InlineKeyboardMarkup
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [build_subscription_extend_button(texts.t('SUBSCRIPTION_EXTEND', ''), subscription.id)],
-                    [
-                        build_miniapp_or_callback_button(
-                            text=texts.t('BALANCE_TOPUP', ''), callback_data='balance_topup'
-                        )
-                    ],
+                    [build_subscription_extend_button(texts.t('SUBSCRIPTION_EXTEND'), subscription.id)],
+                    [build_miniapp_or_callback_button(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
                 ]
             )
 
@@ -2013,51 +2009,28 @@ class MonitoringService:
             days_text = format_days_declension(days, user.language)
 
             if subscription.autopay_enabled and has_saved_card:
-                autopay_status = texts.t(
-                    'AUTOPAY_STATUS_CARD_ACTIVE',
-                    '✅ Включен — будет автоматическое списание с карты',
+                autopay_status = texts.t('AUTOPAY_STATUS_CARD_ACTIVE')
+                action_text = texts.t('AUTOPAY_ACTION_CHECK_BALANCE').format(
+                    balance=texts.format_price(user.balance_kopeks)
                 )
-                action_text = texts.t(
-                    'AUTOPAY_ACTION_CHECK_BALANCE',
-                    '💰 Убедитесь, что на балансе достаточно средств: {balance}',
-                ).format(balance=texts.format_price(user.balance_kopeks))
             elif subscription.autopay_enabled:
-                autopay_status = texts.t(
-                    'AUTOPAY_STATUS_NO_CARD',
-                    '✅ Включен — подписка продлится автоматически',
+                autopay_status = texts.t('AUTOPAY_STATUS_NO_CARD')
+                action_text = texts.t('AUTOPAY_ACTION_CHECK_BALANCE').format(
+                    balance=texts.format_price(user.balance_kopeks)
                 )
-                action_text = texts.t(
-                    'AUTOPAY_ACTION_CHECK_BALANCE',
-                    '💰 Убедитесь, что на балансе достаточно средств: {balance}',
-                ).format(balance=texts.format_price(user.balance_kopeks))
             else:
-                autopay_status = texts.t(
-                    'AUTOPAY_STATUS_OFF',
-                    '❌ Отключен — не забудьте продлить вручную!',
-                )
+                autopay_status = texts.t('AUTOPAY_STATUS_OFF')
                 if settings.ENABLE_AUTOPAY:
-                    action_text = texts.t(
-                        'AUTOPAY_ACTION_ENABLE',
-                        '💡 Включите автоплатеж или продлите подписку вручную',
-                    )
+                    action_text = texts.t('AUTOPAY_ACTION_ENABLE')
                 else:
-                    action_text = texts.t(
-                        'AUTOPAY_ACTION_RENEW',
-                        '💡 Продлите подписку вручную',
-                    )
+                    action_text = texts.t('AUTOPAY_ACTION_RENEW')
 
             end_date = format_local_datetime(subscription.end_date, '%d.%m.%Y %H:%M')
             # Add tariff name for multi-subscription clarity
             tariff_label = ''
             if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
                 tariff_label = f' «{subscription.tariff.name}»'
-            message = texts.t(
-                'SUBSCRIPTION_EXPIRING_PAID',
-                '\n⚠️ <b>Подписка{tariff_label} истекает через {days_text}!</b>\n\n'
-                'Ваша платная подписка истекает {end_date}.\n\n'
-                '💳 <b>Автоплатеж:</b> {autopay_status}\n\n'
-                '{action_text}\n',
-            ).format(
+            message = texts.t('SUBSCRIPTION_EXPIRING_PAID').format(
                 # Кастомные/старые локали используют {days} вместо {days_text} —
                 # передаём оба, иначе .format() падает с KeyError('days') (#2737).
                 days=days,
@@ -2078,13 +2051,13 @@ class MonitoringService:
                 inline_keyboard=[
                     [
                         build_subscription_extend_button(
-                            texts.t('BTN_RENEW_SUBSCRIPTION', '⏰ Продлить подписку'),
+                            texts.t('BTN_RENEW_SUBSCRIPTION'),
                             subscription.id,
                         )
                     ],
                     [
                         build_miniapp_or_callback_button(
-                            text=texts.t('BTN_TOPUP_BALANCE', '💳 Пополнить баланс'),
+                            text=texts.t('BTN_TOPUP_BALANCE'),
                             callback_data='balance_topup',
                         )
                     ],
@@ -2133,7 +2106,7 @@ class MonitoringService:
             tariff_label = ''
             if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
                 tariff_label = f' «{html.escape(subscription.tariff.name)}»'
-            message = texts.t('MONITOR_TRIAL_ENDING', '').format(
+            message = texts.t('MONITOR_TRIAL_ENDING').format(
                 tariff_label=tariff_label, hours=settings.get_trial_warning_hours()
             )
 
@@ -2141,16 +2114,8 @@ class MonitoringService:
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        build_miniapp_or_callback_button(
-                            text=texts.t('MENU_BUY_SUBSCRIPTION', ''), callback_data='menu_buy'
-                        )
-                    ],
-                    [
-                        build_miniapp_or_callback_button(
-                            text=texts.t('BALANCE_TOPUP', ''), callback_data='balance_topup'
-                        )
-                    ],
+                    [build_miniapp_or_callback_button(text=texts.t('MENU_BUY_SUBSCRIPTION'), callback_data='menu_buy')],
+                    [build_miniapp_or_callback_button(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
                 ]
             )
 
@@ -2190,16 +2155,9 @@ class MonitoringService:
     async def _send_trial_channel_unsubscribed_notification(self, user: User) -> bool:
         try:
             texts = get_texts(user.language)
-            template = texts.get(
-                'TRIAL_CHANNEL_UNSUBSCRIBED',
-                (
-                    '🚫 <b>Доступ приостановлен</b>\n\n'
-                    'Мы не нашли вашу подписку на наш канал, поэтому тестовая подписка отключена.\n\n'
-                    'Подпишитесь на канал и нажмите «{check_button}», чтобы вернуть доступ.'
-                ),
-            )
+            template = texts.get('TRIAL_CHANNEL_UNSUBSCRIBED')
 
-            check_button = texts.t('CHANNEL_CHECK_BUTTON', '✅ Я подписался')
+            check_button = texts.t('CHANNEL_CHECK_BUTTON')
             message = template.format(check_button=check_button)
 
             from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -2212,7 +2170,7 @@ class MonitoringService:
             for ch in unsubscribed:
                 link = ch.get('channel_link')
                 if link:
-                    title = ch.get('title') or texts.t('CHANNEL_SUBSCRIBE_BUTTON', '🔗 Подписаться')
+                    title = ch.get('title') or texts.t('CHANNEL_SUBSCRIBE_BUTTON')
                     buttons.append([InlineKeyboardButton(text=f'🔗 {title}', url=link)])
             buttons.append(
                 [
@@ -2287,13 +2245,7 @@ class MonitoringService:
                 )
                 renewal_price_kopeks = settings.PRICE_30_DAYS
 
-            template = texts.get(
-                'SUBSCRIPTION_EXPIRED_1D',
-                (
-                    '⛔ <b>Подписка{tariff_label} закончилась</b>\n\n'
-                    'Доступ был отключён {end_date}. Продлите подписку, чтобы вернуться в сервис.'
-                ),
-            )
+            template = texts.get('SUBSCRIPTION_EXPIRED_1D')
             message = template.format(
                 end_date=format_local_datetime(subscription.end_date, '%d.%m.%Y %H:%M'),
                 price=settings.format_price(renewal_price_kopeks),
@@ -2306,21 +2258,17 @@ class MonitoringService:
                 inline_keyboard=[
                     [
                         build_subscription_extend_button(
-                            texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'),
+                            texts.t('SUBSCRIPTION_EXTEND'),
                             subscription.id,
                         )
                     ],
                     [
                         build_miniapp_or_callback_button(
-                            text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'),
+                            text=texts.t('BALANCE_TOPUP'),
                             callback_data='balance_topup',
                         )
                     ],
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('SUPPORT_BUTTON', '🆘 Поддержка'), callback_data='menu_support'
-                        )
-                    ],
+                    [InlineKeyboardButton(text=texts.t('SUPPORT_BUTTON'), callback_data='menu_support')],
                 ]
             )
 
@@ -2380,23 +2328,9 @@ class MonitoringService:
                 tariff_label = f' «{subscription.tariff.name}»'
 
             if wave == 'second':
-                template = texts.get(
-                    'SUBSCRIPTION_EXPIRED_SECOND_WAVE',
-                    (
-                        '🔥 <b>Скидка {percent}% на продление{tariff_label}</b>\n\n'
-                        'Активируйте предложение, чтобы получить дополнительную скидку. '
-                        'Она суммируется с вашей промогруппой и действует до {expires_at}.'
-                    ),
-                )
+                template = texts.get('SUBSCRIPTION_EXPIRED_SECOND_WAVE')
             else:
-                template = texts.get(
-                    'SUBSCRIPTION_EXPIRED_THIRD_WAVE',
-                    (
-                        '🎁 <b>Индивидуальная скидка {percent}%{tariff_label}</b>\n\n'
-                        'Прошло {trigger_days} дней без подписки — возвращайтесь и активируйте дополнительную скидку. '
-                        'Она суммируется с промогруппой и действует до {expires_at}.'
-                    ),
-                )
+                template = texts.get('SUBSCRIPTION_EXPIRED_THIRD_WAVE')
 
             message = template.format(
                 percent=percent,
@@ -2411,27 +2345,23 @@ class MonitoringService:
                 inline_keyboard=[
                     [
                         build_miniapp_or_callback_button(
-                            text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_019', ''),
+                            text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_019'),
                             callback_data=f'claim_discount_{offer_id}',
                         )
                     ],
                     [
                         build_subscription_extend_button(
-                            texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'),
+                            texts.t('SUBSCRIPTION_EXTEND'),
                             subscription.id,
                         )
                     ],
                     [
                         build_miniapp_or_callback_button(
-                            text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'),
+                            text=texts.t('BALANCE_TOPUP'),
                             callback_data='balance_topup',
                         )
                     ],
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('SUPPORT_BUTTON', '🆘 Поддержка'), callback_data='menu_support'
-                        )
-                    ],
+                    [InlineKeyboardButton(text=texts.t('SUPPORT_BUTTON'), callback_data='menu_support')],
                 ]
             )
 
@@ -2474,7 +2404,7 @@ class MonitoringService:
                 tariff_label = f' «{html.escape(subscription.tariff.name)}»'
             message = texts.AUTOPAY_SUCCESS.format(days=days, amount=settings.format_price(amount))
             if tariff_label:
-                message += texts.t('MONITOR_TARIFF_LINE', '').format(tariff_label=tariff_label)
+                message += texts.t('MONITOR_TARIFF_LINE').format(tariff_label=tariff_label)
             await self._send_message_with_logo(
                 chat_id=user.telegram_id,
                 text=message,
@@ -2506,13 +2436,7 @@ class MonitoringService:
         try:
             texts = get_texts(user.language)
             if is_final:
-                template = texts.t(
-                    'AUTOPAY_FAILED_FINAL',
-                    '\n⏰ <b>Последнее напоминание</b>\n\n'
-                    'Подписка скоро отключится — автоплатёж не прошёл из-за нехватки средств.\n'
-                    'Баланс: {balance}\nТребуется: {required}\n\n'
-                    'Пополните баланс сейчас, чтобы не потерять доступ.\n',
-                )
+                template = texts.t('AUTOPAY_FAILED_FINAL')
             else:
                 template = texts.AUTOPAY_FAILED
             message = template.format(balance=settings.format_price(balance), required=settings.format_price(required))
@@ -2522,7 +2446,7 @@ class MonitoringService:
                 and hasattr(subscription, 'tariff')
                 and subscription.tariff
             ):
-                message += texts.t('MONITOR_TARIFF_LINE', '').format(
+                message += texts.t('MONITOR_TARIFF_LINE').format(
                     tariff_label=f' «{html.escape(subscription.tariff.name)}»'
                 )
 
@@ -2530,14 +2454,10 @@ class MonitoringService:
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
+                    [build_miniapp_or_callback_button(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
                     [
                         build_miniapp_or_callback_button(
-                            text=texts.t('BALANCE_TOPUP', ''), callback_data='balance_topup'
-                        )
-                    ],
-                    [
-                        build_miniapp_or_callback_button(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', ''), callback_data='menu_subscription'
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'), callback_data='menu_subscription'
                         )
                     ],
                 ]
@@ -2653,12 +2573,7 @@ class MonitoringService:
                 try:
                     language = getattr(user, 'language', 'ru') or 'ru'
                     texts = get_texts(language)
-                    message = texts.get(
-                        'TRAFFIC_WARNING_ALERT',
-                        '⚠️ <b>Предупреждение о трафике</b>\n\n'
-                        'Использовано: {used:.1f} / {limit} ГБ ({percent:.0f}%)\n\n'
-                        'Ваш лимит трафика почти исчерпан.',
-                    )
+                    message = texts.get('TRAFFIC_WARNING_ALERT')
                     message = message.format(
                         used=traffic_used,
                         limit=traffic_limit,
@@ -2757,13 +2672,7 @@ class MonitoringService:
                     texts = get_texts(language)
                     threshold_rub = threshold / 100
                     balance_rub = balance / 100
-                    message = texts.get(
-                        'LOW_BALANCE_ALERT',
-                        '⚠️ <b>Низкий баланс</b>\n\n'
-                        'Ваш баланс: {balance} ₽\n'
-                        'Порог уведомления: {threshold} ₽\n\n'
-                        'Пополните баланс, чтобы автопродление подписки прошло успешно.',
-                    )
+                    message = texts.get('LOW_BALANCE_ALERT')
                     message = message.format(
                         balance=f'{balance_rub:.0f}',
                         threshold=f'{threshold_rub:.0f}',

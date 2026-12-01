@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from app.database.models import AnorePayment, PaymentMethod
+from app.localization.texts import get_texts
 from app.services import payment_search_service as search, payment_verification_service as verification
 from app.services.guest_purchase_service import _find_succeeded_provider_payment
 
@@ -91,7 +92,7 @@ def test_admin_surfaces_label_sandbox_without_claiming_real_credit():
     )
     for label in (
         _get_status_info(record),
-        _status_info(record, texts=SimpleNamespace(t=lambda key, fallback: fallback)),
+        _status_info(record, texts=get_texts('ru')),
     ):
         assert label[0] == '🧪'
         assert 'баланс не пополнен' in label[1]

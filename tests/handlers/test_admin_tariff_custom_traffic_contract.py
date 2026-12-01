@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import json
 from pathlib import Path
 
 
@@ -8,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TARIFFS = ROOT / 'app' / 'handlers' / 'admin' / 'tariffs.py'
 CUSTOM = ROOT / 'app' / 'handlers' / 'admin' / 'tariff_custom_traffic.py'
 STATES = ROOT / 'app' / 'states.py'
+RU_LOCALE = json.loads((ROOT / 'app' / 'localization' / 'locales' / 'ru.json').read_text(encoding='utf-8'))
 
 
 def _source(path: Path) -> str:
@@ -27,7 +29,7 @@ def _function_source(path: Path, name: str) -> str:
 
 def test_tariff_card_exposes_custom_traffic_entry() -> None:
     body = _function_source(TARIFFS, 'get_tariff_view_keyboard')
-    assert '⚙️ Произвольный трафик' in body
+    assert "'ADMIN_TARIFF_BUTTON_CUSTOM_TRAFFIC'" in body
     assert 'admin_tariff_edit_custom_traffic:' in body
 
 
@@ -43,7 +45,8 @@ def test_tariff_summary_includes_custom_traffic_block() -> None:
     assert len(calls) == 1
     assert ast.unparse(calls[0].args[0]) == 'tariff'
     assert any(keyword.arg == 'language' and ast.unparse(keyword.value) == 'language' for keyword in calls[0].keywords)
-    assert '<b>Произвольный трафик:</b>' in body
+    assert "'ADMIN_TARIFF_DETAIL'" in body
+    assert '<b>Произвольный трафик:</b>' in RU_LOCALE['ADMIN_TARIFF_DETAIL']
 
 
 def test_custom_traffic_module_is_registered_from_tariff_router() -> None:

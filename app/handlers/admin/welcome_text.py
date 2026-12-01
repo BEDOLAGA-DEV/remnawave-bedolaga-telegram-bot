@@ -67,9 +67,7 @@ def validate_html_tags(text: str, language: str = 'ru') -> tuple[bool, str]:
         if tag_lower not in allowed_tags:
             return (
                 False,
-                get_texts(language)
-                .t('ADMIN_WELCOME_UI_014', 'Неподдерживаемый HTML-тег: <{v0}>. Используйте только теги: {v1}')
-                .format(v0=tag, v1=', '.join(sorted(allowed_tags))),
+                get_texts(language).t('ADMIN_WELCOME_UI_014').format(v0=tag, v1=', '.join(sorted(allowed_tags))),
             )
 
         # Проверяем атрибуты для тега <a>
@@ -77,15 +75,11 @@ def validate_html_tags(text: str, language: str = 'ru') -> tuple[bool, str]:
             if closing:
                 continue  # Для закрывающего тега не нужно проверять атрибуты
             if not attrs:
-                return False, get_texts(language).t(
-                    'ADMIN_WELCOME_UI_024', "Тег <a> должен содержать атрибут href, например: <a href='URL'>ссылка</a>"
-                )
+                return False, get_texts(language).t('ADMIN_WELCOME_UI_024')
 
             # Проверяем, что есть атрибут href
             if 'href=' not in attrs.lower():
-                return False, get_texts(language).t(
-                    'ADMIN_WELCOME_UI_024', "Тег <a> должен содержать атрибут href, например: <a href='URL'>ссылка</a>"
-                )
+                return False, get_texts(language).t('ADMIN_WELCOME_UI_024')
 
             # Проверяем формат URL
             href_match = re.search(r'href\s*=\s*[\'"]([^\'"]+)[\'"]', attrs, re.IGNORECASE)
@@ -93,14 +87,9 @@ def validate_html_tags(text: str, language: str = 'ru') -> tuple[bool, str]:
                 url = href_match.group(1)
                 # Проверяем, что URL начинается с поддерживаемой схемы
                 if not re.match(r'^https?://|^tg://', url, re.IGNORECASE):
-                    return False, get_texts(language).t(
-                        'ADMIN_WELCOME_UI_028',
-                        'URL в теге <a> должен начинаться с http://, https:// или tg://. Найдено: {v0}',
-                    ).format(v0=url)
+                    return False, get_texts(language).t('ADMIN_WELCOME_UI_028').format(v0=url)
             else:
-                return False, get_texts(language).t(
-                    'ADMIN_WELCOME_UI_025', 'Не удалось извлечь URL из атрибута href тега <a>'
-                )
+                return False, get_texts(language).t('ADMIN_WELCOME_UI_025')
 
     # Проверяем парность тегов с использованием стека
     stack = []
@@ -113,15 +102,11 @@ def validate_html_tags(text: str, language: str = 'ru') -> tuple[bool, str]:
         if closing:
             # Это закрывающий тег
             if not stack:
-                return False, get_texts(language).t('ADMIN_WELCOME_UI_026', 'Лишний закрывающий тег: </{v0}>').format(
-                    v0=tag
-                )
+                return False, get_texts(language).t('ADMIN_WELCOME_UI_026').format(v0=tag)
 
             last_opening_tag = stack.pop()
             if last_opening_tag.lower() != tag_lower:
-                return False, get_texts(language).t(
-                    'ADMIN_WELCOME_UI_027', 'Тег </{v0}> не соответствует открывающему тегу <{v1}>'
-                ).format(v0=tag, v1=last_opening_tag)
+                return False, get_texts(language).t('ADMIN_WELCOME_UI_027').format(v0=tag, v1=last_opening_tag)
         else:
             # Это открывающий тег
             stack.append(tag)
@@ -129,16 +114,13 @@ def validate_html_tags(text: str, language: str = 'ru') -> tuple[bool, str]:
     # Если остались незакрытые теги
     if stack:
         unclosed_tags = ', '.join([f'<{tag}>' for tag in stack])
-        return False, get_texts(language).t('ADMIN_WELCOME_UI_008', 'Незакрытые теги: {v0}').format(v0=unclosed_tags)
+        return False, get_texts(language).t('ADMIN_WELCOME_UI_008').format(v0=unclosed_tags)
 
     return True, None
 
 
 def get_telegram_formatting_info(language: str = 'ru') -> str:
-    return get_texts(language).t(
-        'ADMIN_WELCOME_UI_000',
-        '\n📝 <b>Поддерживаемые теги форматирования:</b>\n\n• <code>&lt;b&gt;жирный текст&lt;/b&gt;</code> → <b>жирный текст</b>\n• <code>&lt;i&gt;курсив&lt;/i&gt;</code> → <i>курсив</i>\n• <code>&lt;u&gt;подчеркнутый&lt;/u&gt;</code> → <u>подчеркнутый</u>\n• <code>&lt;s&gt;зачеркнутый&lt;/s&gt;</code> → <s>зачеркнутый</s>\n• <code>&lt;code&gt;моноширинный&lt;/code&gt;</code> → <code>моноширинный</code>\n• <code>&lt;pre&gt;блок кода&lt;/pre&gt;</code> → многострочный код\n• <code>&lt;a href="URL"&gt;ссылка&lt;/a&gt;</code> → ссылка\n\n⚠️ <b>ВНИМАНИЕ:</b> Используйте ТОЛЬКО указанные выше теги!\nЛюбые другие HTML-теги не поддерживаются и будут отображаться как обычный текст.\n\n❌ <b>НЕ используйте:</b> &lt;div&gt;, &lt;span&gt;, &lt;p&gt;, &lt;br&gt;, &lt;h1&gt;-&lt;h6&gt;, &lt;img&gt; и другие HTML-теги.\n',
-    )
+    return get_texts(language).t('ADMIN_WELCOME_UI_000')
 
 
 @admin_required
@@ -147,18 +129,13 @@ async def show_welcome_text_panel(callback: types.CallbackQuery, db_user: User, 
     welcome_settings = await get_current_welcome_text_settings(db)
     status_emoji = '🟢' if welcome_settings['is_enabled'] else '🔴'
     status_text = (
-        get_texts(db_user.language).t('ADMIN_WELCOME_UI_002', 'включено')
+        get_texts(db_user.language).t('ADMIN_WELCOME_UI_002')
         if welcome_settings['is_enabled']
-        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003', 'отключено')
+        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003')
     )
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_WELCOME_UI_009',
-            '👋 Управление приветственным текстом\n\n{v0} <b>Статус:</b> {v1}\n\nЗдесь вы можете управлять текстом, который показывается новым пользователям после регистрации.\n\n💡 Доступные плейсхолдеры для автозамены:',
-        )
-        .format(v0=status_emoji, v1=status_text),
+        get_texts(db_user.language).t('ADMIN_WELCOME_UI_009').format(v0=status_emoji, v1=status_text),
         reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
         parse_mode='HTML',
     )
@@ -172,23 +149,18 @@ async def toggle_welcome_text(callback: types.CallbackQuery, db_user: User, db: 
 
     status_emoji = '🟢' if new_status else '🔴'
     status_text = (
-        get_texts(db_user.language).t('ADMIN_WELCOME_UI_002', 'включено')
+        get_texts(db_user.language).t('ADMIN_WELCOME_UI_002')
         if new_status
-        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003', 'отключено')
+        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003')
     )
     action_text = (
-        get_texts(db_user.language).t('ADMIN_WELCOME_UI_004', 'включены')
+        get_texts(db_user.language).t('ADMIN_WELCOME_UI_004')
         if new_status
-        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_005', 'отключены')
+        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_005')
     )
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_WELCOME_UI_010',
-            '👋 Управление приветственным текстом\n\n{v0} <b>Статус:</b> {v1}\n\n✅ Приветственные сообщения {v2}!\n\nЗдесь вы можете управлять текстом, который показывается новым пользователям после регистрации.\n\n💡 Доступные плейсхолдеры для автозамены:',
-        )
-        .format(v0=status_emoji, v1=status_text, v2=action_text),
+        get_texts(db_user.language).t('ADMIN_WELCOME_UI_010').format(v0=status_emoji, v1=status_text, v2=action_text),
         reply_markup=get_welcome_text_keyboard(db_user.language, new_status),
         parse_mode='HTML',
     )
@@ -203,15 +175,15 @@ async def show_current_welcome_text(callback: types.CallbackQuery, db_user: User
     is_enabled = welcome_settings['is_enabled']
 
     if not welcome_settings['id']:
-        status = get_texts(db_user.language).t('ADMIN_WELCOME_UI_006', '📝 Используется стандартный текст:')
+        status = get_texts(db_user.language).t('ADMIN_WELCOME_UI_006')
     else:
-        status = get_texts(db_user.language).t('ADMIN_WELCOME_UI_007', '📝 Текущий приветственный текст:')
+        status = get_texts(db_user.language).t('ADMIN_WELCOME_UI_007')
 
     status_emoji = '🟢' if is_enabled else '🔴'
     status_text = (
-        get_texts(db_user.language).t('ADMIN_WELCOME_UI_002', 'включено')
+        get_texts(db_user.language).t('ADMIN_WELCOME_UI_002')
         if is_enabled
-        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003', 'отключено')
+        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003')
     )
 
     placeholders = get_available_placeholders(language=db_user.language)
@@ -219,10 +191,7 @@ async def show_current_welcome_text(callback: types.CallbackQuery, db_user: User
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_WELCOME_UI_011',
-            '{v0} <b>Статус:</b> {v1}\n\n{v2}\n\n<code>{v3}</code>\n\n💡 Доступные плейсхолдеры:\n{v4}',
-        )
+        .t('ADMIN_WELCOME_UI_011')
         .format(v0=status_emoji, v1=status_text, v2=status, v3=html.escape(current_text), v4=placeholders_text),
         reply_markup=get_welcome_text_keyboard(db_user.language, is_enabled),
         parse_mode='HTML',
@@ -237,14 +206,7 @@ async def show_placeholders_help(callback: types.CallbackQuery, db_user: User, d
     placeholders = get_available_placeholders(language=db_user.language)
     placeholders_text = '\n'.join([f'• <code>{key}</code>\n  {desc}' for key, desc in placeholders.items()])
 
-    help_text = (
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_WELCOME_UI_001',
-            "💡 Доступные плейсхолдеры для автозамены:\n\n{v0}\n\n📌 Примеры использования:\n• <code>Привет, {{user_name}}! Добро пожаловать!</code>\n• <code>Здравствуйте, {{first_name}}! Рады видеть вас!</code>\n• <code>Привет, {{username}}! Спасибо за регистрацию!</code>\n\nПри отсутствии данных пользователя используется слово 'друг'.",
-        )
-        .format(v0=placeholders_text)
-    )
+    help_text = get_texts(db_user.language).t('ADMIN_WELCOME_UI_001').format(v0=placeholders_text)
 
     await callback.message.edit_text(
         help_text,
@@ -279,10 +241,7 @@ async def start_edit_welcome_text(callback: types.CallbackQuery, state: FSMConte
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_WELCOME_UI_012',
-            '📝 Редактирование приветственного текста\n\nТекущий текст:\n<code>{v0}</code>\n\n💡 Доступные плейсхолдеры:\n{v1}\n\nОтправьте новый текст:',
-        )
+        .t('ADMIN_WELCOME_UI_012')
         .format(v0=html.escape(current_text), v1=placeholders_text),
         parse_mode='HTML',
     )
@@ -297,25 +256,17 @@ async def process_welcome_text_edit(message: types.Message, state: FSMContext, d
     new_text = message.text.strip()
 
     if len(new_text) < 10:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_WELCOME_UI_015', '❌ Текст слишком короткий! Минимум 10 символов.')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_WELCOME_UI_015'))
         return
 
     if len(new_text) > 4000:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_WELCOME_UI_016', '❌ Текст слишком длинный! Максимум 4000 символов.')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_WELCOME_UI_016'))
         return
 
     # Проверяем HTML-теги на валидность
     is_valid, error_msg = validate_html_tags(new_text, language=db_user.language)
     if not is_valid:
-        await message.answer(
-            get_texts(db_user.language)
-            .t('ADMIN_WELCOME_UI_017', '❌ Ошибка в HTML-разметке:\n\n{v0}')
-            .format(v0=error_msg)
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_WELCOME_UI_017').format(v0=error_msg))
         return
 
     success = await set_welcome_text(db, new_text, db_user.id)
@@ -324,9 +275,9 @@ async def process_welcome_text_edit(message: types.Message, state: FSMContext, d
         welcome_settings = await get_current_welcome_text_settings(db)
         status_emoji = '🟢' if welcome_settings['is_enabled'] else '🔴'
         status_text = (
-            get_texts(db_user.language).t('ADMIN_WELCOME_UI_002', 'включено')
+            get_texts(db_user.language).t('ADMIN_WELCOME_UI_002')
             if welcome_settings['is_enabled']
-            else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003', 'отключено')
+            else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003')
         )
 
         placeholders = get_available_placeholders(language=db_user.language)
@@ -334,10 +285,7 @@ async def process_welcome_text_edit(message: types.Message, state: FSMContext, d
 
         await message.answer(
             get_texts(db_user.language)
-            .t(
-                'ADMIN_WELCOME_UI_018',
-                '✅ Приветственный текст успешно обновлен!\n\n{v0} <b>Статус:</b> {v1}\n\nНовый текст:\n<code>{v2}</code>\n\n💡 Будут заменяться плейсхолдеры: {v3}',
-            )
+            .t('ADMIN_WELCOME_UI_018')
             .format(v0=status_emoji, v1=status_text, v2=html.escape(new_text), v3=placeholders_text),
             reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
             parse_mode='HTML',
@@ -345,9 +293,7 @@ async def process_welcome_text_edit(message: types.Message, state: FSMContext, d
     else:
         welcome_settings = await get_current_welcome_text_settings(db)
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_WELCOME_UI_019', '❌ Ошибка при сохранении текста. Попробуйте еще раз.'
-            ),
+            get_texts(db_user.language).t('ADMIN_WELCOME_UI_019'),
             reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
         )
 
@@ -364,17 +310,14 @@ async def reset_welcome_text(callback: types.CallbackQuery, db_user: User, db: A
         welcome_settings = await get_current_welcome_text_settings(db)
         status_emoji = '🟢' if welcome_settings['is_enabled'] else '🔴'
         status_text = (
-            get_texts(db_user.language).t('ADMIN_WELCOME_UI_002', 'включено')
+            get_texts(db_user.language).t('ADMIN_WELCOME_UI_002')
             if welcome_settings['is_enabled']
-            else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003', 'отключено')
+            else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003')
         )
 
         await callback.message.edit_text(
             get_texts(db_user.language)
-            .t(
-                'ADMIN_WELCOME_UI_020',
-                '✅ Приветственный текст сброшен на стандартный!\n\n{v0} <b>Статус:</b> {v1}\n\nСтандартный текст:\n<code>{v2}</code>\n\n💡 Плейсхолдер <code>{{user_name}}</code> будет заменяться на имя пользователя',
-            )
+            .t('ADMIN_WELCOME_UI_020')
             .format(v0=status_emoji, v1=status_text, v2=html.escape(default_text)),
             reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
             parse_mode='HTML',
@@ -382,7 +325,7 @@ async def reset_welcome_text(callback: types.CallbackQuery, db_user: User, db: A
     else:
         welcome_settings = await get_current_welcome_text_settings(db)
         await callback.message.edit_text(
-            get_texts(db_user.language).t('ADMIN_WELCOME_UI_021', '❌ Ошибка при сбросе текста. Попробуйте еще раз.'),
+            get_texts(db_user.language).t('ADMIN_WELCOME_UI_021'),
             reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
         )
 
@@ -406,21 +349,13 @@ async def show_preview_welcome_text(callback: types.CallbackQuery, db_user: User
 
     if preview_text:
         await callback.message.edit_text(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_WELCOME_UI_022',
-                "👁️ Предварительный просмотр\n\nКак будет выглядеть текст для пользователя 'Иван' (@test_user):\n\n<code>{v0}</code>",
-            )
-            .format(v0=html.escape(preview_text)),
+            get_texts(db_user.language).t('ADMIN_WELCOME_UI_022').format(v0=html.escape(preview_text)),
             reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
             parse_mode='HTML',
         )
     else:
         await callback.message.edit_text(
-            get_texts(db_user.language).t(
-                'ADMIN_WELCOME_UI_023',
-                '👁️ Предварительный просмотр\n\n🔴 Приветственные сообщения отключены.\nНовые пользователи не будут получать приветственный текст после регистрации.',
-            ),
+            get_texts(db_user.language).t('ADMIN_WELCOME_UI_023'),
             reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
             parse_mode='HTML',
         )

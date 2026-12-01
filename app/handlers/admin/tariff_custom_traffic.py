@@ -41,7 +41,7 @@ def _localized_validation_error(error: str, language: str) -> str:
 def _format_custom_traffic_value(value: int | None, suffix: str = '', language: str = 'ru') -> str:
     """Format an optional positive custom-traffic value for the admin UI."""
     if value is None or value <= 0:
-        return get_texts(language).t('ADMIN_TARIFF_HELPER_UNSET', 'Не задано')
+        return get_texts(language).t('ADMIN_TARIFF_HELPER_UNSET')
     return f'{value}{suffix}'
 
 
@@ -53,28 +53,25 @@ def format_custom_traffic_settings(tariff: Tariff, language: str = 'ru') -> str:
     maximum = getattr(tariff, 'max_traffic_gb', None)
 
     status = (
-        get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLED_STATE', '✅ Включено')
+        get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLED_STATE')
         if enabled
-        else get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLED_STATE', '❌ Выключено')
+        else get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLED_STATE')
     )
     price_display = (
         format_price_kopeks(price)
         if price is not None and price > 0
-        else get_texts(language).t('ADMIN_TARIFF_HELPER_UNSET', 'Не задано')
+        else get_texts(language).t('ADMIN_TARIFF_HELPER_UNSET')
     )
     minimum_display = _format_custom_traffic_value(
-        minimum, get_texts(language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX', ' ГБ'), language=language
+        minimum, get_texts(language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX'), language=language
     )
     maximum_display = _format_custom_traffic_value(
-        maximum, get_texts(language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX', ' ГБ'), language=language
+        maximum, get_texts(language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX'), language=language
     )
 
     return (
         get_texts(language)
-        .t(
-            'ADMIN_TARIFF_HELPER_FORMAT_CUSTOM_TRAFFIC_SETTINGS_1',
-            '{v0}\n• Цена за 1 ГБ: {v1}\n• Минимальный объём: {v2}\n• Максимальный объём: {v3}',
-        )
+        .t('ADMIN_TARIFF_HELPER_FORMAT_CUSTOM_TRAFFIC_SETTINGS_1')
         .format(v0=status, v1=price_display, v2=minimum_display, v3=maximum_display)
     )
 
@@ -87,28 +84,25 @@ def render_custom_traffic_settings(tariff: Tariff, language: str = 'ru') -> str:
     maximum = getattr(tariff, 'max_traffic_gb', None)
 
     status = (
-        get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLED_MODE', '✅ Включён')
+        get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLED_MODE')
         if enabled
-        else get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLED_MODE', '❌ Выключен')
+        else get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLED_MODE')
     )
     price_display = (
         format_price_kopeks(price)
         if price is not None and price > 0
-        else get_texts(language).t('ADMIN_TARIFF_HELPER_UNSET', 'Не задано')
+        else get_texts(language).t('ADMIN_TARIFF_HELPER_UNSET')
     )
     minimum_display = _format_custom_traffic_value(
-        minimum, get_texts(language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX', ' ГБ'), language=language
+        minimum, get_texts(language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX'), language=language
     )
     maximum_display = _format_custom_traffic_value(
-        maximum, get_texts(language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX', ' ГБ'), language=language
+        maximum, get_texts(language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX'), language=language
     )
 
     return (
         get_texts(language)
-        .t(
-            'ADMIN_TARIFF_HELPER_RENDER_CUSTOM_TRAFFIC_SETTINGS_1',
-            '⚙️ <b>Произвольный трафик</b>\n\nТариф: <b>{v0}</b>\n\nСтатус: {v1}\nЦена за 1 ГБ: <b>{v2}</b>\nМинимальный объём: <b>{v3}</b>\nМаксимальный объём: <b>{v4}</b>\n\nПользователь сможет выбрать объём трафика в указанных границах. Цена выбранного объёма добавляется к цене периода.',
-        )
+        .t('ADMIN_TARIFF_HELPER_RENDER_CUSTOM_TRAFFIC_SETTINGS_1')
         .format(v0=html.escape(tariff.name), v1=status, v2=price_display, v3=minimum_display, v4=maximum_display)
     )
 
@@ -118,9 +112,9 @@ def get_custom_traffic_keyboard(tariff: Tariff, language: str) -> InlineKeyboard
     texts = get_texts(language)
     enabled = getattr(tariff, 'custom_traffic_enabled', False)
     toggle_text = (
-        get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLE_BUTTON', '❌ Выключить')
+        get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLE_BUTTON')
         if enabled
-        else get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLE_BUTTON', '✅ Включить')
+        else get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLE_BUTTON')
     )
 
     return InlineKeyboardMarkup(
@@ -133,19 +127,19 @@ def get_custom_traffic_keyboard(tariff: Tariff, language: str) -> InlineKeyboard
             ],
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_TRAFFIC_PRICE_BUTTON', '💰 Цена за 1 ГБ'),
+                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_TRAFFIC_PRICE_BUTTON'),
                     callback_data=f'admin_tariff_edit_custom_traffic_price:{tariff.id}',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_MIN_TRAFFIC_BUTTON', '📉 Минимальный объём'),
+                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_MIN_TRAFFIC_BUTTON'),
                     callback_data=f'admin_tariff_edit_custom_traffic_min:{tariff.id}',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_MAX_TRAFFIC_BUTTON', '📈 Максимальный объём'),
+                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_MAX_TRAFFIC_BUTTON'),
                     callback_data=f'admin_tariff_edit_custom_traffic_max:{tariff.id}',
                 )
             ],
@@ -168,9 +162,7 @@ async def show_custom_traffic_settings(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await callback.message.edit_text(
@@ -193,16 +185,12 @@ async def toggle_custom_traffic(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     if tariff.custom_traffic_enabled:
         tariff = await update_tariff(db, tariff, custom_traffic_enabled=False)
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_TRAFFIC_DISABLED', 'Произвольный трафик выключен')
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_TRAFFIC_DISABLED'))
     else:
         errors = validate_custom_traffic_configuration(
             price_per_gb_kopeks=getattr(tariff, 'traffic_price_per_gb_kopeks', None),
@@ -212,17 +200,13 @@ async def toggle_custom_traffic(
         if errors:
             details = '\n'.join(f'• {_localized_validation_error(error, db_user.language)}' for error in errors)
             await callback.answer(
-                get_texts(db_user.language)
-                .t('ADMIN_TARIFF_HELPER_TOGGLE_CUSTOM_TRAFFIC_1', 'Нельзя включить произвольный трафик:\n{v0}')
-                .format(v0=details),
+                get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_TOGGLE_CUSTOM_TRAFFIC_1').format(v0=details),
                 show_alert=True,
             )
             return
 
         tariff = await update_tariff(db, tariff, custom_traffic_enabled=True)
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_TRAFFIC_ENABLED', 'Произвольный трафик включён')
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_TRAFFIC_ENABLED'))
 
     await callback.message.edit_text(
         render_custom_traffic_settings(tariff, language=db_user.language),
@@ -250,10 +234,7 @@ async def _start_custom_traffic_field_edit(
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_HELPER_START_FIELD_EDIT_1',
-            '{v0}\n\nТариф: <b>{v1}</b>\nТекущее значение: <b>{v2}</b>\n\n{v3}',
-        )
+        .t('ADMIN_TARIFF_HELPER_START_FIELD_EDIT_1')
         .format(v0=title, v1=html.escape(tariff.name), v2=current_value, v3=prompt),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
@@ -282,16 +263,14 @@ async def start_edit_custom_traffic_price(
     tariff_id = int(callback.data.split(':')[1])
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     price = getattr(tariff, 'traffic_price_per_gb_kopeks', None)
     current = (
         format_price_kopeks(price)
         if price is not None and price > 0
-        else get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_UNSET', 'Не задано')
+        else get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_UNSET')
     )
     await _start_custom_traffic_field_edit(
         callback,
@@ -299,14 +278,9 @@ async def start_edit_custom_traffic_price(
         state,
         tariff,
         state_value=AdminStates.editing_tariff_custom_traffic_price,
-        title=get_texts(db_user.language).t(
-            'ADMIN_TARIFF_HELPER_TRAFFIC_PRICE_TITLE', '💰 <b>Цена произвольного трафика</b>'
-        ),
+        title=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_TRAFFIC_PRICE_TITLE'),
         current_value=current,
-        prompt=get_texts(db_user.language).t(
-            'ADMIN_TARIFF_HELPER_TRAFFIC_PRICE_PROMPT',
-            'Введите цену за 1 ГБ в рублях.\nПример: <code>2</code> или <code>2.50</code>',
-        ),
+        prompt=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_TRAFFIC_PRICE_PROMPT'),
     )
 
 
@@ -322,14 +296,12 @@ async def start_edit_custom_traffic_min(
     tariff_id = int(callback.data.split(':')[1])
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     current = _format_custom_traffic_value(
         getattr(tariff, 'min_traffic_gb', None),
-        get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX', ' ГБ'),
+        get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX'),
         language=db_user.language,
     )
     await _start_custom_traffic_field_edit(
@@ -338,12 +310,9 @@ async def start_edit_custom_traffic_min(
         state,
         tariff,
         state_value=AdminStates.editing_tariff_custom_traffic_min,
-        title=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MIN_TRAFFIC_TITLE', '📉 <b>Минимальный объём</b>'),
+        title=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MIN_TRAFFIC_TITLE'),
         current_value=current,
-        prompt=get_texts(db_user.language).t(
-            'ADMIN_TARIFF_HELPER_MIN_TRAFFIC_PROMPT',
-            'Введите минимальный объём целым числом гигабайт.\nПример: <code>5</code>',
-        ),
+        prompt=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MIN_TRAFFIC_PROMPT'),
     )
 
 
@@ -359,14 +328,12 @@ async def start_edit_custom_traffic_max(
     tariff_id = int(callback.data.split(':')[1])
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     current = _format_custom_traffic_value(
         getattr(tariff, 'max_traffic_gb', None),
-        get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX', ' ГБ'),
+        get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_GB_SUFFIX'),
         language=db_user.language,
     )
     await _start_custom_traffic_field_edit(
@@ -375,12 +342,9 @@ async def start_edit_custom_traffic_max(
         state,
         tariff,
         state_value=AdminStates.editing_tariff_custom_traffic_max,
-        title=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MAX_TRAFFIC_TITLE', '📈 <b>Максимальный объём</b>'),
+        title=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MAX_TRAFFIC_TITLE'),
         current_value=current,
-        prompt=get_texts(db_user.language).t(
-            'ADMIN_TARIFF_HELPER_MAX_TRAFFIC_PROMPT',
-            'Введите максимальный объём целым числом гигабайт.\nПример: <code>100</code>',
-        ),
+        prompt=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MAX_TRAFFIC_PROMPT'),
     )
 
 
@@ -392,7 +356,7 @@ async def _load_custom_traffic_tariff_from_state(
     tariff_id = state_data.get('tariff_id')
     tariff = await get_tariff_by_id(db, tariff_id) if tariff_id is not None else None
     if tariff is None:
-        await message.answer(get_texts(language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
     return tariff
 
@@ -430,10 +394,7 @@ async def process_custom_traffic_price_input(
         price_kopeks = parse_positive_rubles_to_kopeks(message.text or '')
     except ValueError:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_HELPER_INVALID_TRAFFIC_PRICE',
-                '❌ Некорректная цена. Введите положительную сумму в рублях с точностью не более двух знаков.\nПример: <code>2</code> или <code>2.50</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_INVALID_TRAFFIC_PRICE'),
             parse_mode='HTML',
         )
         return
@@ -445,7 +406,7 @@ async def process_custom_traffic_price_input(
         state,
         tariff,
         get_texts(db_user.language)
-        .t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_TRAFFIC_PRICE_INPUT_1', '✅ Цена за 1 ГБ установлена: {v0}')
+        .t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_TRAFFIC_PRICE_INPUT_1')
         .format(v0=format_price_kopeks(price_kopeks)),
     )
 
@@ -467,10 +428,7 @@ async def process_custom_traffic_min_input(
         minimum = parse_positive_gb(message.text or '')
     except ValueError:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_HELPER_INVALID_MIN_TRAFFIC',
-                '❌ Введите положительное целое число гигабайт.\nПример: <code>5</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_INVALID_MIN_TRAFFIC'),
             parse_mode='HTML',
         )
         return
@@ -478,12 +436,7 @@ async def process_custom_traffic_min_input(
     maximum = getattr(tariff, 'max_traffic_gb', None)
     if maximum is not None and maximum > 0 and minimum > maximum:
         await message.answer(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_TRAFFIC_MIN_INPUT_2',
-                '❌ Минимальный объём не может быть больше текущего максимума ({v0} ГБ).',
-            )
-            .format(v0=maximum),
+            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_TRAFFIC_MIN_INPUT_2').format(v0=maximum),
         )
         return
 
@@ -493,9 +446,7 @@ async def process_custom_traffic_min_input(
         db_user,
         state,
         tariff,
-        get_texts(db_user.language)
-        .t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_TRAFFIC_MIN_INPUT_1', '✅ Минимальный объём установлен: {v0} ГБ')
-        .format(v0=minimum),
+        get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_TRAFFIC_MIN_INPUT_1').format(v0=minimum),
     )
 
 
@@ -516,10 +467,7 @@ async def process_custom_traffic_max_input(
         maximum = parse_positive_gb(message.text or '')
     except ValueError:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_HELPER_INVALID_MAX_TRAFFIC',
-                '❌ Введите положительное целое число гигабайт.\nПример: <code>100</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_INVALID_MAX_TRAFFIC'),
             parse_mode='HTML',
         )
         return
@@ -527,12 +475,7 @@ async def process_custom_traffic_max_input(
     minimum = getattr(tariff, 'min_traffic_gb', None)
     if minimum is not None and minimum > 0 and maximum < minimum:
         await message.answer(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_TRAFFIC_MAX_INPUT_2',
-                '❌ Максимальный объём не может быть меньше текущего минимума ({v0} ГБ).',
-            )
-            .format(v0=minimum),
+            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_TRAFFIC_MAX_INPUT_2').format(v0=minimum),
         )
         return
 
@@ -542,9 +485,7 @@ async def process_custom_traffic_max_input(
         db_user,
         state,
         tariff,
-        get_texts(db_user.language)
-        .t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_TRAFFIC_MAX_INPUT_1', '✅ Максимальный объём установлен: {v0} ГБ')
-        .format(v0=maximum),
+        get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_TRAFFIC_MAX_INPUT_1').format(v0=maximum),
     )
 
 

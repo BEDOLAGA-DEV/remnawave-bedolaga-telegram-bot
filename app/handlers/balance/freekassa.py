@@ -82,10 +82,7 @@ async def _create_freekassa_payment_and_respond(
     )
 
     if not result:
-        error_text = texts.t(
-            'PAYMENT_CREATE_ERROR',
-            'Не удалось создать платёж. Попробуйте позже.',
-        )
+        error_text = texts.t('PAYMENT_CREATE_ERROR')
         if edit_message:
             await message_or_callback.edit_text(
                 error_text,
@@ -106,29 +103,22 @@ async def _create_freekassa_payment_and_respond(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'PAY_BUTTON',
-                        '💳 Оплатить {amount}₽',
-                    ).format(amount=f'{amount_rub:.0f}'),
+                    text=texts.t('PAY_BUTTON').format(amount=f'{amount_rub:.0f}'),
                     url=payment_url,
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('BACK_BUTTON', '◀️ Назад'),
+                    text=texts.t('BACK_BUTTON'),
                     callback_data='menu_balance',
                 )
             ],
         ]
     )
 
-    response_text = texts.t(
-        'FREEKASSA_PAYMENT_CREATED',
-        '💳 <b>Оплата через {name}</b>\n\n'
-        'Сумма: <b>{amount}₽</b>\n\n'
-        'Нажмите кнопку ниже для оплаты.\n'
-        'После успешной оплаты баланс будет пополнен автоматически.',
-    ).format(name=html.escape(display_name), amount=f'{amount_rub:.2f}')
+    response_text = texts.t('FREEKASSA_PAYMENT_CREATED').format(
+        name=html.escape(display_name), amount=f'{amount_rub:.2f}'
+    )
 
     if edit_message:
         await message_or_callback.edit_text(
@@ -163,22 +153,15 @@ async def process_freekassa_payment_amount(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
-            keyboard.append(
-                [InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url)]
-            )
+            keyboard.append([InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)])
         keyboard.append([InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await message.answer(
-            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT', '🚫 <b>Пополнение ограничено</b>\n\n{reason}').format(
-                reason=reason
-            ),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT').format(reason=reason),
             parse_mode='HTML',
             reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
@@ -230,43 +213,36 @@ async def _start_freekassa_topup_impl(
     # Проверка доступности метода
     if not settings.is_freekassa_enabled():
         await callback.answer(
-            texts.t('FREEKASSA_NOT_AVAILABLE', 'Freekassa временно недоступен'),
+            texts.t('FREEKASSA_NOT_AVAILABLE'),
             show_alert=True,
         )
         return
 
     if payment_method == 'freekassa_sbp' and not settings.is_freekassa_sbp_enabled():
         await callback.answer(
-            texts.t('FREEKASSA_NOT_AVAILABLE', 'Freekassa временно недоступен'),
+            texts.t('FREEKASSA_NOT_AVAILABLE'),
             show_alert=True,
         )
         return
 
     if payment_method == 'freekassa_card' and not settings.is_freekassa_card_enabled():
         await callback.answer(
-            texts.t('FREEKASSA_NOT_AVAILABLE', 'Freekassa временно недоступен'),
+            texts.t('FREEKASSA_NOT_AVAILABLE'),
             show_alert=True,
         )
         return
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
-            keyboard.append(
-                [InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url)]
-            )
+            keyboard.append([InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)])
         keyboard.append([InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await callback.message.edit_text(
-            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT', '🚫 <b>Пополнение ограничено</b>\n\n{reason}').format(
-                reason=reason
-            ),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT').format(reason=reason),
             parse_mode='HTML',
             reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
@@ -282,13 +258,7 @@ async def _start_freekassa_topup_impl(
     keyboard = await get_topup_amount_keyboard(payment_method, db_user.language)
 
     await callback.message.edit_text(
-        texts.t(
-            'FREEKASSA_ENTER_AMOUNT',
-            '💳 <b>Пополнение через {name}</b>\n\n'
-            'Введите сумму пополнения в рублях.\n\n'
-            'Минимум: {min_amount}₽\n'
-            'Максимум: {max_amount}₽',
-        ).format(
+        texts.t('FREEKASSA_ENTER_AMOUNT').format(
             name=display_name,
             min_amount=min_amount,
             max_amount=f'{max_amount:,}'.replace(',', ' '),
@@ -353,10 +323,7 @@ async def process_freekassa_custom_amount(
         amount_kopeks = int(amount_rubles * 100)
     except (ValueError, TypeError):
         await message.answer(
-            texts.t(
-                'PAYMENT_INVALID_AMOUNT',
-                'Введите корректную сумму числом.',
-            ),
+            texts.t('PAYMENT_INVALID_AMOUNT'),
             parse_mode='HTML',
         )
         return

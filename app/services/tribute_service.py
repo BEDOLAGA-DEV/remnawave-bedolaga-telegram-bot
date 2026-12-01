@@ -379,10 +379,7 @@ class TributeService:
                 payment_service = PaymentService(self.bot)
                 keyboard = await payment_service.build_topup_success_keyboard(user)
 
-                text = texts.t(
-                    'TRIBUTE_SUCCESS_NOTICE',
-                    '✅ **Платеж успешно получен!**\n\n💰 Сумма: {amount} ₽\n💳 Способ оплаты: Tribute\n🎉 Средства зачислены на баланс!\n\nСпасибо за оплату! 🙏',
-                ).format(amount=int(amount_rubles))
+                text = texts.t('TRIBUTE_SUCCESS_NOTICE').format(amount=int(amount_rubles))
 
                 await self.bot.send_message(user_id, text, reply_markup=keyboard, parse_mode='Markdown')
 
@@ -406,23 +403,12 @@ class TributeService:
 
         try:
             texts = get_texts(language or settings.DEFAULT_LANGUAGE)
-            text = texts.t(
-                'TRIBUTE_FAILED_NOTICE',
-                '⌘ **Платеж не прошел**\n\nК сожалению, ваш платеж через Tribute был отклонен.\n\nВозможные причины:\n• Недостаточно средств на карте\n• Технические проблемы банка\n• Превышен лимит операций\n\nПопробуйте еще раз или обратитесь в поддержку.',
-            )
+            text = texts.t('TRIBUTE_FAILED_NOTICE')
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('TRIBUTE_RETRY_BUTTON', '🔄 Попробовать снова'), callback_data='menu_balance'
-                        )
-                    ],
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('TRIBUTE_SUPPORT_BUTTON', '💬 Поддержка'), callback_data='menu_support'
-                        )
-                    ],
+                    [InlineKeyboardButton(text=texts.t('TRIBUTE_RETRY_BUTTON'), callback_data='menu_balance')],
+                    [InlineKeyboardButton(text=texts.t('TRIBUTE_SUPPORT_BUTTON'), callback_data='menu_support')],
                 ]
             )
 
@@ -444,23 +430,12 @@ class TributeService:
             texts = get_texts(language or settings.DEFAULT_LANGUAGE)
             amount_rubles = amount_kopeks / 100
 
-            text = texts.t(
-                'TRIBUTE_REFUND_NOTICE',
-                '🔄 **Возврат средств**\n\n💰 Сумма возврата: {amount} ₽\n💳 Способ: Tribute\n\nСредства будут возвращены на вашу карту в течение 3-5 рабочих дней.\n\nЕсли у вас есть вопросы, обратитесь в поддержку.',
-            ).format(amount=int(amount_rubles))
+            text = texts.t('TRIBUTE_REFUND_NOTICE').format(amount=int(amount_rubles))
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('TRIBUTE_SUPPORT_BUTTON', '💬 Поддержка'), callback_data='menu_support'
-                        )
-                    ],
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('TRIBUTE_MENU_BUTTON', '🏠 Главное меню'), callback_data='back_to_menu'
-                        )
-                    ],
+                    [InlineKeyboardButton(text=texts.t('TRIBUTE_SUPPORT_BUTTON'), callback_data='menu_support')],
+                    [InlineKeyboardButton(text=texts.t('TRIBUTE_MENU_BUTTON'), callback_data='back_to_menu')],
                 ]
             )
 

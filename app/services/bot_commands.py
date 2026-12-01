@@ -39,7 +39,7 @@ def build_menu(language: str, *, admin: bool = False) -> list[BotCommand]:
             description = fallback
         commands.append(BotCommand(command=name, description=description.strip()))
     if settings.TELEGRAM_STARS_ENABLED:
-        description = texts.get('BOT_COMMAND_PAYSUPPORT', 'Payment support')
+        description = texts.get('BOT_COMMAND_PAYSUPPORT')
         if not isinstance(description, str) or not 1 <= len(description.strip()) <= 256:
             description = 'Payment support'
         commands.insert(1, BotCommand(command='paysupport', description=description.strip()))

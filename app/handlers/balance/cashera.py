@@ -33,23 +33,14 @@ def _restriction_keyboard(texts) -> types.InlineKeyboardMarkup:
     keyboard = []
     support_url = settings.get_support_contact_url()
     if support_url:
-        keyboard.append(
-            [
-                types.InlineKeyboardButton(
-                    text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                )
-            ]
-        )
+        keyboard.append([types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)])
     keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
     return types.InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
 def _restriction_text(db_user: User) -> str:
     texts = get_texts(db_user.language)
-    reason = html.escape(
-        getattr(db_user, 'restriction_reason', None)
-        or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-    )
+    reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
     return texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason)
 
 
@@ -77,10 +68,7 @@ async def _prompt_amount(message: types.Message, db_user: User, state: FSMContex
     keyboard = await get_topup_amount_keyboard('cashera', db_user.language, back_callback='back_to_menu')
 
     await message.edit_text(
-        texts.t(
-            'CASHERA_ENTER_AMOUNT',
-            '💳 <b>Оплата через {name} ({method})</b>\n\nВведите сумму для пополнения от {min_amount} до {max_amount}.',
-        ).format(
+        texts.t('CASHERA_ENTER_AMOUNT').format(
             name=settings.get_cashera_display_name_html(),
             method=method_name,
             min_amount=min_amount_label,
@@ -103,7 +91,7 @@ async def _guard(callback: types.CallbackQuery, db_user: User) -> bool:
         return False
     if not settings.is_cashera_enabled():
         await callback.answer(
-            texts.t('CASHERA_TEMPORARILY_UNAVAILABLE', '❌ Оплата через Cashera временно недоступна'),
+            texts.t('CASHERA_TEMPORARILY_UNAVAILABLE'),
             show_alert=True,
         )
         return False
@@ -139,9 +127,7 @@ async def start_cashera_payment(callback: types.CallbackQuery, db_user: User, st
     buttons.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='balance_topup')])
 
     await callback.message.edit_text(
-        texts.t('CASHERA_SELECT_PAYMENT_METHOD', 'Выберите способ оплаты {name}:').format(
-            name=settings.get_cashera_display_name_html()
-        ),
+        texts.t('CASHERA_SELECT_PAYMENT_METHOD').format(name=settings.get_cashera_display_name_html()),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=buttons),
         parse_mode='HTML',
     )
@@ -155,9 +141,7 @@ async def handle_cashera_method_selection(callback: types.CallbackQuery, db_user
     texts = get_texts(db_user.language)
     method_code = callback.data.removeprefix(METHOD_CALLBACK_PREFIX)
     if method_code not in _get_active_methods():
-        await callback.answer(
-            texts.t('PAYMENT_UI_METHOD_UNAVAILABLE', '⚠️ Этот способ сейчас недоступен'), show_alert=True
-        )
+        await callback.answer(texts.t('PAYMENT_UI_METHOD_UNAVAILABLE'), show_alert=True)
         return
     await _prompt_amount(callback.message, db_user, state, method_code)
     await callback.answer()
@@ -171,9 +155,7 @@ async def start_cashera_direct_method(callback: types.CallbackQuery, db_user: Us
     if not await _guard(callback, db_user):
         return
     if method_code not in _get_active_methods():
-        await callback.answer(
-            texts.t('PAYMENT_UI_METHOD_UNAVAILABLE', '⚠️ Этот способ сейчас недоступен'), show_alert=True
-        )
+        await callback.answer(texts.t('PAYMENT_UI_METHOD_UNAVAILABLE'), show_alert=True)
         return
     await _prompt_amount(callback.message, db_user, state, method_code)
     await callback.answer()
@@ -199,15 +181,13 @@ async def process_cashera_payment_amount(
         return
 
     if not settings.is_cashera_enabled():
-        await message.answer(texts.t('CASHERA_TEMPORARILY_UNAVAILABLE', '❌ Оплата через Cashera временно недоступна'))
+        await message.answer(texts.t('CASHERA_TEMPORARILY_UNAVAILABLE'))
         return
 
     data = await state.get_data()
     method_code = str(data.get('cashera_method') or '')
     if method_code not in _get_active_methods():
-        await message.answer(
-            texts.t('CASHERA_METHOD_SELECTION_REQUIRED', '⚠️ Выберите способ оплаты перед вводом суммы')
-        )
+        await message.answer(texts.t('CASHERA_METHOD_SELECTION_REQUIRED'))
         await state.set_state(BalanceStates.waiting_for_cashera_method)
         return
 
@@ -246,12 +226,7 @@ async def process_cashera_payment_amount(
         result = None
 
     if not result or not result.get('payment_url'):
-        await message.answer(
-            texts.t(
-                'CASHERA_PAYMENT_ERROR',
-                '❌ Ошибка создания платежа Cashera. Попробуйте позже или обратитесь в поддержку.',
-            )
-        )
+        await message.answer(texts.t('CASHERA_PAYMENT_ERROR'))
         await state.clear()
         return
 
@@ -261,13 +236,13 @@ async def process_cashera_payment_amount(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('CASHERA_PAY_BUTTON', '💳 Оплатить через {method}').format(method=method_title),
+                    text=texts.t('CASHERA_PAY_BUTTON').format(method=method_title),
                     url=result['payment_url'],
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('CHECK_STATUS_BUTTON', '📊 Проверить статус'),
+                    text=texts.t('CHECK_STATUS_BUTTON'),
                     callback_data=f'check_cashera_{local_payment_id}',
                 )
             ],
@@ -287,13 +262,7 @@ async def process_cashera_payment_amount(
         except Exception as delete_error:  # pragma: no cover - диагностический лог
             logger.warning('Не удалось удалить сообщение с запросом суммы Cashera', delete_error=delete_error)
 
-    caption = texts.t(
-        'CASHERA_PAYMENT_CREATED',
-        '💳 <b>Оплата через {name} ({method})</b>\n\n'
-        'Сумма: <b>{amount}</b>\n\n'
-        'Нажмите кнопку ниже для оплаты.\n'
-        'После успешной оплаты баланс будет пополнен автоматически.',
-    ).format(
+    caption = texts.t('CASHERA_PAYMENT_CREATED').format(
         name=settings.get_cashera_display_name_html(),
         method=method_title,
         amount=settings.format_price(amount_kopeks),
@@ -305,9 +274,7 @@ async def process_cashera_payment_amount(
     if qr_photo is not None:
         await message.answer_photo(
             qr_photo,
-            caption=caption
-            + '\n\n'
-            + texts.t('CASHERA_H2H_HINT', 'Отсканируйте QR-код в приложении банка или нажмите «Оплатить».'),
+            caption=caption + '\n\n' + texts.t('CASHERA_H2H_HINT'),
             reply_markup=keyboard,
             parse_mode='HTML',
         )
@@ -315,13 +282,7 @@ async def process_cashera_payment_amount(
         return
 
     await message.answer(
-        texts.t(
-            'CASHERA_PAYMENT_CREATED',
-            '💳 <b>Оплата через {name} ({method})</b>\n\n'
-            'Сумма: <b>{amount}</b>\n\n'
-            'Нажмите кнопку ниже для оплаты.\n'
-            'После успешной оплаты баланс будет пополнен автоматически.',
-        ).format(
+        texts.t('CASHERA_PAYMENT_CREATED').format(
             name=settings.get_cashera_display_name_html(),
             method=method_title,
             amount=settings.format_price(amount_kopeks),
@@ -359,14 +320,12 @@ async def check_cashera_payment_status(callback: types.CallbackQuery, db: AsyncS
         or DEFAULT_LANGUAGE
     )
     if db_user is None:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
     try:
         local_payment_id = int(callback.data.rsplit('_', 1)[-1])
     except ValueError:
-        await callback.answer(
-            texts.t('PAYMENT_UI_INVALID_ID', '❌ Некорректный идентификатор платежа'), show_alert=True
-        )
+        await callback.answer(texts.t('PAYMENT_UI_INVALID_ID'), show_alert=True)
         return
 
     try:
@@ -374,29 +333,29 @@ async def check_cashera_payment_status(callback: types.CallbackQuery, db: AsyncS
 
         payment = await get_cashera_payment_by_id(db, local_payment_id)
         if not payment or payment.user_id != db_user.id:
-            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
             return
 
         status_info = await PaymentService(callback.bot).get_cashera_payment_status(db, local_payment_id)
     except Exception as error:
         logger.exception('Ошибка проверки статуса Cashera', error=error)
-        await callback.answer(texts.t('PAYMENT_UI_STATUS_ERROR_WARNING', '⚠️ Ошибка проверки статуса'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_STATUS_ERROR_WARNING'), show_alert=True)
         return
 
     if not status_info:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND_WARNING', '⚠️ Платёж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND_WARNING'), show_alert=True)
         return
 
     if status_info.get('is_paid'):
-        await callback.answer(texts.t('CASHERA_PAYMENT_ALREADY_CONFIRMED', '✅ Платёж уже зачислен'), show_alert=True)
+        await callback.answer(texts.t('CASHERA_PAYMENT_ALREADY_CONFIRMED'), show_alert=True)
         return
 
     status_labels = {
-        'pending': texts.t('CASHERA_STATUS_PENDING', '⏳ Ожидает оплаты'),
-        'failed': texts.t('CASHERA_STATUS_FAILED', '❌ Оплата не прошла'),
-        'expired': texts.t('CASHERA_STATUS_EXPIRED', '⌛ Срок оплаты истёк'),
-        'refunded': texts.t('CASHERA_STATUS_REFUNDED', '↩️ Возврат'),
-        'chargeback': texts.t('CASHERA_STATUS_REFUNDED', '↩️ Возврат'),
+        'pending': texts.t('CASHERA_STATUS_PENDING'),
+        'failed': texts.t('CASHERA_STATUS_FAILED'),
+        'expired': texts.t('CASHERA_STATUS_EXPIRED'),
+        'refunded': texts.t('CASHERA_STATUS_REFUNDED'),
+        'chargeback': texts.t('CASHERA_STATUS_REFUNDED'),
     }
     status = status_info.get('status') or 'pending'
     await callback.answer(status_labels.get(status, status), show_alert=True)

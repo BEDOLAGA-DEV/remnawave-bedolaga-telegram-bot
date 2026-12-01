@@ -32,56 +32,44 @@ async def start_heleket_payment(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await callback.message.edit_text(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
         await callback.answer()
         return
 
     if not settings.is_heleket_enabled():
-        await callback.answer(
-            texts.t('PAYMENT_UI_HELEKET_UNAVAILABLE', '❌ Оплата через Heleket недоступна'), show_alert=True
-        )
+        await callback.answer(texts.t('PAYMENT_UI_HELEKET_UNAVAILABLE'), show_alert=True)
         return
 
     markup = settings.get_heleket_markup_percent()
     markup_text: str | None
     if markup > 0:
-        label = texts.t('PAYMENT_HELEKET_MARKUP_LABEL', 'Наценка провайдера')
+        label = texts.t('PAYMENT_HELEKET_MARKUP_LABEL')
         markup_text = f'{label}: {markup:.0f}%'
     elif markup < 0:
-        label = texts.t('PAYMENT_HELEKET_DISCOUNT_LABEL', 'Скидка провайдера')
+        label = texts.t('PAYMENT_HELEKET_DISCOUNT_LABEL')
         markup_text = f'{label}: {abs(markup):.0f}%'
     else:
         markup_text = None
 
     message_lines = [
-        texts.t('PAYMENT_UI_HELEKET_TOPUP_TITLE', '🪙 <b>Пополнение через Heleket</b>'),
+        texts.t('PAYMENT_UI_HELEKET_TOPUP_TITLE'),
         '\n',
-        texts.t('PAYMENT_UI_CRYPTO_AMOUNT_PROMPT', 'Введите сумму пополнения от 100 до 100,000 ₽:'),
+        texts.t('PAYMENT_UI_CRYPTO_AMOUNT_PROMPT'),
         '',
-        texts.t('PAYMENT_UI_INSTANT_CREDIT', '⚡ Мгновенное зачисление'),
-        texts.t('PAYMENT_UI_SECURE_PAYMENT', '🔒 Безопасная оплата'),
+        texts.t('PAYMENT_UI_INSTANT_CREDIT'),
+        texts.t('PAYMENT_UI_SECURE_PAYMENT'),
     ]
 
     if markup_text:
@@ -116,27 +104,17 @@ async def process_heleket_payment_amount(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await message.answer(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
             parse_mode='HTML',
         )
@@ -144,7 +122,7 @@ async def process_heleket_payment_amount(
         return
 
     if not settings.is_heleket_enabled():
-        await message.answer(texts.t('PAYMENT_UI_HELEKET_UNAVAILABLE', '❌ Оплата через Heleket недоступна'))
+        await message.answer(texts.t('PAYMENT_UI_HELEKET_UNAVAILABLE'))
         return
 
     amount_rubles = amount_kopeks / 100
@@ -174,20 +152,13 @@ async def process_heleket_payment_amount(
     )
 
     if not result:
-        await message.answer(
-            texts.t(
-                'PAYMENT_UI_HELEKET_CREATE_ERROR',
-                '❌ Не удалось создать счёт в Heleket. Попробуйте позже или обратитесь в поддержку.',
-            )
-        )
+        await message.answer(texts.t('PAYMENT_UI_HELEKET_CREATE_ERROR'))
         await state.clear()
         return
 
     payment_url = result.get('payment_url')
     if not payment_url:
-        await message.answer(
-            texts.t('PAYMENT_UI_HELEKET_LINK_ERROR', '❌ Не удалось получить ссылку для оплаты Heleket')
-        )
+        await message.answer(texts.t('PAYMENT_UI_HELEKET_LINK_ERROR'))
         await state.clear()
         return
 
@@ -197,19 +168,13 @@ async def process_heleket_payment_amount(
     discount_percent = result.get('discount_percent')
 
     details = [
-        texts.t('PAYMENT_UI_HELEKET_PAYMENT_TITLE', '🪙 <b>Оплата через Heleket</b>'),
+        texts.t('PAYMENT_UI_HELEKET_PAYMENT_TITLE'),
         '',
-        texts.t('PAYMENT_UI_CREDIT_AMOUNT', '💰 Сумма к зачислению: {value1} ₽').format(
-            value1=format(amount_rubles, '.0f')
-        ),
+        texts.t('PAYMENT_UI_CREDIT_AMOUNT').format(value1=format(amount_rubles, '.0f')),
     ]
 
     if payer_amount and payer_currency:
-        details.append(
-            texts.t('PAYMENT_UI_PAY_AMOUNT_CURRENCY', '🪙 К оплате: {value1} {value2}').format(
-                value1=payer_amount, value2=payer_currency
-            )
-        )
+        details.append(texts.t('PAYMENT_UI_PAY_AMOUNT_CURRENCY').format(value1=payer_amount, value2=payer_currency))
 
     markup_percent: float | None = None
     if discount_percent is not None:
@@ -220,8 +185,8 @@ async def process_heleket_payment_amount(
             markup_percent = None
 
     if markup_percent:
-        label_markup = texts.t('PAYMENT_HELEKET_MARKUP_LABEL', 'Наценка провайдера')
-        label_discount = texts.t('PAYMENT_HELEKET_DISCOUNT_LABEL', 'Скидка провайдера')
+        label_markup = texts.t('PAYMENT_HELEKET_MARKUP_LABEL')
+        label_discount = texts.t('PAYMENT_HELEKET_DISCOUNT_LABEL')
         absolute = abs(markup_percent)
         if markup_percent > 0:
             details.append(f'📈 {label_markup}: +{absolute}%')
@@ -234,7 +199,7 @@ async def process_heleket_payment_amount(
             if payer_amount_float > 0:
                 rub_per_currency = amount_rubles / payer_amount_float
                 details.append(
-                    texts.t('PAYMENT_UI_EXCHANGE_RATE_CURRENCY', '💱 Курс: 1 {value1} ≈ {value2} ₽').format(
+                    texts.t('PAYMENT_UI_EXCHANGE_RATE_CURRENCY').format(
                         value1=payer_currency, value2=format(rub_per_currency, '.2f')
                     )
                 )
@@ -244,20 +209,20 @@ async def process_heleket_payment_amount(
     details.extend(
         [
             '',
-            texts.t('PAYMENT_UI_INSTRUCTIONS_TITLE', '📱 Инструкция:'),
-            texts.t('PAYMENT_UI_STEP_PAY', "1. Нажмите кнопку 'Оплатить'"),
-            texts.t('PAYMENT_UI_STEP_HELEKET', '2. Перейдите на страницу Heleket'),
-            texts.t('PAYMENT_UI_STEP_TRANSFER', '3. Оплатите указанную сумму'),
-            texts.t('PAYMENT_UI_STEP_AUTO_CREDIT', '4. Баланс пополнится автоматически'),
+            texts.t('PAYMENT_UI_INSTRUCTIONS_TITLE'),
+            texts.t('PAYMENT_UI_STEP_PAY'),
+            texts.t('PAYMENT_UI_STEP_HELEKET'),
+            texts.t('PAYMENT_UI_STEP_TRANSFER'),
+            texts.t('PAYMENT_UI_STEP_AUTO_CREDIT'),
         ]
     )
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
-            [types.InlineKeyboardButton(text=texts.t('PAY_WITH_COINS_BUTTON', '🪙 Оплатить'), url=payment_url)],
+            [types.InlineKeyboardButton(text=texts.t('PAY_WITH_COINS_BUTTON'), url=payment_url)],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('CHECK_STATUS_BUTTON', '📊 Проверить статус'),
+                    text=texts.t('CHECK_STATUS_BUTTON'),
                     callback_data=f'check_heleket_{result["local_payment_id"]}',
                 )
             ],
@@ -321,25 +286,23 @@ async def check_heleket_payment_status(
         or DEFAULT_LANGUAGE
     )
     if db_user is None:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
     try:
         local_payment_id = int(callback.data.split('_')[-1])
     except (ValueError, IndexError):
-        await callback.answer(
-            texts.t('PAYMENT_UI_INVALID_ID_PLAIN', 'Некорректный идентификатор платежа'), show_alert=True
-        )
+        await callback.answer(texts.t('PAYMENT_UI_INVALID_ID_PLAIN'), show_alert=True)
         return
 
     from app.database.crud.heleket import get_heleket_payment_by_id
 
     payment = await get_heleket_payment_by_id(db, local_payment_id)
     if not payment or payment.user_id != db_user.id:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
 
     if payment.is_paid:
-        message = texts.t('HELEKET_PAYMENT_ALREADY_PAID', '✅ Платёж уже зачислен')
+        message = texts.t('HELEKET_PAYMENT_ALREADY_PAID')
         await callback.answer(message, show_alert=True)
         return
 
@@ -353,40 +316,35 @@ async def check_heleket_payment_status(
         payment = updated_payment
 
     if payment.is_paid:
-        message = texts.t('HELEKET_PAYMENT_SUCCESS', '✅ Платёж зачислен на баланс')
+        message = texts.t('HELEKET_PAYMENT_SUCCESS')
         await callback.answer(message, show_alert=True)
         return
 
     status_normalized = (payment.status or '').lower()
     status_messages = {
-        'check': texts.t('HELEKET_STATUS_CHECK', '⏳ Ожидание оплаты'),
-        'process': texts.t('HELEKET_STATUS_PROCESS', '⚙️ Платёж обрабатывается'),
-        'confirm_check': texts.t('HELEKET_STATUS_CONFIRM_CHECK', '⛓ Ожидание подтверждений сети'),
-        'wrong_amount': texts.t('HELEKET_STATUS_WRONG_AMOUNT', '❗️ Оплачена неверная сумма'),
-        'wrong_amount_waiting': texts.t(
-            'HELEKET_STATUS_WRONG_AMOUNT_WAITING',
-            '❗️ Недостаточная сумма, ожидаем доплату',
-        ),
-        'paid_over': texts.t('HELEKET_STATUS_PAID_OVER', '✅ Платёж зачислен (с переплатой)'),
-        'paid': texts.t('HELEKET_STATUS_PAID', '✅ Платёж зачислен'),
-        'cancel': texts.t('HELEKET_STATUS_CANCEL', '🚫 Платёж отменён'),
-        'fail': texts.t('HELEKET_STATUS_FAIL', '❌ Ошибка при оплате'),
-        'system_fail': texts.t('HELEKET_STATUS_SYSTEM_FAIL', '❌ Системная ошибка Heleket'),
-        'refund_process': texts.t('HELEKET_STATUS_REFUND_PROCESS', '↩️ Возврат обрабатывается'),
-        'refund_fail': texts.t('HELEKET_STATUS_REFUND_FAIL', '⚠️ Ошибка возврата'),
-        'refund_paid': texts.t('HELEKET_STATUS_REFUND_PAID', '✅ Возврат выполнен'),
-        'locked': texts.t('HELEKET_STATUS_LOCKED', '🔒 Средства заблокированы'),
+        'check': texts.t('HELEKET_STATUS_CHECK'),
+        'process': texts.t('HELEKET_STATUS_PROCESS'),
+        'confirm_check': texts.t('HELEKET_STATUS_CONFIRM_CHECK'),
+        'wrong_amount': texts.t('HELEKET_STATUS_WRONG_AMOUNT'),
+        'wrong_amount_waiting': texts.t('HELEKET_STATUS_WRONG_AMOUNT_WAITING'),
+        'paid_over': texts.t('HELEKET_STATUS_PAID_OVER'),
+        'paid': texts.t('HELEKET_STATUS_PAID'),
+        'cancel': texts.t('HELEKET_STATUS_CANCEL'),
+        'fail': texts.t('HELEKET_STATUS_FAIL'),
+        'system_fail': texts.t('HELEKET_STATUS_SYSTEM_FAIL'),
+        'refund_process': texts.t('HELEKET_STATUS_REFUND_PROCESS'),
+        'refund_fail': texts.t('HELEKET_STATUS_REFUND_FAIL'),
+        'refund_paid': texts.t('HELEKET_STATUS_REFUND_PAID'),
+        'locked': texts.t('HELEKET_STATUS_LOCKED'),
     }
 
     message = status_messages.get(status_normalized)
     if message is None:
-        template = texts.t('HELEKET_STATUS_UNKNOWN', 'ℹ️ Статус платежа: {status}')
+        template = texts.t('HELEKET_STATUS_UNKNOWN')
         status_value = payment.status or status_normalized or '—'
         try:
             message = template.format(status=status_value)
         except Exception:  # pragma: no cover - defensive formatting
-            message = texts.t('PAYMENT_UI_STATUS_UNKNOWN_VALUE', 'ℹ️ Статус платежа: {value1}').format(
-                value1=status_value
-            )
+            message = texts.t('PAYMENT_UI_STATUS_UNKNOWN_VALUE').format(value1=status_value)
 
     await callback.answer(message, show_alert=True)

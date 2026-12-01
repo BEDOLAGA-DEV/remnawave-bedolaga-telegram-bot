@@ -57,7 +57,7 @@ def _build_extend_keyboard(texts, subscription_id: int | None = None) -> InlineK
     """Клавиатура с кнопкой продления подписки для уведомлений."""
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [build_subscription_extend_button(texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'), subscription_id)],
+            [build_subscription_extend_button(texts.t('SUBSCRIPTION_EXTEND'), subscription_id)],
         ]
     )
 
@@ -389,14 +389,11 @@ async def _process_single_subscription(
                 payment_status = result.get('status', '')
                 if result.get('paid'):
                     keyboard = _build_extend_keyboard(texts, subscription.id)
-                    msg = texts.t(
-                        'RECURRENT_TOPUP_SUCCESS',
-                        '✅ <b>Автоплатёж выполнен</b>\n\nБаланс пополнен на {amount} для продления подписки.',
-                    ).format(amount=settings.format_price(topup_amount_kopeks))
+                    msg = texts.t('RECURRENT_TOPUP_SUCCESS').format(amount=settings.format_price(topup_amount_kopeks))
                     if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
                         msg += (
                             get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                            .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                            .t('PAYMENT_NOTICE_010')
                             .format(v0=subscription.tariff.name)
                         )
                     await bot.send_message(
@@ -446,14 +443,11 @@ async def _process_single_subscription(
 
             texts = get_texts(user.language)
             keyboard = _build_extend_keyboard(texts, subscription.id)
-            msg = texts.t(
-                'RECURRENT_TOPUP_FAILED',
-                '❌ <b>Автоплатёж не удался</b>\n\nНе удалось списать {amount} ни с одной сохранённой карты для продления подписки.\n\nПополните баланс вручную, чтобы подписка не прервалась.',
-            ).format(amount=settings.format_price(topup_amount_kopeks))
+            msg = texts.t('RECURRENT_TOPUP_FAILED').format(amount=settings.format_price(topup_amount_kopeks))
             if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
                 msg += (
                     get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                    .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                    .t('PAYMENT_NOTICE_010')
                     .format(v0=subscription.tariff.name)
                 )
             await bot.send_message(

@@ -43,9 +43,7 @@ def _check_topup_restriction(db_user: User, texts) -> InlineKeyboardMarkup | Non
     keyboard = []
     support_url = settings.get_support_contact_url()
     if support_url:
-        keyboard.append(
-            [InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url)]
-        )
+        keyboard.append([InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)])
     keyboard.append([InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
@@ -88,10 +86,7 @@ async def _create_lava_payment_and_respond(
     )
 
     if not result:
-        error_text = texts.t(
-            'PAYMENT_CREATE_ERROR',
-            'Не удалось создать платёж. Попробуйте позже.',
-        )
+        error_text = texts.t('PAYMENT_CREATE_ERROR')
         if edit_message:
             await message_or_callback.edit_text(
                 error_text,
@@ -106,7 +101,7 @@ async def _create_lava_payment_and_respond(
     name = display_name or settings.get_lava_display_name()
 
     # Без URL mixin вернул бы None ещё до этого блока; здесь URL гарантирован.
-    pay_button_text = texts.t('PAY_BUTTON', '\U0001f4b3 Оплатить {amount}₽').format(
+    pay_button_text = texts.t('PAY_BUTTON').format(
         amount=f'{amount_rub:.0f}',
     )
 
@@ -115,20 +110,14 @@ async def _create_lava_payment_and_respond(
             [InlineKeyboardButton(text=pay_button_text, url=payment_url)],
             [
                 InlineKeyboardButton(
-                    text=texts.t('BACK_BUTTON', '◀️ Назад'),
+                    text=texts.t('BACK_BUTTON'),
                     callback_data='menu_balance',
                 )
             ],
         ]
     )
 
-    response_text = texts.t(
-        'LAVA_PAYMENT_CREATED',
-        '\U0001f4b3 <b>Оплата через {name}</b>\n\n'
-        'Сумма: <b>{amount}₽</b>\n\n'
-        'Нажмите кнопку ниже для перехода к оплате.\n'
-        'После подтверждения платежа баланс будет пополнен автоматически.',
-    ).format(name=name, amount=f'{amount_rub:.2f}')
+    response_text = texts.t('LAVA_PAYMENT_CREATED').format(name=name, amount=f'{amount_rub:.2f}')
 
     if edit_message:
         await message_or_callback.edit_text(response_text, reply_markup=keyboard, parse_mode='HTML')
@@ -151,14 +140,9 @@ async def process_lava_payment_amount(
 
     restriction_kb = _check_topup_restriction(db_user, texts)
     if restriction_kb:
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         await message.answer(
-            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT', '🚫 <b>Пополнение ограничено</b>\n\n{reason}').format(
-                reason=reason
-            ),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT').format(reason=reason),
             parse_mode='HTML',
             reply_markup=restriction_kb,
         )
@@ -211,14 +195,9 @@ async def _start_lava_topup_impl(
 
     restriction_kb = _check_topup_restriction(db_user, texts)
     if restriction_kb:
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         await callback.message.edit_text(
-            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT', '🚫 <b>Пополнение ограничено</b>\n\n{reason}').format(
-                reason=reason
-            ),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT').format(reason=reason),
             parse_mode='HTML',
             reply_markup=restriction_kb,
         )
@@ -235,13 +214,7 @@ async def _start_lava_topup_impl(
     keyboard = await get_topup_amount_keyboard(payment_method, db_user.language)
 
     await callback.message.edit_text(
-        texts.t(
-            'LAVA_ENTER_AMOUNT',
-            '\U0001f4b3 <b>Пополнение через {name}</b>\n\n'
-            'Введите сумму пополнения в рублях.\n\n'
-            'Минимум: {min_amount}₽\n'
-            'Максимум: {max_amount}₽',
-        ).format(
+        texts.t('LAVA_ENTER_AMOUNT').format(
             name=display_name,
             min_amount=min_amount,
             max_amount=f'{max_amount:,}'.replace(',', ' '),

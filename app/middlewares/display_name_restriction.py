@@ -102,11 +102,7 @@ class DisplayNameRestrictionMiddleware(BaseMiddleware):
             suspicious_value = display_name if display_suspicious else username
             language = self._resolve_language(user, data)
             texts = get_texts(language)
-            warning = texts.get(
-                'SUSPICIOUS_DISPLAY_NAME_BLOCKED',
-                '🚫 Ваше отображаемое имя похоже на ссылку или служебный аккаунт. '
-                'Пожалуйста, измените имя и попробуйте снова.',
-            )
+            warning = texts.get('SUSPICIOUS_DISPLAY_NAME_BLOCKED')
 
             logger.warning(
                 '🚫 DisplayNameRestriction: user blocked due to suspicious name',

@@ -63,7 +63,7 @@ def _status_view(language: str = 'ru') -> tuple[str, InlineKeyboardMarkup]:
 
     if status['env_locked_path'] or status['env_locked_passphrase']:
         lines.append('')
-        lines.append(texts.t('ADMIN_OVERPAY_CERT_000', ENV_LOCK_NOTE))
+        lines.append(texts.t('ADMIN_OVERPAY_CERT_000'))
 
     buttons = [[InlineKeyboardButton(text=texts.t('ADMIN_OVERPAY_CERT_018'), callback_data='overpay_cert:upload')]]
     if status['uploaded']:
