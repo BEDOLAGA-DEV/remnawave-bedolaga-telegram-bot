@@ -834,6 +834,7 @@ async def _notify_ticket_reply_via_telegram(
     is_from_admin: bool,
     media_file_id: str | None = None,
     media_type: str | None = None,
+    media_items: list[dict[str, Any]] | None = None,
 ) -> None:
     """Send the same Telegram notification the HTTP reply routes send.
 
@@ -854,7 +855,9 @@ async def _notify_ticket_reply_via_telegram(
         else:
             from app.handlers.tickets import notify_admins_about_ticket_reply
 
-            await notify_admins_about_ticket_reply(ticket, body, db, media_file_id=media_file_id, media_type=media_type)
+            await notify_admins_about_ticket_reply(
+                ticket, body, db, media_file_id=media_file_id, media_type=media_type, media_items=media_items
+            )
     except Exception as exc:
         logger.warning('Support WS Telegram reply notification failed', ticket_id=ticket.id, error=str(exc))
 
@@ -960,7 +963,13 @@ async def _handle_ticket_reply(db: AsyncSession, session: SupportWsSession, payl
     # user replies push to the admin bot chat. Without this, replies sent from the
     # mobile app are invisible to anyone monitoring support over Telegram.
     await _notify_ticket_reply_via_telegram(
-        db, ticket, body, is_from_admin=is_from_admin, media_file_id=media_file_id, media_type=media_type
+        db,
+        ticket,
+        body,
+        is_from_admin=is_from_admin,
+        media_file_id=media_file_id,
+        media_type=media_type,
+        media_items=media_items or None,
     )
 
     event = _message_event(

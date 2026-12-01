@@ -412,6 +412,7 @@ async def add_ticket_message(
             db,
             media_file_id=primary_file_id,
             media_type=primary_type,
+            media_items=items_payload,
         )
     except Exception as e:
         logger.error('Error notifying admins about ticket reply from cabinet', error=e)

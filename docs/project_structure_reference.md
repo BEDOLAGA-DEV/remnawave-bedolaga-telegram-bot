@@ -1471,6 +1471,9 @@
 - `app/middlewares/throttling.py` — Python-модуль
   Классы: `ThrottlingMiddleware` (3 методов)
   Функции: нет
+- `app/middlewares/ticket_album.py` — Python-модуль
+  Классы: `TicketAlbumMiddleware` (4 методов)
+  Функции: `is_ticket_album_part`
 
 ### app/services
 
@@ -1484,7 +1487,7 @@
   Классы: нет
   Функции: `get_merge_preview` — Возвращает превью данных обоих аккаунтов для подтверждения мержа., `flush_remnawave_deletions` — Удаляет (или деактивирует как fallback) пользователей RemnaWave., `execute_merge` — Выполняет атомарный мерж двух аккаунтов. Caller отвечает за commit/rollback.
 - `app/services/admin_notification_service.py` — Python-модуль
-  Классы: `NotificationCategory`, `AdminNotificationService` (52 методов)
+  Классы: `NotificationCategory`, `AdminNotificationService` (53 методов)
   Функции: нет
 - `app/services/anore_service.py` — Python-модуль
   Классы: `AnoreAPIError` (1 методов), `AnoreConfig` (1 методов), `AnoreService` (5 методов)
@@ -2530,7 +2533,7 @@
   Функции: `case_variants` — Регистровые варианты термина, по которым имеет смысл искать., `contains_patterns` — LIKE-шаблоны «содержит term» для всех регистровых вариантов., `contains_conditions` — ILIKE-условия «колонка содержит term» — по каждой колонке и каждому варианту., `contains_clause` — Готовое OR-условие «хотя бы одна колонка содержит term».
 - `app/utils/ticket_media.py` — Python-модуль
   Классы: нет
-  Функции: `get_ticket_media`, `ticket_media_chunks`
+  Функции: `extract_ticket_media` — Тип и file_id файла из сообщения Telegram; (None, None), если файла нет., `collect_ticket_input` — Текст и файлы сообщения или альбома: подписи частей через пустую строку, файлы по порядку., `primary_ticket_media` — Тип, file_id и подпись первого файла — для одиночных полей сообщения тикета., `ticket_media_label` — Название вложения для карточки тикета; без `texts` — русское., `get_ticket_media`, `ticket_media_chunks`, `send_ticket_media` — Отправить файл тикета методом Telegram для его типа (send_photo, send_audio, …)., `deliver_ticket_attachments` — Отправить вложения тикета по порядку; вернуть последнее отправленное сообщение.
 - `app/utils/ticket_text.py` — Python-модуль
   Классы: нет
   Функции: `preview_text` — Короткое превью сообщения для уведомлений (полный текст — в карточке тикета)., `split_long_block` — Режет блок по границам строк/слов, не разрывая HTML-теги и сущности., `build_ticket_pages` — Собирает страницы «шапка + сообщения», не теряя ни одного символа.
@@ -5078,9 +5081,15 @@
 - `tests/handlers/test_tariff_switch_subscription_resolution.py` — Python-модуль
   Классы: нет
   Функции: `test_switch_resolver_prefers_fsm_over_callback_trailing`, `test_switch_resolver_falls_back_to_single_active_when_no_fsm`, `test_switch_resolver_asks_to_choose_when_ambiguous`
+- `tests/handlers/test_telegram_ticket_attachments.py` — Python-модуль
+  Классы: `RecordingBot` (3 методов), `FailingAudioBot` (1 методов)
+  Функции: `test_extract_ticket_media_recognizes_every_file_type`, `test_extract_ticket_media_without_file`, `test_only_photo_and_video_share_an_album`, `test_ticket_handler_stores_every_file_type`, `test_message_without_text_or_file_is_still_rejected`, `test_attachment_button_delivers_every_file_type`, `test_ticket_view_names_the_attachment`, `test_user_notification_delivers_admin_attachment_of_any_type`, `test_admin_topic_notification_delivers_attachment_of_any_type`, `test_failed_attachment_is_logged_and_the_rest_still_sent`
 - `tests/handlers/test_telegram_ticket_video.py` — Python-модуль
   Классы: `RecordingBot` (5 методов)
   Функции: `test_ticket_handler_preserves_media`, `test_attachment_button_delivers_original_photo_and_video`, `test_video_ticket_view_exposes_attachments`, `test_user_notification_delivers_admin_attachment`, `test_admin_notification_delivers_attachment_to_ticket_topic`
+- `tests/handlers/test_ticket_albums.py` — Python-модуль
+  Классы: нет
+  Функции: `test_album_parts_reach_the_handler_once_in_order`, `test_other_messages_pass_through_untouched`, `test_late_album_part_is_announced_once_and_not_processed`, `test_throttling_lets_album_parts_of_a_ticket_through`, `test_album_becomes_one_ticket_message_with_every_file`, `test_topic_notification_carries_every_file`, `test_user_notification_carries_every_file_of_the_reply`
 - `tests/handlers/test_ticket_group_card_refresh.py` — Python-модуль
   Классы: нет
   Функции: `admin_and_crud`, `test_close_in_group_redraws_the_group_card_without_fsm_buttons`, `test_permanent_block_in_group_redraws_the_card_and_skips_the_private_view`, `test_unblock_in_group_redraws_the_card`, `test_private_chat_keeps_the_admin_view` — В личке админа поведение прежнее: полный экран тикета с FSM-кнопками.
@@ -5986,7 +5995,7 @@
   Функции: `test_webhook_without_url_rejects_startup`, `test_valid_transport_configuration_is_accepted`, `test_switch_to_polling_receives_pending_updates_from_old_webhook`, `test_polling_leaves_signals_to_the_main_loop`, `test_webhook_mode_does_not_delete_webhook_or_start_polling`, `test_webhook_deletion_fatal_failure_aborts_startup`, `test_webhook_deletion_network_failure_retries_before_polling`, `test_stop_before_webhook_deletion_does_not_start_polling`, `test_webhook_setup_retries_with_same_parameters_and_obeys_stop`
 - `tests/services/test_ticket_reply_email.py` — Python-модуль
   Классы: нет
-  Функции: `sent` — Перехватывает send_notification роутера., `last_message` — Подменяет чтение последнего сообщения тикета (проверка на фото)., `test_email_user_gets_ticket_reply_email`, `test_photo_reply_marked_in_context`, `test_long_reply_is_previewed`, `test_telegram_user_does_not_get_email` — Юзеру с Telegram ответ уже ушёл в бот — письмо было бы дублем., `test_disabled_toggle_blocks_email`, `test_global_notifications_switch_does_not_mute_support_replies` — ENABLE_NOTIFICATIONS не должен глушить ответ поддержки только email-юзеру., `test_user_without_verified_email_is_skipped`, `test_delivery_failure_does_not_raise`, `test_template_renders_for_supported_languages`, `test_template_escapes_html_in_preview` — Ответ поддержки вида «откройте <config>» не должен ломать вёрстку письма., `test_template_mentions_photo_when_reply_has_one`
+  Функции: `sent` — Перехватывает send_notification роутера., `last_message` — Подменяет чтение последнего сообщения тикета (проверка на фото)., `test_email_user_gets_ticket_reply_email`, `test_photo_reply_marked_in_context`, `test_non_photo_reply_marked_as_attachment`, `test_long_reply_is_previewed`, `test_telegram_user_does_not_get_email` — Юзеру с Telegram ответ уже ушёл в бот — письмо было бы дублем., `test_disabled_toggle_blocks_email`, `test_global_notifications_switch_does_not_mute_support_replies` — ENABLE_NOTIFICATIONS не должен глушить ответ поддержки только email-юзеру., `test_user_without_verified_email_is_skipped`, `test_delivery_failure_does_not_raise`, `test_template_renders_for_supported_languages`, `test_template_escapes_html_in_preview` — Ответ поддержки вида «откройте <config>» не должен ломать вёрстку письма., `test_template_mentions_photo_when_reply_has_one`, `test_template_mentions_file_when_reply_has_other_attachment`, `test_template_has_no_attachment_note_without_attachment`
 - `tests/services/test_traffic_accounting.py` — Python-модуль
   Классы: нет
   Функции: `account`, `grant`, `test_spent_expired_package_cannot_swallow_new_purchase`, `test_reset_only_restores_base_and_keeps_package_remainder`, `test_repeated_sample_and_grants_are_idempotent`, `test_earlier_expiry_is_consumed_first`, `test_expiry_only_removes_unused_remainder`, `test_invalid_counters_do_not_create_traffic`, `test_exhaustion_does_not_encode_unlimited`, `test_usage_above_entitlement_does_not_consume_future_purchase`, `test_same_operation_key_with_different_grant_is_a_conflict`, `test_old_period_replay_cannot_overwrite_current_base`, `test_counter_increase_without_lifetime_increase_is_rejected`, `test_migration_preserves_current_available_bytes`, `test_migration_does_not_restore_full_active_packages`, `test_unlimited_account_cannot_be_migrated_as_empty_finite_quota`, `test_migration_rejects_reserved_carry_input`

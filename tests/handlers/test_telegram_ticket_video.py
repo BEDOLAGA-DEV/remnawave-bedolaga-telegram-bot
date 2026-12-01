@@ -167,7 +167,7 @@ async def test_attachment_button_delivers_original_photo_and_video(monkeypatch, 
         callbacks = {}
         dispatcher = SimpleNamespace(
             callback_query=SimpleNamespace(register=lambda fn, *args: callbacks.update({fn.__name__: fn})),
-            message=SimpleNamespace(register=lambda *args: None),
+            message=SimpleNamespace(register=lambda *args, **kwargs: None),
         )
         admin_tickets.register_handlers(dispatcher)
         handler = callbacks['send_admin_ticket_attachments']

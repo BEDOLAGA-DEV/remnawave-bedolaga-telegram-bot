@@ -41,6 +41,12 @@ from app.localization.texts import Texts, get_texts
 from app.utils.formatters import format_username_link
 from app.utils.message_patch import caption_exceeds_telegram_limit
 from app.utils.rich_admin import classic_admin_html_to_rich, try_send_rich_admin_message
+from app.utils.ticket_media import (
+    CAPTIONLESS_MEDIA_TYPES,
+    TICKET_MEDIA_TYPES,
+    deliver_ticket_attachments,
+    send_ticket_media,
+)
 from app.utils.timezone import format_local_datetime
 
 
@@ -2922,6 +2928,7 @@ class AdminNotificationService:
         *,
         media_file_id: str | None = None,
         media_type: str | None = None,
+        media_items: list[dict] | None = None,
     ) -> bool:
         """Публичный метод для отправки уведомлений по тикетам в админ-топик.
         Учитывает настройки включенности в settings.
@@ -2942,11 +2949,30 @@ class AdminNotificationService:
             )
             return False
 
+        # Несколько файлов (альбом, галерея из кабинета): текст с кнопками, затем все файлы в тот же топик.
+        if media_items and len(media_items) > 1:
+            return await self._send_ticket_gallery_notification(text, media_items, keyboard)
+
         # Сохраняем тип вложения; длинное уведомление отправляется отдельно.
-        if media_file_id and media_type in {'photo', 'video'}:
+        if media_file_id and media_type in TICKET_MEDIA_TYPES:
             return await self._send_ticket_media_notification(text, media_file_id, media_type, keyboard)
 
         return await self._send_message(text, reply_markup=keyboard, category=NotificationCategory.TICKETS)
+
+    async def _send_ticket_gallery_notification(
+        self,
+        text: str,
+        media_items: list[dict],
+        keyboard: types.InlineKeyboardMarkup | None = None,
+    ) -> bool:
+        """Отправить текст уведомления, а следом все файлы сообщения тикета в тикет-топик."""
+        sent = await self._send_message(text, reply_markup=keyboard, category=NotificationCategory.TICKETS)
+        if not self.chat_id:
+            return sent
+        thread_id = self._resolve_topic_id(category=NotificationCategory.TICKETS)
+        send_kwargs = {'message_thread_id': thread_id} if thread_id else {}
+        await deliver_ticket_attachments(self.bot, self.chat_id, media_items, **send_kwargs)
+        return sent
 
     async def _send_ticket_media_notification(
         self,
@@ -2955,40 +2981,32 @@ class AdminNotificationService:
         media_type: str,
         keyboard: types.InlineKeyboardMarkup | None = None,
     ) -> bool:
-        """Отправить фото или видео с текстом в тикет-топик.
+        """Отправить файл тикета с текстом в тикет-топик.
         Если текст помещается в caption (≤1024 символов после парсинга HTML) — медиа с caption.
-        Иначе — сначала текст, потом медиа в тот же топик.
+        Иначе, а также для кружка и стикера, которым Telegram не даёт подписи, —
+        сначала текст, потом медиа в тот же топик.
         """
         if not self.chat_id:
             return False
 
         thread_id = self._resolve_topic_id(category=NotificationCategory.TICKETS)
-        sender = self.bot.send_video if media_type == 'video' else self.bot.send_photo
 
         try:
-            if not caption_exceeds_telegram_limit(text):
+            if media_type not in CAPTIONLESS_MEDIA_TYPES and not caption_exceeds_telegram_limit(text):
                 # Медиа с caption — всё в одном сообщении
-                media_kwargs: dict = {
-                    'chat_id': self.chat_id,
-                    media_type: media_file_id,
-                    'caption': text,
-                    'parse_mode': 'HTML',
-                }
+                media_kwargs: dict = {'parse_mode': 'HTML'}
                 if thread_id:
                     media_kwargs['message_thread_id'] = thread_id
                 if keyboard:
                     media_kwargs['reply_markup'] = keyboard
-                await sender(**media_kwargs)
+                await send_ticket_media(self.bot, self.chat_id, media_type, media_file_id, caption=text, **media_kwargs)
             else:
                 # Текст отдельно, медиа следом в тот же топик
                 await self._send_message(text, reply_markup=keyboard, category=NotificationCategory.TICKETS)
-                media_kwargs = {
-                    'chat_id': self.chat_id,
-                    media_type: media_file_id,
-                }
+                media_kwargs = {}
                 if thread_id:
                     media_kwargs['message_thread_id'] = thread_id
-                await sender(**media_kwargs)
+                await send_ticket_media(self.bot, self.chat_id, media_type, media_file_id, **media_kwargs)
 
             return True
         except Exception as e:
