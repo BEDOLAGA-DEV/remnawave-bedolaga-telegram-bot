@@ -1706,6 +1706,7 @@
   "TEST_ACCESS_REMNAWAVE_ERROR": "❌ خطا در فعال‌سازی دسترسی آزمایشی",
   "TEST_ACCESS_UNKNOWN_ERROR": "❌ خطای ناشناخته",
   "TICKET_ALREADY_OPEN": "⚠️ تیکت بازی دارید",
+  "TICKET_ALBUM_LATE_PART": "📎 بخشی از فایل‌های آلبوم با تأخیر رسید و به تیکت اضافه نشد. آن‌ها را در پیامی جداگانه بفرستید.",
   "TICKET_ATTACHMENTS": "📎 پیوست‌ها",
   "TICKET_CLOSED": "🔒 تیکت بسته شده",
   "TICKET_CLOSED_NO_REPLY": "🔒 تیکت بسته شده، پاسخ ممکن نیست",

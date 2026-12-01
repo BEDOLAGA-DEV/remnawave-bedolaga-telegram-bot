@@ -17,6 +17,7 @@ from app.keyboards.inline import (
     get_admin_tickets_keyboard,
 )
 from app.localization.texts import get_texts
+from app.middlewares.ticket_album import TICKET_ALBUM_FLAG
 from app.services.notification_delivery_service import notification_delivery_service
 from app.services.support_settings_service import SupportSettingsService
 from app.states import AdminTicketStates
@@ -26,9 +27,10 @@ from app.utils.photo_message import safe_edit_or_resend
 from app.utils.ticket_media import (
     CAPTIONLESS_MEDIA_TYPES,
     TICKET_MEDIA_TYPES,
+    collect_ticket_input,
     deliver_ticket_attachments,
-    extract_ticket_media,
     get_ticket_media,
+    primary_ticket_media,
     send_ticket_media,
     ticket_media_label,
 )
@@ -392,7 +394,13 @@ async def reply_to_admin_ticket(callback: types.CallbackQuery, state: FSMContext
     await callback.answer()
 
 
-async def handle_admin_ticket_reply(message: types.Message, state: FSMContext, db_user: User, db: AsyncSession):
+async def handle_admin_ticket_reply(
+    message: types.Message,
+    state: FSMContext,
+    db_user: User,
+    db: AsyncSession,
+    album: list[types.Message] | None = None,
+):
     texts = get_texts(db_user.language)
     if not (settings.is_admin(message.from_user.id) or SupportSettingsService.is_moderator(message.from_user.id)):
         texts = get_texts(db_user.language)
@@ -426,10 +434,10 @@ async def handle_admin_ticket_reply(message: types.Message, state: FSMContext, d
         pass
 
     """Обработать ответ админа на тикет"""
-    # Файл любого типа в ответе админа сохраняется даже без подписи.
-    reply_text = (message.text or message.caption or '').strip()
-    media_type, media_file_id = extract_ticket_media(message)
-    media_caption = message.caption if media_file_id else None
+    # Файл любого типа в ответе админа сохраняется даже без подписи; альбом — целиком.
+    reply_text, media_items = collect_ticket_input(album or [message])
+    media_type, media_file_id, media_caption = primary_ticket_media(media_items)
+    gallery = media_items if len(media_items) > 1 else None
 
     # Ответ поддержки может быть любой длины; отвергается только сообщение без текста и без файла.
     if len(reply_text) < 1 and not media_file_id:
@@ -506,6 +514,7 @@ async def handle_admin_ticket_reply(message: types.Message, state: FSMContext, d
             media_type=media_type,
             media_file_id=media_file_id,
             media_caption=media_caption,
+            media_items=gallery,
         )
 
         texts = get_texts(db_user.language)
@@ -1238,8 +1247,14 @@ async def notify_user_about_ticket_reply(bot: Bot, ticket: Ticket, reply_text: s
             ]
         )
 
-        # Прикладываем файл из последнего ответа админа.
+        # Прикладываем файлы из последнего ответа админа.
         last_message = await TicketMessageCRUD.get_last_message(db, ticket.id)
+        gallery = get_ticket_media(last_message) if last_message and last_message.is_from_admin else []
+        if len(gallery) > 1:
+            # Несколько файлов (альбом из Telegram, галерея из кабинета): текст с кнопками, затем все файлы.
+            await bot.send_message(chat_id=chat_id, text=base_text, reply_markup=keyboard)
+            await deliver_ticket_attachments(bot, chat_id, gallery)
+            return
         if (
             last_message
             and last_message.has_media
@@ -1297,7 +1312,7 @@ def register_handlers(dp: Dispatcher):
     # Ответы на тикеты
     dp.callback_query.register(reply_to_admin_ticket, F.data.startswith('admin_reply_ticket_'))
 
-    dp.message.register(handle_admin_ticket_reply, AdminTicketStates.waiting_for_reply)
+    dp.message.register(handle_admin_ticket_reply, AdminTicketStates.waiting_for_reply, flags={TICKET_ALBUM_FLAG: True})
     dp.message.register(handle_admin_block_duration_input, AdminTicketStates.waiting_for_block_duration)
 
     # Управление статусами: явная кнопка больше не используется (статус меняется автоматически)

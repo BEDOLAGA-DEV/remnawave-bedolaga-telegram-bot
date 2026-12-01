@@ -42,6 +42,26 @@ def extract_ticket_media(message) -> tuple[str | None, str | None]:
     return None, None
 
 
+def collect_ticket_input(messages) -> tuple[str, list[dict[str, str | None]]]:
+    """Текст и файлы сообщения или альбома: подписи частей через пустую строку, файлы по порядку."""
+    texts = [
+        (getattr(message, 'text', None) or getattr(message, 'caption', None) or '').strip() for message in messages
+    ]
+    items = []
+    for message in messages:
+        media_type, file_id = extract_ticket_media(message)
+        if file_id:
+            items.append({'type': media_type, 'file_id': file_id, 'caption': getattr(message, 'caption', None)})
+    return '\n\n'.join(text for text in texts if text), items
+
+
+def primary_ticket_media(items: list[dict[str, str | None]]) -> tuple[str | None, str | None, str | None]:
+    """Тип, file_id и подпись первого файла — для одиночных полей сообщения тикета."""
+    if not items:
+        return None, None, None
+    return items[0]['type'], items[0]['file_id'], items[0].get('caption')
+
+
 def ticket_media_label(media_type: str | None, texts=None) -> str:
     """Название вложения для карточки тикета; без `texts` — русское."""
     if texts is None:
@@ -90,8 +110,11 @@ async def send_ticket_media(bot, chat_id: int, media_type: str, file_id: str, *,
     return await sender(chat_id=chat_id, **{media_type: file_id}, **kwargs)
 
 
-async def deliver_ticket_attachments(bot, chat_id: int, items: list[dict[str, str]]):
-    """Отправить вложения тикета по порядку; вернуть последнее отправленное сообщение."""
+async def deliver_ticket_attachments(bot, chat_id: int, items: list[dict[str, str]], **send_kwargs):
+    """Отправить вложения тикета по порядку; вернуть последнее отправленное сообщение.
+
+    ``send_kwargs`` уходят в каждый вызов отправки — например ``message_thread_id`` топика.
+    """
     from aiogram.types import InputMediaPhoto, InputMediaVideo
 
     album_media = {'photo': InputMediaPhoto, 'video': InputMediaVideo}
@@ -99,10 +122,10 @@ async def deliver_ticket_attachments(bot, chat_id: int, items: list[dict[str, st
     for chunk in ticket_media_chunks(items):
         try:
             if len(chunk) == 1:
-                messages = [await send_ticket_media(bot, chat_id, chunk[0]['type'], chunk[0]['file_id'])]
+                messages = [await send_ticket_media(bot, chat_id, chunk[0]['type'], chunk[0]['file_id'], **send_kwargs)]
             else:
                 media = [album_media[item['type']](media=item['file_id']) for item in chunk]
-                messages = await bot.send_media_group(chat_id=chat_id, media=media)
+                messages = await bot.send_media_group(chat_id=chat_id, media=media, **send_kwargs)
             if messages:
                 last_message = messages[-1]
         except Exception as error:

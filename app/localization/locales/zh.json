@@ -1507,6 +1507,7 @@
   "TEST_ACCESS_REMNAWAVE_ERROR": "❌连接服务器失败。请稍后再试或联系支持。",
   "TEST_ACCESS_UNKNOWN_ERROR": "❌激活优惠失败。请稍后再试。",
   "TICKET_ALREADY_OPEN": "您已有一个未关闭的工单。请先关闭它。",
+  "TICKET_ALBUM_LATE_PART": "📎 相册中的部分文件到达较晚，未添加到工单。请单独发送它们。",
   "TICKET_ATTACHMENTS": "📎附件",
   "TICKET_CLOSED": "✅工单已关闭。",
   "TICKET_CLOSED_NO_REPLY": "❌工单已关闭，无法回复。",

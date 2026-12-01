@@ -149,7 +149,11 @@ async def test_ticket_handler_stores_every_file_type(monkeypatch, entry, kind, c
         assert stored.media_file_id == file_id
         assert stored.media_caption == caption
         if entry == 'reply':
-            assert notify_admins.await_args.kwargs == {'media_file_id': file_id, 'media_type': kind}
+            assert notify_admins.await_args.kwargs == {
+                'media_file_id': file_id,
+                'media_type': kind,
+                'media_items': None,
+            }
 
 
 @pytest.mark.asyncio
@@ -267,7 +271,7 @@ async def test_attachment_button_delivers_every_file_type(monkeypatch, side, kin
         callbacks = {}
         dispatcher = SimpleNamespace(
             callback_query=SimpleNamespace(register=lambda fn, *args: callbacks.update({fn.__name__: fn})),
-            message=SimpleNamespace(register=lambda *args: None),
+            message=SimpleNamespace(register=lambda *args, **kwargs: None),
         )
         admin_tickets.register_handlers(dispatcher)
         handler = callbacks['send_admin_ticket_attachments']

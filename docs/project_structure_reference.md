@@ -1471,6 +1471,9 @@
 - `app/middlewares/throttling.py` — Python-модуль
   Классы: `ThrottlingMiddleware` (3 методов)
   Функции: нет
+- `app/middlewares/ticket_album.py` — Python-модуль
+  Классы: `TicketAlbumMiddleware` (4 методов)
+  Функции: `is_ticket_album_part`
 
 ### app/services
 
@@ -1484,7 +1487,7 @@
   Классы: нет
   Функции: `get_merge_preview` — Возвращает превью данных обоих аккаунтов для подтверждения мержа., `flush_remnawave_deletions` — Удаляет (или деактивирует как fallback) пользователей RemnaWave., `execute_merge` — Выполняет атомарный мерж двух аккаунтов. Caller отвечает за commit/rollback.
 - `app/services/admin_notification_service.py` — Python-модуль
-  Классы: `NotificationCategory`, `AdminNotificationService` (52 методов)
+  Классы: `NotificationCategory`, `AdminNotificationService` (53 методов)
   Функции: нет
 - `app/services/anore_service.py` — Python-модуль
   Классы: `AnoreAPIError` (1 методов), `AnoreConfig` (1 методов), `AnoreService` (5 методов)
@@ -2530,7 +2533,7 @@
   Функции: `case_variants` — Регистровые варианты термина, по которым имеет смысл искать., `contains_patterns` — LIKE-шаблоны «содержит term» для всех регистровых вариантов., `contains_conditions` — ILIKE-условия «колонка содержит term» — по каждой колонке и каждому варианту., `contains_clause` — Готовое OR-условие «хотя бы одна колонка содержит term».
 - `app/utils/ticket_media.py` — Python-модуль
   Классы: нет
-  Функции: `extract_ticket_media` — Тип и file_id файла из сообщения Telegram; (None, None), если файла нет., `ticket_media_label` — Название вложения для карточки тикета; без `texts` — русское., `get_ticket_media`, `ticket_media_chunks`, `send_ticket_media` — Отправить файл тикета методом Telegram для его типа (send_photo, send_audio, …)., `deliver_ticket_attachments` — Отправить вложения тикета по порядку; вернуть последнее отправленное сообщение.
+  Функции: `extract_ticket_media` — Тип и file_id файла из сообщения Telegram; (None, None), если файла нет., `collect_ticket_input` — Текст и файлы сообщения или альбома: подписи частей через пустую строку, файлы по порядку., `primary_ticket_media` — Тип, file_id и подпись первого файла — для одиночных полей сообщения тикета., `ticket_media_label` — Название вложения для карточки тикета; без `texts` — русское., `get_ticket_media`, `ticket_media_chunks`, `send_ticket_media` — Отправить файл тикета методом Telegram для его типа (send_photo, send_audio, …)., `deliver_ticket_attachments` — Отправить вложения тикета по порядку; вернуть последнее отправленное сообщение.
 - `app/utils/ticket_text.py` — Python-модуль
   Классы: нет
   Функции: `preview_text` — Короткое превью сообщения для уведомлений (полный текст — в карточке тикета)., `split_long_block` — Режет блок по границам строк/слов, не разрывая HTML-теги и сущности., `build_ticket_pages` — Собирает страницы «шапка + сообщения», не теряя ни одного символа.
@@ -5084,6 +5087,9 @@
 - `tests/handlers/test_telegram_ticket_video.py` — Python-модуль
   Классы: `RecordingBot` (5 методов)
   Функции: `test_ticket_handler_preserves_media`, `test_attachment_button_delivers_original_photo_and_video`, `test_video_ticket_view_exposes_attachments`, `test_user_notification_delivers_admin_attachment`, `test_admin_notification_delivers_attachment_to_ticket_topic`
+- `tests/handlers/test_ticket_albums.py` — Python-модуль
+  Классы: нет
+  Функции: `test_album_parts_reach_the_handler_once_in_order`, `test_other_messages_pass_through_untouched`, `test_late_album_part_is_announced_once_and_not_processed`, `test_throttling_lets_album_parts_of_a_ticket_through`, `test_album_becomes_one_ticket_message_with_every_file`, `test_topic_notification_carries_every_file`, `test_user_notification_carries_every_file_of_the_reply`
 - `tests/handlers/test_ticket_group_card_refresh.py` — Python-модуль
   Классы: нет
   Функции: `admin_and_crud`, `test_close_in_group_redraws_the_group_card_without_fsm_buttons`, `test_permanent_block_in_group_redraws_the_card_and_skips_the_private_view`, `test_unblock_in_group_redraws_the_card`, `test_private_chat_keeps_the_admin_view` — В личке админа поведение прежнее: полный экран тикета с FSM-кнопками.

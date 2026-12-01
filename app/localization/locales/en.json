@@ -1580,6 +1580,7 @@
   "TEST_ACCESS_REMNAWAVE_ERROR": "❌ Failed to connect the servers. Please try again later or contact support.",
   "TEST_ACCESS_UNKNOWN_ERROR": "❌ Failed to activate the offer. Please try again later.",
   "TICKET_ALREADY_OPEN": "You already have an open ticket. Please close it first.",
+  "TICKET_ALBUM_LATE_PART": "📎 Some files of the album arrived late and were not added to the ticket. Send them in a separate message.",
   "TICKET_ATTACHMENTS": "📎 Attachments",
   "TICKET_CLOSED": "✅ Ticket closed.",
   "TICKET_CLOSED_NO_REPLY": "❌ The ticket is closed; replying is not possible.",
