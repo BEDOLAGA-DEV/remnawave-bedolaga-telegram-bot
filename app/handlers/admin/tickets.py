@@ -434,9 +434,7 @@ async def handle_admin_ticket_reply(message: types.Message, state: FSMContext, d
     # Ответ поддержки может быть любой длины; отвергается только сообщение без текста и без файла.
     if len(reply_text) < 1 and not media_file_id:
         texts = get_texts(db_user.language)
-        await message.answer(
-            texts.t('ADMIN_TICKET_REPLY_EMPTY', 'Ответ должен содержать текст или файл. Попробуйте еще раз:')
-        )
+        await message.answer(texts.t('ADMIN_TICKET_REPLY_EMPTY'))
         return
 
     data = await state.get_data()

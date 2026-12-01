@@ -47,14 +47,14 @@ def ticket_media_label(media_type: str | None, texts=None) -> str:
     if texts is None:
         return _RU_LABELS.get(media_type, _RU_LABELS['document'])
     labels = {
-        'photo': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_011', 'фото'),
-        'video': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_012', 'видео'),
-        'animation': texts.t('TICKET_MEDIA_ANIMATION', 'GIF'),
-        'audio': texts.t('TICKET_MEDIA_AUDIO', 'аудио'),
-        'voice': texts.t('TICKET_MEDIA_VOICE', 'голосовое сообщение'),
-        'video_note': texts.t('TICKET_MEDIA_VIDEO_NOTE', 'видеосообщение'),
-        'document': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_013', 'файл'),
-        'sticker': texts.t('TICKET_MEDIA_STICKER', 'стикер'),
+        'photo': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_011'),
+        'video': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_012'),
+        'animation': texts.t('TICKET_MEDIA_ANIMATION'),
+        'audio': texts.t('TICKET_MEDIA_AUDIO'),
+        'voice': texts.t('TICKET_MEDIA_VOICE'),
+        'video_note': texts.t('TICKET_MEDIA_VIDEO_NOTE'),
+        'document': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_013'),
+        'sticker': texts.t('TICKET_MEDIA_STICKER'),
     }
     return labels.get(media_type, labels['document'])
 
