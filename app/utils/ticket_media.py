@@ -2,6 +2,11 @@
 
 from itertools import groupby
 
+import structlog
+
+
+logger = structlog.get_logger(__name__)
+
 
 # Порядок важен: у GIF Telegram заполняет и `animation`, и `document`.
 TICKET_MEDIA_TYPES = ('photo', 'video', 'animation', 'audio', 'voice', 'video_note', 'document', 'sticker')
@@ -100,6 +105,11 @@ async def deliver_ticket_attachments(bot, chat_id: int, items: list[dict[str, st
                 messages = await bot.send_media_group(chat_id=chat_id, media=media)
             if messages:
                 last_message = messages[-1]
-        except Exception:
-            pass
+        except Exception as error:
+            # Остальные вложения отправляем дальше, но потеря файла не должна быть молчаливой.
+            logger.warning(
+                'Вложение тикета не отправлено',
+                media_types=[item['type'] for item in chunk],
+                error=str(error),
+            )
     return last_message

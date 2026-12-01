@@ -5079,8 +5079,8 @@
   Классы: нет
   Функции: `test_switch_resolver_prefers_fsm_over_callback_trailing`, `test_switch_resolver_falls_back_to_single_active_when_no_fsm`, `test_switch_resolver_asks_to_choose_when_ambiguous`
 - `tests/handlers/test_telegram_ticket_attachments.py` — Python-модуль
-  Классы: `RecordingBot` (3 методов)
-  Функции: `test_extract_ticket_media_recognizes_every_file_type`, `test_extract_ticket_media_without_file`, `test_only_photo_and_video_share_an_album`, `test_ticket_handler_stores_every_file_type`, `test_message_without_text_or_file_is_still_rejected`, `test_attachment_button_delivers_every_file_type`, `test_ticket_view_names_the_attachment`, `test_user_notification_delivers_admin_attachment_of_any_type`, `test_admin_topic_notification_delivers_attachment_of_any_type`
+  Классы: `RecordingBot` (3 методов), `FailingAudioBot` (1 методов)
+  Функции: `test_extract_ticket_media_recognizes_every_file_type`, `test_extract_ticket_media_without_file`, `test_only_photo_and_video_share_an_album`, `test_ticket_handler_stores_every_file_type`, `test_message_without_text_or_file_is_still_rejected`, `test_attachment_button_delivers_every_file_type`, `test_ticket_view_names_the_attachment`, `test_user_notification_delivers_admin_attachment_of_any_type`, `test_admin_topic_notification_delivers_attachment_of_any_type`, `test_failed_attachment_is_logged_and_the_rest_still_sent`
 - `tests/handlers/test_telegram_ticket_video.py` — Python-модуль
   Классы: `RecordingBot` (5 методов)
   Функции: `test_ticket_handler_preserves_media`, `test_attachment_button_delivers_original_photo_and_video`, `test_video_ticket_view_exposes_attachments`, `test_user_notification_delivers_admin_attachment`, `test_admin_notification_delivers_attachment_to_ticket_topic`

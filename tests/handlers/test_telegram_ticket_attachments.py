@@ -7,7 +7,7 @@ silently with one: only the caption was stored.
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from sqlalchemy import select
@@ -18,6 +18,7 @@ from app.handlers import tickets
 from app.handlers.admin import tickets as admin_tickets
 from app.services.admin_notification_service import AdminNotificationService
 from app.services.event_emitter import event_emitter
+from app.utils import ticket_media
 from app.utils.ticket_media import ticket_media_chunks
 from tests.fixtures.sqlite_memory import memory_session
 
@@ -354,3 +355,23 @@ async def test_admin_topic_notification_delivers_attachment_of_any_type(monkeypa
     else:
         assert bot.sent[0][1]['caption'] == text
         service._send_message.assert_not_awaited()
+
+
+class FailingAudioBot(RecordingBot):
+    async def send_audio(self, **kwargs):
+        raise RuntimeError('synthetic send failure')
+
+
+@pytest.mark.asyncio
+async def test_failed_attachment_is_logged_and_the_rest_still_sent(monkeypatch):
+    logger = Mock()
+    monkeypatch.setattr(ticket_media, 'logger', logger)
+    bot = FailingAudioBot()
+    items = [{'type': kind, 'file_id': f'masked_{kind}'} for kind in ('photo', 'audio', 'document')]
+
+    last = await ticket_media.deliver_ticket_attachments(bot, 1, items)
+
+    assert [kind for kind, _ in bot.sent] == ['photo', 'document']
+    assert last is not None
+    logger.warning.assert_called_once()
+    assert logger.warning.call_args.kwargs['media_types'] == ['audio']
