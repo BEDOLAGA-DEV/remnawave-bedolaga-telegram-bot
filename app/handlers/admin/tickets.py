@@ -431,10 +431,11 @@ async def handle_admin_ticket_reply(message: types.Message, state: FSMContext, d
     media_type, media_file_id = extract_ticket_media(message)
     media_caption = message.caption if media_file_id else None
 
+    # Ответ поддержки может быть любой длины; отвергается только сообщение без текста и без файла.
     if len(reply_text) < 1 and not media_file_id:
         texts = get_texts(db_user.language)
         await message.answer(
-            texts.t('TICKET_REPLY_TOO_SHORT', 'Ответ должен содержать минимум 5 символов. Попробуйте еще раз:')
+            texts.t('ADMIN_TICKET_REPLY_EMPTY', 'Ответ должен содержать текст или файл. Попробуйте еще раз:')
         )
         return
 

@@ -1731,6 +1731,7 @@
   "TICKET_REPLY_SENT": "✅ Ваш ответ отправлен!",
   "TICKET_REPLY_TOO_LONG": "Ответ слишком длинный. Максимум {limit} символов. Сократите текст и отправьте еще раз:",
   "TICKET_REPLY_TOO_SHORT": "Ответ должен содержать минимум 5 символов. Попробуйте еще раз:",
+  "ADMIN_TICKET_REPLY_EMPTY": "Ответ должен содержать текст или файл. Попробуйте еще раз:",
   "TICKET_STATUS_ANSWERED": "Отвечен",
   "TICKET_STATUS_CLOSED": "Закрыт",
   "TICKET_STATUS_OPEN": "Открыт",

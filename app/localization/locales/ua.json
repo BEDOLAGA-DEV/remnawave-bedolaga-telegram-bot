@@ -1535,6 +1535,7 @@
   "TICKET_REPLY_SENT": "✅ Вашу відповідь надіслано!",
   "TICKET_REPLY_TOO_LONG": "Відповідь занадто довга. Максимум {limit} символів. Скоротіть текст і надішліть ще раз:",
   "TICKET_REPLY_TOO_SHORT": "Відповідь має містити мінімум 5 символів. Спробуйте ще раз:",
+  "ADMIN_TICKET_REPLY_EMPTY": "Відповідь має містити текст або файл. Спробуйте ще раз:",
   "TICKET_STATUS_ANSWERED": "Надано відповідь",
   "TICKET_STATUS_CLOSED": "Закрито",
   "TICKET_STATUS_OPEN": "Відкрито",

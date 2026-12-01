@@ -1731,6 +1731,7 @@
   "TICKET_REPLY_SENT": "✅ پاسخ ارسال شد",
   "TICKET_REPLY_TOO_LONG": "پاسخ خیلی طولانی است. حداکثر {limit} کاراکتر. متن را کوتاه کنید و دوباره ارسال کنید:",
   "TICKET_REPLY_TOO_SHORT": "پاسخ باید حداقل ۵ کاراکتر باشد. دوباره تلاش کنید:",
+  "ADMIN_TICKET_REPLY_EMPTY": "پاسخ باید شامل متن یا فایل باشد. دوباره تلاش کنید:",
   "TICKET_STATUS_ANSWERED": "✅ پاسخ داده شده",
   "TICKET_STATUS_CLOSED": "🔒 بسته",
   "TICKET_STATUS_OPEN": "📋 باز",

@@ -1605,6 +1605,7 @@
   "TICKET_REPLY_SENT": "✅ Your reply has been sent!",
   "TICKET_REPLY_TOO_LONG": "Reply is too long. Maximum {limit} characters. Shorten the text and send it again:",
   "TICKET_REPLY_TOO_SHORT": "Reply must contain at least 5 characters. Try again:",
+  "ADMIN_TICKET_REPLY_EMPTY": "The reply must contain text or a file. Try again:",
   "TICKET_STATUS_ANSWERED": "Answered",
   "TICKET_STATUS_CLOSED": "Closed",
   "TICKET_STATUS_OPEN": "Open",

@@ -187,7 +187,11 @@ async def test_message_without_text_or_file_is_still_rejected(monkeypatch, entry
         await handler(message, state, actor, db)
         db.expire_all()
         assert (await db.execute(select(TicketMessage))).scalar_one_or_none() is None
-        message.answer.assert_awaited()
+        message.answer.assert_awaited_once()
+        # Пользователю нужно от 5 символов, поддержке — любой непустой ответ: текст отказа
+        # должен говорить ровно то, что проверяется.
+        expected = 'минимум 5 символов' if entry == 'reply' else 'текст или файл'
+        assert expected in message.answer.await_args.args[0]
 
 
 class RecordingBot:

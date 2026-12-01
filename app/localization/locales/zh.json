@@ -1532,6 +1532,7 @@
   "TICKET_REPLY_SENT": "✅您的回复已发送！",
   "TICKET_REPLY_TOO_LONG": "回复太长。最多{limit}个字符。请缩短后重新发送：",
   "TICKET_REPLY_TOO_SHORT": "回复必须至少包含5个字符。请重试：",
+  "ADMIN_TICKET_REPLY_EMPTY": "回复必须包含文字或文件。请重试：",
   "TICKET_STATUS_ANSWERED": "已回复",
   "TICKET_STATUS_CLOSED": "已关闭",
   "TICKET_STATUS_OPEN": "未解决",
