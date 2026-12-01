@@ -45,62 +45,32 @@ async def _build_overview(
     normalized_language = PrivacyPolicyService.normalize_language(db_user.language)
     has_content = bool(policy and policy.content and policy.content.strip())
 
-    description = texts.t(
-        'ADMIN_PRIVACY_POLICY_DESCRIPTION',
-        'Политика конфиденциальности отображается в разделе «Инфо».',
-    )
+    description = texts.t('ADMIN_PRIVACY_POLICY_DESCRIPTION')
 
-    status_text = texts.t(
-        'ADMIN_PRIVACY_POLICY_STATUS_DISABLED',
-        '⚠️ Показ политики выключен или текст отсутствует.',
-    )
+    status_text = texts.t('ADMIN_PRIVACY_POLICY_STATUS_DISABLED')
     if policy and policy.is_enabled and has_content:
-        status_text = texts.t(
-            'ADMIN_PRIVACY_POLICY_STATUS_ENABLED',
-            '✅ Политика активна и показывается пользователям.',
-        )
+        status_text = texts.t('ADMIN_PRIVACY_POLICY_STATUS_ENABLED')
     elif policy and policy.is_enabled:
-        status_text = texts.t(
-            'ADMIN_PRIVACY_POLICY_STATUS_ENABLED_EMPTY',
-            '⚠️ Политика включена, но текст пуст — пользователи её не увидят.',
-        )
+        status_text = texts.t('ADMIN_PRIVACY_POLICY_STATUS_ENABLED_EMPTY')
 
     updated_at = _format_timestamp(getattr(policy, 'updated_at', None))
     updated_block = ''
     if updated_at:
-        updated_block = texts.t(
-            'ADMIN_PRIVACY_POLICY_UPDATED_AT',
-            'Последнее обновление: {timestamp}',
-        ).format(timestamp=updated_at)
+        updated_block = texts.t('ADMIN_PRIVACY_POLICY_UPDATED_AT').format(timestamp=updated_at)
 
-    preview_block = texts.t(
-        'ADMIN_PRIVACY_POLICY_PREVIEW_EMPTY',
-        'Текст ещё не задан.',
-    )
+    preview_block = texts.t('ADMIN_PRIVACY_POLICY_PREVIEW_EMPTY')
     if has_content:
-        preview_title = texts.t(
-            'ADMIN_PRIVACY_POLICY_PREVIEW_TITLE',
-            '<b>Превью текста:</b>',
-        )
+        preview_title = texts.t('ADMIN_PRIVACY_POLICY_PREVIEW_TITLE')
         preview_raw = policy.content.strip()
         preview_trimmed = preview_raw[:400]
         if len(preview_raw) > 400:
             preview_trimmed += '...'
         preview_block = f'{preview_title}\n<code>{html.escape(preview_trimmed)}</code>'
 
-    language_block = texts.t(
-        'ADMIN_PRIVACY_POLICY_LANGUAGE',
-        'Язык: <code>{lang}</code>',
-    ).format(lang=normalized_language)
+    language_block = texts.t('ADMIN_PRIVACY_POLICY_LANGUAGE').format(lang=normalized_language)
 
-    header = texts.t(
-        'ADMIN_PRIVACY_POLICY_HEADER',
-        '🛡️ <b>Политика конфиденциальности</b>',
-    )
-    actions_prompt = texts.t(
-        'ADMIN_PRIVACY_POLICY_ACTION_PROMPT',
-        'Выберите действие:',
-    )
+    header = texts.t('ADMIN_PRIVACY_POLICY_HEADER')
+    actions_prompt = texts.t('ADMIN_PRIVACY_POLICY_ACTION_PROMPT')
 
     message_parts = [
         header,
@@ -122,10 +92,7 @@ async def _build_overview(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PRIVACY_POLICY_EDIT_BUTTON',
-                    '✏️ Изменить текст',
-                ),
+                text=texts.t('ADMIN_PRIVACY_POLICY_EDIT_BUTTON'),
                 callback_data='admin_privacy_policy_edit',
             )
         ]
@@ -135,24 +102,15 @@ async def _build_overview(
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PRIVACY_POLICY_VIEW_BUTTON',
-                        '👀 Просмотреть текущий текст',
-                    ),
+                    text=texts.t('ADMIN_PRIVACY_POLICY_VIEW_BUTTON'),
                     callback_data='admin_privacy_policy_view',
                 )
             ]
         )
 
-    toggle_text = texts.t(
-        'ADMIN_PRIVACY_POLICY_ENABLE_BUTTON',
-        '✅ Включить показ',
-    )
+    toggle_text = texts.t('ADMIN_PRIVACY_POLICY_ENABLE_BUTTON')
     if policy and policy.is_enabled:
-        toggle_text = texts.t(
-            'ADMIN_PRIVACY_POLICY_DISABLE_BUTTON',
-            '🚫 Отключить показ',
-        )
+        toggle_text = texts.t('ADMIN_PRIVACY_POLICY_DISABLE_BUTTON')
 
     buttons.append(
         [
@@ -166,10 +124,9 @@ async def _build_overview(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PRIVACY_POLICY_DISPLAY_MODE_BUTTON',
-                    '👁 Отображение: {mode}',
-                ).format(mode=display_mode_label(settings.PRIVACY_POLICY_DISPLAY_MODE, language=db_user.language)),
+                text=texts.t('ADMIN_PRIVACY_POLICY_DISPLAY_MODE_BUTTON').format(
+                    mode=display_mode_label(settings.PRIVACY_POLICY_DISPLAY_MODE, language=db_user.language)
+                ),
                 callback_data='admin_privacy_policy_display_mode',
             )
         ]
@@ -178,10 +135,7 @@ async def _build_overview(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PRIVACY_POLICY_HTML_HELP',
-                    'ℹ️ HTML помощь',
-                ),
+                text=texts.t('ADMIN_PRIVACY_POLICY_HTML_HELP'),
                 callback_data='admin_privacy_policy_help',
             )
         ]
@@ -230,9 +184,9 @@ async def toggle_privacy_policy(
         'enabled' if updated_policy.is_enabled else 'disabled',
     )
     status_message = (
-        texts.t('ADMIN_PRIVACY_POLICY_ENABLED', '✅ Политика включена')
+        texts.t('ADMIN_PRIVACY_POLICY_ENABLED')
         if updated_policy.is_enabled
-        else texts.t('ADMIN_PRIVACY_POLICY_DISABLED', '🚫 Политика отключена')
+        else texts.t('ADMIN_PRIVACY_POLICY_DISABLED')
     )
 
     overview_text, markup, _ = await _build_overview(db_user, db)
@@ -261,10 +215,7 @@ async def cycle_privacy_policy_display_mode(
         reply_markup=markup,
     )
     await callback.answer(
-        texts.t(
-            'ADMIN_DISPLAY_MODE_CHANGED',
-            'Отображение: {mode}',
-        ).format(mode=display_mode_label(new_mode, language=db_user.language))
+        texts.t('ADMIN_DISPLAY_MODE_CHANGED').format(mode=display_mode_label(new_mode, language=db_user.language))
     )
 
 
@@ -289,43 +240,25 @@ async def start_edit_privacy_policy(
         preview = policy.content.strip()[:400]
         if len(policy.content.strip()) > 400:
             preview += '...'
-        current_preview = (
-            texts.t(
-                'ADMIN_PRIVACY_POLICY_CURRENT_PREVIEW',
-                'Текущий текст (превью):',
-            )
-            + f'\n<code>{html.escape(preview)}</code>\n\n'
-        )
+        current_preview = texts.t('ADMIN_PRIVACY_POLICY_CURRENT_PREVIEW') + f'\n<code>{html.escape(preview)}</code>\n\n'
 
-    prompt = texts.t(
-        'ADMIN_PRIVACY_POLICY_EDIT_PROMPT',
-        'Отправьте новый текст политики конфиденциальности. Допускается HTML-разметка.',
-    )
+    prompt = texts.t('ADMIN_PRIVACY_POLICY_EDIT_PROMPT')
 
-    hint = texts.t(
-        'ADMIN_PRIVACY_POLICY_EDIT_HINT',
-        'Используйте /html_help для справки по тегам.',
-    )
+    hint = texts.t('ADMIN_PRIVACY_POLICY_EDIT_HINT')
 
-    message_text = (
-        f'📝 <b>{texts.t("ADMIN_PRIVACY_POLICY_EDIT_TITLE", "Редактирование политики")}</b>\n\n'
-        f'{current_preview}{prompt}\n\n{hint}'
-    )
+    message_text = f'📝 <b>{texts.t("ADMIN_PRIVACY_POLICY_EDIT_TITLE")}</b>\n\n{current_preview}{prompt}\n\n{hint}'
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PRIVACY_POLICY_HTML_HELP',
-                        'ℹ️ HTML помощь',
-                    ),
+                    text=texts.t('ADMIN_PRIVACY_POLICY_HTML_HELP'),
                     callback_data='admin_privacy_policy_help',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_PRIVACY_POLICY_CANCEL', '❌ Отмена'),
+                    text=texts.t('ADMIN_PRIVACY_POLICY_CANCEL'),
                     callback_data='admin_privacy_policy_cancel',
                 )
             ],
@@ -366,22 +299,12 @@ async def process_privacy_policy_edit(
     new_text = message.text or ''
 
     if len(new_text) > 4000:
-        await message.answer(
-            texts.t(
-                'ADMIN_PRIVACY_POLICY_TOO_LONG',
-                '❌ Текст политики слишком длинный. Максимум 4000 символов.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_PRIVACY_POLICY_TOO_LONG'))
         return
 
     is_valid, error_message = validate_html_tags(new_text)
     if not is_valid:
-        await message.answer(
-            texts.t(
-                'ADMIN_PRIVACY_POLICY_HTML_ERROR',
-                '❌ Ошибка в HTML: {error}',
-            ).format(error=error_message)
-        )
+        await message.answer(texts.t('ADMIN_PRIVACY_POLICY_HTML_ERROR').format(error=error_message))
         return
 
     await PrivacyPolicyService.save_policy(db, db_user.language, new_text)
@@ -392,19 +315,13 @@ async def process_privacy_policy_edit(
     )
     await state.clear()
 
-    success_text = texts.t(
-        'ADMIN_PRIVACY_POLICY_SAVED',
-        '✅ Политика конфиденциальности обновлена.',
-    )
+    success_text = texts.t('ADMIN_PRIVACY_POLICY_SAVED')
 
     reply_markup = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PRIVACY_POLICY_BACK_BUTTON',
-                        '⬅️ К настройкам политики',
-                    ),
+                    text=texts.t('ADMIN_PRIVACY_POLICY_BACK_BUTTON'),
                     callback_data='admin_privacy_policy',
                 )
             ]
@@ -430,10 +347,7 @@ async def view_privacy_policy(
 
     if not policy or not policy.content or not policy.content.strip():
         await callback.answer(
-            texts.t(
-                'ADMIN_PRIVACY_POLICY_PREVIEW_EMPTY_ALERT',
-                'Текст политики пока не задан.',
-            ),
+            texts.t('ADMIN_PRIVACY_POLICY_PREVIEW_EMPTY_ALERT'),
             show_alert=True,
         )
         return
@@ -446,35 +360,23 @@ async def view_privacy_policy(
     content = pages[0] if pages else ''
     truncated = len(pages) > 1
 
-    header = texts.t(
-        'ADMIN_PRIVACY_POLICY_VIEW_TITLE',
-        '👀 <b>Текущий текст политики</b>',
-    )
+    header = texts.t('ADMIN_PRIVACY_POLICY_VIEW_TITLE')
 
     note = ''
     if truncated:
-        note = texts.t(
-            'ADMIN_PRIVACY_POLICY_VIEW_TRUNCATED',
-            '\n\n⚠️ Текст сокращён для отображения. Полную версию увидят пользователи в меню.',
-        )
+        note = texts.t('ADMIN_PRIVACY_POLICY_VIEW_TRUNCATED')
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PRIVACY_POLICY_BACK_BUTTON',
-                        '⬅️ К настройкам политики',
-                    ),
+                    text=texts.t('ADMIN_PRIVACY_POLICY_BACK_BUTTON'),
                     callback_data='admin_privacy_policy',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PRIVACY_POLICY_EDIT_BUTTON',
-                        '✏️ Изменить текст',
-                    ),
+                    text=texts.t('ADMIN_PRIVACY_POLICY_EDIT_BUTTON'),
                     callback_data='admin_privacy_policy_edit',
                 )
             ],
@@ -507,10 +409,7 @@ async def show_privacy_policy_html_help(
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PRIVACY_POLICY_RETURN_TO_EDIT',
-                        '⬅️ Назад к редактированию',
-                    ),
+                    text=texts.t('ADMIN_PRIVACY_POLICY_RETURN_TO_EDIT'),
                     callback_data='admin_privacy_policy_edit',
                 )
             ]
@@ -519,10 +418,7 @@ async def show_privacy_policy_html_help(
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PRIVACY_POLICY_BACK_BUTTON',
-                    '⬅️ К настройкам политики',
-                ),
+                text=texts.t('ADMIN_PRIVACY_POLICY_BACK_BUTTON'),
                 callback_data='admin_privacy_policy',
             )
         ]

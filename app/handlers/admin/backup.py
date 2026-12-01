@@ -82,7 +82,7 @@ def _localize_backup_message(message: str, language: str) -> str:
         if match := re.fullmatch(pattern, message):
             values = match.groupdict()
             if values.get('date') == 'неизвестно':
-                values['date'] = texts.t('ADMIN_BACKUP_RESULT_UNKNOWN_DATE', 'неизвестно')
+                values['date'] = texts.t('ADMIN_BACKUP_RESULT_UNKNOWN_DATE')
             if 'detail' in values:
                 values['detail'] = _localize_backup_message(values['detail'], language)
             return texts.t(key, default).format(**values)
@@ -98,26 +98,16 @@ def get_backup_main_keyboard(language: str = 'ru'):
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_056', '🚀 Создать бекап'), callback_data='backup_create'
-                ),
-                InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_057', '📥 Восстановить'), callback_data='backup_restore'
-                ),
+                InlineKeyboardButton(text=get_texts(language).t('ADMIN_BACKUP_UI_056'), callback_data='backup_create'),
+                InlineKeyboardButton(text=get_texts(language).t('ADMIN_BACKUP_UI_057'), callback_data='backup_restore'),
             ],
             [
+                InlineKeyboardButton(text=get_texts(language).t('ADMIN_BACKUP_UI_058'), callback_data='backup_list'),
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_058', '📋 Список бекапов'), callback_data='backup_list'
-                ),
-                InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_059', '⚙️ Настройки'), callback_data='backup_settings'
+                    text=get_texts(language).t('ADMIN_BACKUP_UI_059'), callback_data='backup_settings'
                 ),
             ],
-            [
-                InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_054', '◀️ Назад'), callback_data='admin_panel'
-                )
-            ],
+            [InlineKeyboardButton(text=get_texts(language).t('ADMIN_BACKUP_UI_054'), callback_data='admin_panel')],
         ]
     )
 
@@ -142,11 +132,7 @@ def get_backup_list_keyboard(backups: list, page: int = 1, per_page: int = 5, la
         size_str = f'{backup.get("file_size_mb", 0):.1f}MB'
         records_str = backup.get('total_records', '?')
 
-        button_text = (
-            get_texts(language)
-            .t('ADMIN_BACKUP_UI_006', '📦 {v0} • {v1} • {v2} записей')
-            .format(v0=date_str, v1=size_str, v2=records_str)
-        )
+        button_text = get_texts(language).t('ADMIN_BACKUP_UI_006').format(v0=date_str, v1=size_str, v2=records_str)
         callback_data = f'backup_manage_{backup["filename"]}'
 
         keyboard.append([InlineKeyboardButton(text=button_text, callback_data=callback_data)])
@@ -166,13 +152,7 @@ def get_backup_list_keyboard(backups: list, page: int = 1, per_page: int = 5, la
         keyboard.append(nav_row)
 
     keyboard.extend(
-        [
-            [
-                InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_054', '◀️ Назад'), callback_data='backup_panel'
-                )
-            ]
-        ]
+        [[InlineKeyboardButton(text=get_texts(language).t('ADMIN_BACKUP_UI_054'), callback_data='backup_panel')]]
     )
 
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
@@ -183,67 +163,59 @@ def get_backup_manage_keyboard(backup_filename: str, language: str = 'ru'):
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_057', '📥 Восстановить'),
+                    text=get_texts(language).t('ADMIN_BACKUP_UI_057'),
                     callback_data=f'backup_restore_file_{backup_filename}',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_060', '🗑️ Удалить'),
+                    text=get_texts(language).t('ADMIN_BACKUP_UI_060'),
                     callback_data=f'backup_delete_{backup_filename}',
                 )
             ],
-            [
-                InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_061', '◀️ К списку'), callback_data='backup_list'
-                )
-            ],
+            [InlineKeyboardButton(text=get_texts(language).t('ADMIN_BACKUP_UI_061'), callback_data='backup_list')],
         ]
     )
 
 
 def get_backup_settings_keyboard(settings_obj, language: str = 'ru'):
     auto_status = (
-        get_texts(language).t('ADMIN_BACKUP_UI_007', '✅ Включены')
+        get_texts(language).t('ADMIN_BACKUP_UI_007')
         if settings_obj.auto_backup_enabled
-        else get_texts(language).t('ADMIN_BACKUP_UI_008', '❌ Отключены')
+        else get_texts(language).t('ADMIN_BACKUP_UI_008')
     )
     compression_status = (
-        get_texts(language).t('ADMIN_BACKUP_UI_009', '✅ Включено')
+        get_texts(language).t('ADMIN_BACKUP_UI_009')
         if settings_obj.compression_enabled
-        else get_texts(language).t('ADMIN_BACKUP_UI_010', '❌ Отключено')
+        else get_texts(language).t('ADMIN_BACKUP_UI_010')
     )
     logs_status = (
-        get_texts(language).t('ADMIN_BACKUP_UI_007', '✅ Включены')
+        get_texts(language).t('ADMIN_BACKUP_UI_007')
         if settings_obj.include_logs
-        else get_texts(language).t('ADMIN_BACKUP_UI_008', '❌ Отключены')
+        else get_texts(language).t('ADMIN_BACKUP_UI_008')
     )
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_062', '🔄 Автобекапы: {v0}').format(v0=auto_status),
+                    text=get_texts(language).t('ADMIN_BACKUP_UI_062').format(v0=auto_status),
                     callback_data='backup_toggle_auto',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_063', '🗜️ Сжатие: {v0}').format(v0=compression_status),
+                    text=get_texts(language).t('ADMIN_BACKUP_UI_063').format(v0=compression_status),
                     callback_data='backup_toggle_compression',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_064', '📋 Логи в бекапе: {v0}').format(v0=logs_status),
+                    text=get_texts(language).t('ADMIN_BACKUP_UI_064').format(v0=logs_status),
                     callback_data='backup_toggle_logs',
                 )
             ],
-            [
-                InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_BACKUP_UI_054', '◀️ Назад'), callback_data='backup_panel'
-                )
-            ],
+            [InlineKeyboardButton(text=get_texts(language).t('ADMIN_BACKUP_UI_054'), callback_data='backup_panel')],
         ]
     )
 
@@ -254,24 +226,21 @@ async def show_backup_panel(callback: types.CallbackQuery, db_user: User, db: As
     settings_obj = await backup_service.get_backup_settings()
 
     status_auto = (
-        get_texts(db_user.language).t('ADMIN_BACKUP_UI_007', '✅ Включены')
+        get_texts(db_user.language).t('ADMIN_BACKUP_UI_007')
         if settings_obj.auto_backup_enabled
-        else get_texts(db_user.language).t('ADMIN_BACKUP_UI_008', '❌ Отключены')
+        else get_texts(db_user.language).t('ADMIN_BACKUP_UI_008')
     )
 
     text = (
         get_texts(db_user.language)
-        .t(
-            'ADMIN_BACKUP_UI_000',
-            '🗄️ <b>СИСТЕМА БЕКАПОВ</b>\n\n📊 <b>Статус:</b>\n• Автобекапы: {v0}\n• Интервал: {v1} часов\n• Хранить: {v2} файлов\n• Сжатие: {v3}\n\n📁 <b>Расположение:</b> <code>/app/data/backups</code>\n\n⚡ <b>Доступные операции:</b>\n• Создание полного бекапа всех данных\n• Восстановление из файла бекапа\n• Управление автоматическими бекапами\n',
-        )
+        .t('ADMIN_BACKUP_UI_000')
         .format(
             v0=status_auto,
             v1=settings_obj.backup_interval_hours,
             v2=settings_obj.max_backups_keep,
-            v3=get_texts(db_user.language).t('ADMIN_BACKUP_UI_034', 'Да')
+            v3=get_texts(db_user.language).t('ADMIN_BACKUP_UI_034')
             if settings_obj.compression_enabled
-            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_035', 'Нет'),
+            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_035'),
         )
     )
 
@@ -282,13 +251,10 @@ async def show_backup_panel(callback: types.CallbackQuery, db_user: User, db: As
 @admin_required
 @error_handler
 async def create_backup_handler(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    await callback.answer(get_texts(db_user.language).t('ADMIN_BACKUP_UI_026', '🔄 Создание бекапа запущено...'))
+    await callback.answer(get_texts(db_user.language).t('ADMIN_BACKUP_UI_026'))
 
     progress_msg = await callback.message.edit_text(
-        get_texts(db_user.language).t(
-            'ADMIN_BACKUP_UI_027',
-            '🔄 <b>Создание бекапа...</b>\n\n⏳ Экспортируем данные из базы...\nЭто может занять несколько минут.',
-        ),
+        get_texts(db_user.language).t('ADMIN_BACKUP_UI_027'),
         parse_mode='HTML',
     )
 
@@ -299,17 +265,13 @@ async def create_backup_handler(callback: types.CallbackQuery, db_user: User, db
 
     if success:
         await progress_msg.edit_text(
-            get_texts(db_user.language)
-            .t('ADMIN_BACKUP_UI_036', '✅ <b>Бекап создан успешно!</b>\n\n{v0}')
-            .format(v0=message),
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_036').format(v0=message),
             parse_mode='HTML',
             reply_markup=get_backup_main_keyboard(db_user.language),
         )
     else:
         await progress_msg.edit_text(
-            get_texts(db_user.language)
-            .t('ADMIN_BACKUP_UI_037', '❌ <b>Ошибка создания бекапа</b>\n\n{v0}')
-            .format(v0=html.escape(message)),
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_037').format(v0=html.escape(message)),
             parse_mode='HTML',
             reply_markup=get_backup_main_keyboard(db_user.language),
         )
@@ -328,32 +290,26 @@ async def show_backup_list(callback: types.CallbackQuery, db_user: User, db: Asy
     backups = await backup_service.get_backup_list()
 
     if not backups:
-        text = get_texts(db_user.language).t(
-            'ADMIN_BACKUP_UI_011', '📦 <b>Список бекапов пуст</b>\n\nБекапы еще не создавались.'
-        )
+        text = get_texts(db_user.language).t('ADMIN_BACKUP_UI_011')
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_067', '🚀 Создать первый бекап'),
+                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_067'),
                         callback_data='backup_create',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_054', '◀️ Назад'),
+                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_054'),
                         callback_data='backup_panel',
                     )
                 ],
             ]
         )
     else:
-        text = (
-            get_texts(db_user.language)
-            .t('ADMIN_BACKUP_UI_012', '📦 <b>Список бекапов</b> (всего: {v0})\n\n')
-            .format(v0=len(backups))
-        )
-        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_013', 'Выберите бекап для управления:')
+        text = get_texts(db_user.language).t('ADMIN_BACKUP_UI_012').format(v0=len(backups))
+        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_013')
         keyboard = get_backup_list_keyboard(backups, page, language=db_user.language)
 
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=keyboard)
@@ -374,9 +330,7 @@ async def manage_backup_file(callback: types.CallbackQuery, db_user: User, db: A
             break
 
     if not backup_info:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_BACKUP_UI_038', '❌ Файл бекапа не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_BACKUP_UI_038'), show_alert=True)
         return
 
     try:
@@ -384,25 +338,22 @@ async def manage_backup_file(callback: types.CallbackQuery, db_user: User, db: A
             dt = datetime.fromisoformat(backup_info['timestamp'].replace('Z', '+00:00'))
             date_str = format_local_datetime(dt, '%d.%m.%Y %H:%M:%S')
         else:
-            date_str = get_texts(db_user.language).t('ADMIN_BACKUP_UI_028', 'Неизвестно')
+            date_str = get_texts(db_user.language).t('ADMIN_BACKUP_UI_028')
     except:
-        date_str = get_texts(db_user.language).t('ADMIN_BACKUP_UI_029', 'Ошибка формата даты')
+        date_str = get_texts(db_user.language).t('ADMIN_BACKUP_UI_029')
 
     text = (
         get_texts(db_user.language)
-        .t(
-            'ADMIN_BACKUP_UI_001',
-            '📦 <b>Информация о бекапе</b>\n\n📄 <b>Файл:</b> <code>{v0}</code>\n📅 <b>Создан:</b> {v1}\n💾 <b>Размер:</b> {v2:.2f} MB\n📊 <b>Таблиц:</b> {v3}\n📈 <b>Записей:</b> {v4:,}\n🗜️ <b>Сжатие:</b> {v5}\n🗄️ <b>БД:</b> {v6}\n',
-        )
+        .t('ADMIN_BACKUP_UI_001')
         .format(
             v0=filename,
             v1=date_str,
             v2=backup_info.get('file_size_mb', 0),
             v3=backup_info.get('tables_count', '?'),
             v4=backup_info.get('total_records', '?'),
-            v5=get_texts(db_user.language).t('ADMIN_BACKUP_UI_034', 'Да')
+            v5=get_texts(db_user.language).t('ADMIN_BACKUP_UI_034')
             if backup_info.get('compressed')
-            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_035', 'Нет'),
+            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_035'),
             v6=backup_info.get('database_type', 'unknown'),
         )
     )
@@ -410,7 +361,7 @@ async def manage_backup_file(callback: types.CallbackQuery, db_user: User, db: A
     if backup_info.get('error'):
         text += (
             get_texts(db_user.language)
-            .t('ADMIN_BACKUP_UI_014', '\n⚠️ <b>Ошибка:</b> {v0}')
+            .t('ADMIN_BACKUP_UI_014')
             .format(v0=_localize_backup_message(backup_info['error'], db_user.language))
         )
 
@@ -425,20 +376,20 @@ async def manage_backup_file(callback: types.CallbackQuery, db_user: User, db: A
 async def delete_backup_confirm(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     filename = callback.data.replace('backup_delete_', '')
 
-    text = get_texts(db_user.language).t('ADMIN_BACKUP_UI_002', '🗑️ <b>Удаление бекапа</b>\n\n')
-    text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_003', 'Вы уверены, что хотите удалить бекап?\n\n')
+    text = get_texts(db_user.language).t('ADMIN_BACKUP_UI_002')
+    text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_003')
     text += f'📄 <code>{filename}</code>\n\n'
-    text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_004', '⚠️ <b>Это действие нельзя отменить!</b>')
+    text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_004')
 
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_065', '✅ Да, удалить'),
+                    text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_065'),
                     callback_data=f'backup_delete_confirm_{filename}',
                 ),
                 InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_066', '❌ Отмена'),
+                    text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_066'),
                     callback_data=f'backup_manage_{filename}',
                 ),
             ]
@@ -459,13 +410,13 @@ async def delete_backup_execute(callback: types.CallbackQuery, db_user: User, db
 
     if success:
         await callback.message.edit_text(
-            get_texts(db_user.language).t('ADMIN_BACKUP_UI_039', '✅ <b>Бекап удален</b>\n\n{v0}').format(v0=message),
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_039').format(v0=message),
             parse_mode='HTML',
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_072', '📋 К списку бекапов'),
+                            text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_072'),
                             callback_data='backup_list',
                         )
                     ]
@@ -474,9 +425,7 @@ async def delete_backup_execute(callback: types.CallbackQuery, db_user: User, db
         )
     else:
         await callback.message.edit_text(
-            get_texts(db_user.language)
-            .t('ADMIN_BACKUP_UI_040', '❌ <b>Ошибка удаления</b>\n\n{v0}')
-            .format(v0=message),
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_040').format(v0=message),
             parse_mode='HTML',
             reply_markup=get_backup_manage_keyboard(filename, language=db_user.language),
         )
@@ -491,57 +440,48 @@ async def restore_backup_start(callback: types.CallbackQuery, db_user: User, db:
         # Восстановление из конкретного файла
         filename = callback.data.replace('backup_restore_file_', '')
 
-        text = get_texts(db_user.language).t('ADMIN_BACKUP_UI_015', '📥 <b>Восстановление из бекапа</b>\n\n')
-        text += (
-            get_texts(db_user.language)
-            .t('ADMIN_BACKUP_UI_016', '📄 <b>Файл:</b> <code>{v0}</code>\n\n')
-            .format(v0=filename)
-        )
-        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_017', '⚠️ <b>ВНИМАНИЕ!</b>\n')
-        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_018', '• Процесс может занять несколько минут\n')
-        text += get_texts(db_user.language).t(
-            'ADMIN_BACKUP_UI_019', '• Рекомендуется создать бекап перед восстановлением\n'
-        )
-        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_020', '• Существующие данные будут дополнены\n\n')
-        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_021', 'Продолжить восстановление?')
+        text = get_texts(db_user.language).t('ADMIN_BACKUP_UI_015')
+        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_016').format(v0=filename)
+        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_017')
+        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_018')
+        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_019')
+        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_020')
+        text += get_texts(db_user.language).t('ADMIN_BACKUP_UI_021')
 
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_068', '✅ Да, восстановить'),
+                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_068'),
                         callback_data=f'backup_restore_execute_{filename}',
                     ),
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_069', '🗑️ Очистить и восстановить'),
+                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_069'),
                         callback_data=f'backup_restore_clear_{filename}',
                     ),
                 ],
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_066', '❌ Отмена'),
+                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_066'),
                         callback_data=f'backup_manage_{filename}',
                     )
                 ],
             ]
         )
     else:
-        text = get_texts(db_user.language).t(
-            'ADMIN_BACKUP_UI_022',
-            '📥 <b>Восстановление из бекапа</b>\n\n📎 Отправьте файл бекапа (.json, .json.gz или .tar.gz)\n\n⚠️ <b>ВАЖНО:</b>\n• Файл должен быть создан этой системой бекапов\n• Процесс может занять несколько минут\n• Рекомендуется создать бекап перед восстановлением\n\n💡 Или выберите из существующих бекапов ниже.',
-        )
+        text = get_texts(db_user.language).t('ADMIN_BACKUP_UI_022')
 
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_070', '📋 Выбрать из списка'),
+                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_070'),
                         callback_data='backup_list',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_066', '❌ Отмена'),
+                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_066'),
                         callback_data='backup_panel',
                     )
                 ],
@@ -564,26 +504,19 @@ async def restore_backup_execute(callback: types.CallbackQuery, db_user: User, d
         filename = callback.data.replace('backup_restore_clear_', '')
         clear_existing = True
     else:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_BACKUP_UI_051', '❌ Неверный формат команды'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_BACKUP_UI_051'), show_alert=True)
         return
 
-    await callback.answer(get_texts(db_user.language).t('ADMIN_BACKUP_UI_030', '🔄 Восстановление запущено...'))
+    await callback.answer(get_texts(db_user.language).t('ADMIN_BACKUP_UI_030'))
 
     # Показываем прогресс
     action_text = (
-        get_texts(db_user.language).t('ADMIN_BACKUP_UI_023', 'очисткой и восстановлением')
+        get_texts(db_user.language).t('ADMIN_BACKUP_UI_023')
         if clear_existing
-        else get_texts(db_user.language).t('ADMIN_BACKUP_UI_024', 'восстановлением')
+        else get_texts(db_user.language).t('ADMIN_BACKUP_UI_024')
     )
     progress_msg = await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_BACKUP_UI_031',
-            '📥 <b>Восстановление из бекапа...</b>\n\n⏳ Работаем с {v0} данных...\n📄 Файл: <code>{v1}</code>\n\nЭто может занять несколько минут.',
-        )
-        .format(v0=action_text, v1=filename),
+        get_texts(db_user.language).t('ADMIN_BACKUP_UI_031').format(v0=action_text, v1=filename),
         parse_mode='HTML',
     )
 
@@ -594,17 +527,13 @@ async def restore_backup_execute(callback: types.CallbackQuery, db_user: User, d
 
     if success:
         await progress_msg.edit_text(
-            get_texts(db_user.language)
-            .t('ADMIN_BACKUP_UI_041', '✅ <b>Восстановление завершено!</b>\n\n{v0}')
-            .format(v0=message),
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_041').format(v0=message),
             parse_mode='HTML',
             reply_markup=get_backup_main_keyboard(db_user.language),
         )
     else:
         await progress_msg.edit_text(
-            get_texts(db_user.language)
-            .t('ADMIN_BACKUP_UI_042', '❌ <b>Ошибка восстановления</b>\n\n{v0}')
-            .format(v0=message),
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_042').format(v0=message),
             parse_mode='HTML',
             reply_markup=get_backup_manage_keyboard(filename, language=db_user.language),
         )
@@ -615,14 +544,12 @@ async def restore_backup_execute(callback: types.CallbackQuery, db_user: User, d
 async def handle_backup_file_upload(message: types.Message, db_user: User, db: AsyncSession, state: FSMContext):
     if not message.document:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_BACKUP_UI_043', '❌ Пожалуйста, отправьте файл бекапа (.json, .json.gz или .tar.gz)'
-            ),
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_043'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_073', '◀️ Отмена'),
+                            text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_073'),
                             callback_data='backup_panel',
                         )
                     ]
@@ -636,14 +563,12 @@ async def handle_backup_file_upload(message: types.Message, db_user: User, db: A
 
     if not document.file_name or not any(document.file_name.endswith(ext) for ext in allowed_extensions):
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_BACKUP_UI_044', '❌ Неподдерживаемый формат файла. Загрузите .json, .json.gz или .tar.gz файл'
-            ),
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_044'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_073', '◀️ Отмена'),
+                            text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_073'),
                             callback_data='backup_panel',
                         )
                     ]
@@ -654,12 +579,12 @@ async def handle_backup_file_upload(message: types.Message, db_user: User, db: A
 
     if document.file_size > 50 * 1024 * 1024:
         await message.answer(
-            get_texts(db_user.language).t('ADMIN_BACKUP_UI_045', '❌ Файл слишком большой (максимум 50MB)'),
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_045'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_073', '◀️ Отмена'),
+                            text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_073'),
                             callback_data='backup_panel',
                         )
                     ]
@@ -677,10 +602,7 @@ async def handle_backup_file_upload(message: types.Message, db_user: User, db: A
 
         text = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_BACKUP_UI_025',
-                '📥 <b>Файл загружен</b>\n\n📄 <b>Имя:</b> <code>{v0}</code>\n💾 <b>Размер:</b> {v1:.2f} MB\n\n⚠️ <b>ВНИМАНИЕ!</b>\nПроцесс восстановления изменит данные в базе.\nРекомендуется создать бекап перед восстановлением.\n\nПродолжить?',
-            )
+            .t('ADMIN_BACKUP_UI_025')
             .format(v0=document.file_name, v1=document.file_size / 1024 / 1024)
         )
 
@@ -688,17 +610,17 @@ async def handle_backup_file_upload(message: types.Message, db_user: User, db: A
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_071', '✅ Восстановить'),
+                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_071'),
                         callback_data=f'backup_restore_execute_{temp_path.name}',
                     ),
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_069', '🗑️ Очистить и восстановить'),
+                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_069'),
                         callback_data=f'backup_restore_clear_{temp_path.name}',
                     ),
                 ],
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_066', '❌ Отмена'),
+                        text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_066'),
                         callback_data='backup_panel',
                     )
                 ],
@@ -711,12 +633,12 @@ async def handle_backup_file_upload(message: types.Message, db_user: User, db: A
     except Exception as e:
         logger.error('Ошибка загрузки файла бекапа', error=e)
         await message.answer(
-            get_texts(db_user.language).t('ADMIN_BACKUP_UI_052', '❌ Ошибка загрузки файла: {v0!s}').format(v0=e),
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_052').format(v0=e),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_073', '◀️ Отмена'),
+                            text=get_texts(db_user.language).t('ADMIN_BACKUP_UI_073'),
                             callback_data='backup_panel',
                         )
                     ]
@@ -732,23 +654,20 @@ async def show_backup_settings(callback: types.CallbackQuery, db_user: User, db:
 
     text = (
         get_texts(db_user.language)
-        .t(
-            'ADMIN_BACKUP_UI_005',
-            '⚙️ <b>Настройки системы бекапов</b>\n\n🔄 <b>Автоматические бекапы:</b>\n• Статус: {v0}\n• Интервал: {v1} часов\n• Время запуска: {v2}\n\n📦 <b>Хранение:</b>\n• Максимум файлов: {v3}\n• Сжатие: {v4}\n• Включать логи: {v5}\n\n📁 <b>Расположение:</b> <code>{v6}</code>\n',
-        )
+        .t('ADMIN_BACKUP_UI_005')
         .format(
-            v0=get_texts(db_user.language).t('ADMIN_BACKUP_UI_007', '✅ Включены')
+            v0=get_texts(db_user.language).t('ADMIN_BACKUP_UI_007')
             if settings_obj.auto_backup_enabled
-            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_008', '❌ Отключены'),
+            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_008'),
             v1=settings_obj.backup_interval_hours,
             v2=settings_obj.backup_time,
             v3=settings_obj.max_backups_keep,
-            v4=get_texts(db_user.language).t('ADMIN_BACKUP_UI_009', '✅ Включено')
+            v4=get_texts(db_user.language).t('ADMIN_BACKUP_UI_009')
             if settings_obj.compression_enabled
-            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_010', '❌ Отключено'),
-            v5=get_texts(db_user.language).t('ADMIN_BACKUP_UI_046', '✅ Да')
+            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_010'),
+            v5=get_texts(db_user.language).t('ADMIN_BACKUP_UI_046')
             if settings_obj.include_logs
-            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_047', '❌ Нет'),
+            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_047'),
             v6=settings_obj.backup_location,
         )
     )
@@ -768,33 +687,31 @@ async def toggle_backup_setting(callback: types.CallbackQuery, db_user: User, db
         new_value = not settings_obj.auto_backup_enabled
         await backup_service.update_backup_settings(auto_backup_enabled=new_value)
         status = (
-            get_texts(db_user.language).t('ADMIN_BACKUP_UI_032', 'включены')
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_032')
             if new_value
-            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_033', 'отключены')
+            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_033')
         )
-        await callback.answer(get_texts(db_user.language).t('ADMIN_BACKUP_UI_048', 'Автобекапы {v0}').format(v0=status))
+        await callback.answer(get_texts(db_user.language).t('ADMIN_BACKUP_UI_048').format(v0=status))
 
     elif callback.data == 'backup_toggle_compression':
         new_value = not settings_obj.compression_enabled
         await backup_service.update_backup_settings(compression_enabled=new_value)
         status = (
-            get_texts(db_user.language).t('ADMIN_BACKUP_UI_049', 'включено')
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_049')
             if new_value
-            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_050', 'отключено')
+            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_050')
         )
-        await callback.answer(get_texts(db_user.language).t('ADMIN_BACKUP_UI_053', 'Сжатие {v0}').format(v0=status))
+        await callback.answer(get_texts(db_user.language).t('ADMIN_BACKUP_UI_053').format(v0=status))
 
     elif callback.data == 'backup_toggle_logs':
         new_value = not settings_obj.include_logs
         await backup_service.update_backup_settings(include_logs=new_value)
         status = (
-            get_texts(db_user.language).t('ADMIN_BACKUP_UI_032', 'включены')
+            get_texts(db_user.language).t('ADMIN_BACKUP_UI_032')
             if new_value
-            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_033', 'отключены')
+            else get_texts(db_user.language).t('ADMIN_BACKUP_UI_033')
         )
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_BACKUP_UI_055', 'Логи в бекапе {v0}').format(v0=status)
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_BACKUP_UI_055').format(v0=status))
 
     await show_backup_settings(callback, db_user, db)
 

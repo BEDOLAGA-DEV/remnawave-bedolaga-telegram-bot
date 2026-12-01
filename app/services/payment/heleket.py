@@ -433,27 +433,23 @@ class HeleketPaymentMixin:
                     exchange_rate_value = updated_payment.exchange_rate or 0
                     rate_text = (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t('PAYMENT_NOTICE_001', '💱 Курс: 1 RUB = {v0:.4f} {v1}')
+                        .t('PAYMENT_NOTICE_001')
                         .format(v0=1 / exchange_rate_value, v1=updated_payment.payer_currency)
                         if exchange_rate_value and updated_payment.payer_currency
                         else None
                     )
 
                     message_lines = [
-                        get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                            'PAYMENT_NOTICE_002', '✅ <b>Пополнение успешно!</b>'
-                        ),
+                        get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t('PAYMENT_NOTICE_002'),
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t('PAYMENT_NOTICE_003', '💰 Сумма: {v0}')
+                        .t('PAYMENT_NOTICE_003')
                         .format(v0=settings.format_price(amount_kopeks)),
-                        get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                            'PAYMENT_NOTICE_004', '💳 Способ: Heleket'
-                        ),
+                        get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t('PAYMENT_NOTICE_004'),
                     ]
                     if updated_payment.payer_amount and updated_payment.payer_currency:
                         message_lines.append(
                             get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                            .t('PAYMENT_NOTICE_005', '🪙 Оплата: {v0} {v1}')
+                            .t('PAYMENT_NOTICE_005')
                             .format(v0=updated_payment.payer_amount, v1=updated_payment.payer_currency)
                         )
                     if rate_text:

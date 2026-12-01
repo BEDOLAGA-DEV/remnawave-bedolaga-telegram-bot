@@ -93,7 +93,7 @@ class UserService:
 
         if has_active_subscription:
             # У пользователя есть активная подписка - обычное сообщение
-            message = texts.t('USER_TOPUP_ACTIVE', '').format(
+            message = texts.t('USER_TOPUP_ACTIVE').format(
                 amount=settings.format_price(amount_kopeks), balance=settings.format_price(user.balance_kopeks)
             )
             extend_callback = 'menu_subscription' if settings.is_multi_tariff_enabled() else 'subscription_extend'
@@ -101,7 +101,7 @@ class UserService:
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'),
+                            text=texts.t('SUBSCRIPTION_EXTEND'),
                             callback_data=extend_callback,
                         )
                     ]
@@ -109,7 +109,7 @@ class UserService:
             )
         else:
             # НЕТ активной подписки - БОЛЬШОЕ ПРЕДУПРЕЖДЕНИЕ
-            message = texts.t('USER_TOPUP_INACTIVE', '').format(
+            message = texts.t('USER_TOPUP_INACTIVE').format(
                 amount=settings.format_price(amount_kopeks),
                 balance=settings.format_price(user.balance_kopeks),
                 separator='─' * 25,
@@ -117,19 +117,11 @@ class UserService:
             extend_callback = 'menu_subscription' if settings.is_multi_tariff_enabled() else 'subscription_extend'
             keyboard = types.InlineKeyboardMarkup(
                 inline_keyboard=[
+                    [types.InlineKeyboardButton(text=texts.t('USER_TOPUP_ACTIVATE'), callback_data='subscription_buy')],
+                    [types.InlineKeyboardButton(text=texts.t('SUBSCRIPTION_EXTEND'), callback_data=extend_callback)],
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('USER_TOPUP_ACTIVATE', ''), callback_data='subscription_buy'
-                        )
-                    ],
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('SUBSCRIPTION_EXTEND', ''), callback_data=extend_callback
-                        )
-                    ],
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('USER_TOPUP_ADD_DEVICES', ''), callback_data='subscription_add_devices'
+                            text=texts.t('USER_TOPUP_ADD_DEVICES'), callback_data='subscription_add_devices'
                         )
                     ],
                 ]
@@ -155,14 +147,14 @@ class UserService:
             # Пополнение
             emoji = '💰'
             amount_text = f'+{settings.format_price(amount_kopeks)}'
-            message = texts.t('USER_BALANCE_CREDIT', '').format(
+            message = texts.t('USER_BALANCE_CREDIT').format(
                 emoji=emoji, amount=amount_text, balance=settings.format_price(user.balance_kopeks)
             )
         else:
             # Списание
             emoji = '💸'
             amount_text = f'-{settings.format_price(abs(amount_kopeks))}'
-            message = texts.t('USER_BALANCE_DEBIT', '').format(
+            message = texts.t('USER_BALANCE_DEBIT').format(
                 emoji=emoji, amount=amount_text, balance=settings.format_price(user.balance_kopeks)
             )
 
@@ -174,7 +166,7 @@ class UserService:
             keyboard_rows.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'),
+                        text=texts.t('SUBSCRIPTION_EXTEND'),
                         callback_data=extend_callback,
                     )
                 ]

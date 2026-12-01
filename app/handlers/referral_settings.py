@@ -33,8 +33,8 @@ _PREFERENCES = (REWARD_PREFERENCE_MONEY, REWARD_PREFERENCE_DAYS)
 
 def _preference_label(value: str, texts) -> str:
     if value == REWARD_PREFERENCE_DAYS:
-        return texts.t('REFERRAL_PREF_DAYS', '📅 Дни подписки')
-    return texts.t('REFERRAL_PREF_MONEY', '💰 Деньги на баланс')
+        return texts.t('REFERRAL_PREF_DAYS')
+    return texts.t('REFERRAL_PREF_MONEY')
 
 
 def _subscription_label(subscription, tariff_names: dict[int, str], texts) -> str:
@@ -43,9 +43,9 @@ def _subscription_label(subscription, tariff_names: dict[int, str], texts) -> st
     Тариф и срок вместе: у пользователя может быть две подписки одного тарифа, и
     только по названию их не различить.
     """
-    name = tariff_names.get(subscription.tariff_id) or texts.t('REFERRAL_DAYS_TARGET_AUTO', 'Подписка')
+    name = tariff_names.get(subscription.tariff_id) or texts.t('REFERRAL_DAYS_TARGET_AUTO')
     if subscription.end_date:
-        until = texts.t('REFERRAL_SUBSCRIPTION_UNTIL', 'до {date}').format(
+        until = texts.t('REFERRAL_SUBSCRIPTION_UNTIL').format(
             date=format_local_datetime(subscription.end_date, '%d.%m.%Y')
         )
         return f'{name} — {until}'
@@ -96,20 +96,15 @@ async def _render(callback: types.CallbackQuery, db: AsyncSession, db_user: User
     side_labels = {REWARD_PREFERENCE_MONEY: choice_money, REWARD_PREFERENCE_DAYS: choice_days}
 
     lines = [
-        texts.t('REFERRAL_REWARD_SETTINGS_TITLE', '⚙️ <b>Настройки наград</b>'),
+        texts.t('REFERRAL_REWARD_SETTINGS_TITLE'),
         '',
-        texts.t(
-            'REFERRAL_REWARD_SETTINGS_INTRO',
-            'Здесь вы решаете, в каком виде получать реферальные награды и куда зачислять дни подписки.',
-        ),
+        texts.t('REFERRAL_REWARD_SETTINGS_INTRO'),
     ]
     keyboard: list[list[types.InlineKeyboardButton]] = []
 
     if kind_choice:
-        lines += ['', texts.t('REFERRAL_PREF_HEADER', '🎁 <b>Что получать</b>')]
-        lines.append(
-            f'<i>{texts.t("REFERRAL_PREF_HINT", "Выбор действует только там, где уровень даёт и то и другое.")}</i>'
-        )
+        lines += ['', texts.t('REFERRAL_PREF_HEADER')]
+        lines.append(f'<i>{texts.t("REFERRAL_PREF_HINT")}</i>')
         for value in _PREFERENCES:
             # На кнопке — сколько именно даёт эта сторона по правилу, которое
             # человеку и применяется. Без суммы выбор делается вслепую.
@@ -131,15 +126,11 @@ async def _render(callback: types.CallbackQuery, db: AsyncSession, db_user: User
     if target_choice and (not kind_choice or current_kind == REWARD_PREFERENCE_DAYS):
         subscriptions = await _user_subscriptions(db, db_user)
         names = await _tariff_names(db, subscriptions)
-        lines += ['', texts.t('REFERRAL_DAYS_TARGET_HEADER', '📅 <b>Куда зачислять дни</b>')]
-        lines.append(
-            f'<i>{texts.t("REFERRAL_DAYS_TARGET_HINT", "Если у уровня задан тариф, дни пойдут в подписку этого тарифа.")}</i>'
-        )
+        lines += ['', texts.t('REFERRAL_DAYS_TARGET_HEADER')]
+        lines.append(f'<i>{texts.t("REFERRAL_DAYS_TARGET_HINT")}</i>')
 
         if not subscriptions:
-            lines.append(
-                texts.t('REFERRAL_DAYS_TARGET_NONE', 'У вас пока нет подписок, между которыми можно выбирать.')
-            )
+            lines.append(texts.t('REFERRAL_DAYS_TARGET_NONE'))
         else:
             chosen = db_user.referral_days_subscription_id
             # Автовыбор — тоже вариант, и он должен быть виден как выбранный,
@@ -148,7 +139,7 @@ async def _render(callback: types.CallbackQuery, db: AsyncSession, db_user: User
             keyboard.append(
                 [
                     types.InlineKeyboardButton(
-                        text=f'{mark} {texts.t("REFERRAL_DAYS_TARGET_AUTO", "Выбирать автоматически")}',
+                        text=f'{mark} {texts.t("REFERRAL_DAYS_TARGET_AUTO")}',
                         callback_data='ref_days_target:auto',
                     )
                 ]
@@ -198,7 +189,7 @@ async def set_reward_preference(callback: types.CallbackQuery, db_user: User, db
         user_id=db_user.id,
         preference=db_user.referral_reward_preference,
     )
-    await callback.answer(get_texts(db_user.language).t('REFERRAL_SETTINGS_SAVED', '✅ Сохранено'))
+    await callback.answer(get_texts(db_user.language).t('REFERRAL_SETTINGS_SAVED'))
     await _render(callback, db, db_user)
 
 
@@ -230,7 +221,7 @@ async def set_days_target(callback: types.CallbackQuery, db_user: User, db: Asyn
         user_id=db_user.id,
         subscription_id=db_user.referral_days_subscription_id,
     )
-    await callback.answer(get_texts(db_user.language).t('REFERRAL_SETTINGS_SAVED', '✅ Сохранено'))
+    await callback.answer(get_texts(db_user.language).t('REFERRAL_SETTINGS_SAVED'))
     await _render(callback, db, db_user)
 
 

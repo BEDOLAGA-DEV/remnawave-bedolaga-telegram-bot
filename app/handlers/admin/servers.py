@@ -31,111 +31,106 @@ logger = structlog.get_logger(__name__)
 
 def _build_server_edit_view(server, language: str = 'ru'):
     status_emoji = (
-        get_texts(language).t('ADMIN_SERVER_UI_005', '✅ Доступен')
+        get_texts(language).t('ADMIN_SERVER_UI_005')
         if server.is_available
-        else get_texts(language).t('ADMIN_SERVER_UI_006', '❌ Недоступен')
+        else get_texts(language).t('ADMIN_SERVER_UI_006')
     )
     price_text = (
-        f'{int(server.price_rubles)} ₽'
-        if server.price_kopeks > 0
-        else get_texts(language).t('ADMIN_SERVER_UI_007', 'Бесплатно')
+        f'{int(server.price_rubles)} ₽' if server.price_kopeks > 0 else get_texts(language).t('ADMIN_SERVER_UI_007')
     )
     promo_groups_text = (
         ', '.join(sorted(pg.name for pg in server.allowed_promo_groups))
         if server.allowed_promo_groups
-        else get_texts(language).t('ADMIN_SERVER_UI_008', 'Не выбраны')
+        else get_texts(language).t('ADMIN_SERVER_UI_008')
     )
 
     trial_status = (
-        get_texts(language).t('ADMIN_SERVER_UI_009', '✅ Да')
+        get_texts(language).t('ADMIN_SERVER_UI_009')
         if server.is_trial_eligible
-        else get_texts(language).t('ADMIN_SERVER_UI_010', '⚪️ Нет')
+        else get_texts(language).t('ADMIN_SERVER_UI_010')
     )
 
     text = (
         get_texts(language)
-        .t(
-            'ADMIN_SERVER_UI_000',
-            '\n🌐 <b>Редактирование сервера</b>\n\n<b>Информация:</b>\n• ID: {v0}\n• UUID: <code>{v1}</code>\n• Название: {v2}\n• Оригинальное: {v3}\n• Статус: {v4}\n\n<b>Настройки:</b>\n• Цена: {v5}\n• Код страны: {v6}\n• Лимит пользователей: {v7}\n• Текущих пользователей: {v8}\n• Промогруппы: {v9}\n• Выдача триала: {v10}\n\n<b>Описание:</b>\n{v11}\n\nВыберите что изменить:\n',
-        )
+        .t('ADMIN_SERVER_UI_000')
         .format(
             v0=server.id,
             v1=server.squad_uuid,
             v2=html.escape(server.display_name),
             v3=html.escape(server.original_name)
             if server.original_name
-            else get_texts(language).t('ADMIN_SERVER_UI_026', 'Не указано'),
+            else get_texts(language).t('ADMIN_SERVER_UI_026'),
             v4=status_emoji,
             v5=price_text,
-            v6=server.country_code or get_texts(language).t('ADMIN_SERVER_UI_024', 'Не указан'),
-            v7=server.max_users or get_texts(language).t('ADMIN_SERVER_UI_025', 'Без лимита'),
+            v6=server.country_code or get_texts(language).t('ADMIN_SERVER_UI_024'),
+            v7=server.max_users or get_texts(language).t('ADMIN_SERVER_UI_025'),
             v8=server.current_users,
             v9=promo_groups_text,
             v10=trial_status,
-            v11=server.description or get_texts(language).t('ADMIN_SERVER_UI_026', 'Не указано'),
+            v11=server.description or get_texts(language).t('ADMIN_SERVER_UI_026'),
         )
     )
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_060', '✏️ Название'),
+                text=get_texts(language).t('ADMIN_SERVER_UI_060'),
                 callback_data=f'admin_server_edit_name_{server.id}',
             ),
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_061', '💰 Цена'),
+                text=get_texts(language).t('ADMIN_SERVER_UI_061'),
                 callback_data=f'admin_server_edit_price_{server.id}',
             ),
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_062', '🌍 Страна'),
+                text=get_texts(language).t('ADMIN_SERVER_UI_062'),
                 callback_data=f'admin_server_edit_country_{server.id}',
             ),
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_063', '👥 Лимит'),
+                text=get_texts(language).t('ADMIN_SERVER_UI_063'),
                 callback_data=f'admin_server_edit_limit_{server.id}',
             ),
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_064', '👥 Юзеры'),
+                text=get_texts(language).t('ADMIN_SERVER_UI_064'),
                 callback_data=f'admin_server_users_{server.id}',
             ),
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_094', '🎁 Выдавать в триал')
+                text=get_texts(language).t('ADMIN_SERVER_UI_094')
                 if not server.is_trial_eligible
-                else get_texts(language).t('ADMIN_SERVER_UI_095', '🚫 Не выдавать в триал'),
+                else get_texts(language).t('ADMIN_SERVER_UI_095'),
                 callback_data=f'admin_server_trial_{server.id}',
             ),
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_065', '🎯 Промогруппы'),
+                text=get_texts(language).t('ADMIN_SERVER_UI_065'),
                 callback_data=f'admin_server_edit_promo_{server.id}',
             ),
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_066', '📝 Описание'),
+                text=get_texts(language).t('ADMIN_SERVER_UI_066'),
                 callback_data=f'admin_server_edit_desc_{server.id}',
             ),
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_096', '❌ Отключить')
+                text=get_texts(language).t('ADMIN_SERVER_UI_096')
                 if server.is_available
-                else get_texts(language).t('ADMIN_SERVER_UI_097', '✅ Включить'),
+                else get_texts(language).t('ADMIN_SERVER_UI_097'),
                 callback_data=f'admin_server_toggle_{server.id}',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_067', '🗑️ Удалить'),
+                text=get_texts(language).t('ADMIN_SERVER_UI_067'),
                 callback_data=f'admin_server_delete_{server.id}',
             ),
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_068', '⬅️ Назад'), callback_data='admin_servers_list'
+                text=get_texts(language).t('ADMIN_SERVER_UI_068'), callback_data='admin_servers_list'
             ),
         ],
     ]
@@ -159,7 +154,7 @@ def _build_server_promo_groups_keyboard(server_id: int, promo_groups, selected_i
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_069', '💾 Сохранить'),
+                text=get_texts(language).t('ADMIN_SERVER_UI_069'),
                 callback_data=f'admin_server_promo_save_{server_id}',
             )
         ]
@@ -167,7 +162,7 @@ def _build_server_promo_groups_keyboard(server_id: int, promo_groups, selected_i
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_SERVER_UI_068', '⬅️ Назад'),
+                text=get_texts(language).t('ADMIN_SERVER_UI_068'),
                 callback_data=f'admin_server_edit_{server_id}',
             )
         ]
@@ -183,10 +178,7 @@ async def show_servers_menu(callback: types.CallbackQuery, db_user: User, db: As
 
     text = (
         get_texts(db_user.language)
-        .t(
-            'ADMIN_SERVER_UI_001',
-            '\n🌐 <b>Управление серверами</b>\n\n📊 <b>Статистика:</b>\n• Всего серверов: {v0}\n• Доступные: {v1}\n• Недоступные: {v2}\n• С подключениями: {v3}\n\n💰 <b>Выручка от серверов:</b>\n• Общая: {v4} ₽\n\nВыберите действие:\n',
-        )
+        .t('ADMIN_SERVER_UI_001')
         .format(
             v0=stats['total_servers'],
             v1=stats['available_servers'],
@@ -199,27 +191,27 @@ async def show_servers_menu(callback: types.CallbackQuery, db_user: User, db: As
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_070', '📋 Список серверов'),
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_070'),
                 callback_data='admin_servers_list',
             ),
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_071', '🔄 Синхронизация'),
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_071'),
                 callback_data='admin_servers_sync',
             ),
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_072', '📊 Синхронизировать счетчики'),
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_072'),
                 callback_data='admin_servers_sync_counts',
             ),
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_073', '📈 Подробная статистика'),
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_073'),
                 callback_data='admin_servers_stats',
             ),
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068', '⬅️ Назад'), callback_data='admin_panel'
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068'), callback_data='admin_panel'
             )
         ],
     ]
@@ -235,27 +227,21 @@ async def show_servers_list(callback: types.CallbackQuery, db_user: User, db: As
     total_pages = (total_count + 9) // 10
 
     if not servers:
-        text = get_texts(db_user.language).t(
-            'ADMIN_SERVER_UI_011', '🌐 <b>Список серверов</b>\n\n❌ Серверы не найдены.'
-        )
+        text = get_texts(db_user.language).t('ADMIN_SERVER_UI_011')
     else:
-        text = get_texts(db_user.language).t('ADMIN_SERVER_UI_012', '🌐 <b>Список серверов</b>\n\n')
-        text += (
-            get_texts(db_user.language)
-            .t('ADMIN_SERVER_UI_013', '📊 Всего: {v0} | Страница: {v1}/{v2}\n\n')
-            .format(v0=total_count, v1=page, v2=total_pages)
-        )
+        text = get_texts(db_user.language).t('ADMIN_SERVER_UI_012')
+        text += get_texts(db_user.language).t('ADMIN_SERVER_UI_013').format(v0=total_count, v1=page, v2=total_pages)
 
         for i, server in enumerate(servers, 1 + (page - 1) * 10):
             status_emoji = '✅' if server.is_available else '❌'
             price_text = (
                 f'{int(server.price_rubles)} ₽'
                 if server.price_kopeks > 0
-                else get_texts(db_user.language).t('ADMIN_SERVER_UI_007', 'Бесплатно')
+                else get_texts(db_user.language).t('ADMIN_SERVER_UI_007')
             )
 
             text += f'{i}. {status_emoji} {html.escape(server.display_name)}\n'
-            text += get_texts(db_user.language).t('ADMIN_SERVER_UI_030', '   💰 Цена: {v0}').format(v0=price_text)
+            text += get_texts(db_user.language).t('ADMIN_SERVER_UI_030').format(v0=price_text)
 
             if server.max_users:
                 text += f' | 👥 {server.current_users}/{server.max_users}'
@@ -292,7 +278,7 @@ async def show_servers_list(callback: types.CallbackQuery, db_user: User, db: As
         [
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068', '⬅️ Назад'), callback_data='admin_servers'
+                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068'), callback_data='admin_servers'
                 )
             ]
         ]
@@ -308,9 +294,7 @@ async def show_servers_list(callback: types.CallbackQuery, db_user: User, db: As
 @error_handler
 async def sync_servers_with_remnawave(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     await callback.message.edit_text(
-        get_texts(db_user.language).t(
-            'ADMIN_SERVER_UI_031', '🔄 Синхронизация с Remnawave...\n\nПодождите, это может занять время.'
-        ),
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_031'),
         reply_markup=None,
     )
 
@@ -320,15 +304,12 @@ async def sync_servers_with_remnawave(callback: types.CallbackQuery, db_user: Us
 
         if not squads:
             await callback.message.edit_text(
-                get_texts(db_user.language).t(
-                    'ADMIN_SERVER_UI_074',
-                    '❌ Не удалось получить данные о сквадах из Remnawave.\n\nПроверьте настройки API.',
-                ),
+                get_texts(db_user.language).t('ADMIN_SERVER_UI_074'),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068', '⬅️ Назад'),
+                                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068'),
                                 callback_data='admin_servers',
                             )
                         ]
@@ -343,27 +324,24 @@ async def sync_servers_with_remnawave(callback: types.CallbackQuery, db_user: Us
 
         text = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_SERVER_UI_014',
-                '\n✅ <b>Синхронизация завершена</b>\n\n📊 <b>Результаты:</b>\n• Создано новых серверов: {v0}\n• Обновлено существующих: {v1}\n• Удалено отсутствующих: {v2}\n• Всего обработано: {v3}\n\nℹ️ Новые серверы созданы как недоступные.\nНастройте их в списке серверов.\n',
-            )
+            .t('ADMIN_SERVER_UI_014')
             .format(v0=created, v1=updated, v2=removed, v3=len(squads))
         )
 
         keyboard = [
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_070', '📋 Список серверов'),
+                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_070'),
                     callback_data='admin_servers_list',
                 ),
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_098', '🔄 Повторить'),
+                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_098'),
                     callback_data='admin_servers_sync',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068', '⬅️ Назад'), callback_data='admin_servers'
+                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068'), callback_data='admin_servers'
                 )
             ],
         ]
@@ -373,12 +351,12 @@ async def sync_servers_with_remnawave(callback: types.CallbackQuery, db_user: Us
     except Exception as e:
         logger.error('Ошибка синхронизации серверов', error=e)
         await callback.message.edit_text(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_075', '❌ Ошибка синхронизации: {v0!s}').format(v0=e),
+            get_texts(db_user.language).t('ADMIN_SERVER_UI_075').format(v0=e),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068', '⬅️ Назад'),
+                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068'),
                             callback_data='admin_servers',
                         )
                     ]
@@ -396,9 +374,7 @@ async def show_server_edit_menu(callback: types.CallbackQuery, db_user: User, db
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
     text, keyboard = _build_server_edit_view(server, language=db_user.language)
@@ -419,9 +395,7 @@ async def show_server_users(callback: types.CallbackQuery, db_user: User, db: As
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
     users = await get_server_connected_users(db, server_id)
@@ -440,19 +414,15 @@ async def show_server_users(callback: types.CallbackQuery, db_user: User, db: As
     safe_uuid = html.escape(server.squad_uuid or '—')
 
     header = [
-        get_texts(db_user.language).t('ADMIN_SERVER_UI_015', '🌐 <b>Пользователи сервера</b>'),
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_015'),
         '',
-        get_texts(db_user.language).t('ADMIN_SERVER_UI_016', '• Сервер: {v0}').format(v0=safe_name),
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_016').format(v0=safe_name),
         f'• UUID: <code>{safe_uuid}</code>',
-        get_texts(db_user.language).t('ADMIN_SERVER_UI_017', '• Подключений: {v0}').format(v0=total_users),
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_017').format(v0=total_users),
     ]
 
     if total_pages > 1:
-        header.append(
-            get_texts(db_user.language)
-            .t('ADMIN_SERVER_UI_032', '• Страница: {v0}/{v1}')
-            .format(v0=page, v1=total_pages)
-        )
+        header.append(get_texts(db_user.language).t('ADMIN_SERVER_UI_032').format(v0=page, v1=total_pages))
 
     header.append('')
 
@@ -477,7 +447,7 @@ async def show_server_users(callback: types.CallbackQuery, db_user: User, db: As
 
         text += '\n' + '\n'.join(lines)
     else:
-        text += get_texts(db_user.language).t('ADMIN_SERVER_UI_018', 'Пользователи не найдены.')
+        text += get_texts(db_user.language).t('ADMIN_SERVER_UI_018')
 
     keyboard: list[list[types.InlineKeyboardButton]] = []
 
@@ -496,7 +466,7 @@ async def show_server_users(callback: types.CallbackQuery, db_user: User, db: As
         elif user.subscription:
             subscription_status = user.subscription.status_display
         else:
-            subscription_status = get_texts(db_user.language).t('ADMIN_SERVER_UI_045', '❌ Нет подписки')
+            subscription_status = get_texts(db_user.language).t('ADMIN_SERVER_UI_045')
         status_icon = _get_status_icon(subscription_status)
 
         if status_icon:
@@ -519,16 +489,14 @@ async def show_server_users(callback: types.CallbackQuery, db_user: User, db: As
         if page > 1:
             navigation_buttons.append(
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_099', '⬅️ Предыдущая'),
+                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_099'),
                     callback_data=f'admin_server_users_{server_id}_{page - 1}',
                 )
             )
 
         navigation_buttons.append(
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language)
-                .t('ADMIN_SERVER_UI_076', 'Стр. {v0}/{v1}')
-                .format(v0=page, v1=total_pages),
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_076').format(v0=page, v1=total_pages),
                 callback_data=f'admin_server_users_{server_id}_{page}',
             )
         )
@@ -536,7 +504,7 @@ async def show_server_users(callback: types.CallbackQuery, db_user: User, db: As
         if page < total_pages:
             navigation_buttons.append(
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_100', 'Следующая ➡️'),
+                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_100'),
                     callback_data=f'admin_server_users_{server_id}_{page + 1}',
                 )
             )
@@ -546,7 +514,7 @@ async def show_server_users(callback: types.CallbackQuery, db_user: User, db: As
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_077', '⬅️ К серверу'),
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_077'),
                 callback_data=f'admin_server_edit_{server_id}',
             )
         ]
@@ -555,7 +523,7 @@ async def show_server_users(callback: types.CallbackQuery, db_user: User, db: As
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_078', '⬅️ К списку'),
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_078'),
                 callback_data='admin_servers_list',
             )
         ]
@@ -577,9 +545,7 @@ async def toggle_server_availability(callback: types.CallbackQuery, db_user: Use
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
     new_status = not server.is_available
@@ -588,13 +554,11 @@ async def toggle_server_availability(callback: types.CallbackQuery, db_user: Use
     await cache.delete_pattern('available_countries*')
 
     status_text = (
-        get_texts(db_user.language).t('ADMIN_SERVER_UI_019', 'включен')
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_019')
         if new_status
-        else get_texts(db_user.language).t('ADMIN_SERVER_UI_020', 'отключен')
+        else get_texts(db_user.language).t('ADMIN_SERVER_UI_020')
     )
-    await callback.answer(
-        get_texts(db_user.language).t('ADMIN_SERVER_UI_033', '✅ Сервер {v0}!').format(v0=status_text)
-    )
+    await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_033').format(v0=status_text))
 
     server = await get_server_squad_by_id(db, server_id)
 
@@ -610,22 +574,18 @@ async def toggle_server_trial_assignment(callback: types.CallbackQuery, db_user:
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
     new_status = not server.is_trial_eligible
     await update_server_squad(db, server_id, is_trial_eligible=new_status)
 
     status_text = (
-        get_texts(db_user.language).t('ADMIN_SERVER_UI_021', 'будет выдаваться')
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_021')
         if new_status
-        else get_texts(db_user.language).t('ADMIN_SERVER_UI_022', 'перестанет выдаваться')
+        else get_texts(db_user.language).t('ADMIN_SERVER_UI_022')
     )
-    await callback.answer(
-        get_texts(db_user.language).t('ADMIN_SERVER_UI_034', '✅ Сквад {v0} в триал').format(v0=status_text)
-    )
+    await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_034').format(v0=status_text))
 
     server = await get_server_squad_by_id(db, server_id)
 
@@ -641,9 +601,7 @@ async def start_server_edit_price(callback: types.CallbackQuery, state: FSMConte
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
     await state.set_data({'server_id': server_id})
@@ -652,21 +610,16 @@ async def start_server_edit_price(callback: types.CallbackQuery, state: FSMConte
     current_price = (
         f'{int(server.price_rubles)} ₽'
         if server.price_kopeks > 0
-        else get_texts(db_user.language).t('ADMIN_SERVER_UI_007', 'Бесплатно')
+        else get_texts(db_user.language).t('ADMIN_SERVER_UI_007')
     )
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_SERVER_UI_035',
-            '💰 <b>Редактирование цены</b>\n\nТекущая цена: <b>{v0}</b>\n\nОтправьте новую цену в рублях (например: 15.50) или 0 для бесплатного доступа:',
-        )
-        .format(v0=current_price),
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_035').format(v0=current_price),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084', '❌ Отмена'),
+                        text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084'),
                         callback_data=f'admin_server_edit_{server_id}',
                     )
                 ]
@@ -687,15 +640,11 @@ async def process_server_price_edit(message: types.Message, state: FSMContext, d
         price_rubles = float(message.text.replace(',', '.'))
 
         if price_rubles < 0:
-            await message.answer(
-                get_texts(db_user.language).t('ADMIN_SERVER_UI_079', '❌ Цена не может быть отрицательной')
-            )
+            await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_079'))
             return
 
         if price_rubles > 10000:
-            await message.answer(
-                get_texts(db_user.language).t('ADMIN_SERVER_UI_080', '❌ Слишком высокая цена (максимум 10,000 ₽)')
-            )
+            await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_080'))
             return
 
         price_kopeks = int(price_rubles * 100)
@@ -708,19 +657,15 @@ async def process_server_price_edit(message: types.Message, state: FSMContext, d
             await cache.delete_pattern('available_countries*')
 
             price_text = (
-                f'{int(price_rubles)} ₽'
-                if price_kopeks > 0
-                else get_texts(db_user.language).t('ADMIN_SERVER_UI_007', 'Бесплатно')
+                f'{int(price_rubles)} ₽' if price_kopeks > 0 else get_texts(db_user.language).t('ADMIN_SERVER_UI_007')
             )
             await message.answer(
-                get_texts(db_user.language)
-                .t('ADMIN_SERVER_UI_081', '✅ Цена сервера изменена на: <b>{v0}</b>')
-                .format(v0=price_text),
+                get_texts(db_user.language).t('ADMIN_SERVER_UI_081').format(v0=price_text),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101', '🔙 К серверу'),
+                                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101'),
                                 callback_data=f'admin_server_edit_{server_id}',
                             )
                         ]
@@ -729,16 +674,10 @@ async def process_server_price_edit(message: types.Message, state: FSMContext, d
                 parse_mode='HTML',
             )
         else:
-            await message.answer(
-                get_texts(db_user.language).t('ADMIN_SERVER_UI_049', '❌ Ошибка при обновлении сервера')
-            )
+            await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_049'))
 
     except ValueError:
-        await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_SERVER_UI_082', '❌ Неверный формат цены. Используйте числа (например: 15.50)'
-            )
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_082'))
 
 
 @admin_required
@@ -748,26 +687,19 @@ async def start_server_edit_name(callback: types.CallbackQuery, state: FSMContex
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
     await state.set_data({'server_id': server_id})
     await state.set_state(AdminStates.editing_server_name)
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_SERVER_UI_036',
-            '✏️ <b>Редактирование названия</b>\n\nТекущее название: <b>{v0}</b>\n\nОтправьте новое название для сервера:',
-        )
-        .format(v0=html.escape(server.display_name)),
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_036').format(v0=html.escape(server.display_name)),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084', '❌ Отмена'),
+                        text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084'),
                         callback_data=f'admin_server_edit_{server_id}',
                     )
                 ]
@@ -787,15 +719,11 @@ async def process_server_name_edit(message: types.Message, state: FSMContext, db
     new_name = message.text.strip()
 
     if len(new_name) > 255:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_046', '❌ Название слишком длинное (максимум 255 символов)')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_046'))
         return
 
     if len(new_name) < 3:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_047', '❌ Название слишком короткое (минимум 3 символа)')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_047'))
         return
 
     server = await update_server_squad(db, server_id, display_name=new_name)
@@ -806,14 +734,12 @@ async def process_server_name_edit(message: types.Message, state: FSMContext, db
         await cache.delete_pattern('available_countries*')
 
         await message.answer(
-            get_texts(db_user.language)
-            .t('ADMIN_SERVER_UI_048', '✅ Название сервера изменено на: <b>{v0}</b>')
-            .format(v0=new_name),
+            get_texts(db_user.language).t('ADMIN_SERVER_UI_048').format(v0=new_name),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101', '🔙 К серверу'),
+                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101'),
                             callback_data=f'admin_server_edit_{server_id}',
                         )
                     ]
@@ -822,7 +748,7 @@ async def process_server_name_edit(message: types.Message, state: FSMContext, db
             parse_mode='HTML',
         )
     else:
-        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_049', '❌ Ошибка при обновлении сервера'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_049'))
 
 
 @admin_required
@@ -832,28 +758,19 @@ async def delete_server_confirm(callback: types.CallbackQuery, db_user: User, db
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
-    text = (
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_SERVER_UI_002',
-            '\n🗑️ <b>Удаление сервера</b>\n\nВы действительно хотите удалить сервер:\n<b>{v0}</b>\n\n⚠️ <b>Внимание!</b>\nСервер можно удалить только если к нему нет активных подключений.\n\nЭто действие нельзя отменить!\n',
-        )
-        .format(v0=html.escape(server.display_name))
-    )
+    text = get_texts(db_user.language).t('ADMIN_SERVER_UI_002').format(v0=html.escape(server.display_name))
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_083', '🗑️ Да, удалить'),
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_083'),
                 callback_data=f'admin_server_delete_confirm_{server_id}',
             ),
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084', '❌ Отмена'),
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084'),
                 callback_data=f'admin_server_edit_{server_id}',
             ),
         ]
@@ -872,9 +789,7 @@ async def delete_server_execute(callback: types.CallbackQuery, db_user: User, db
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
     success = await delete_server_squad(db, server_id)
@@ -883,14 +798,12 @@ async def delete_server_execute(callback: types.CallbackQuery, db_user: User, db
         await cache.delete_pattern('available_countries*')
 
         await callback.message.edit_text(
-            get_texts(db_user.language)
-            .t('ADMIN_SERVER_UI_050', '✅ Сервер <b>{v0}</b> успешно удален!')
-            .format(v0=html.escape(server.display_name)),
+            get_texts(db_user.language).t('ADMIN_SERVER_UI_050').format(v0=html.escape(server.display_name)),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_102', '📋 К списку серверов'),
+                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_102'),
                             callback_data='admin_servers_list',
                         )
                     ]
@@ -900,17 +813,12 @@ async def delete_server_execute(callback: types.CallbackQuery, db_user: User, db
         )
     else:
         await callback.message.edit_text(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_SERVER_UI_051',
-                '❌ Не удалось удалить сервер <b>{v0}</b>\n\nВозможно, к нему есть активные подключения.',
-            )
-            .format(v0=html.escape(server.display_name)),
+            get_texts(db_user.language).t('ADMIN_SERVER_UI_051').format(v0=html.escape(server.display_name)),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101', '🔙 К серверу'),
+                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101'),
                             callback_data=f'admin_server_edit_{server_id}',
                         )
                     ]
@@ -930,10 +838,7 @@ async def show_server_detailed_stats(callback: types.CallbackQuery, db_user: Use
 
     text = (
         get_texts(db_user.language)
-        .t(
-            'ADMIN_SERVER_UI_003',
-            '\n📊 <b>Подробная статистика серверов</b>\n\n<b>🌐 Общая информация:</b>\n• Всего серверов: {v0}\n• Доступные: {v1}\n• Недоступные: {v2}\n• С активными подключениями: {v3}\n\n<b>💰 Финансовая статистика:</b>\n• Общая выручка: {v4} ₽\n• Средняя цена за сервер: {v5} ₽\n\n<b>🔥 Топ серверов по цене:</b>\n',
-        )
+        .t('ADMIN_SERVER_UI_003')
         .format(
             v0=stats['total_servers'],
             v1=stats['available_servers'],
@@ -950,27 +855,27 @@ async def show_server_detailed_stats(callback: types.CallbackQuery, db_user: Use
         price_text = (
             f'{int(server.price_rubles)} ₽'
             if server.price_kopeks > 0
-            else get_texts(db_user.language).t('ADMIN_SERVER_UI_007', 'Бесплатно')
+            else get_texts(db_user.language).t('ADMIN_SERVER_UI_007')
         )
         text += f'{i}. {html.escape(server.display_name)} - {price_text}\n'
 
     if not sorted_servers:
-        text += get_texts(db_user.language).t('ADMIN_SERVER_UI_023', 'Нет доступных серверов\n')
+        text += get_texts(db_user.language).t('ADMIN_SERVER_UI_023')
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_085', '🔄 Обновить'),
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_085'),
                 callback_data='admin_servers_stats',
             ),
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_086', '📋 Список'),
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_086'),
                 callback_data='admin_servers_list',
             ),
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068', '⬅️ Назад'), callback_data='admin_servers'
+                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068'), callback_data='admin_servers'
             )
         ],
     ]
@@ -986,28 +891,21 @@ async def start_server_edit_country(callback: types.CallbackQuery, state: FSMCon
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
     await state.set_data({'server_id': server_id})
     await state.set_state(AdminStates.editing_server_country)
 
-    current_country = server.country_code or get_texts(db_user.language).t('ADMIN_SERVER_UI_024', 'Не указан')
+    current_country = server.country_code or get_texts(db_user.language).t('ADMIN_SERVER_UI_024')
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_SERVER_UI_037',
-            "🌍 <b>Редактирование кода страны</b>\n\nТекущий код страны: <b>{v0}</b>\n\nОтправьте новый код страны (например: RU, US, DE) или '-' для удаления:",
-        )
-        .format(v0=current_country),
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_037').format(v0=current_country),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084', '❌ Отмена'),
+                        text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084'),
                         callback_data=f'admin_server_edit_{server_id}',
                     )
                 ]
@@ -1029,9 +927,7 @@ async def process_server_country_edit(message: types.Message, state: FSMContext,
     if new_country == '-':
         new_country = None
     elif len(new_country) > 5:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_087', '❌ Код страны слишком длинный (максимум 5 символов)')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_087'))
         return
 
     server = await update_server_squad(db, server_id, country_code=new_country)
@@ -1041,16 +937,14 @@ async def process_server_country_edit(message: types.Message, state: FSMContext,
 
         await cache.delete_pattern('available_countries*')
 
-        country_text = new_country or get_texts(db_user.language).t('ADMIN_SERVER_UI_038', 'Удален')
+        country_text = new_country or get_texts(db_user.language).t('ADMIN_SERVER_UI_038')
         await message.answer(
-            get_texts(db_user.language)
-            .t('ADMIN_SERVER_UI_052', '✅ Код страны изменен на: <b>{v0}</b>')
-            .format(v0=country_text),
+            get_texts(db_user.language).t('ADMIN_SERVER_UI_052').format(v0=country_text),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101', '🔙 К серверу'),
+                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101'),
                             callback_data=f'admin_server_edit_{server_id}',
                         )
                     ]
@@ -1059,7 +953,7 @@ async def process_server_country_edit(message: types.Message, state: FSMContext,
             parse_mode='HTML',
         )
     else:
-        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_049', '❌ Ошибка при обновлении сервера'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_049'))
 
 
 @admin_required
@@ -1069,28 +963,21 @@ async def start_server_edit_limit(callback: types.CallbackQuery, state: FSMConte
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
     await state.set_data({'server_id': server_id})
     await state.set_state(AdminStates.editing_server_limit)
 
-    current_limit = server.max_users or get_texts(db_user.language).t('ADMIN_SERVER_UI_025', 'Без лимита')
+    current_limit = server.max_users or get_texts(db_user.language).t('ADMIN_SERVER_UI_025')
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_SERVER_UI_039',
-            '👥 <b>Редактирование лимита пользователей</b>\n\nТекущий лимит: <b>{v0}</b>\n\nОтправьте новый лимит пользователей (число) или 0 для безлимитного доступа:',
-        )
-        .format(v0=current_limit),
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_039').format(v0=current_limit),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084', '❌ Отмена'),
+                        text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084'),
                         callback_data=f'admin_server_edit_{server_id}',
                     )
                 ]
@@ -1111,15 +998,11 @@ async def process_server_limit_edit(message: types.Message, state: FSMContext, d
         limit = int(message.text.strip())
 
         if limit < 0:
-            await message.answer(
-                get_texts(db_user.language).t('ADMIN_SERVER_UI_088', '❌ Лимит не может быть отрицательным')
-            )
+            await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_088'))
             return
 
         if limit > 10000:
-            await message.answer(
-                get_texts(db_user.language).t('ADMIN_SERVER_UI_089', '❌ Слишком большой лимит (максимум 10,000)')
-            )
+            await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_089'))
             return
 
         max_users = limit if limit > 0 else None
@@ -1130,19 +1013,17 @@ async def process_server_limit_edit(message: types.Message, state: FSMContext, d
             await state.clear()
 
             limit_text = (
-                get_texts(db_user.language).t('ADMIN_SERVER_UI_053', '{v0} пользователей').format(v0=limit)
+                get_texts(db_user.language).t('ADMIN_SERVER_UI_053').format(v0=limit)
                 if limit > 0
-                else get_texts(db_user.language).t('ADMIN_SERVER_UI_025', 'Без лимита')
+                else get_texts(db_user.language).t('ADMIN_SERVER_UI_025')
             )
             await message.answer(
-                get_texts(db_user.language)
-                .t('ADMIN_SERVER_UI_090', '✅ Лимит пользователей изменен на: <b>{v0}</b>')
-                .format(v0=limit_text),
+                get_texts(db_user.language).t('ADMIN_SERVER_UI_090').format(v0=limit_text),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101', '🔙 К серверу'),
+                                text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101'),
                                 callback_data=f'admin_server_edit_{server_id}',
                             )
                         ]
@@ -1151,14 +1032,10 @@ async def process_server_limit_edit(message: types.Message, state: FSMContext, d
                 parse_mode='HTML',
             )
         else:
-            await message.answer(
-                get_texts(db_user.language).t('ADMIN_SERVER_UI_049', '❌ Ошибка при обновлении сервера')
-            )
+            await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_049'))
 
     except ValueError:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_091', '❌ Неверный формат числа. Введите целое число.')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_091'))
 
 
 @admin_required
@@ -1170,28 +1047,21 @@ async def start_server_edit_description(
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
     await state.set_data({'server_id': server_id})
     await state.set_state(AdminStates.editing_server_description)
 
-    current_desc = server.description or get_texts(db_user.language).t('ADMIN_SERVER_UI_026', 'Не указано')
+    current_desc = server.description or get_texts(db_user.language).t('ADMIN_SERVER_UI_026')
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_SERVER_UI_040',
-            "📝 <b>Редактирование описания</b>\n\nТекущее описание:\n<i>{v0}</i>\n\nОтправьте новое описание сервера или '-' для удаления:",
-        )
-        .format(v0=current_desc),
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_040').format(v0=current_desc),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084', '❌ Отмена'),
+                        text=get_texts(db_user.language).t('ADMIN_SERVER_UI_084'),
                         callback_data=f'admin_server_edit_{server_id}',
                     )
                 ]
@@ -1213,9 +1083,7 @@ async def process_server_description_edit(message: types.Message, state: FSMCont
     if new_description == '-':
         new_description = None
     elif len(new_description) > 1000:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_092', '❌ Описание слишком длинное (максимум 1000 символов)')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_092'))
         return
 
     server = await update_server_squad(db, server_id, description=new_description)
@@ -1223,17 +1091,15 @@ async def process_server_description_edit(message: types.Message, state: FSMCont
     if server:
         await state.clear()
 
-        desc_text = new_description or get_texts(db_user.language).t('ADMIN_SERVER_UI_041', 'Удалено')
+        desc_text = new_description or get_texts(db_user.language).t('ADMIN_SERVER_UI_041')
         await cache.delete_pattern('available_countries*')
         await message.answer(
-            get_texts(db_user.language)
-            .t('ADMIN_SERVER_UI_054', '✅ Описание сервера изменено:\n\n<i>{v0}</i>')
-            .format(v0=desc_text),
+            get_texts(db_user.language).t('ADMIN_SERVER_UI_054').format(v0=desc_text),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101', '🔙 К серверу'),
+                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_101'),
                             callback_data=f'admin_server_edit_{server_id}',
                         )
                     ]
@@ -1242,7 +1108,7 @@ async def process_server_description_edit(message: types.Message, state: FSMCont
             parse_mode='HTML',
         )
     else:
-        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_049', '❌ Ошибка при обновлении сервера'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_049'))
 
 
 @admin_required
@@ -1257,9 +1123,7 @@ async def start_server_edit_promo_groups(
     server = await get_server_squad_by_id(db, server_id)
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_044', '❌ Сервер не найден!'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_044'), show_alert=True)
         return
 
     promo_groups_data = await get_promo_groups_with_counts(db)
@@ -1268,9 +1132,7 @@ async def start_server_edit_promo_groups(
     ]
 
     if not promo_groups:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_055', '❌ Не найдены промогруппы'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_055'), show_alert=True)
         return
 
     selected_ids = {pg.id for pg in server.allowed_promo_groups}
@@ -1289,14 +1151,7 @@ async def start_server_edit_promo_groups(
         }
     )
 
-    text = (
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_SERVER_UI_004',
-            '🎯 <b>Настройка промогрупп</b>\n\nСервер: <b>{v0}</b>\n\nВыберите промогруппы, которым будет доступен этот сервер.\nДолжна быть выбрана минимум одна промогруппа.',
-        )
-        .format(v0=html.escape(server.display_name))
-    )
+    text = get_texts(db_user.language).t('ADMIN_SERVER_UI_004').format(v0=html.escape(server.display_name))
 
     await callback.message.edit_text(
         text,
@@ -1322,9 +1177,7 @@ async def toggle_server_promo_group(
 
     data = await state.get_data()
     if not data or data.get('server_id') != server_id:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_056', '⚠️ Сессия редактирования устарела'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_056'), show_alert=True)
         return
 
     selected = {int(pg_id) for pg_id in data.get('selected_promo_groups', [])}
@@ -1333,15 +1186,15 @@ async def toggle_server_promo_group(
     if group_id in selected:
         if len(selected) == 1:
             await callback.answer(
-                get_texts(db_user.language).t('ADMIN_SERVER_UI_093', '⚠️ Нельзя отключить последнюю промогруппу'),
+                get_texts(db_user.language).t('ADMIN_SERVER_UI_093'),
                 show_alert=True,
             )
             return
         selected.remove(group_id)
-        message = get_texts(db_user.language).t('ADMIN_SERVER_UI_027', 'Промогруппа отключена')
+        message = get_texts(db_user.language).t('ADMIN_SERVER_UI_027')
     else:
         selected.add(group_id)
-        message = get_texts(db_user.language).t('ADMIN_SERVER_UI_028', 'Промогруппа добавлена')
+        message = get_texts(db_user.language).t('ADMIN_SERVER_UI_028')
 
     await state.update_data(selected_promo_groups=list(selected))
 
@@ -1361,9 +1214,7 @@ async def save_server_promo_groups(
 ):
     data = await state.get_data()
     if not data:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_057', '⚠️ Нет данных для сохранения'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_057'), show_alert=True)
         return
 
     server_id = data.get('server_id')
@@ -1371,7 +1222,7 @@ async def save_server_promo_groups(
 
     if not selected:
         await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_058', '❌ Выберите хотя бы одну промогруппу'),
+            get_texts(db_user.language).t('ADMIN_SERVER_UI_058'),
             show_alert=True,
         )
         return
@@ -1383,9 +1234,7 @@ async def save_server_promo_groups(
         return
 
     if not server:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_059', '❌ Сервер не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_059'), show_alert=True)
         return
 
     await cache.delete_pattern('available_countries*')
@@ -1398,14 +1247,14 @@ async def save_server_promo_groups(
         reply_markup=keyboard,
         parse_mode='HTML',
     )
-    await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_042', '✅ Промогруппы обновлены!'))
+    await callback.answer(get_texts(db_user.language).t('ADMIN_SERVER_UI_042'))
 
 
 @admin_required
 @error_handler
 async def sync_server_user_counts_handler(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     await callback.message.edit_text(
-        get_texts(db_user.language).t('ADMIN_SERVER_UI_043', '🔄 Синхронизация счетчиков пользователей...'),
+        get_texts(db_user.language).t('ADMIN_SERVER_UI_043'),
         reply_markup=None,
     )
 
@@ -1414,29 +1263,22 @@ async def sync_server_user_counts_handler(callback: types.CallbackQuery, db_user
 
         updated_count = await sync_server_user_counts(db)
 
-        text = (
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_SERVER_UI_029',
-                '\n✅ <b>Синхронизация завершена</b>\n\n📊 <b>Результат:</b>\n• Обновлено серверов: {v0}\n\nСчетчики пользователей синхронизированы с реальными данными.\n',
-            )
-            .format(v0=updated_count)
-        )
+        text = get_texts(db_user.language).t('ADMIN_SERVER_UI_029').format(v0=updated_count)
 
         keyboard = [
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_070', '📋 Список серверов'),
+                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_070'),
                     callback_data='admin_servers_list',
                 ),
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_098', '🔄 Повторить'),
+                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_098'),
                     callback_data='admin_servers_sync_counts',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068', '⬅️ Назад'), callback_data='admin_servers'
+                    text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068'), callback_data='admin_servers'
                 )
             ],
         ]
@@ -1446,12 +1288,12 @@ async def sync_server_user_counts_handler(callback: types.CallbackQuery, db_user
     except Exception as e:
         logger.error('Ошибка синхронизации счетчиков', error=e)
         await callback.message.edit_text(
-            get_texts(db_user.language).t('ADMIN_SERVER_UI_075', '❌ Ошибка синхронизации: {v0!s}').format(v0=e),
+            get_texts(db_user.language).t('ADMIN_SERVER_UI_075').format(v0=e),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068', '⬅️ Назад'),
+                            text=get_texts(db_user.language).t('ADMIN_SERVER_UI_068'),
                             callback_data='admin_servers',
                         )
                     ]

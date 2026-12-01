@@ -700,10 +700,7 @@ class YooKassaPaymentMixin:
                                             chat_id=user.telegram_id,
                                             text=(
                                                 get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                                                .t(
-                                                    'PAYMENT_NOTICE_012',
-                                                    '🎉 <b>Пробная подписка активирована!</b>\n\n💳 Оплачено: {v0}\n📅 Период: {v1} дней\n📱 Устройств: {v2}\n\nИспользуйте меню для подключения к VPN.',
-                                                )
+                                                .t('PAYMENT_NOTICE_012')
                                                 .format(
                                                     v0=settings.format_price(payment.amount_kopeks),
                                                     v1=settings.TRIAL_DURATION_DAYS,
@@ -919,7 +916,7 @@ class YooKassaPaymentMixin:
                                     db=db,
                                     payment_method_title=get_texts(
                                         getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
-                                    ).t('PAYMENT_NOTICE_011', 'Банковская карта (YooKassa)'),
+                                    ).t('PAYMENT_NOTICE_011'),
                                 )
                                 logger.info('Уведомление пользователю о платеже отправлено успешно')
                             except Exception as error:
@@ -1018,17 +1015,14 @@ class YooKassaPaymentMixin:
                                         if _t:
                                             tariff_line = (
                                                 get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                                                .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                                                .t('PAYMENT_NOTICE_010')
                                                 .format(v0=_t.name)
                                             )
                                     except Exception:
                                         pass
                                 success_message = (
                                     get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                                    .t(
-                                        'PAYMENT_NOTICE_009',
-                                        "✅ <b>Подписка успешно активирована!</b>\n\n📅 Период: {v0} дней\n📱 Устройства: 1\n📊 Трафик: Безлимит\n💳 Оплата: {v1} (YooKassa){v2}\n\n🔗 Для подключения перейдите в раздел 'Моя подписка'",
-                                    )
+                                    .t('PAYMENT_NOTICE_009')
                                     .format(
                                         v0=subscription_period,
                                         v1=settings.format_price(payment.amount_kopeks),
@@ -1042,7 +1036,7 @@ class YooKassaPaymentMixin:
                                             types.InlineKeyboardButton(
                                                 text=get_texts(
                                                     getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
-                                                ).t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                                                ).t('MY_SUBSCRIPTION_BUTTON'),
                                                 callback_data='menu_subscription',
                                             )
                                         ],
@@ -1050,7 +1044,7 @@ class YooKassaPaymentMixin:
                                             types.InlineKeyboardButton(
                                                 text=get_texts(
                                                     getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
-                                                ).t('MAIN_MENU_BUTTON', '🏠 Главное меню'),
+                                                ).t('MAIN_MENU_BUTTON'),
                                                 callback_data='back_to_menu',
                                             )
                                         ],

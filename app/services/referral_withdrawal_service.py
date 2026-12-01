@@ -633,46 +633,30 @@ class ReferralWithdrawalService:
         """Форматирует статистику баланса для пользователя."""
         text = ''
         text += (
-            texts.t('REFERRAL_WITHDRAWAL_STATS_EARNED', '📈 Всего заработано с рефералов: <b>{amount}</b>').format(
-                amount=texts.format_price(stats['total_earned'])
-            )
-            + '\n'
+            texts.t('REFERRAL_WITHDRAWAL_STATS_EARNED').format(amount=texts.format_price(stats['total_earned'])) + '\n'
         )
 
         text += (
-            texts.t('REFERRAL_WITHDRAWAL_STATS_SPENT', '💳 Потрачено на подписки: <b>{amount}</b>').format(
-                amount=texts.format_price(stats['referral_spent'])
-            )
-            + '\n'
+            texts.t('REFERRAL_WITHDRAWAL_STATS_SPENT').format(amount=texts.format_price(stats['referral_spent'])) + '\n'
         )
 
         text += (
-            texts.t('REFERRAL_WITHDRAWAL_STATS_WITHDRAWN', '💸 Выведено: <b>{amount}</b>').format(
-                amount=texts.format_price(stats['withdrawn'])
-            )
-            + '\n'
+            texts.t('REFERRAL_WITHDRAWAL_STATS_WITHDRAWN').format(amount=texts.format_price(stats['withdrawn'])) + '\n'
         )
 
         if stats['pending'] > 0:
             text += (
-                texts.t('REFERRAL_WITHDRAWAL_STATS_PENDING', '⏳ На рассмотрении: <b>{amount}</b>').format(
-                    amount=texts.format_price(stats['pending'])
-                )
-                + '\n'
+                texts.t('REFERRAL_WITHDRAWAL_STATS_PENDING').format(amount=texts.format_price(stats['pending'])) + '\n'
             )
 
         text += '\n'
         text += (
-            texts.t('REFERRAL_WITHDRAWAL_STATS_AVAILABLE', '✅ <b>Доступно к выводу: {amount}</b>').format(
-                amount=texts.format_price(stats['available_total'])
-            )
+            texts.t('REFERRAL_WITHDRAWAL_STATS_AVAILABLE').format(amount=texts.format_price(stats['available_total']))
             + '\n'
         )
 
         if stats['only_referral_mode']:
-            text += (
-                texts.t('REFERRAL_WITHDRAWAL_ONLY_REF_MODE', '<i>ℹ️ Выводить можно только реферальный баланс</i>') + '\n'
-            )
+            text += texts.t('REFERRAL_WITHDRAWAL_ONLY_REF_MODE') + '\n'
 
         return text
 
@@ -682,10 +666,7 @@ class ReferralWithdrawalService:
 
         text = (
             get_texts(language)
-            .t(
-                'ADMIN_WITHDRAWAL_UI_000',
-                '\n🔍 <b>Анализ на подозрительную активность</b>\n\n{v0} Уровень риска: <b>{v1}</b>\n📊 Оценка риска: <b>{v2}/100</b>\n{v3}\n',
-            )
+            .t('ADMIN_WITHDRAWAL_UI_000')
             .format(
                 v0=risk_emoji.get(analysis['risk_level'], '⚪'),
                 v1=localize_withdrawal_detail(analysis['risk_level'].upper(), language),
@@ -695,7 +676,7 @@ class ReferralWithdrawalService:
         )
 
         if analysis.get('flags'):
-            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_001', '\n⚠️ <b>Предупреждения:</b>\n')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_001')
             for flag in analysis['flags']:
                 text += f'  {localize_withdrawal_detail(flag, language)}\n'
 
@@ -704,74 +685,52 @@ class ReferralWithdrawalService:
         # Статистика баланса
         if 'balance_stats' in details:
             bs = details['balance_stats']
-            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_002', '\n💰 <b>Баланс:</b>\n')
-            text += (
-                get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_003', '• Заработано с рефералов: {v0:.0f}₽\n')
-                .format(v0=bs['total_earned'] / 100)
-            )
-            text += (
-                get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_004', '• Собственные пополнения: {v0:.0f}₽\n')
-                .format(v0=bs['own_deposits'] / 100)
-            )
-            text += (
-                get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_005', '• Потрачено: {v0:.0f}₽\n')
-                .format(v0=bs['spending'] / 100)
-            )
-            text += (
-                get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_006', '• Уже выведено: {v0:.0f}₽\n')
-                .format(v0=bs['withdrawn'] / 100)
-            )
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_002')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_003').format(v0=bs['total_earned'] / 100)
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_004').format(v0=bs['own_deposits'] / 100)
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_005').format(v0=bs['spending'] / 100)
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_006').format(v0=bs['withdrawn'] / 100)
 
         # Статистика по рефералам
         if 'referral_deposits' in details:
             rd = details['referral_deposits']
-            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_007', '\n👥 <b>Рефералы:</b>\n')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_007')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_008').format(v0=details.get('referral_count', 0))
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_009').format(v0=rd['paying_referrals'])
             text += (
                 get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_008', '• Всего: {v0}\n')
-                .format(v0=details.get('referral_count', 0))
-            )
-            text += (
-                get_texts(language).t('ADMIN_WITHDRAWAL_UI_009', '• Платящих: {v0}\n').format(v0=rd['paying_referrals'])
-            )
-            text += (
-                get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_010', '• Всего пополнений: {v0} ({v1:.0f}₽)\n')
+                .t('ADMIN_WITHDRAWAL_UI_010')
                 .format(v0=rd['total_deposits'], v1=rd['total_amount'] / 100)
             )
 
         # Подозрительные рефералы
         if details.get('suspicious_referrals'):
-            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_011', '\n🚨 <b>Подозрительные рефералы:</b>\n')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_011')
             for sr in details['suspicious_referrals'][:5]:
                 text += (
                     get_texts(language)
-                    .t('ADMIN_WITHDRAWAL_UI_013', '• {v0}: {v1} поп., {v2:.0f}₽\n')
+                    .t('ADMIN_WITHDRAWAL_UI_013')
                     .format(v0=html.escape(sr['name']), v1=sr['deposits_count'], v2=sr['deposits_total'] / 100)
                 )
                 text += (
                     get_texts(language)
-                    .t('ADMIN_WITHDRAWAL_UI_014', '  Флаги: {v0}\n')
+                    .t('ADMIN_WITHDRAWAL_UI_014')
                     .format(v0=', '.join(localize_withdrawal_detail(flag, language) for flag in sr['flags']))
                 )
 
         # Источники дохода
         if 'earnings_by_reason' in details:
-            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_012', '\n📊 <b>Источники дохода:</b>\n')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_012')
             reason_names = {
-                'referral_first_topup': get_texts(language).t('ADMIN_WITHDRAWAL_UI_015', 'Бонус за 1-е пополнение'),
-                'referral_commission_topup': get_texts(language).t('ADMIN_WITHDRAWAL_UI_016', 'Комиссия с пополнений'),
-                'referral_commission': get_texts(language).t('ADMIN_WITHDRAWAL_UI_017', 'Комиссия с покупок'),
+                'referral_first_topup': get_texts(language).t('ADMIN_WITHDRAWAL_UI_015'),
+                'referral_commission_topup': get_texts(language).t('ADMIN_WITHDRAWAL_UI_016'),
+                'referral_commission': get_texts(language).t('ADMIN_WITHDRAWAL_UI_017'),
             }
             for reason, data in details['earnings_by_reason'].items():
                 name = reason_names.get(reason, reason)
                 text += (
                     get_texts(language)
-                    .t('ADMIN_WITHDRAWAL_UI_018', '• {v0}: {v1} шт. ({v2:.0f}₽)\n')
+                    .t('ADMIN_WITHDRAWAL_UI_018')
                     .format(v0=name, v1=data['count'], v2=data['total'] / 100)
                 )
 

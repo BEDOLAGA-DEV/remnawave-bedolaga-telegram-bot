@@ -310,16 +310,10 @@ async def _send_referral_receipts(db, service, payer_id, state):
         if user is None or (amount <= 0 and days <= 0):
             continue
         texts = get_texts(user.language)
-        reward = (
-            texts.t('REFERRAL_REWARD_DAYS', '{days} дн. подписки').format(days=days)
-            if days
-            else settings.format_price(amount)
-        )
+        reward = texts.t('REFERRAL_REWARD_DAYS').format(days=days) if days else settings.format_price(amount)
         if days and tariff_name:
             reward += f' ({html.escape(tariff_name)})'
-        message = texts.t(
-            'REFERRAL_GIFT_UI_006', '🎉 <b>Бонус по реферальной программе!</b>\n\n🎁 Начислено: {value1}'
-        ).format(value1=reward)
+        message = texts.t('REFERRAL_GIFT_UI_006').format(value1=reward)
         try:
             await send_referral_notification(
                 getattr(service, 'bot', None),

@@ -532,10 +532,7 @@ class OverpayPaymentMixin:
                     user.telegram_id,
                     (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t(
-                            'PAYMENT_NOTICE_000',
-                            '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n💳 Способ: {v1}\n🆔 Транзакция: {v2}\n\nБаланс пополнен автоматически!',
-                        )
+                        .t('PAYMENT_NOTICE_000')
                         .format(v0=settings.format_price(payment.amount_kopeks), v1=display_name, v2=transaction.id)
                     ),
                     parse_mode='HTML',

@@ -113,16 +113,14 @@ def _localize_panel_value(texts, value: Any) -> Any:
 def _format_duration(seconds: float, language: str = 'ru') -> str:
     texts = get_texts(language)
     if seconds < 1:
-        return texts.t('ADMIN_REMNAWAVE_UI_FORMAT_DURATION_000', 'менее 1с')
+        return texts.t('ADMIN_REMNAWAVE_UI_FORMAT_DURATION_000')
 
     minutes, sec = divmod(int(seconds), 60)
     if minutes:
         if sec:
-            return texts.t('ADMIN_REMNAWAVE_UI_FORMAT_DURATION_001', '{value1} мин {value2} с').format(
-                value1=minutes, value2=sec
-            )
-        return texts.t('ADMIN_REMNAWAVE_UI_FORMAT_DURATION_002', '{value1} мин').format(value1=minutes)
-    return texts.t('ADMIN_REMNAWAVE_UI_FORMAT_DURATION_003', '{value1} с').format(value1=sec)
+            return texts.t('ADMIN_REMNAWAVE_UI_FORMAT_DURATION_001').format(value1=minutes, value2=sec)
+        return texts.t('ADMIN_REMNAWAVE_UI_FORMAT_DURATION_002').format(value1=minutes)
+    return texts.t('ADMIN_REMNAWAVE_UI_FORMAT_DURATION_003').format(value1=sec)
 
 
 def _format_user_stats(stats: dict[str, Any] | None, language: str = 'ru') -> str:
@@ -135,10 +133,9 @@ def _format_user_stats(stats: dict[str, Any] | None, language: str = 'ru') -> st
     deleted = stats.get('deleted', stats.get('deactivated', 0))
     errors = stats.get('errors', 0)
 
-    return texts.t(
-        'ADMIN_REMNAWAVE_UI_FORMAT_USER_STATS_004',
-        '• Создано: {value1}\n• Обновлено: {value2}\n• Деактивировано: {value3}\n• Ошибок: {value4}',
-    ).format(value1=created, value2=updated, value3=deleted, value4=errors)
+    return texts.t('ADMIN_REMNAWAVE_UI_FORMAT_USER_STATS_004').format(
+        value1=created, value2=updated, value3=deleted, value4=errors
+    )
 
 
 def _format_server_stats(stats: dict[str, Any] | None, language: str = 'ru') -> str:
@@ -151,10 +148,9 @@ def _format_server_stats(stats: dict[str, Any] | None, language: str = 'ru') -> 
     removed = stats.get('removed', 0)
     total = stats.get('total', 0)
 
-    return texts.t(
-        'ADMIN_REMNAWAVE_UI_FORMAT_SERVER_STATS_005',
-        '• Создано: {value1}\n• Обновлено: {value2}\n• Удалено: {value3}\n• Всего в панели: {value4}',
-    ).format(value1=created, value2=updated, value3=removed, value4=total)
+    return texts.t('ADMIN_REMNAWAVE_UI_FORMAT_SERVER_STATS_005').format(
+        value1=created, value2=updated, value3=removed, value4=total
+    )
 
 
 def _build_auto_sync_view(
@@ -170,28 +166,23 @@ def _build_auto_sync_view(
         duration = status.last_run_finished_at - status.last_run_started_at if status.last_run_started_at else None
         duration_text = f' ({_format_duration(duration.total_seconds(), language=language)})' if duration else ''
         reason_map = {
-            'manual': texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_006', 'вручную'),
-            'auto': texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_007', 'по расписанию'),
-            'immediate': texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_008', 'при включении'),
+            'manual': texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_006'),
+            'auto': texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_007'),
+            'immediate': texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_008'),
         }
         reason_text = reason_map.get(status.last_run_reason or '', '—')
         result_icon = '✅' if status.last_run_success else '❌'
         result_label = (
-            texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_009', 'успешно')
+            texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_009')
             if status.last_run_success
-            else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_010', 'с ошибками')
+            else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_010')
         )
         error_block = (
-            texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_011', '\n⚠️ Ошибка: {value1}').format(
-                value1=status.last_run_error
-            )
+            texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_011').format(value1=status.last_run_error)
             if status.last_run_error
             else ''
         )
-        last_run_text = texts.t(
-            'ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_012',
-            '{value1} {value2}\n• Старт: {value3}\n• Завершено: {value4}{value5}\n• Причина запуска: {value6}{value7}',
-        ).format(
+        last_run_text = texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_012').format(
             value1=result_icon,
             value2=result_label,
             value3=started_text,
@@ -202,9 +193,9 @@ def _build_auto_sync_view(
         )
     elif status.last_run_started_at:
         last_run_text = (
-            texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_013', '⏳ Синхронизация началась, но еще не завершилась')
+            texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_013')
             if status.is_running
-            else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_014', 'ℹ️ Последний запуск: {value1}').format(
+            else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_014').format(
                 value1=format_datetime(status.last_run_started_at)
             )
         )
@@ -212,23 +203,20 @@ def _build_auto_sync_view(
         last_run_text = '—'
 
     running_text = (
-        texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_015', '⏳ Выполняется сейчас')
+        texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_015')
         if status.is_running
-        else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_016', 'Ожидание')
+        else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_016')
     )
     toggle_text = (
-        texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_017', '❌ Отключить')
+        texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_017')
         if status.enabled
-        else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_018', '✅ Включить')
+        else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_018')
     )
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_019',
-        '🔄 <b>Автосинхронизация RemnaWave</b>\n\n⚙️ <b>Статус:</b> {value1}\n🕒 <b>Расписание:</b> {value2}\n📅 <b>Следующий запуск:</b> {value3}\n⏱️ <b>Состояние:</b> {value4}\n\n📊 <b>Последний запуск:</b>\n{value5}\n\n👥 <b>Пользователи:</b>\n{value6}\n\n🌐 <b>Серверы:</b>\n{value7}\n',
-    ).format(
-        value1=texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_020', '✅ Включена')
+    text = texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_019').format(
+        value1=texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_020')
         if status.enabled
-        else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_021', '❌ Отключена'),
+        else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_021'),
         value2=times_text,
         value3=next_run_text if status.enabled else '—',
         value4=running_text,
@@ -241,7 +229,7 @@ def _build_auto_sync_view(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_022', '🔁 Запустить сейчас'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_022'),
                     callback_data='remnawave_auto_sync_run',
                 )
             ],
@@ -253,13 +241,13 @@ def _build_auto_sync_view(
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_023', '🕒 Изменить расписание'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_023'),
                     callback_data='remnawave_auto_sync_times',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'),
                     callback_data='admin_rw_sync',
                 )
             ],
@@ -271,14 +259,13 @@ def _build_auto_sync_view(
 
 def _format_migration_server_label(texts, server) -> str:
     status = (
-        texts.t('ADMIN_SQUAD_MIGRATION_STATUS_AVAILABLE', '✅ Доступен')
+        texts.t('ADMIN_SQUAD_MIGRATION_STATUS_AVAILABLE')
         if getattr(server, 'is_available', True)
-        else texts.t('ADMIN_SQUAD_MIGRATION_STATUS_UNAVAILABLE', '🚫 Недоступен')
+        else texts.t('ADMIN_SQUAD_MIGRATION_STATUS_UNAVAILABLE')
     )
-    return texts.t(
-        'ADMIN_SQUAD_MIGRATION_SERVER_LABEL',
-        '{name} — 👥 {users} ({status})',
-    ).format(name=html.escape(server.display_name), users=server.current_users, status=status)
+    return texts.t('ADMIN_SQUAD_MIGRATION_SERVER_LABEL').format(
+        name=html.escape(server.display_name), users=server.current_users, status=status
+    )
 
 
 def _build_migration_keyboard(
@@ -294,10 +281,7 @@ def _build_migration_keyboard(
     rows = []
     has_items = False
 
-    button_template = texts.t(
-        'ADMIN_SQUAD_MIGRATION_SQUAD_BUTTON',
-        '🌍 {name} — 👥 {users} ({status})',
-    )
+    button_template = texts.t('ADMIN_SQUAD_MIGRATION_SQUAD_BUTTON')
 
     for squad in squads:
         if exclude_uuid and squad.squad_uuid == exclude_uuid:
@@ -305,9 +289,9 @@ def _build_migration_keyboard(
 
         has_items = True
         status = (
-            texts.t('ADMIN_SQUAD_MIGRATION_STATUS_AVAILABLE_SHORT', '✅')
+            texts.t('ADMIN_SQUAD_MIGRATION_STATUS_AVAILABLE_SHORT')
             if getattr(squad, 'is_available', True)
-            else texts.t('ADMIN_SQUAD_MIGRATION_STATUS_UNAVAILABLE_SHORT', '🚫')
+            else texts.t('ADMIN_SQUAD_MIGRATION_STATUS_UNAVAILABLE_SHORT')
         )
         rows.append(
             [
@@ -333,10 +317,7 @@ def _build_migration_keyboard(
             )
         nav_buttons.append(
             types.InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_SQUAD_MIGRATION_PAGE',
-                    'Стр. {page}/{pages}',
-                ).format(page=page, pages=total_pages),
+                text=texts.t('ADMIN_SQUAD_MIGRATION_PAGE').format(page=page, pages=total_pages),
                 callback_data='admin_migration_page_info',
             )
         )
@@ -406,20 +387,10 @@ async def show_squad_migration_menu(
         'source',
     )
 
-    message = (
-        texts.t('ADMIN_SQUAD_MIGRATION_TITLE', '🚚 <b>Переезд сквадов</b>')
-        + '\n\n'
-        + texts.t(
-            'ADMIN_SQUAD_MIGRATION_SELECT_SOURCE',
-            'Выберите сквад, из которого нужно переехать:',
-        )
-    )
+    message = texts.t('ADMIN_SQUAD_MIGRATION_TITLE') + '\n\n' + texts.t('ADMIN_SQUAD_MIGRATION_SELECT_SOURCE')
 
     if not has_items:
-        message += '\n\n' + texts.t(
-            'ADMIN_SQUAD_MIGRATION_NO_OPTIONS',
-            'Нет доступных сквадов. Добавьте новые или отмените операцию.',
-        )
+        message += '\n\n' + texts.t('ADMIN_SQUAD_MIGRATION_NO_OPTIONS')
 
     await state.set_state(SquadMigrationStates.selecting_source)
 
@@ -460,20 +431,10 @@ async def paginate_migration_source(
         'source',
     )
 
-    message = (
-        texts.t('ADMIN_SQUAD_MIGRATION_TITLE', '🚚 <b>Переезд сквадов</b>')
-        + '\n\n'
-        + texts.t(
-            'ADMIN_SQUAD_MIGRATION_SELECT_SOURCE',
-            'Выберите сквад, из которого нужно переехать:',
-        )
-    )
+    message = texts.t('ADMIN_SQUAD_MIGRATION_TITLE') + '\n\n' + texts.t('ADMIN_SQUAD_MIGRATION_SELECT_SOURCE')
 
     if not has_items:
-        message += '\n\n' + texts.t(
-            'ADMIN_SQUAD_MIGRATION_NO_OPTIONS',
-            'Нет доступных сквадов. Добавьте новые или отмените операцию.',
-        )
+        message += '\n\n' + texts.t('ADMIN_SQUAD_MIGRATION_NO_OPTIONS')
 
     await callback.message.edit_text(
         message,
@@ -507,10 +468,7 @@ async def handle_migration_source_selection(
 
     if not server:
         await callback.answer(
-            texts.t(
-                'ADMIN_SQUAD_MIGRATION_SQUAD_NOT_FOUND',
-                'Сквад не найден или недоступен.',
-            ),
+            texts.t('ADMIN_SQUAD_MIGRATION_SQUAD_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -531,24 +489,15 @@ async def handle_migration_source_selection(
     )
 
     message = (
-        texts.t('ADMIN_SQUAD_MIGRATION_TITLE', '🚚 <b>Переезд сквадов</b>')
+        texts.t('ADMIN_SQUAD_MIGRATION_TITLE')
         + '\n\n'
-        + texts.t(
-            'ADMIN_SQUAD_MIGRATION_SELECTED_SOURCE',
-            'Источник: {source}',
-        ).format(source=_format_migration_server_label(texts, server))
+        + texts.t('ADMIN_SQUAD_MIGRATION_SELECTED_SOURCE').format(source=_format_migration_server_label(texts, server))
         + '\n\n'
-        + texts.t(
-            'ADMIN_SQUAD_MIGRATION_SELECT_TARGET',
-            'Выберите сквад, в который нужно переехать:',
-        )
+        + texts.t('ADMIN_SQUAD_MIGRATION_SELECT_TARGET')
     )
 
     if not has_items:
-        message += '\n\n' + texts.t(
-            'ADMIN_SQUAD_MIGRATION_TARGET_EMPTY',
-            'Нет других сквадов для переезда. Отмените операцию или создайте новые сквады.',
-        )
+        message += '\n\n' + texts.t('ADMIN_SQUAD_MIGRATION_TARGET_EMPTY')
 
     await state.set_state(SquadMigrationStates.selecting_target)
 
@@ -600,24 +549,15 @@ async def paginate_migration_target(
     source_display = data.get('source_display') or source_uuid
 
     message = (
-        texts.t('ADMIN_SQUAD_MIGRATION_TITLE', '🚚 <b>Переезд сквадов</b>')
+        texts.t('ADMIN_SQUAD_MIGRATION_TITLE')
         + '\n\n'
-        + texts.t(
-            'ADMIN_SQUAD_MIGRATION_SELECTED_SOURCE',
-            'Источник: {source}',
-        ).format(source=source_display)
+        + texts.t('ADMIN_SQUAD_MIGRATION_SELECTED_SOURCE').format(source=source_display)
         + '\n\n'
-        + texts.t(
-            'ADMIN_SQUAD_MIGRATION_SELECT_TARGET',
-            'Выберите сквад, в который нужно переехать:',
-        )
+        + texts.t('ADMIN_SQUAD_MIGRATION_SELECT_TARGET')
     )
 
     if not has_items:
-        message += '\n\n' + texts.t(
-            'ADMIN_SQUAD_MIGRATION_TARGET_EMPTY',
-            'Нет других сквадов для переезда. Отмените операцию или создайте новые сквады.',
-        )
+        message += '\n\n' + texts.t('ADMIN_SQUAD_MIGRATION_TARGET_EMPTY')
 
     await callback.message.edit_text(
         message,
@@ -658,10 +598,7 @@ async def handle_migration_target_selection(
 
     if target_uuid == source_uuid:
         await callback.answer(
-            texts.t(
-                'ADMIN_SQUAD_MIGRATION_SAME_SQUAD',
-                'Нельзя выбрать тот же сквад.',
-            ),
+            texts.t('ADMIN_SQUAD_MIGRATION_SAME_SQUAD'),
             show_alert=True,
         )
         return
@@ -669,10 +606,7 @@ async def handle_migration_target_selection(
     target_server = await get_server_squad_by_uuid(db, target_uuid)
     if not target_server:
         await callback.answer(
-            texts.t(
-                'ADMIN_SQUAD_MIGRATION_SQUAD_NOT_FOUND',
-                'Сквад не найден или недоступен.',
-            ),
+            texts.t('ADMIN_SQUAD_MIGRATION_SQUAD_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -690,48 +624,29 @@ async def handle_migration_target_selection(
     await state.set_state(SquadMigrationStates.confirming)
 
     message_lines = [
-        texts.t('ADMIN_SQUAD_MIGRATION_TITLE', '🚚 <b>Переезд сквадов</b>'),
+        texts.t('ADMIN_SQUAD_MIGRATION_TITLE'),
         '',
-        texts.t(
-            'ADMIN_SQUAD_MIGRATION_CONFIRM_DETAILS',
-            'Проверьте параметры переезда:',
+        texts.t('ADMIN_SQUAD_MIGRATION_CONFIRM_DETAILS'),
+        texts.t('ADMIN_SQUAD_MIGRATION_CONFIRM_SOURCE').format(source=source_display),
+        texts.t('ADMIN_SQUAD_MIGRATION_CONFIRM_TARGET').format(
+            target=_format_migration_server_label(texts, target_server)
         ),
-        texts.t(
-            'ADMIN_SQUAD_MIGRATION_CONFIRM_SOURCE',
-            '• Из: {source}',
-        ).format(source=source_display),
-        texts.t(
-            'ADMIN_SQUAD_MIGRATION_CONFIRM_TARGET',
-            '• В: {target}',
-        ).format(target=_format_migration_server_label(texts, target_server)),
-        texts.t(
-            'ADMIN_SQUAD_MIGRATION_CONFIRM_COUNT',
-            '• Пользователей к переносу: {count}',
-        ).format(count=users_to_move),
+        texts.t('ADMIN_SQUAD_MIGRATION_CONFIRM_COUNT').format(count=users_to_move),
         '',
-        texts.t(
-            'ADMIN_SQUAD_MIGRATION_CONFIRM_PROMPT',
-            'Подтвердите выполнение операции.',
-        ),
+        texts.t('ADMIN_SQUAD_MIGRATION_CONFIRM_PROMPT'),
     ]
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_SQUAD_MIGRATION_CONFIRM_BUTTON',
-                        '✅ Подтвердить',
-                    ),
+                    text=texts.t('ADMIN_SQUAD_MIGRATION_CONFIRM_BUTTON'),
                     callback_data='admin_migration_confirm',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_SQUAD_MIGRATION_CHANGE_TARGET',
-                        '🔄 Изменить сервер назначения',
-                    ),
+                    text=texts.t('ADMIN_SQUAD_MIGRATION_CHANGE_TARGET'),
                     callback_data='admin_migration_change_target',
                 )
             ],
@@ -784,24 +699,15 @@ async def change_migration_target(
     source_display = data.get('source_display') or source_uuid
 
     message = (
-        texts.t('ADMIN_SQUAD_MIGRATION_TITLE', '🚚 <b>Переезд сквадов</b>')
+        texts.t('ADMIN_SQUAD_MIGRATION_TITLE')
         + '\n\n'
-        + texts.t(
-            'ADMIN_SQUAD_MIGRATION_SELECTED_SOURCE',
-            'Источник: {source}',
-        ).format(source=source_display)
+        + texts.t('ADMIN_SQUAD_MIGRATION_SELECTED_SOURCE').format(source=source_display)
         + '\n\n'
-        + texts.t(
-            'ADMIN_SQUAD_MIGRATION_SELECT_TARGET',
-            'Выберите сквад, в который нужно переехать:',
-        )
+        + texts.t('ADMIN_SQUAD_MIGRATION_SELECT_TARGET')
     )
 
     if not has_items:
-        message += '\n\n' + texts.t(
-            'ADMIN_SQUAD_MIGRATION_TARGET_EMPTY',
-            'Нет других сквадов для переезда. Отмените операцию или создайте новые сквады.',
-        )
+        message += '\n\n' + texts.t('ADMIN_SQUAD_MIGRATION_TARGET_EMPTY')
 
     await callback.message.edit_text(
         message,
@@ -836,7 +742,7 @@ async def confirm_squad_migration(
     texts = get_texts(db_user.language)
     remnawave_service = RemnaWaveService()
 
-    await callback.answer(texts.t('ADMIN_SQUAD_MIGRATION_IN_PROGRESS', 'Запускаю переезд...'))
+    await callback.answer(texts.t('ADMIN_SQUAD_MIGRATION_IN_PROGRESS'))
 
     try:
         result = await remnawave_service.migrate_squad_users(
@@ -845,18 +751,12 @@ async def confirm_squad_migration(
             target_uuid=target_uuid,
         )
     except RemnaWaveConfigurationError as error:
-        message = texts.t(
-            'ADMIN_SQUAD_MIGRATION_API_ERROR',
-            '❌ RemnaWave API не настроен: {error}',
-        ).format(error=str(error))
+        message = texts.t('ADMIN_SQUAD_MIGRATION_API_ERROR').format(error=str(error))
         reply_markup = types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t(
-                            'ADMIN_SQUAD_MIGRATION_BACK_BUTTON',
-                            '⬅️ В Remnawave',
-                        ),
+                        text=texts.t('ADMIN_SQUAD_MIGRATION_BACK_BUTTON'),
                         callback_data='admin_remnawave',
                     )
                 ]
@@ -872,27 +772,18 @@ async def confirm_squad_migration(
     if not result.get('success'):
         error_message = result.get('message') or ''
         error_code = result.get('error') or 'unexpected'
-        message = texts.t(
-            'ADMIN_SQUAD_MIGRATION_ERROR',
-            '❌ Не удалось выполнить переезд (код: {code}). {details}',
-        ).format(code=error_code, details=error_message)
+        message = texts.t('ADMIN_SQUAD_MIGRATION_ERROR').format(code=error_code, details=error_message)
         reply_markup = types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t(
-                            'ADMIN_SQUAD_MIGRATION_BACK_BUTTON',
-                            '⬅️ В Remnawave',
-                        ),
+                        text=texts.t('ADMIN_SQUAD_MIGRATION_BACK_BUTTON'),
                         callback_data='admin_remnawave',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t(
-                            'ADMIN_SQUAD_MIGRATION_NEW_BUTTON',
-                            '🔁 Новый переезд',
-                        ),
+                        text=texts.t('ADMIN_SQUAD_MIGRATION_NEW_BUTTON'),
                         callback_data='admin_rw_migration',
                     )
                 ],
@@ -903,56 +794,34 @@ async def confirm_squad_migration(
         return
 
     message_lines = [
-        texts.t('ADMIN_SQUAD_MIGRATION_SUCCESS_TITLE', '✅ Переезд завершен'),
+        texts.t('ADMIN_SQUAD_MIGRATION_SUCCESS_TITLE'),
         '',
-        texts.t('ADMIN_SQUAD_MIGRATION_CONFIRM_SOURCE', '• Из: {source}').format(source=source_display),
-        texts.t('ADMIN_SQUAD_MIGRATION_CONFIRM_TARGET', '• В: {target}').format(target=target_display),
+        texts.t('ADMIN_SQUAD_MIGRATION_CONFIRM_SOURCE').format(source=source_display),
+        texts.t('ADMIN_SQUAD_MIGRATION_CONFIRM_TARGET').format(target=target_display),
         '',
-        texts.t(
-            'ADMIN_SQUAD_MIGRATION_RESULT_TOTAL',
-            'Найдено подписок: {count}',
-        ).format(count=result.get('total', 0)),
-        texts.t(
-            'ADMIN_SQUAD_MIGRATION_RESULT_UPDATED',
-            'Перенесено: {count}',
-        ).format(count=result.get('updated', 0)),
+        texts.t('ADMIN_SQUAD_MIGRATION_RESULT_TOTAL').format(count=result.get('total', 0)),
+        texts.t('ADMIN_SQUAD_MIGRATION_RESULT_UPDATED').format(count=result.get('updated', 0)),
     ]
 
     panel_updated = result.get('panel_updated', 0)
     panel_failed = result.get('panel_failed', 0)
 
     if panel_updated:
-        message_lines.append(
-            texts.t(
-                'ADMIN_SQUAD_MIGRATION_RESULT_PANEL_UPDATED',
-                'Обновлено в панели: {count}',
-            ).format(count=panel_updated)
-        )
+        message_lines.append(texts.t('ADMIN_SQUAD_MIGRATION_RESULT_PANEL_UPDATED').format(count=panel_updated))
     if panel_failed:
-        message_lines.append(
-            texts.t(
-                'ADMIN_SQUAD_MIGRATION_RESULT_PANEL_FAILED',
-                'Не удалось обновить в панели: {count}',
-            ).format(count=panel_failed)
-        )
+        message_lines.append(texts.t('ADMIN_SQUAD_MIGRATION_RESULT_PANEL_FAILED').format(count=panel_failed))
 
     reply_markup = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_SQUAD_MIGRATION_NEW_BUTTON',
-                        '🔁 Новый переезд',
-                    ),
+                    text=texts.t('ADMIN_SQUAD_MIGRATION_NEW_BUTTON'),
                     callback_data='admin_rw_migration',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_SQUAD_MIGRATION_BACK_BUTTON',
-                        '⬅️ В Remnawave',
-                    ),
+                    text=texts.t('ADMIN_SQUAD_MIGRATION_BACK_BUTTON'),
                     callback_data='admin_remnawave',
                 )
             ],
@@ -978,19 +847,13 @@ async def cancel_squad_migration(
     texts = get_texts(db_user.language)
     await state.clear()
 
-    message = texts.t(
-        'ADMIN_SQUAD_MIGRATION_CANCELLED',
-        '❌ Переезд отменен.',
-    )
+    message = texts.t('ADMIN_SQUAD_MIGRATION_CANCELLED')
 
     reply_markup = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_SQUAD_MIGRATION_BACK_BUTTON',
-                        '⬅️ В Remnawave',
-                    ),
+                    text=texts.t('ADMIN_SQUAD_MIGRATION_BACK_BUTTON'),
                     callback_data='admin_remnawave',
                 )
             ]
@@ -1011,7 +874,7 @@ async def handle_migration_page_info(
 ):
     texts = get_texts(db_user.language)
     await callback.answer(
-        texts.t('ADMIN_SQUAD_MIGRATION_PAGE_HINT', 'Это текущая страница.'),
+        texts.t('ADMIN_SQUAD_MIGRATION_PAGE_HINT'),
         show_alert=False,
     )
 
@@ -1033,13 +896,10 @@ async def show_remnawave_menu(callback: types.CallbackQuery, db_user: User, db: 
 
     api_url_display = settings.REMNAWAVE_API_URL or '—'
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SHOW_REMNAWAVE_MENU_025',
-        '\n🖥️ <b>Управление Remnawave</b>\n\n📡 <b>Соединение:</b> {value1} {value2}\n🌐 <b>URL:</b> <code>{value3}</code>\n\nВыберите действие:\n',
-    ).format(
+    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_REMNAWAVE_MENU_025').format(
         value1=status_emoji,
         value2=_localize_panel_value(
-            texts, connection_test.get('message', texts.t('ADMIN_REMNAWAVE_UI_SHOW_REMNAWAVE_MENU_026', 'Нет данных'))
+            texts, connection_test.get('message', texts.t('ADMIN_REMNAWAVE_UI_SHOW_REMNAWAVE_MENU_026'))
         ),
         value3=api_url_display,
     )
@@ -1057,14 +917,12 @@ async def show_system_stats(callback: types.CallbackQuery, db_user: User, db: As
 
     if 'error' in stats:
         await callback.message.edit_text(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_027', '❌ Ошибка получения статистики: {value1}').format(
-                value1=stats['error']
-            ),
+            texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_027').format(value1=stats['error']),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'),
                             callback_data='admin_remnawave',
                         )
                     ]
@@ -1088,9 +946,7 @@ async def show_system_stats(callback: types.CallbackQuery, db_user: User, db: As
     uptime_seconds = server_info.get('uptime_seconds', 0)
     uptime_days = int(uptime_seconds // 86400)
     uptime_hours = int((uptime_seconds % 86400) // 3600)
-    uptime_str = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_029', '{value1}д {value2}ч').format(
-        value1=uptime_days, value2=uptime_hours
-    )
+    uptime_str = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_029').format(value1=uptime_days, value2=uptime_hours)
 
     users_status_text = ''
     for status, count in users_by_status.items():
@@ -1105,7 +961,9 @@ async def show_system_stats(callback: types.CallbackQuery, db_user: User, db: As
     for node in nodes_realtime[:3]:
         node_total = node.get('downloadBytes', 0) + node.get('uploadBytes', 0)
         if node_total > 0:
-            realtime_nodes_text += f'  📡 {node.get("nodeName", texts.t("ADMIN_PANEL_VALUE_UNKNOWN_NODE", "Неизвестный"))}: {format_bytes(node_total)}\n'
+            realtime_nodes_text += (
+                f'  📡 {node.get("nodeName", texts.t("ADMIN_PANEL_VALUE_UNKNOWN_NODE"))}: {format_bytes(node_total)}\n'
+            )
 
     def format_traffic_change(difference_str):
         if not difference_str or difference_str == '0':
@@ -1114,10 +972,7 @@ async def show_system_stats(callback: types.CallbackQuery, db_user: User, db: As
             return f' (🔻 {difference_str[1:]})'
         return f' (🔺 {difference_str})'
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_030',
-        '\n📊 <b>Детальная статистика Remnawave</b>\n\n🖥️ <b>Сервер:</b>\n- CPU: {value1} ядер\n- RAM: {value2} / {value3} ({value4}%)\n- Свободно: {value5}\n- Uptime: {value6}\n\n👥 <b>Пользователи ({value7} всего):</b>\n- 🟢 Онлайн сейчас: {value8}\n- 📅 За сутки: {value9}\n- 📊 За неделю: {value10}\n- 💤 Никогда не заходили: {value11}\n\n<b>Статусы пользователей:</b>\n{value12}\n\n🌐 <b>Ноды ({value13} онлайн):</b>',
-    ).format(
+    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_030').format(
         value1=server_info.get('cpu_cores', 0),
         value2=format_bytes(server_info.get('memory_used', 0)),
         value3=format_bytes(memory_total),
@@ -1134,19 +989,12 @@ async def show_system_stats(callback: types.CallbackQuery, db_user: User, db: As
     )
 
     if realtime_nodes_text:
-        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_031', '\n<b>Реалтайм активность:</b>\n{value1}').format(
-            value1=realtime_nodes_text
-        )
+        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_031').format(value1=realtime_nodes_text)
 
     if top_nodes_text:
-        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_032', '\n<b>Топ нод за неделю:</b>\n{value1}').format(
-            value1=top_nodes_text
-        )
+        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_032').format(value1=top_nodes_text)
 
-    text += texts.t(
-        'ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_033',
-        '\n\n📈 <b>Общий трафик пользователей:</b> {value1}\n\n📊 <b>Трафик по периодам:</b>\n- 2 дня: {value2}{value3}\n- 7 дней: {value4}{value5}\n- 30 дней: {value6}{value7}\n- Месяц: {value8}{value9}\n- Год: {value10}{value11}\n',
-    ).format(
+    text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_033').format(
         value1=format_bytes(system.get('total_user_traffic', 0)),
         value2=format_bytes(traffic_periods.get('last_2_days', {}).get('current', 0)),
         value3=format_traffic_change(traffic_periods.get('last_2_days', {}).get('difference', '')),
@@ -1161,37 +1009,34 @@ async def show_system_stats(callback: types.CallbackQuery, db_user: User, db: As
     )
 
     if bandwidth.get('realtime_total', 0) > 0:
-        text += texts.t(
-            'ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_034',
-            '\n⚡ <b>Реалтайм трафик:</b>\n- Скачивание: {value1}\n- Загрузка: {value2}\n- Итого: {value3}\n',
-        ).format(
+        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_034').format(
             value1=format_bytes(bandwidth.get('realtime_download', 0)),
             value2=format_bytes(bandwidth.get('realtime_upload', 0)),
             value3=format_bytes(bandwidth.get('realtime_total', 0)),
         )
 
-    text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_035', '\n🕒 <b>Обновлено:</b> {value1}\n').format(
+    text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_035').format(
         value1=format_datetime(stats.get('last_updated', datetime.now(UTC)))
     )
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_036', '🔄 Обновить'), callback_data='admin_rw_system'
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_036'), callback_data='admin_rw_system'
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_037', '📈 Ноды'), callback_data='admin_rw_nodes'
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_037'), callback_data='admin_rw_nodes'
             ),
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_038', '👥 Синхронизация'),
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_038'),
                 callback_data='admin_rw_sync',
             ),
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'), callback_data='admin_remnawave'
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'), callback_data='admin_remnawave'
             )
         ],
     ]
@@ -1216,14 +1061,12 @@ async def show_traffic_stats(callback: types.CallbackQuery, db_user: User, db: A
 
     except Exception as e:
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_040', '❌ Ошибка получения статистики трафика: {value1}'
-            ).format(value1=str(e)),
+            texts.t('ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_040').format(value1=str(e)),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'),
                             callback_data='admin_remnawave',
                         )
                     ]
@@ -1257,10 +1100,7 @@ async def show_traffic_stats(callback: types.CallbackQuery, db_user: User, db: A
             return f' 🔻 {diff_str[1:]}'
         return f' 🔺 {diff_str}'
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_042',
-        '\n📊 <b>Статистика трафика Remnawave</b>\n\n⚡ <b>Трафик по inbounds:</b>\n- Скачивание: {value1}\n- Загрузка: {value2}\n- Общий трафик: {value3}\n- Пользователи онлайн: {value4}\n\n📈 <b>Статистика по периодам:</b>\n\n<b>За 2 дня:</b>\n- Текущий: {value5}\n- Предыдущий: {value6}\n- Изменение:{value7}\n\n<b>За 7 дней:</b>\n- Текущий: {value8}\n- Предыдущий: {value9}\n- Изменение:{value10}\n\n<b>За 30 дней:</b>\n- Текущий: {value11}\n- Предыдущий: {value12}\n- Изменение:{value13}\n\n<b>Текущий месяц:</b>\n- Текущий: {value14}\n- Предыдущий: {value15}\n- Изменение:{value16}\n\n<b>Текущий год:</b>\n- Текущий: {value17}\n- Предыдущий: {value18}\n- Изменение:{value19}\n',
-    ).format(
+    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_042').format(
         value1=format_bytes(total_realtime_download),
         value2=format_bytes(total_realtime_upload),
         value3=format_bytes(total_realtime),
@@ -1283,14 +1123,16 @@ async def show_traffic_stats(callback: types.CallbackQuery, db_user: User, db: A
     )
 
     if realtime_usage:
-        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_043', '\n🌐 <b>Трафик по нодам (реалтайм):</b>\n')
+        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_043')
         for node in sorted(realtime_usage, key=lambda x: x.get('totalBytes', 0), reverse=True):
             node_total = node.get('totalBytes', 0)
             if node_total > 0:
-                text += f'- {node.get("nodeName", texts.t("ADMIN_PANEL_VALUE_UNKNOWN_NODE", "Неизвестный"))}: {format_bytes(node_total)}\n'
+                text += (
+                    f'- {node.get("nodeName", texts.t("ADMIN_PANEL_VALUE_UNKNOWN_NODE"))}: {format_bytes(node_total)}\n'
+                )
 
     if nodes_stats.get('lastSevenDays'):
-        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_044', '\n📊 <b>Топ нод за 7 дней:</b>\n')
+        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_044')
 
         nodes_weekly = {}
         for day_data in nodes_stats['lastSevenDays']:
@@ -1303,28 +1145,26 @@ async def show_traffic_stats(callback: types.CallbackQuery, db_user: User, db: A
         for i, (node_name, total_bytes) in enumerate(sorted_nodes[:5], 1):
             text += f'{i}. {node_name}: {format_bytes(total_bytes)}\n'
 
-    text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_045', '\n🕒 <b>Обновлено:</b> {value1}').format(
-        value1=format_datetime(datetime.now(UTC))
-    )
+    text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_045').format(value1=format_datetime(datetime.now(UTC)))
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_036', '🔄 Обновить'),
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_036'),
                 callback_data='admin_rw_traffic',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_037', '📈 Ноды'), callback_data='admin_rw_nodes'
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_037'), callback_data='admin_rw_nodes'
             ),
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_048', '📊 Система'), callback_data='admin_rw_system'
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_TRAFFIC_STATS_048'), callback_data='admin_rw_system'
             ),
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'), callback_data='admin_remnawave'
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'), callback_data='admin_remnawave'
             )
         ],
     ]
@@ -1342,12 +1182,12 @@ async def show_nodes_management(callback: types.CallbackQuery, db_user: User, db
 
     if not nodes:
         await callback.message.edit_text(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODES_MANAGEMENT_050', '🖥️ Ноды не найдены или ошибка подключения'),
+            texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODES_MANAGEMENT_050'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'),
                             callback_data='admin_remnawave',
                         )
                     ]
@@ -1357,7 +1197,7 @@ async def show_nodes_management(callback: types.CallbackQuery, db_user: User, db
         await callback.answer()
         return
 
-    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODES_MANAGEMENT_052', '🖥️ <b>Управление нодами</b>\n\n')
+    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODES_MANAGEMENT_052')
     keyboard = []
 
     for node in nodes:
@@ -1366,9 +1206,7 @@ async def show_nodes_management(callback: types.CallbackQuery, db_user: User, db
 
         text += f'{status_emoji} {connection_emoji} <b>{node["name"]}</b>\n'
         text += f'🌍 {node["country_code"]} • {node["address"]}\n'
-        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODES_MANAGEMENT_053', '👥 Онлайн: {value1}\n\n').format(
-            value1=node['users_online'] or 0
-        )
+        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODES_MANAGEMENT_053').format(value1=node['users_online'] or 0)
 
         keyboard.append(
             [types.InlineKeyboardButton(text=f'⚙️ {node["name"]}', callback_data=f'admin_node_manage_{node["uuid"]}')]
@@ -1378,13 +1216,13 @@ async def show_nodes_management(callback: types.CallbackQuery, db_user: User, db
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODES_MANAGEMENT_054', '🔄 Перезагрузить все'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODES_MANAGEMENT_054'),
                     callback_data='admin_restart_all_nodes',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'), callback_data='admin_remnawave'
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'), callback_data='admin_remnawave'
                 )
             ],
         ]
@@ -1404,9 +1242,7 @@ async def show_node_details(callback: types.CallbackQuery, db_user: User, db: As
     node = await remnawave_service.get_node_details(node_uuid)
 
     if not node:
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_056', '❌ Нода не найдена'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_056'), show_alert=True)
         return
 
     status_emoji = '🟢' if node['is_node_online'] else '🔴'
@@ -1434,25 +1270,22 @@ async def show_node_details(callback: types.CallbackQuery, db_user: User, db: As
     else:
         xray_uptime_str = '—'
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_057',
-        '\n🖥️ <b>Нода: {value1}</b>\n\n<b>Статус:</b>\n- Онлайн: {value2} {value3}\n- Xray: {value4} {value5}\n- Подключена: {value6}\n- Отключена: {value7}\n- Изменение статуса: {value8}\n- Сообщение: {value9}\n- Uptime Xray: {value10}\n\n<b>Версии:</b>\n- Xray: {value11}\n- Node: {value12}\n\n<b>Информация:</b>\n- Адрес: {value13}\n- Страна: {value14}\n- Пользователей онлайн: {value15}\n- CPU: {value16}\n- RAM: {value17}\n- Провайдер: {value18}\n\n<b>Трафик:</b>\n- Использовано: {value19}\n- Лимит: {value20}\n- Трекинг: {value21}\n- День сброса: {value22}\n- Уведомления: {value23}\n- Множитель: {value24}\n\n<b>Метаданные:</b>\n- Создана: {value25}\n- Обновлена: {value26}\n',
-    ).format(
+    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_057').format(
         value1=html.escape(node['name']),
         value2=status_emoji,
-        value3=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_058', 'Да')
+        value3=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_058')
         if node['is_node_online']
-        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_059', 'Нет'),
+        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_059'),
         value4=xray_emoji,
-        value5=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_060', 'Запущен')
+        value5=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_060')
         if node['is_xray_running']
-        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_061', 'Остановлен'),
-        value6=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_062', '📡 Да')
+        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_061'),
+        value6=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_062')
         if node['is_connected']
-        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_063', '📵 Нет'),
-        value7=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_064', '❌ Да')
+        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_063'),
+        value7=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_064')
         if node['is_disabled']
-        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_065', '✅ Нет'),
+        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_065'),
         value8=status_change,
         value9=html.escape(str(node.get('last_status_message') or '—')),
         value10=xray_uptime_str,
@@ -1467,10 +1300,10 @@ async def show_node_details(callback: types.CallbackQuery, db_user: User, db: As
         value19=format_bytes(node['traffic_used_bytes']),
         value20=format_bytes(node['traffic_limit_bytes'])
         if node['traffic_limit_bytes']
-        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_066', 'Без лимита'),
-        value21=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_067', '✅ Активен')
+        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_066'),
+        value21=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_067')
         if node.get('is_traffic_tracking_active')
-        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_068', '❌ Отключен'),
+        else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_068'),
         value22=node.get('traffic_reset_day') or '—',
         value23=notify_percent,
         value24=node.get('consumption_multiplier') or 1,
@@ -1493,19 +1326,17 @@ async def manage_node(callback: types.CallbackQuery, db_user: User, db: AsyncSes
 
     if success:
         action_text = {
-            'enable': texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_069', 'включена'),
-            'disable': texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_070', 'отключена'),
-            'restart': texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_071', 'перезагружена'),
+            'enable': texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_069'),
+            'disable': texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_070'),
+            'restart': texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_071'),
         }
         await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_072', '✅ Нода {value1}').format(
-                value1=action_text.get(action, texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_073', 'обработана'))
+            texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_072').format(
+                value1=action_text.get(action, texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_073'))
             )
         )
     else:
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_074', '❌ Ошибка выполнения действия'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_074'), show_alert=True)
 
     await show_node_details(callback, db_user, db)
 
@@ -1521,9 +1352,7 @@ async def show_node_statistics(callback: types.CallbackQuery, db_user: User, db:
     node = await remnawave_service.get_node_details(node_uuid)
 
     if not node:
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_056', '❌ Нода не найдена'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_056'), show_alert=True)
         return
 
     status_emoji = '🟢' if node['is_node_online'] else '🔴'
@@ -1568,19 +1397,16 @@ async def show_node_statistics(callback: types.CallbackQuery, db_user: User, db:
         xray_ver = html.escape(str(versions.get('xray') or '—'))
         node_ver = html.escape(str(versions.get('node') or '—'))
 
-        text = texts.t(
-            'ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_076',
-            '\n📊 <b>Статистика ноды: {value1}</b>\n\n<b>Статус:</b>\n- Онлайн: {value2} {value3}\n- Xray: {value4} {value5} (v{value6})\n- Node: v{value7}\n- Пользователей онлайн: {value8}\n- Изменение статуса: {value9}\n- Сообщение: {value10}\n- Uptime Xray: {value11}\n\n<b>Ресурсы:</b>\n- CPU: {value12}\n- RAM: {value13}\n- Load: {value14}\n- Провайдер: {value15}\n\n<b>Трафик:</b>\n- Использовано: {value16}\n- Лимит: {value17}\n- Трекинг: {value18}\n- День сброса: {value19}\n- Уведомления: {value20}\n- Множитель: {value21}\n\n<b>Метаданные:</b>\n- Создана: {value22}\n- Обновлена: {value23}\n',
-        ).format(
+        text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_076').format(
             value1=html.escape(node['name']),
             value2=status_emoji,
-            value3=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_058', 'Да')
+            value3=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_058')
             if node['is_node_online']
-            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_059', 'Нет'),
+            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_059'),
             value4=xray_emoji,
-            value5=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_060', 'Запущен')
+            value5=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_060')
             if node['is_xray_running']
-            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_061', 'Остановлен'),
+            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_061'),
             value6=xray_ver,
             value7=node_ver,
             value8=node['users_online'],
@@ -1594,10 +1420,10 @@ async def show_node_statistics(callback: types.CallbackQuery, db_user: User, db:
             value16=format_bytes(node['traffic_used_bytes'] or 0),
             value17=format_bytes(node['traffic_limit_bytes'])
             if node['traffic_limit_bytes']
-            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_066', 'Без лимита'),
-            value18=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_067', '✅ Активен')
+            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_066'),
+            value18=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_067')
             if node.get('is_traffic_tracking_active')
-            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_068', '❌ Отключен'),
+            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_068'),
             value19=node.get('traffic_reset_day') or '—',
             value20=notify_percent,
             value21=node.get('consumption_multiplier') or 1,
@@ -1606,10 +1432,7 @@ async def show_node_statistics(callback: types.CallbackQuery, db_user: User, db:
         )
 
         if node_realtime:
-            text += texts.t(
-                'ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_084',
-                '\n<b>Трафик по inbounds:</b>\n- Скачано: {value1}\n- Загружено: {value2}\n- Общий трафик: {value3}\n- Онлайн: {value4}\n',
-            ).format(
+            text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_084').format(
                 value1=format_bytes(node_realtime.get('downloadBytes', 0)),
                 value2=format_bytes(node_realtime.get('uploadBytes', 0)),
                 value3=format_bytes(node_realtime.get('totalBytes', 0)),
@@ -1625,40 +1448,36 @@ async def show_node_statistics(callback: types.CallbackQuery, db_user: User, db:
             total_usage = sum(entry.get('total', 0) or 0 for entry in node_usage)
             top_consumers = sorted(node_usage, key=lambda e: e.get('total', 0) or 0, reverse=True)[:5]
 
-            text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_085', '\n<b>Топ потребителей за 7 дней:</b>\n')
+            text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_085')
             for usage in top_consumers:
                 panel_user_id = usage.get('userId')
                 label = (
                     f'ID {panel_user_id}'
                     if panel_user_id is not None
-                    else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_086', 'неизвестный')
+                    else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_086')
                 )
                 text += f'- {label}: {format_bytes(usage.get("total", 0) or 0)}\n'
 
             if len(node_usage) > len(top_consumers):
-                text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_087', '- …и ещё {value1}\n').format(
+                text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_087').format(
                     value1=len(node_usage) - len(top_consumers)
                 )
 
-            text += texts.t(
-                'ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_088', '\n<b>Общий трафик за 7 дней:</b> {value1}'
-            ).format(value1=format_bytes(total_usage))
+            text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_088').format(value1=format_bytes(total_usage))
         else:
-            text += texts.t(
-                'ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_089', '\n<b>Статистика за 7 дней:</b> Данные недоступны'
-            )
+            text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_089')
 
         keyboard = types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_036', '🔄 Обновить'),
+                        text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_036'),
                         callback_data=f'node_stats_{node_uuid}',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'),
+                        text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'),
                         callback_data=f'admin_node_manage_{node_uuid}',
                     )
                 ],
@@ -1671,19 +1490,16 @@ async def show_node_statistics(callback: types.CallbackQuery, db_user: User, db:
     except Exception as e:
         logger.error('Ошибка получения статистики ноды', node_uuid=node_uuid, error=e)
 
-        text = texts.t(
-            'ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_092',
-            '\n📊 <b>Статистика ноды: {value1}</b>\n\n<b>Статус:</b>\n- Онлайн: {value2} {value3}\n- Xray: {value4} {value5}\n- Пользователей онлайн: {value6}\n- Изменение статуса: {value7}\n- Сообщение: {value8}\n- Uptime Xray: {value9}\n\n<b>Трафик:</b>\n- Использовано: {value10}\n- Лимит: {value11}\n- Трекинг: {value12}\n- День сброса: {value13}\n- Уведомления: {value14}\n- Множитель: {value15}\n\n⚠️ <b>Детальная статистика временно недоступна</b>\nВозможные причины:\n• Проблемы с подключением к API\n• Нода недавно добавлена\n• Недостаточно данных для отображения\n\n<b>Обновлено:</b> {value16}\n',
-        ).format(
+        text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_092').format(
             value1=html.escape(node['name']),
             value2=status_emoji,
-            value3=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_058', 'Да')
+            value3=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_058')
             if node['is_node_online']
-            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_059', 'Нет'),
+            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_059'),
             value4=xray_emoji,
-            value5=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_060', 'Запущен')
+            value5=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_060')
             if node['is_xray_running']
-            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_061', 'Остановлен'),
+            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_061'),
             value6=node['users_online'],
             value7=format_datetime(node.get('last_status_change')) if node.get('last_status_change') else '—',
             value8=html.escape(str(node.get('last_status_message') or '—')),
@@ -1691,10 +1507,10 @@ async def show_node_statistics(callback: types.CallbackQuery, db_user: User, db:
             value10=format_bytes(node['traffic_used_bytes'] or 0),
             value11=format_bytes(node['traffic_limit_bytes'])
             if node['traffic_limit_bytes']
-            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_066', 'Без лимита'),
-            value12=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_067', '✅ Активен')
+            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_066'),
+            value12=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_067')
             if node.get('is_traffic_tracking_active')
-            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_068', '❌ Отключен'),
+            else texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_DETAILS_068'),
             value13=node.get('traffic_reset_day') or '—',
             value14=node.get('notify_percent') or '—',
             value15=node.get('consumption_multiplier') or 1,
@@ -1705,13 +1521,13 @@ async def show_node_statistics(callback: types.CallbackQuery, db_user: User, db:
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_100', '🔄 Попробовать снова'),
+                        text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_100'),
                         callback_data=f'node_stats_{node_uuid}',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'),
+                        text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'),
                         callback_data=f'admin_node_manage_{node_uuid}',
                     )
                 ],
@@ -1732,21 +1548,18 @@ async def show_squad_details(callback: types.CallbackQuery, db_user: User, db: A
     squad = await remnawave_service.get_squad_details(squad_uuid)
 
     if not squad:
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102', '❌ Сквад не найден'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102'), show_alert=True)
         return
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_103',
-        '\n🌐 <b>Сквад: {value1}</b>\n\n<b>Информация:</b>\n- UUID: <code>{value2}</code>\n- Участников: {value3}\n- Инбаундов: {value4}\n\n<b>Инбаунды:</b>\n',
-    ).format(value1=squad['name'], value2=squad['uuid'], value3=squad['members_count'], value4=squad['inbounds_count'])
+    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_103').format(
+        value1=squad['name'], value2=squad['uuid'], value3=squad['members_count'], value4=squad['inbounds_count']
+    )
 
     if squad.get('inbounds'):
         for inbound in squad['inbounds']:
             text += f'- {inbound["tag"]} ({inbound["type"]})\n'
     else:
-        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_104', 'Нет активных инбаундов')
+        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_104')
 
     await callback.message.edit_text(text, reply_markup=get_squad_management_keyboard(squad_uuid, db_user.language))
     await callback.answer()
@@ -1765,24 +1578,20 @@ async def manage_squad_action(callback: types.CallbackQuery, db_user: User, db: 
     if action == 'add_users':
         success = await remnawave_service.add_all_users_to_squad(squad_uuid)
         if success:
-            await callback.answer(
-                texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_105', '✅ Задача добавления пользователей в очередь')
-            )
+            await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_105'))
         else:
             await callback.answer(
-                texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_106', '❌ Ошибка добавления пользователей'),
+                texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_106'),
                 show_alert=True,
             )
 
     elif action == 'remove_users':
         success = await remnawave_service.remove_all_users_from_squad(squad_uuid)
         if success:
-            await callback.answer(
-                texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_107', '✅ Задача удаления пользователей в очередь')
-            )
+            await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_107'))
         else:
             await callback.answer(
-                texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_108', '❌ Ошибка удаления пользователей'),
+                texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_108'),
                 show_alert=True,
             )
 
@@ -1790,12 +1599,12 @@ async def manage_squad_action(callback: types.CallbackQuery, db_user: User, db: 
         success = await remnawave_service.delete_squad(squad_uuid)
         if success:
             await callback.message.edit_text(
-                texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_109', '✅ Сквад успешно удален'),
+                texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_109'),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_131', '⬅️ К сквадам'),
+                                text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_131'),
                                 callback_data='admin_rw_squads',
                             )
                         ]
@@ -1803,9 +1612,7 @@ async def manage_squad_action(callback: types.CallbackQuery, db_user: User, db: 
                 ),
             )
         else:
-            await callback.answer(
-                texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_111', '❌ Ошибка удаления сквада'), show_alert=True
-            )
+            await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_MANAGE_SQUAD_ACTION_111'), show_alert=True)
         return
 
     refreshed_callback = callback.model_copy(update={'data': f'admin_squad_manage_{squad_uuid}'}).as_(callback.bot)
@@ -1823,23 +1630,18 @@ async def show_squad_edit_menu(callback: types.CallbackQuery, db_user: User, db:
     squad = await remnawave_service.get_squad_details(squad_uuid)
 
     if not squad:
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102', '❌ Сквад не найден'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102'), show_alert=True)
         return
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SHOW_SQUAD_EDIT_MENU_113',
-        '\n✏️ <b>Редактирование сквада: {value1}</b>\n\n<b>Текущие инбаунды:</b>\n',
-    ).format(value1=squad['name'])
+    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_EDIT_MENU_113').format(value1=squad['name'])
 
     if squad.get('inbounds'):
         for inbound in squad['inbounds']:
             text += f'✅ {inbound["tag"]} ({inbound["type"]})\n'
     else:
-        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_EDIT_MENU_114', 'Нет активных инбаундов\n')
+        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_EDIT_MENU_114')
 
-    text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_EDIT_MENU_115', '\n<b>Доступные действия:</b>')
+    text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_EDIT_MENU_115')
 
     await callback.message.edit_text(text, reply_markup=get_squad_edit_keyboard(squad_uuid, db_user.language))
     await callback.answer()
@@ -1857,14 +1659,12 @@ async def show_squad_inbounds_selection(callback: types.CallbackQuery, db_user: 
     all_inbounds = await remnawave_service.get_all_inbounds()
 
     if not squad:
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102', '❌ Сквад не найден'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102'), show_alert=True)
         return
 
     if not all_inbounds:
         await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_117', '❌ Нет доступных инбаундов'),
+            texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_117'),
             show_alert=True,
         )
         return
@@ -1872,10 +1672,9 @@ async def show_squad_inbounds_selection(callback: types.CallbackQuery, db_user: 
     if squad_uuid not in squad_inbound_selections:
         squad_inbound_selections[squad_uuid] = {inbound['uuid'] for inbound in squad.get('inbounds', [])}
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_118',
-        '\n🔧 <b>Изменение инбаундов</b>\n\n<b>Сквад:</b> {value1}\n<b>Текущих инбаундов:</b> {value2}\n\n<b>Доступные инбаунды:</b>\n',
-    ).format(value1=squad['name'], value2=len(squad_inbound_selections[squad_uuid]))
+    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_118').format(
+        value1=squad['name'], value2=len(squad_inbound_selections[squad_uuid])
+    )
 
     keyboard = []
 
@@ -1892,21 +1691,19 @@ async def show_squad_inbounds_selection(callback: types.CallbackQuery, db_user: 
         )
 
     if len(all_inbounds) > 15:
-        text += texts.t(
-            'ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_119', '\n⚠️ Показано первые 15 из {value1} инбаундов'
-        ).format(value1=len(all_inbounds))
+        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_119').format(value1=len(all_inbounds))
 
     keyboard.extend(
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_120', '💾 Сохранить изменения'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_120'),
                     callback_data=f'sqd_save_{squad_uuid[:8]}',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'),
                     callback_data=f'sqd_edit_{squad_uuid[:8]}',
                 )
             ],
@@ -1927,23 +1724,18 @@ async def show_squad_rename_form(callback: types.CallbackQuery, db_user: User, d
     squad = await remnawave_service.get_squad_details(squad_uuid)
 
     if not squad:
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102', '❌ Сквад не найден'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102'), show_alert=True)
         return
 
     await state.update_data(squad_uuid=squad_uuid, squad_name=squad['name'])
     await state.set_state(SquadRenameStates.waiting_for_new_name)
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_123',
-        '\n✏️ <b>Переименование сквада</b>\n\n<b>Текущее название:</b> {value1}\n\n📝 <b>Введите новое название сквада:</b>\n\n<i>Требования к названию:</i>\n• От 2 до 20 символов\n• Только буквы, цифры, дефисы и подчеркивания\n• Без пробелов и специальных символов\n\nОтправьте сообщение с новым названием или нажмите "Отмена" для выхода.\n',
-    ).format(value1=squad['name'])
+    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_123').format(value1=squad['name'])
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124', '❌ Отмена'),
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124'),
                 callback_data=f'cancel_rename_{squad_uuid}',
             )
         ]
@@ -1974,37 +1766,27 @@ async def process_squad_new_name(message: types.Message, db_user: User, db: Asyn
     old_name = data.get('squad_name')
 
     if not squad_uuid:
-        await message.answer(texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_125', '❌ Ошибка: сквад не найден'))
+        await message.answer(texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_125'))
         await state.clear()
         return
 
     new_name = message.text.strip()
 
     if not new_name:
-        await message.answer(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_126', '❌ Название не может быть пустым. Попробуйте еще раз:'
-            )
-        )
+        await message.answer(texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_126'))
         return
 
     # Правила панели (POST/PATCH /api/internal-squads): иначе она ответит 400.
     if not is_valid_internal_squad_name(new_name):
         await message.answer(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_127',
-                '❌ Название: от {value1} до {value2} символов, только латиница, цифры, пробел, дефис и подчёркивание. Попробуйте еще раз:',
-            ).format(value1=INTERNAL_SQUAD_NAME_MIN_LENGTH, value2=INTERNAL_SQUAD_NAME_MAX_LENGTH)
+            texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_127').format(
+                value1=INTERNAL_SQUAD_NAME_MIN_LENGTH, value2=INTERNAL_SQUAD_NAME_MAX_LENGTH
+            )
         )
         return
 
     if new_name == old_name:
-        await message.answer(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_128',
-                '❌ Новое название совпадает с текущим. Введите другое название:',
-            )
-        )
+        await message.answer(texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_128'))
         return
 
     remnawave_service = RemnaWaveService()
@@ -2012,21 +1794,18 @@ async def process_squad_new_name(message: types.Message, db_user: User, db: Asyn
 
     if success:
         await message.answer(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_129',
-                '✅ <b>Сквад успешно переименован!</b>\n\n<b>Старое название:</b> {value1}\n<b>Новое название:</b> {value2}',
-            ).format(value1=old_name, value2=new_name),
+            texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_129').format(value1=old_name, value2=new_name),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_130', '📋 Детали сквада'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_130'),
                             callback_data=f'admin_squad_manage_{squad_uuid}',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_131', '⬅️ К сквадам'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_131'),
                             callback_data='admin_rw_squads',
                         )
                     ],
@@ -2036,15 +1815,12 @@ async def process_squad_new_name(message: types.Message, db_user: User, db: Asyn
         await state.clear()
     else:
         await message.answer(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_132',
-                '❌ <b>Ошибка переименования сквада</b>\n\nВозможные причины:\n• Сквад с таким названием уже существует\n• Проблемы с подключением к API\n• Недостаточно прав\n\nПопробуйте другое название:',
-            ),
+            texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_132'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124', '❌ Отмена'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124'),
                             callback_data=f'cancel_rename_{squad_uuid}',
                         )
                     ]
@@ -2071,16 +1847,12 @@ async def toggle_squad_inbound(callback: types.CallbackQuery, db_user: User, db:
             break
 
     if not full_squad_uuid:
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102', '❌ Сквад не найден'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102'), show_alert=True)
         return
 
     all_inbounds = await remnawave_service.get_all_inbounds()
     if inbound_index >= len(all_inbounds):
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_135', '❌ Инбаунд не найден'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_135'), show_alert=True)
         return
 
     selected_inbound = all_inbounds[inbound_index]
@@ -2091,23 +1863,16 @@ async def toggle_squad_inbound(callback: types.CallbackQuery, db_user: User, db:
     if selected_inbound['uuid'] in squad_inbound_selections[full_squad_uuid]:
         squad_inbound_selections[full_squad_uuid].remove(selected_inbound['uuid'])
         await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_136', '➖ Убран: {value1}').format(
-                value1=selected_inbound['tag']
-            )
+            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_136').format(value1=selected_inbound['tag'])
         )
     else:
         squad_inbound_selections[full_squad_uuid].add(selected_inbound['uuid'])
         await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_137', '➕ Добавлен: {value1}').format(
-                value1=selected_inbound['tag']
-            )
+            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_137').format(value1=selected_inbound['tag'])
         )
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_138',
-        '\n🔧 <b>Изменение инбаундов</b>\n\n<b>Сквад:</b> {value1}\n<b>Выбрано инбаундов:</b> {value2}\n\n<b>Доступные инбаунды:</b>\n',
-    ).format(
-        value1=squads[0]['name'] if squads else texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_139', 'Неизвестно'),
+    text = texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_138').format(
+        value1=squads[0]['name'] if squads else texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_139'),
         value2=len(squad_inbound_selections[full_squad_uuid]),
     )
 
@@ -2129,13 +1894,13 @@ async def toggle_squad_inbound(callback: types.CallbackQuery, db_user: User, db:
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_120', '💾 Сохранить изменения'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_120'),
                     callback_data=f'sqd_save_{short_squad_uuid}',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'),
                     callback_data=f'sqd_edit_{short_squad_uuid}',
                 )
             ],
@@ -2163,9 +1928,7 @@ async def save_squad_inbounds(callback: types.CallbackQuery, db_user: User, db: 
             break
 
     if not full_squad_uuid:
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102', '❌ Сквад не найден'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102'), show_alert=True)
         return
 
     selected_inbounds = squad_inbound_selections.get(full_squad_uuid, set())
@@ -2177,38 +1940,33 @@ async def save_squad_inbounds(callback: types.CallbackQuery, db_user: User, db: 
             squad_inbound_selections.pop(full_squad_uuid, None)
 
             await callback.message.edit_text(
-                texts.t(
-                    'ADMIN_REMNAWAVE_UI_SAVE_SQUAD_INBOUNDS_143',
-                    '✅ <b>Инбаунды сквада обновлены</b>\n\n<b>Сквад:</b> {value1}\n<b>Количество инбаундов:</b> {value2}',
-                ).format(value1=squad_name, value2=len(selected_inbounds)),
+                texts.t('ADMIN_REMNAWAVE_UI_SAVE_SQUAD_INBOUNDS_143').format(
+                    value1=squad_name, value2=len(selected_inbounds)
+                ),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_131', '⬅️ К сквадам'),
+                                text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_131'),
                                 callback_data='admin_rw_squads',
                             )
                         ],
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_130', '📋 Детали сквада'),
+                                text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_130'),
                                 callback_data=f'admin_squad_manage_{full_squad_uuid}',
                             )
                         ],
                     ]
                 ),
             )
-            await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SAVE_SQUAD_INBOUNDS_146', '✅ Изменения сохранены!'))
+            await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SAVE_SQUAD_INBOUNDS_146'))
         else:
-            await callback.answer(
-                texts.t('ADMIN_REMNAWAVE_UI_SAVE_SQUAD_INBOUNDS_147', '❌ Ошибка сохранения изменений'), show_alert=True
-            )
+            await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SAVE_SQUAD_INBOUNDS_147'), show_alert=True)
 
     except Exception as e:
         logger.error('Error saving squad inbounds', error=e)
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_SAVE_SQUAD_INBOUNDS_148', '❌ Ошибка при сохранении'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SAVE_SQUAD_INBOUNDS_148'), show_alert=True)
 
 
 @admin_required
@@ -2227,9 +1985,7 @@ async def show_squad_edit_menu_short(callback: types.CallbackQuery, db_user: Use
             break
 
     if not full_squad_uuid:
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102', '❌ Сквад не найден'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_DETAILS_102'), show_alert=True)
         return
 
     refreshed_callback = callback.model_copy(update={'data': f'squad_edit_{full_squad_uuid}'}).as_(callback.bot)
@@ -2243,15 +1999,12 @@ async def start_squad_creation(callback: types.CallbackQuery, db_user: User, db:
     texts = get_texts(db_user.language)
     await state.set_state(SquadCreateStates.waiting_for_name)
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_START_SQUAD_CREATION_150',
-        '\n➕ <b>Создание нового сквада</b>\n\n<b>Шаг 1 из 2: Название сквада</b>\n\n📝 <b>Введите название для нового сквада:</b>\n\n<i>Требования к названию:</i>\n• От 2 до 20 символов\n• Только буквы, цифры, дефисы и подчеркивания\n• Без пробелов и специальных символов\n\nОтправьте сообщение с названием или нажмите "Отмена" для выхода.\n',
-    )
+    text = texts.t('ADMIN_REMNAWAVE_UI_START_SQUAD_CREATION_150')
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124', '❌ Отмена'),
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124'),
                 callback_data='cancel_squad_create',
             )
         ]
@@ -2268,20 +2021,15 @@ async def process_squad_name(message: types.Message, db_user: User, db: AsyncSes
     squad_name = message.text.strip()
 
     if not squad_name:
-        await message.answer(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_126', '❌ Название не может быть пустым. Попробуйте еще раз:'
-            )
-        )
+        await message.answer(texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_126'))
         return
 
     # Правила панели (POST/PATCH /api/internal-squads): иначе она ответит 400.
     if not is_valid_internal_squad_name(squad_name):
         await message.answer(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_127',
-                '❌ Название: от {value1} до {value2} символов, только латиница, цифры, пробел, дефис и подчёркивание. Попробуйте еще раз:',
-            ).format(value1=INTERNAL_SQUAD_NAME_MIN_LENGTH, value2=INTERNAL_SQUAD_NAME_MAX_LENGTH)
+            texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_127').format(
+                value1=INTERNAL_SQUAD_NAME_MIN_LENGTH, value2=INTERNAL_SQUAD_NAME_MAX_LENGTH
+            )
         )
         return
 
@@ -2296,15 +2044,12 @@ async def process_squad_name(message: types.Message, db_user: User, db: AsyncSes
 
     if not all_inbounds:
         await message.answer(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NAME_154',
-                '❌ <b>Нет доступных инбаундов</b>\n\nДля создания сквада необходимо иметь хотя бы один инбаунд.',
-            ),
+            texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NAME_154'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_131', '⬅️ К сквадам'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_131'),
                             callback_data='admin_rw_squads',
                         )
                     ]
@@ -2314,10 +2059,7 @@ async def process_squad_name(message: types.Message, db_user: User, db: AsyncSes
         await state.clear()
         return
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NAME_156',
-        '\n➕ <b>Создание сквада: {value1}</b>\n\n<b>Шаг 2 из 2: Выбор инбаундов</b>\n\n<b>Выбрано инбаундов:</b> 0\n\n<b>Доступные инбаунды:</b>\n',
-    ).format(value1=squad_name)
+    text = texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NAME_156').format(value1=squad_name)
 
     keyboard = []
 
@@ -2331,21 +2073,19 @@ async def process_squad_name(message: types.Message, db_user: User, db: AsyncSes
         )
 
     if len(all_inbounds) > 15:
-        text += texts.t(
-            'ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_119', '\n⚠️ Показано первые 15 из {value1} инбаундов'
-        ).format(value1=len(all_inbounds))
+        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_INBOUNDS_SELECTION_119').format(value1=len(all_inbounds))
 
     keyboard.extend(
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NAME_158', '✅ Создать сквад'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NAME_158'),
                     callback_data='create_squad_finish',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124', '❌ Отмена'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124'),
                     callback_data='cancel_squad_create',
                 )
             ],
@@ -2364,7 +2104,7 @@ async def toggle_create_inbound(callback: types.CallbackQuery, db_user: User, db
 
     if user_id not in squad_create_data:
         await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_CREATE_INBOUND_160', '❌ Ошибка: данные сессии не найдены'),
+            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_CREATE_INBOUND_160'),
             show_alert=True,
         )
         await state.clear()
@@ -2374,9 +2114,7 @@ async def toggle_create_inbound(callback: types.CallbackQuery, db_user: User, db
     all_inbounds = await remnawave_service.get_all_inbounds()
 
     if inbound_index >= len(all_inbounds):
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_135', '❌ Инбаунд не найден'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_135'), show_alert=True)
         return
 
     selected_inbound = all_inbounds[inbound_index]
@@ -2385,24 +2123,19 @@ async def toggle_create_inbound(callback: types.CallbackQuery, db_user: User, db
     if selected_inbound['uuid'] in selected_inbounds:
         selected_inbounds.remove(selected_inbound['uuid'])
         await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_136', '➖ Убран: {value1}').format(
-                value1=selected_inbound['tag']
-            )
+            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_136').format(value1=selected_inbound['tag'])
         )
     else:
         selected_inbounds.add(selected_inbound['uuid'])
         await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_137', '➕ Добавлен: {value1}').format(
-                value1=selected_inbound['tag']
-            )
+            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_SQUAD_INBOUND_137').format(value1=selected_inbound['tag'])
         )
 
     squad_name = squad_create_data[user_id]['name']
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_TOGGLE_CREATE_INBOUND_164',
-        '\n➕ <b>Создание сквада: {value1}</b>\n\n<b>Шаг 2 из 2: Выбор инбаундов</b>\n\n<b>Выбрано инбаундов:</b> {value2}\n\n<b>Доступные инбаунды:</b>\n',
-    ).format(value1=squad_name, value2=len(selected_inbounds))
+    text = texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_CREATE_INBOUND_164').format(
+        value1=squad_name, value2=len(selected_inbounds)
+    )
 
     keyboard = []
 
@@ -2422,13 +2155,13 @@ async def toggle_create_inbound(callback: types.CallbackQuery, db_user: User, db
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NAME_158', '✅ Создать сквад'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NAME_158'),
                     callback_data='create_squad_finish',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124', '❌ Отмена'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124'),
                     callback_data='cancel_squad_create',
                 )
             ],
@@ -2446,7 +2179,7 @@ async def finish_squad_creation(callback: types.CallbackQuery, db_user: User, db
 
     if user_id not in squad_create_data:
         await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_CREATE_INBOUND_160', '❌ Ошибка: данные сессии не найдены'),
+            texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_CREATE_INBOUND_160'),
             show_alert=True,
         )
         await state.clear()
@@ -2457,7 +2190,7 @@ async def finish_squad_creation(callback: types.CallbackQuery, db_user: User, db
 
     if not selected_inbounds:
         await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_168', '❌ Необходимо выбрать хотя бы один инбаунд'),
+            texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_168'),
             show_alert=True,
         )
         return
@@ -2470,54 +2203,48 @@ async def finish_squad_creation(callback: types.CallbackQuery, db_user: User, db
 
     if success:
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_169',
-                '✅ <b>Сквад успешно создан!</b>\n\n<b>Название:</b> {value1}\n<b>Количество инбаундов:</b> {value2}\n\nСквад готов к использованию!',
-            ).format(value1=squad_name, value2=len(selected_inbounds)),
+            texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_169').format(
+                value1=squad_name, value2=len(selected_inbounds)
+            ),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_170', '📋 Список сквадов'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_170'),
                             callback_data='admin_rw_squads',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_171', '⬅️ К панели Remnawave'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_171'),
                             callback_data='admin_remnawave',
                         )
                     ],
                 ]
             ),
         )
-        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_172', '✅ Сквад создан!'))
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_172'))
     else:
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_173',
-                '❌ <b>Ошибка создания сквада</b>\n\n<b>Название:</b> {value1}\n\nВозможные причины:\n• Сквад с таким названием уже существует\n• Проблемы с подключением к API\n• Недостаточно прав\n• Некорректные инбаунды',
-            ).format(value1=squad_name),
+            texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_173').format(value1=squad_name),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_100', '🔄 Попробовать снова'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_NODE_STATISTICS_100'),
                             callback_data='admin_squad_create',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_131', '⬅️ К сквадам'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_PROCESS_SQUAD_NEW_NAME_131'),
                             callback_data='admin_rw_squads',
                         )
                     ],
                 ]
             ),
         )
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_176', '❌ Ошибка создания сквада'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_FINISH_SQUAD_CREATION_176'), show_alert=True)
 
 
 @admin_required
@@ -2540,12 +2267,12 @@ async def restart_all_nodes(callback: types.CallbackQuery, db_user: User, db: As
 
     if success:
         await callback.message.edit_text(
-            texts.t('ADMIN_REMNAWAVE_UI_RESTART_ALL_NODES_177', '✅ Команда перезагрузки всех нод отправлена'),
+            texts.t('ADMIN_REMNAWAVE_UI_RESTART_ALL_NODES_177'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_RESTART_ALL_NODES_178', '⬅️ К нодам'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_RESTART_ALL_NODES_178'),
                             callback_data='admin_rw_nodes',
                         )
                     ]
@@ -2554,12 +2281,12 @@ async def restart_all_nodes(callback: types.CallbackQuery, db_user: User, db: As
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_REMNAWAVE_UI_RESTART_ALL_NODES_179', '❌ Ошибка перезагрузки нод'),
+            texts.t('ADMIN_REMNAWAVE_UI_RESTART_ALL_NODES_179'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_RESTART_ALL_NODES_178', '⬅️ К нодам'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_RESTART_ALL_NODES_178'),
                             callback_data='admin_rw_nodes',
                         )
                     ]
@@ -2582,57 +2309,52 @@ async def show_sync_options(callback: types.CallbackQuery, db_user: User, db: As
     if status.last_run_finished_at:
         result_icon = '✅' if status.last_run_success else '❌'
         result_label = (
-            texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_009', 'успешно')
+            texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_009')
             if status.last_run_success
-            else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_010', 'с ошибками')
+            else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_010')
         )
         finished_text = format_datetime(status.last_run_finished_at)
         last_result = f'{result_icon} {result_label} ({finished_text})'
     elif status.last_run_started_at:
-        last_result = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_183', '⏳ Запущено {value1}').format(
+        last_result = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_183').format(
             value1=format_datetime(status.last_run_started_at)
         )
 
     status_lines = [
-        texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_184', '⚙️ Статус: {value1}').format(
-            value1=texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_020', '✅ Включена')
+        texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_184').format(
+            value1=texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_020')
             if status.enabled
-            else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_021', '❌ Отключена')
+            else texts.t('ADMIN_REMNAWAVE_UI_BUILD_AUTO_SYNC_VIEW_021')
         ),
-        texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_187', '🕒 Расписание: {value1}').format(value1=times_text),
-        texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_188', '📅 Следующий запуск: {value1}').format(
-            value1=next_run_text if status.enabled else '—'
-        ),
-        texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_189', '📊 Последний запуск: {value1}').format(value1=last_result),
+        texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_187').format(value1=times_text),
+        texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_188').format(value1=next_run_text if status.enabled else '—'),
+        texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_189').format(value1=last_result),
     ]
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_190',
-        '🔄 <b>Синхронизация с Remnawave</b>\n\n🔄 <b>Полная синхронизация выполняет:</b>\n• Создание новых пользователей из панели в боте\n• Обновление данных существующих пользователей\n• Деактивация подписок пользователей, отсутствующих в панели\n• Сохранение балансов пользователей\n• ⏱️ Время выполнения: 2-5 минут\n\n⚠️ <b>Важно:</b>\n• Во время синхронизации не выполняйте другие операции\n• При полной синхронизации подписки пользователей, отсутствующих в панели, будут деактивированы\n• Рекомендуется делать полную синхронизацию ежедневно\n• Баланс пользователей НЕ удаляется\n\n⬆️ <b>Обратная синхронизация:</b>\n• Отправляет активных пользователей из бота в панель\n• Используйте при сбоях панели или для восстановления данных\n\n',
-    ) + '\n'.join(status_lines)
+    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_190') + '\n'.join(status_lines)
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_191', '🔄 Запустить полную синхронизацию'),
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_191'),
                 callback_data='sync_all_users',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_192', '⬆️ Синхронизация в панель'),
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_192'),
                 callback_data='sync_to_panel',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_193', '⚙️ Настройки автосинхронизации'),
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_OPTIONS_193'),
                 callback_data='admin_rw_auto_sync',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'), callback_data='admin_remnawave'
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'), callback_data='admin_remnawave'
             )
         ],
     ]
@@ -2691,10 +2413,10 @@ async def toggle_auto_sync_setting(
         parse_mode='HTML',
     )
     await callback.answer(
-        texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_AUTO_SYNC_SETTING_195', 'Автосинхронизация {value1}').format(
-            value1=texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_069', 'включена')
+        texts.t('ADMIN_REMNAWAVE_UI_TOGGLE_AUTO_SYNC_SETTING_195').format(
+            value1=texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_069')
             if new_value
-            else texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_070', 'отключена')
+            else texts.t('ADMIN_REMNAWAVE_UI_MANAGE_NODE_070')
         )
     )
 
@@ -2711,10 +2433,7 @@ async def prompt_auto_sync_schedule(
     status = remnawave_sync_service.get_status()
     current_schedule = ', '.join(t.strftime('%H:%M') for t in status.times) if status.times else '—'
 
-    instructions = texts.t(
-        'ADMIN_REMNAWAVE_UI_PROMPT_AUTO_SYNC_SCHEDULE_198',
-        '🕒 <b>Настройка расписания автосинхронизации</b>\n\nУкажите время запуска через запятую или с новой строки в формате HH:MM.\nТекущее расписание: <code>{value1}</code>\n\nПримеры: <code>03:00, 15:30</code> или <code>00:15\n06:00\n18:45</code>\n\nОтправьте <b>отмена</b>, чтобы вернуться без изменений.',
-    ).format(value1=current_schedule)
+    instructions = texts.t('ADMIN_REMNAWAVE_UI_PROMPT_AUTO_SYNC_SCHEDULE_198').format(value1=current_schedule)
 
     await state.set_state(RemnaWaveSyncStates.waiting_for_schedule)
     await state.update_data(
@@ -2729,7 +2448,7 @@ async def prompt_auto_sync_schedule(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124', '❌ Отмена'),
+                        text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUAD_RENAME_FORM_124'),
                         callback_data='remnawave_auto_sync_cancel',
                     )
                 ]
@@ -2757,7 +2476,7 @@ async def cancel_auto_sync_schedule(
         reply_markup=keyboard,
         parse_mode='HTML',
     )
-    await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_CANCEL_AUTO_SYNC_SCHEDULE_200', 'Изменение расписания отменено'))
+    await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_CANCEL_AUTO_SYNC_SCHEDULE_200'))
 
 
 @admin_required
@@ -2770,20 +2489,15 @@ async def run_auto_sync_now(
 ):
     texts = get_texts(db_user.language)
     if remnawave_sync_service.get_status().is_running:
-        await callback.answer(
-            texts.t('ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_201', 'Синхронизация уже выполняется'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_201'), show_alert=True)
         return
 
     await state.clear()
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_202',
-            '🔄 Запуск автосинхронизации...\n\nПодождите, это может занять несколько минут.',
-        ),
+        texts.t('ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_202'),
         parse_mode='HTML',
     )
-    await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_203', 'Автосинхронизация запущена'))
+    await callback.answer(texts.t('ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_203'))
 
     result = await remnawave_sync_service.run_sync_now(reason='manual')
     status = remnawave_sync_service.get_status()
@@ -2791,8 +2505,7 @@ async def run_auto_sync_now(
 
     if not result.get('started'):
         await callback.message.edit_text(
-            texts.t('ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_204', '⚠️ <b>Синхронизация уже выполняется</b>\n\n')
-            + base_text,
+            texts.t('ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_204') + base_text,
             reply_markup=keyboard,
             parse_mode='HTML',
         )
@@ -2801,10 +2514,7 @@ async def run_auto_sync_now(
     if result.get('success'):
         user_stats = result.get('user_stats') or {}
         server_stats = result.get('server_stats') or {}
-        summary = texts.t(
-            'ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_205',
-            '✅ <b>Синхронизация завершена</b>\n👥 Пользователи: создано {value1}, обновлено {value2}, деактивировано {value3}, ошибок {value4}\n🌐 Серверы: создано {value5}, обновлено {value6}, удалено {value7}\n\n',
-        ).format(
+        summary = texts.t('ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_205').format(
             value1=user_stats.get('created', 0),
             value2=user_stats.get('updated', 0),
             value3=user_stats.get('deleted', user_stats.get('deactivated', 0)),
@@ -2820,11 +2530,8 @@ async def run_auto_sync_now(
             parse_mode='HTML',
         )
     else:
-        error_text = result.get('error') or texts.t('ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_206', 'Неизвестная ошибка')
-        summary = texts.t(
-            'ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_207',
-            '❌ <b>Синхронизация завершилась с ошибкой</b>\nПричина: {value1}\n\n',
-        ).format(value1=error_text)
+        error_text = result.get('error') or texts.t('ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_206')
+        summary = texts.t('ADMIN_REMNAWAVE_UI_RUN_AUTO_SYNC_NOW_207').format(value1=error_text)
         await callback.message.edit_text(
             summary + base_text,
             reply_markup=keyboard,
@@ -2864,17 +2571,14 @@ async def save_auto_sync_schedule(
                 reply_markup=keyboard,
                 parse_mode='HTML',
             )
-        await message.answer(texts.t('ADMIN_REMNAWAVE_UI_SAVE_AUTO_SYNC_SCHEDULE_209', 'Настройка расписания отменена'))
+        await message.answer(texts.t('ADMIN_REMNAWAVE_UI_SAVE_AUTO_SYNC_SCHEDULE_209'))
         return
 
     parsed_times = settings.parse_daily_time_list(text)
 
     if not parsed_times:
         await message.answer(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_SAVE_AUTO_SYNC_SCHEDULE_210',
-                '❌ Не удалось распознать время. Используйте формат HH:MM, например 03:00 или 18:45.',
-            ),
+            texts.t('ADMIN_REMNAWAVE_UI_SAVE_AUTO_SYNC_SCHEDULE_210'),
         )
         return
 
@@ -2907,9 +2611,7 @@ async def save_auto_sync_schedule(
         )
 
     await state.clear()
-    await message.answer(
-        texts.t('ADMIN_REMNAWAVE_UI_SAVE_AUTO_SYNC_SCHEDULE_211', '✅ Расписание автосинхронизации обновлено')
-    )
+    await message.answer(texts.t('ADMIN_REMNAWAVE_UI_SAVE_AUTO_SYNC_SCHEDULE_211'))
 
 
 @admin_required
@@ -2922,18 +2624,12 @@ async def sync_all_users(callback: types.CallbackQuery, db_user: User, db: Async
     texts = get_texts(db_user.language)
     if is_full_sync_running():
         await callback.answer(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_212',
-                '⏳ Полная синхронизация уже выполняется — дождитесь её окончания',
-            ),
+            texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_212'),
             show_alert=True,
         )
         return
 
-    progress_text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_213',
-        '\n🔄 <b>Выполняется полная синхронизация...</b>\n\n📋 Этапы:\n• Из панели в бота: загрузка ВСЕХ пользователей панели, создание и обновление,\n  деактивация подписок отсутствующих (балансы сохраняются)\n• Из бота в панель: статусы, даты, сквады и теги тарифов всех подписок\n• Серверы: сквады панели → серверы бота\n\n⏳ Пожалуйста, подождите...\n',
-    )
+    progress_text = texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_213')
 
     await callback.message.edit_text(progress_text, reply_markup=None)
 
@@ -2943,15 +2639,12 @@ async def sync_all_users(callback: types.CallbackQuery, db_user: User, db: Async
         stats, server_stats = await perform_full_sync(db, remnawave_service)
     except FullSyncAlreadyRunning:
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_214',
-                '⏳ <b>Полная синхронизация уже выполняется</b>\n\nДождитесь её окончания и запустите снова.',
-            ),
+            texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_214'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'),
+                            text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'),
                             callback_data='admin_remnawave',
                         )
                     ]
@@ -2965,18 +2658,15 @@ async def sync_all_users(callback: types.CallbackQuery, db_user: User, db: Async
 
     if errors_total == 0:
         status_emoji = '✅'
-        status_text = texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_216', 'успешно завершена')
+        status_text = texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_216')
     elif errors_total < total_operations:
         status_emoji = '⚠️'
-        status_text = texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_217', 'завершена с предупреждениями')
+        status_text = texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_217')
     else:
         status_emoji = '❌'
-        status_text = texts.t('ADMIN_REMNAWAVE_UI_VALIDATE_SUBSCRIPTIONS_247', 'завершена с ошибками')
+        status_text = texts.t('ADMIN_REMNAWAVE_UI_VALIDATE_SUBSCRIPTIONS_247')
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_219',
-        '\n{value1} <b>Полная синхронизация {value2}</b>\n\n⬇️ <b>Из панели в бота:</b>\n• 🆕 Создано: {value3}\n• 🔄 Обновлено: {value4}\n• 🗑️ Деактивировано: {value5}\n• ❌ Ошибок: {value6}\n\n🌐 <b>Серверы:</b> создано {value7}, обновлено {value8}, удалено {value9} из {value10}\n',
-    ).format(
+    text = texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_219').format(
         value1=status_emoji,
         value2=status_text,
         value3=stats['created'],
@@ -2990,21 +2680,12 @@ async def sync_all_users(callback: types.CallbackQuery, db_user: User, db: Async
     )
 
     if stats.get('deleted', 0) > 0:
-        text += texts.t(
-            'ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_220',
-            '\n\n🗑️ <b>Деактивированные подписки:</b>\nДеактивированы подписки пользователей, которые\nотсутствуют в панели Remnawave.\n💰 Балансы пользователей сохранены.\n',
-        )
+        text += texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_220')
 
     if errors_total > 0:
-        text += texts.t(
-            'ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_221',
-            '\n\n⚠️ <b>Внимание:</b>\nНекоторые операции завершились с ошибками.\nПроверьте логи для получения подробной информации.\n',
-        )
+        text += texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_221')
 
-    text += texts.t(
-        'ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_222',
-        '\n\n💡 <b>Как это работает:</b>\n• Панель — источник истины: бот забрал из неё сроки, статусы и лимиты\n• В панель бот пишет только при покупке, продлении и действиях админа\n• По расписанию выполняется эта же синхронизация\n',
-    )
+    text += texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_222')
 
     keyboard = []
 
@@ -3012,7 +2693,7 @@ async def sync_all_users(callback: types.CallbackQuery, db_user: User, db: Async
         keyboard.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_223', '🔄 Повторить синхронизацию'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_223'),
                     callback_data='sync_all_users',
                 )
             ]
@@ -3022,16 +2703,16 @@ async def sync_all_users(callback: types.CallbackQuery, db_user: User, db: Async
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_224', '📊 Статистика системы'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_224'),
                     callback_data='admin_rw_system',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_225', '🌐 Ноды'), callback_data='admin_rw_nodes'
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_225'), callback_data='admin_rw_nodes'
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'), callback_data='admin_remnawave'
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'), callback_data='admin_remnawave'
                 )
             ],
         ]
@@ -3050,10 +2731,7 @@ async def sync_users_to_panel(
 ):
     texts = get_texts(db_user.language)
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_REMNAWAVE_UI_SYNC_USERS_TO_PANEL_227',
-            '⬆️ Выполняется синхронизация данных бота в панель Remnawave...\n\nЭто может занять несколько минут.',
-        ),
+        texts.t('ADMIN_REMNAWAVE_UI_SYNC_USERS_TO_PANEL_227'),
         reply_markup=None,
     )
 
@@ -3062,19 +2740,16 @@ async def sync_users_to_panel(
 
     if stats['errors'] == 0:
         status_emoji = '✅'
-        status_text = texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_216', 'успешно завершена')
+        status_text = texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_216')
     else:
         status_emoji = '⚠️' if (stats['created'] + stats['updated']) > 0 else '❌'
         status_text = (
-            texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_217', 'завершена с предупреждениями')
+            texts.t('ADMIN_REMNAWAVE_UI_SYNC_ALL_USERS_217')
             if status_emoji == '⚠️'
-            else texts.t('ADMIN_REMNAWAVE_UI_VALIDATE_SUBSCRIPTIONS_247', 'завершена с ошибками')
+            else texts.t('ADMIN_REMNAWAVE_UI_VALIDATE_SUBSCRIPTIONS_247')
         )
 
-    text = texts.t(
-        'ADMIN_REMNAWAVE_UI_SYNC_USERS_TO_PANEL_231',
-        '{value1} <b>Синхронизация в панель {value2}</b>\n\n📊 <b>Результаты:</b>\n• 🆕 Создано: {value3}\n• 🔄 Обновлено: {value4}\n• ❌ Ошибок: {value5}',
-    ).format(
+    text = texts.t('ADMIN_REMNAWAVE_UI_SYNC_USERS_TO_PANEL_231').format(
         value1=status_emoji,
         value2=status_text,
         value3=stats['created'],
@@ -3085,19 +2760,19 @@ async def sync_users_to_panel(
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SYNC_USERS_TO_PANEL_232', '🔄 Повторить'),
+                text=texts.t('ADMIN_REMNAWAVE_UI_SYNC_USERS_TO_PANEL_232'),
                 callback_data='sync_to_panel',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_RECOMMENDATIONS_237', '🔄 Полная синхронизация'),
+                text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYNC_RECOMMENDATIONS_237'),
                 callback_data='sync_all_users',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_REMNAWAVE_UI_SYNC_USERS_TO_PANEL_234', '⬅️ К синхронизации'),
+                text=texts.t('ADMIN_REMNAWAVE_UI_SYNC_USERS_TO_PANEL_234'),
                 callback_data='admin_rw_sync',
             )
         ],
@@ -3117,18 +2792,14 @@ async def show_squads_management(callback: types.CallbackQuery, db_user: User, d
     remnawave_service = RemnaWaveService()
     squads = await remnawave_service.get_all_squads()
 
-    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUADS_MANAGEMENT_326', '🌍 <b>Управление сквадами</b>\n\n')
+    text = texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUADS_MANAGEMENT_326')
     keyboard = []
 
     if squads:
         for squad in squads:
             text += f'🔹 <b>{squad["name"]}</b>\n'
-            text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUADS_MANAGEMENT_327', '👥 Участников: {value1}\n').format(
-                value1=squad['members_count']
-            )
-            text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUADS_MANAGEMENT_328', '📡 Инбаундов: {value1}\n\n').format(
-                value1=squad['inbounds_count']
-            )
+            text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUADS_MANAGEMENT_327').format(value1=squad['members_count'])
+            text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUADS_MANAGEMENT_328').format(value1=squad['inbounds_count'])
 
             keyboard.append(
                 [
@@ -3138,19 +2809,19 @@ async def show_squads_management(callback: types.CallbackQuery, db_user: User, d
                 ]
             )
     else:
-        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUADS_MANAGEMENT_329', 'Сквады не найдены')
+        text += texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUADS_MANAGEMENT_329')
 
     keyboard.extend(
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUADS_MANAGEMENT_330', '➕ Создать сквад'),
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SQUADS_MANAGEMENT_330'),
                     callback_data='admin_squad_create',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039', '⬅️ Назад'), callback_data='admin_remnawave'
+                    text=texts.t('ADMIN_REMNAWAVE_UI_SHOW_SYSTEM_STATS_039'), callback_data='admin_remnawave'
                 )
             ],
         ]

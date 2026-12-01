@@ -37,9 +37,7 @@ async def present_subscription_summary(
     except ValueError as exc:
         logger.error('Ошибка в расчете цены подписки для пользователя', telegram_id=db_user.telegram_id, exc=exc)
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t(
-                'SUBSCRIPTION_UI_PRICE_ERROR_SUPPORT', 'Ошибка расчета цены. Обратитесь в поддержку.'
-            ),
+            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_PRICE_ERROR_SUPPORT'),
             show_alert=True,
         )
         return False

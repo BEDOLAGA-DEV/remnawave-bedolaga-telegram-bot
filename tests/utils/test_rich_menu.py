@@ -10,6 +10,7 @@ from aiogram.methods import EditMessageText
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from app.config import Settings, settings
+from app.localization.texts import get_texts
 from app.utils import rich_menu
 
 
@@ -17,7 +18,7 @@ class DummyTexts:
     language = 'ru'
 
     def t(self, key, default=None):
-        return default
+        return get_texts('ru').t(key, default)
 
     @staticmethod
     def format_traffic(gb, is_limit=True):
@@ -100,7 +101,7 @@ class PremiumEmojiTexts(DummyTexts):
             'MAIN_MENU_RICH_BALANCE': f'{self._emoji("💰")} Баланс: {{balance}}',
             'MAIN_MENU_ACTION_PROMPT': f'{self._emoji("👇")} Выберите действие:',
         }
-        return decorated.get(key, default)
+        return decorated[key] if key in decorated else super().t(key, default)
 
 
 class HostileTexts(DummyTexts):
@@ -113,7 +114,7 @@ class HostileTexts(DummyTexts):
                 '<tg-emoji emoji-id="1" onload="steal()">💥</tg-emoji>'
                 '<a href="javascript:alert(1)">клик</a>'
             )
-        return default
+        return super().t(key, default)
 
 
 def test_rich_flag_default_is_enabled():

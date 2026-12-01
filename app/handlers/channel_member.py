@@ -122,10 +122,7 @@ async def on_user_joined_channel(event: ChatMemberUpdated, bot: Bot) -> None:
                     await db.commit()
                     return
                 texts = get_texts(db_user.language or DEFAULT_LANGUAGE)
-                notification_text = texts.t(
-                    'SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE',
-                    'Your subscription has been restored! Thank you for subscribing to the channels.',
-                )
+                notification_text = texts.t('SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE')
                 await bot.send_message(user.id, notification_text)
             except Exception as notify_error:
                 logger.warning('Failed to send notification', telegram_id=user.id, error=notify_error)
@@ -220,10 +217,7 @@ async def on_user_left_channel(event: ChatMemberUpdated, bot: Bot) -> None:
                     return
                 texts = get_texts(db_user.language or DEFAULT_LANGUAGE)
                 unsub_channels = await channel_subscription_service.get_channels_with_status(user.id)
-                notification_text = texts.t(
-                    'SUBSCRIPTION_DEACTIVATED_CHANNEL_UNSUBSCRIBE',
-                    'Your subscription has been paused because you left a required channel.',
-                )
+                notification_text = texts.t('SUBSCRIPTION_DEACTIVATED_CHANNEL_UNSUBSCRIBE')
                 channel_kb = get_channel_sub_keyboard(unsub_channels, language=db_user.language or DEFAULT_LANGUAGE)
                 await bot.send_message(user.id, notification_text, reply_markup=channel_kb)
             except Exception as notify_error:

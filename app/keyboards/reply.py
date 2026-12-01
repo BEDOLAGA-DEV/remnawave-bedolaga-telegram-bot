@@ -31,7 +31,7 @@ def get_admin_reply_keyboard(language: str = 'ru') -> ReplyKeyboardMarkup:
             [KeyboardButton(text=texts.ADMIN_USERS), KeyboardButton(text=texts.ADMIN_SUBSCRIPTIONS)],
             [KeyboardButton(text=texts.ADMIN_PROMOCODES), KeyboardButton(text=texts.ADMIN_MESSAGES)],
             [KeyboardButton(text=texts.ADMIN_STATISTICS), KeyboardButton(text=texts.ADMIN_MONITORING)],
-            [KeyboardButton(text=texts.t('ADMIN_MAIN_MENU', '🏠 Главное меню'))],
+            [KeyboardButton(text=texts.t('ADMIN_MAIN_MENU'))],
         ],
         resize_keyboard=True,
         one_time_keyboard=False,
@@ -71,7 +71,7 @@ def get_contact_keyboard(language: str = 'ru') -> ReplyKeyboardMarkup:
     texts = get_texts(language)
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=texts.t('SEND_CONTACT_BUTTON', '📱 Отправить контакт'), request_contact=True)],
+            [KeyboardButton(text=texts.t('SEND_CONTACT_BUTTON'), request_contact=True)],
             [KeyboardButton(text=texts.CANCEL)],
         ],
         resize_keyboard=True,
@@ -83,7 +83,7 @@ def get_location_keyboard(language: str = 'ru') -> ReplyKeyboardMarkup:
     texts = get_texts(language)
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=texts.t('SEND_LOCATION_BUTTON', '📍 Отправить геолокацию'), request_location=True)],
+            [KeyboardButton(text=texts.t('SEND_LOCATION_BUTTON'), request_location=True)],
             [KeyboardButton(text=texts.CANCEL)],
         ],
         resize_keyboard=True,

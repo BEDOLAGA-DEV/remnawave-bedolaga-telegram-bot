@@ -1018,7 +1018,7 @@ class RemnaWaveWebhookService:
 
     def _get_renew_keyboard(self, user: User, subscription_id: int | None = None) -> InlineKeyboardMarkup:
         texts = get_texts(user.language)
-        button_text = texts.get('WEBHOOK_RENEW_BUTTON', 'Renew subscription')
+        button_text = texts.get('WEBHOOK_RENEW_BUTTON')
         return InlineKeyboardMarkup(
             inline_keyboard=[
                 [build_subscription_extend_button(button_text, subscription_id)],
@@ -1027,7 +1027,7 @@ class RemnaWaveWebhookService:
 
     def _get_subscription_keyboard(self, user: User) -> InlineKeyboardMarkup:
         texts = get_texts(user.language)
-        button_text = texts.get('MY_SUBSCRIPTION_BUTTON', 'My subscription')
+        button_text = texts.get('MY_SUBSCRIPTION_BUTTON')
         return InlineKeyboardMarkup(
             inline_keyboard=[
                 [build_miniapp_or_callback_button(text=button_text, callback_data='menu_subscription')],
@@ -1036,7 +1036,7 @@ class RemnaWaveWebhookService:
 
     def _get_connect_keyboard(self, user: User) -> InlineKeyboardMarkup:
         texts = get_texts(user.language)
-        button_text = texts.get('CONNECT_BUTTON', 'Connect')
+        button_text = texts.get('CONNECT_BUTTON')
         return InlineKeyboardMarkup(
             inline_keyboard=[
                 [build_miniapp_or_callback_button(text=button_text, callback_data='subscription_connect')],
@@ -1045,8 +1045,8 @@ class RemnaWaveWebhookService:
 
     def _get_traffic_keyboard(self, user: User) -> InlineKeyboardMarkup:
         texts = get_texts(user.language)
-        buy_text = texts.get('BUY_TRAFFIC_BUTTON', 'Buy traffic')
-        sub_text = texts.get('MY_SUBSCRIPTION_BUTTON', 'My subscription')
+        buy_text = texts.get('BUY_TRAFFIC_BUTTON')
+        sub_text = texts.get('MY_SUBSCRIPTION_BUTTON')
         return InlineKeyboardMarkup(
             inline_keyboard=[
                 [build_miniapp_or_callback_button(text=buy_text, callback_data='buy_traffic')],
@@ -1124,7 +1124,7 @@ class RemnaWaveWebhookService:
                 return
 
         # Append "Close" button to every webhook notification keyboard
-        close_text = texts.get('WEBHOOK_CLOSE_BUTTON', '✖️ Закрыть')
+        close_text = texts.get('WEBHOOK_CLOSE_BUTTON')
         close_row = [InlineKeyboardButton(text=close_text, callback_data='webhook:close')]
         if reply_markup:
             reply_markup = InlineKeyboardMarkup(

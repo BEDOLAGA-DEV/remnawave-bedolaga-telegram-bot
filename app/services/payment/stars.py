@@ -63,12 +63,12 @@ class TelegramStarsMixin:
                 raise ValueError('Stars amount must be positive')
 
             invoice_link = await self.bot.create_invoice_link(
-                title=texts.t('STARS_INVOICE_TITLE', 'Пополнение баланса VPN'),
+                title=texts.t('STARS_INVOICE_TITLE'),
                 description=f'{description} (≈{stars_amount} ⭐)',
                 payload=payload or f'balance_topup_{amount_kopeks}',
                 provider_token='',
                 currency='XTR',
-                prices=[LabeledPrice(label=texts.t('STARS_INVOICE_LABEL', 'Пополнение'), amount=stars_amount)],
+                prices=[LabeledPrice(label=texts.t('STARS_INVOICE_LABEL'), amount=stars_amount)],
             )
 
             logger.info(
@@ -458,12 +458,10 @@ class TelegramStarsMixin:
                 get_texts(user.language)
                 traffic_limit = getattr(subscription, 'traffic_limit_gb', 0) or 0
                 traffic_label = (
-                    get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                        'PAYMENT_NOTICE_016', 'Безлимит'
-                    )
+                    get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t('PAYMENT_NOTICE_016')
                     if traffic_limit == 0
                     else get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                    .t('PAYMENT_NOTICE_017', '{v0} ГБ')
+                    .t('PAYMENT_NOTICE_017')
                     .format(v0=int(traffic_limit))
                 )
 
@@ -476,17 +474,14 @@ class TelegramStarsMixin:
                         if _t:
                             tariff_line = (
                                 get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                                .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                                .t('PAYMENT_NOTICE_010')
                                 .format(v0=_t.name)
                             )
                     except Exception:
                         pass
                 success_message = (
                     get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                    .t(
-                        'PAYMENT_NOTICE_015',
-                        "✅ <b>Подписка успешно активирована!</b>\n\n📅 Период: {v0} дней\n📱 Устройства: {v1}\n📊 Трафик: {v2}\n⭐ Оплата: {v3} ⭐ ({v4}){v5}\n\n🔗 Для подключения перейдите в раздел 'Моя подписка'",
-                    )
+                    .t('PAYMENT_NOTICE_015')
                     .format(
                         v0=period_display,
                         v1=getattr(subscription, 'device_limit', 1),
@@ -502,7 +497,7 @@ class TelegramStarsMixin:
                         [
                             types.InlineKeyboardButton(
                                 text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                                    'MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'
+                                    'MY_SUBSCRIPTION_BUTTON'
                                 ),
                                 callback_data='menu_subscription',
                             )
@@ -510,7 +505,7 @@ class TelegramStarsMixin:
                         [
                             types.InlineKeyboardButton(
                                 text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                                    'MAIN_MENU_BUTTON', '🏠 Главное меню'
+                                    'MAIN_MENU_BUTTON'
                                 ),
                                 callback_data='back_to_menu',
                             )

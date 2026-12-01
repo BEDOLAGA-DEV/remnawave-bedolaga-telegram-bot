@@ -26,18 +26,18 @@ def _actions(request_id: int, status: str, language: str = 'ru') -> list[InlineK
     if status == WithdrawalRequestStatus.PENDING.value:
         return [
             InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_019', '✅ Одобрить'),
+                text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_019'),
                 callback_data=f'admin_withdrawal_approve_{request_id}',
             ),
             InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_020', '❌ Отклонить'),
+                text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_020'),
                 callback_data=f'admin_withdrawal_reject_{request_id}',
             ),
         ]
     if status == WithdrawalRequestStatus.APPROVED.value:
         return [
             InlineKeyboardButton(
-                text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_021', '✅ Деньги переведены'),
+                text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_021'),
                 callback_data=f'admin_withdrawal_complete_{request_id}',
             )
         ]
@@ -67,7 +67,7 @@ def get_withdrawal_request_keyboard(
             rows.append(
                 [
                     InlineKeyboardButton(
-                        text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_022', '👤 Профиль пользователя'),
+                        text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_022'),
                         callback_data=f'admin_user_manage_{user_db_id}',
                     )
                 ]
@@ -76,7 +76,7 @@ def get_withdrawal_request_keyboard(
             rows.append(
                 [
                     InlineKeyboardButton(
-                        text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_023', '⬅️ К списку'),
+                        text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_023'),
                         callback_data='admin_withdrawal_requests',
                     )
                 ]

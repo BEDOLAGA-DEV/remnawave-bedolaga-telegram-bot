@@ -106,20 +106,17 @@ GIFT_HISTORY_PAGE_SIZE = 5
 def _render_tariff_catalog(db_user: User, offers: list[GiftTariffOffer]) -> tuple[str, InlineKeyboardMarkup]:
     """Render gift tariff catalog message and keyboard."""
     texts = get_texts(db_user.language)
-    text = texts.t(
-        'GIFT_CATALOG_TITLE',
-        '🎁 <b>Подарить подписку</b>\n\nВыберите тариф для подарка:',
-    )
+    text = texts.t('GIFT_CATALOG_TITLE')
 
     buttons: list[list[InlineKeyboardButton]] = []
     for offer in offers:
-        tariff_label = texts.t('GIFT_TARIFF_CHOICE_BUTTON', '{tariff_name}').format(tariff_name=offer.tariff_name)
+        tariff_label = texts.t('GIFT_TARIFF_CHOICE_BUTTON').format(tariff_name=offer.tariff_name)
         buttons.append([InlineKeyboardButton(text=tariff_label, callback_data=f'gift_tariff:{offer.tariff_id}')])
 
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('GIFT_MY_BUTTON', '🎁 Мои подарки'),
+                text=texts.t('GIFT_MY_BUTTON'),
                 callback_data='gift_my',
             )
         ]
@@ -127,12 +124,12 @@ def _render_tariff_catalog(db_user: User, offers: list[GiftTariffOffer]) -> tupl
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('GIFT_ENTER_CODE_BUTTON', '🎁 Активировать код'),
+                text=texts.t('GIFT_ENTER_CODE_BUTTON'),
                 callback_data='gift_enter_code',
             )
         ]
     )
-    buttons.append([InlineKeyboardButton(text=texts.t('GIFT_CANCEL_BUTTON', '❌ Отмена'), callback_data='gift_cancel')])
+    buttons.append([InlineKeyboardButton(text=texts.t('GIFT_CANCEL_BUTTON'), callback_data='gift_cancel')])
 
     return text, InlineKeyboardMarkup(inline_keyboard=buttons)
 
@@ -146,20 +143,17 @@ def _render_history_list(
     """Render localized paginated gift history list and keyboard."""
     texts = get_texts(db_user.language)
     if not items or total_count == 0:
-        text = texts.t(
-            'GIFT_MY_EMPTY_TEXT',
-            '🎁 <b>Мои подарки</b>\n\nУ вас пока нет оформленных подарков.',
-        )
+        text = texts.t('GIFT_MY_EMPTY_TEXT')
         buttons = [
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_ENTER_CODE_BUTTON', '🎁 Активировать код'),
+                    text=texts.t('GIFT_ENTER_CODE_BUTTON'),
                     callback_data='gift_enter_code',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_MY_BACK_TO_CATALOG_BUTTON', '◀️ Назад'),
+                    text=texts.t('GIFT_MY_BACK_TO_CATALOG_BUTTON'),
                     callback_data='gift_back_tariffs',
                 )
             ],
@@ -168,24 +162,15 @@ def _render_history_list(
 
     total_pages = max(1, (total_count + GIFT_HISTORY_PAGE_SIZE - 1) // GIFT_HISTORY_PAGE_SIZE)
     if total_pages > 1:
-        text = texts.t(
-            'GIFT_MY_TITLE_PAGED',
-            '🎁 <b>Мои подарки</b> (стр. {page}/{total_pages})\n\nВыберите подарок для просмотра деталей:',
-        ).format(page=page, total_pages=total_pages)
+        text = texts.t('GIFT_MY_TITLE_PAGED').format(page=page, total_pages=total_pages)
     else:
-        text = texts.t(
-            'GIFT_MY_TITLE',
-            '🎁 <b>Мои подарки</b>\n\nВыберите подарок для просмотра деталей:',
-        )
+        text = texts.t('GIFT_MY_TITLE')
 
     buttons: list[list[InlineKeyboardButton]] = []
     for item in items:
         status_emoji = '✅' if item.is_delivered else '⏳'
-        raw_name = item.tariff_name or texts.t('GIFT_TARIFF_DELETED', 'Архивный тариф')
-        item_label = texts.t(
-            'GIFT_MY_ITEM_BUTTON',
-            '{status_emoji} {tariff_name} — {period_days} дн.',
-        ).format(
+        raw_name = item.tariff_name or texts.t('GIFT_TARIFF_DELETED')
+        item_label = texts.t('GIFT_MY_ITEM_BUTTON').format(
             status_emoji=status_emoji,
             tariff_name=raw_name,
             period_days=item.period_days,
@@ -196,14 +181,14 @@ def _render_history_list(
     if page > 1:
         nav_row.append(
             InlineKeyboardButton(
-                text=texts.t('GIFT_MY_PREV_PAGE_BUTTON', '⬅️ Предыдущая'),
+                text=texts.t('GIFT_MY_PREV_PAGE_BUTTON'),
                 callback_data=f'gift_my_page:{page - 1}',
             )
         )
     if page < total_pages:
         nav_row.append(
             InlineKeyboardButton(
-                text=texts.t('GIFT_MY_NEXT_PAGE_BUTTON', 'Следующая ➡️'),
+                text=texts.t('GIFT_MY_NEXT_PAGE_BUTTON'),
                 callback_data=f'gift_my_page:{page + 1}',
             )
         )
@@ -213,7 +198,7 @@ def _render_history_list(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('GIFT_MY_BACK_TO_CATALOG_BUTTON', '◀️ Назад'),
+                text=texts.t('GIFT_MY_BACK_TO_CATALOG_BUTTON'),
                 callback_data='gift_back_tariffs',
             )
         ]
@@ -230,14 +215,11 @@ def _render_period_selection(db_user: User, offer: GiftTariffOffer) -> tuple[str
     traffic_str = (
         texts.format_traffic(offer.traffic_limit_gb)
         if offer.traffic_limit_gb is not None
-        else texts.t('GIFT_TRAFFIC_UNLIMITED', '∞ (безлимит)')
+        else texts.t('GIFT_TRAFFIC_UNLIMITED')
     )
     devices_str = texts.format_device_limit(offer.device_limit)
 
-    text = texts.t(
-        'GIFT_SELECT_PERIOD_TITLE',
-        '🎁 <b>Подарок: {tariff_name}</b>\n\n{description}📊 Трафик: <b>{traffic}</b>\n📱 Устройства: <b>{devices}</b>\n\nВыберите период:',
-    ).format(
+    text = texts.t('GIFT_SELECT_PERIOD_TITLE').format(
         tariff_name=escaped_name,
         description=escaped_desc,
         traffic=traffic_str,
@@ -248,13 +230,11 @@ def _render_period_selection(db_user: User, offer: GiftTariffOffer) -> tuple[str
     for quote in offer.quotes:
         price_str = texts.format_price(quote.final_price_kopeks)
         if quote.discount_percent > 0:
-            btn_text = texts.t('GIFT_PERIOD_DISCOUNT_BUTTON', '{days} дн. — {price} (-{discount}%)').format(
+            btn_text = texts.t('GIFT_PERIOD_DISCOUNT_BUTTON').format(
                 days=quote.period_days, price=price_str, discount=quote.discount_percent
             )
         else:
-            btn_text = texts.t('GIFT_PERIOD_CHOICE_BUTTON', '{days} дн. — {price}').format(
-                days=quote.period_days, price=price_str
-            )
+            btn_text = texts.t('GIFT_PERIOD_CHOICE_BUTTON').format(days=quote.period_days, price=price_str)
 
         buttons.append(
             [InlineKeyboardButton(text=btn_text, callback_data=f'gift_period:{offer.tariff_id}:{quote.period_days}')]
@@ -262,11 +242,11 @@ def _render_period_selection(db_user: User, offer: GiftTariffOffer) -> tuple[str
 
     nav_row = [
         InlineKeyboardButton(
-            text=texts.t('GIFT_BACK_TO_TARIFFS_BUTTON', '◀️ К тарифам'),
+            text=texts.t('GIFT_BACK_TO_TARIFFS_BUTTON'),
             callback_data='gift_back_tariffs',
         ),
         InlineKeyboardButton(
-            text=texts.t('GIFT_CANCEL_BUTTON', '❌ Отмена'),
+            text=texts.t('GIFT_CANCEL_BUTTON'),
             callback_data='gift_cancel',
         ),
     ]
@@ -282,7 +262,7 @@ def _render_confirmation_summary(db_user: User, quote: GiftQuote) -> tuple[str, 
     traffic_str = (
         texts.format_traffic(quote.traffic_limit_gb)
         if quote.traffic_limit_gb is not None
-        else texts.t('GIFT_TRAFFIC_UNLIMITED', '∞ (безлимит)')
+        else texts.t('GIFT_TRAFFIC_UNLIMITED')
     )
     devices_str = texts.format_device_limit(quote.device_limit)
     balance_str = texts.format_price(db_user.balance_kopeks)
@@ -292,18 +272,11 @@ def _render_confirmation_summary(db_user: User, quote: GiftQuote) -> tuple[str, 
     if quote.total_discount_kopeks > 0:
         orig_price_str = texts.format_price(quote.original_price_kopeks)
         disc_str = texts.format_price(quote.total_discount_kopeks)
-        price_details += texts.t('GIFT_PRICE_ORIGINAL_LINE', '💵 Исходная цена: <s>{original_price}</s>\n').format(
-            original_price=orig_price_str
-        )
-        price_details += texts.t('GIFT_PRICE_DISCOUNT_LINE', '🏷 Скидка: <b>-{discount}</b>\n').format(discount=disc_str)
-    price_details += texts.t('GIFT_PRICE_FINAL_LINE', '💰 Итого к оплате: <b>{final_price}</b>\n').format(
-        final_price=final_price_str
-    )
+        price_details += texts.t('GIFT_PRICE_ORIGINAL_LINE').format(original_price=orig_price_str)
+        price_details += texts.t('GIFT_PRICE_DISCOUNT_LINE').format(discount=disc_str)
+    price_details += texts.t('GIFT_PRICE_FINAL_LINE').format(final_price=final_price_str)
 
-    text = texts.t(
-        'GIFT_SUMMARY_TITLE',
-        '🎁 <b>Подтверждение подарка</b>\n\n📦 Тариф: <b>{tariff_name}</b>\n📅 Период: <b>{period_days} дн.</b>\n📊 Трафик: <b>{traffic}</b>\n📱 Устройства: <b>{devices}</b>\n\n{price_details}💳 Ваш баланс: <b>{balance}</b>\n\nПосле подтверждения с вашего баланса будет списана указанная сумма и создана ссылка на подарок.',
-    ).format(
+    text = texts.t('GIFT_SUMMARY_TITLE').format(
         tariff_name=escaped_name,
         period_days=quote.period_days,
         traffic=traffic_str,
@@ -315,17 +288,17 @@ def _render_confirmation_summary(db_user: User, quote: GiftQuote) -> tuple[str, 
     buttons = [
         [
             InlineKeyboardButton(
-                text=texts.t('GIFT_CONFIRM_PURCHASE_BUTTON', '✅ Подтвердить покупку'),
+                text=texts.t('GIFT_CONFIRM_PURCHASE_BUTTON'),
                 callback_data='gift_confirm',
             )
         ],
         [
             InlineKeyboardButton(
-                text=texts.t('GIFT_BACK_TO_PERIODS_BUTTON', '◀️ К периодам'),
+                text=texts.t('GIFT_BACK_TO_PERIODS_BUTTON'),
                 callback_data='gift_back_periods',
             ),
             InlineKeyboardButton(
-                text=texts.t('GIFT_CANCEL_BUTTON', '❌ Отмена'),
+                text=texts.t('GIFT_CANCEL_BUTTON'),
                 callback_data='gift_cancel',
             ),
         ],
@@ -362,27 +335,24 @@ async def handle_gift_catalog(
 
     if not sales_enabled:
         if has_history:
-            text = texts.t(
-                'GIFT_FEATURE_DISABLED_WITH_HISTORY',
-                '🎁 <b>Подарки</b>\n\nПокупка новых подарков временно недоступна, но вы можете просмотреть свои подарки или активировать код.',
-            )
+            text = texts.t('GIFT_FEATURE_DISABLED_WITH_HISTORY')
             back_kb = InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('GIFT_MY_BUTTON', '🎁 Мои подарки'),
+                            text=texts.t('GIFT_MY_BUTTON'),
                             callback_data='gift_my',
                         )
                     ],
                     [
                         InlineKeyboardButton(
-                            text=texts.t('GIFT_ENTER_CODE_BUTTON', '🎁 Активировать код'),
+                            text=texts.t('GIFT_ENTER_CODE_BUTTON'),
                             callback_data='gift_enter_code',
                         )
                     ],
                     [
                         InlineKeyboardButton(
-                            text=texts.t('GIFT_CANCEL_BUTTON', '❌ Отмена'),
+                            text=texts.t('GIFT_CANCEL_BUTTON'),
                             callback_data='gift_cancel',
                         )
                     ],
@@ -394,21 +364,18 @@ async def handle_gift_catalog(
             await callback.answer()
             return
 
-        text = texts.t(
-            'GIFT_FEATURE_DISABLED_NO_HISTORY',
-            '🎁 <b>Подарки</b>\n\nПокупка новых подарков временно недоступна, но вы можете активировать полученный подарочный код.',
-        )
+        text = texts.t('GIFT_FEATURE_DISABLED_NO_HISTORY')
         back_kb = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_ENTER_CODE_BUTTON', '🎁 Активировать код'),
+                        text=texts.t('GIFT_ENTER_CODE_BUTTON'),
                         callback_data='gift_enter_code',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_CANCEL_BUTTON', '❌ Отмена'),
+                        text=texts.t('GIFT_CANCEL_BUTTON'),
                         callback_data='gift_cancel',
                     )
                 ],
@@ -429,26 +396,26 @@ async def handle_gift_catalog(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_MY_BUTTON', '🎁 Мои подарки'),
+                        text=texts.t('GIFT_MY_BUTTON'),
                         callback_data='gift_my',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_ENTER_CODE_BUTTON', '🎁 Активировать код'),
+                        text=texts.t('GIFT_ENTER_CODE_BUTTON'),
                         callback_data='gift_enter_code',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_CANCEL_BUTTON', '❌ Отмена'),
+                        text=texts.t('GIFT_CANCEL_BUTTON'),
                         callback_data='gift_cancel',
                     )
                 ],
             ]
         )
         await callback.message.edit_text(
-            texts.t('GIFT_NO_TARIFFS_AVAILABLE', 'В данный момент нет доступных тарифов для подарка.'),
+            texts.t('GIFT_NO_TARIFFS_AVAILABLE'),
             reply_markup=_bind_gift_actions(back_kb, entry_data, entry_state),
             parse_mode='HTML',
         )
@@ -497,7 +464,7 @@ async def _render_and_show_periods(
     entry_state = await state.get_state() if expected_data is None else expected_state
     if not await is_gift_enabled(db):
         await callback.answer(
-            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков временно недоступна.'),
+            texts.t('GIFT_FEATURE_DISABLED'),
             show_alert=True,
         )
         return
@@ -512,14 +479,14 @@ async def _render_and_show_periods(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_BACK_TO_TARIFFS_BUTTON', '◀️ К тарифам'),
+                        text=texts.t('GIFT_BACK_TO_TARIFFS_BUTTON'),
                         callback_data='gift_back_tariffs',
                     )
                 ]
             ]
         )
         await callback.message.edit_text(
-            texts.t('GIFT_TARIFF_UNAVAILABLE', 'Выбранный тариф недоступен для подарка.'),
+            texts.t('GIFT_TARIFF_UNAVAILABLE'),
             reply_markup=back_kb,
         )
         await callback.answer()
@@ -557,18 +524,18 @@ async def handle_gift_tariff_select(
 
     texts = get_texts(db_user.language)
     if not callback.data or not callback.data.startswith('gift_tariff:'):
-        await callback.answer(texts.t('GIFT_INVALID_SELECTION', 'Некорректные параметры выбора.'), show_alert=True)
+        await callback.answer(texts.t('GIFT_INVALID_SELECTION'), show_alert=True)
         return
 
     parts = callback.data.split(':', 1)
     if len(parts) != 2:
-        await callback.answer(texts.t('GIFT_INVALID_SELECTION', 'Некорректные параметры выбора.'), show_alert=True)
+        await callback.answer(texts.t('GIFT_INVALID_SELECTION'), show_alert=True)
         return
 
     try:
         tariff_id = int(parts[1])
     except ValueError:
-        await callback.answer(texts.t('GIFT_INVALID_SELECTION', 'Некорректные параметры выбора.'), show_alert=True)
+        await callback.answer(texts.t('GIFT_INVALID_SELECTION'), show_alert=True)
         return
 
     await _render_and_show_periods(callback, tariff_id, db_user, db, state)
@@ -587,19 +554,19 @@ async def handle_gift_period_select(
 
     texts = get_texts(db_user.language)
     if not callback.data or not callback.data.startswith('gift_period:'):
-        await callback.answer(texts.t('GIFT_INVALID_SELECTION', 'Некорректные параметры выбора.'), show_alert=True)
+        await callback.answer(texts.t('GIFT_INVALID_SELECTION'), show_alert=True)
         return
 
     parts = callback.data.split(':')
     if len(parts) != 3:
-        await callback.answer(texts.t('GIFT_INVALID_SELECTION', 'Некорректные параметры выбора.'), show_alert=True)
+        await callback.answer(texts.t('GIFT_INVALID_SELECTION'), show_alert=True)
         return
 
     try:
         tariff_id = int(parts[1])
         period_days = int(parts[2])
     except ValueError:
-        await callback.answer(texts.t('GIFT_INVALID_SELECTION', 'Некорректные параметры выбора.'), show_alert=True)
+        await callback.answer(texts.t('GIFT_INVALID_SELECTION'), show_alert=True)
         return
 
     data = await state.get_data()
@@ -616,23 +583,21 @@ async def handle_gift_period_select(
     try:
         quote = await quote_gift_purchase(db, buyer=db_user, tariff_id=tariff_id, period_days=period_days)
     except GiftFeatureDisabledError:
-        await callback.answer(
-            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков временно недоступна.'), show_alert=True
-        )
+        await callback.answer(texts.t('GIFT_FEATURE_DISABLED'), show_alert=True)
         return
     except GiftTariffUnavailableError:
         back_kb = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_BACK_TO_TARIFFS_BUTTON', '◀️ К тарифам'),
+                        text=texts.t('GIFT_BACK_TO_TARIFFS_BUTTON'),
                         callback_data='gift_back_tariffs',
                     )
                 ]
             ]
         )
         await callback.message.edit_text(
-            texts.t('GIFT_TARIFF_UNAVAILABLE', 'Выбранный тариф недоступен для подарка.'),
+            texts.t('GIFT_TARIFF_UNAVAILABLE'),
             reply_markup=back_kb,
         )
         await callback.answer()
@@ -642,14 +607,14 @@ async def handle_gift_period_select(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_BACK_TO_PERIODS_BUTTON', '◀️ К периодам'),
+                        text=texts.t('GIFT_BACK_TO_PERIODS_BUTTON'),
                         callback_data='gift_back_periods',
                     )
                 ]
             ]
         )
         await callback.message.edit_text(
-            texts.t('GIFT_PERIOD_UNAVAILABLE', 'Выбранный период недоступен.'),
+            texts.t('GIFT_PERIOD_UNAVAILABLE'),
             reply_markup=back_kb,
         )
         await callback.answer()
@@ -657,7 +622,7 @@ async def handle_gift_period_select(
     except GiftError as err:
         logger.warning('Gift quote calculation failed', error=str(err), tariff_id=tariff_id, period_days=period_days)
         await callback.answer(
-            texts.t('GIFT_GENERIC_ERROR', 'Произошла ошибка при оформлении подарка. Попробуйте позже.'),
+            texts.t('GIFT_GENERIC_ERROR'),
             show_alert=True,
         )
         return
@@ -693,7 +658,7 @@ async def handle_gift_period_select(
             )
         if not retired:
             await callback.answer(
-                texts.t('GIFT_SELECTION_EXPIRED', '❌ Этот выбор устарел. Откройте подарок заново.'),
+                texts.t('GIFT_SELECTION_EXPIRED'),
                 show_alert=True,
             )
             return
@@ -779,7 +744,7 @@ async def handle_gift_cancel(
     selection_state = await state.get_state()
     if callback.data != _gift_action_callback('gift_cancel', data, selection_state):
         await callback.answer(
-            get_texts(db_user.language).t('GIFT_SELECTION_EXPIRED', '❌ Этот выбор устарел. Откройте подарок заново.'),
+            get_texts(db_user.language).t('GIFT_SELECTION_EXPIRED'),
             show_alert=True,
         )
         return
@@ -821,7 +786,7 @@ async def handle_gift_confirm(
     selection_state = await state.get_state()
     if callback.data != _gift_action_callback('gift_confirm', data, selection_state):
         await callback.answer(
-            texts.t('GIFT_SELECTION_EXPIRED', '❌ Этот выбор устарел. Откройте подарок заново.'),
+            texts.t('GIFT_SELECTION_EXPIRED'),
             show_alert=True,
         )
         return
@@ -831,7 +796,7 @@ async def handle_gift_confirm(
 
     if not tariff_id or not period_days or expected_price_kopeks is None:
         await callback.answer(
-            texts.t('GIFT_INVALID_SELECTION', 'Некорректные параметры выбора.'),
+            texts.t('GIFT_INVALID_SELECTION'),
             show_alert=True,
         )
         return
@@ -857,10 +822,7 @@ async def handle_gift_confirm(
     bot_username, cabinet_url = await resolve_gift_claim_channel(bot=callback.bot)
     if not bot_username and not cabinet_url:
         await callback.answer(
-            texts.t(
-                'GIFT_NO_CLAIM_CHANNEL_ERROR',
-                '❌ Сервис подарков временно недоступен: не настроен канал выдачи ссылки.',
-            ),
+            texts.t('GIFT_NO_CLAIM_CHANNEL_ERROR'),
             show_alert=True,
         )
         return
@@ -893,10 +855,7 @@ async def handle_gift_confirm(
         )
         await callback.message.edit_text(text, reply_markup=keyboard, parse_mode='HTML')
         await callback.answer(
-            texts.t(
-                'GIFT_PRICE_CHANGED_ERROR',
-                '⚠️ Цена на выбранный тариф изменилась. Пожалуйста, подтвердите покупку заново.',
-            ),
+            texts.t('GIFT_PRICE_CHANGED_ERROR'),
             show_alert=True,
         )
         return
@@ -920,10 +879,7 @@ async def handle_gift_confirm(
         if not saved:
             req_str = texts.format_price(err.required_kopeks)
             avail_str = texts.format_price(err.available_kopeks)
-            msg = texts.t(
-                'GIFT_INSUFFICIENT_BALANCE_ERROR',
-                '❌ Недостаточно средств на балансе. Требуется: {required}, доступно: {available}.',
-            ).format(required=req_str, available=avail_str)
+            msg = texts.t('GIFT_INSUFFICIENT_BALANCE_ERROR').format(required=req_str, available=avail_str)
             await callback.answer(msg, show_alert=True)
             return
 
@@ -931,15 +887,7 @@ async def handle_gift_confirm(
         avail_str = texts.format_price(err.available_kopeks)
         missing_str = texts.format_price(missing_amount)
 
-        text = texts.t(
-            'GIFT_INSUFFICIENT_BALANCE_TITLE',
-            '💰 <b>Недостаточно средств для оформления подарка</b>\n\n'
-            'Требуется: <b>{required}</b>\n'
-            'У вас: <b>{balance}</b>\n'
-            'Не хватает: <b>{missing}</b>\n\n'
-            '🛒 <i>Ваша корзина сохранена! После пополнения баланса вы сможете вернуться к оформлению подарка.</i>\n\n'
-            'Выберите способ пополнения:',
-        ).format(
+        text = texts.t('GIFT_INSUFFICIENT_BALANCE_TITLE').format(
             required=req_str,
             balance=avail_str,
             missing=missing_str,
@@ -949,7 +897,7 @@ async def handle_gift_confirm(
             amount_kopeks=missing_amount,
             resume_callback='return_to_gift_cart',
             has_saved_cart=True,
-            resume_text=texts.t('GIFT_RETURN_TO_CART_BUTTON', '🎁 Вернуться к подарку'),
+            resume_text=texts.t('GIFT_RETURN_TO_CART_BUTTON'),
         )
         await callback.message.edit_text(text, reply_markup=reply_markup, parse_mode='HTML')
         await callback.answer()
@@ -959,7 +907,7 @@ async def handle_gift_confirm(
             await callback.answer()
             return
         await callback.answer(
-            texts.t('GIFT_PURCHASE_RESTRICTED_ERROR', '❌ Покупка подписок недоступна для вашего аккаунта.'),
+            texts.t('GIFT_PURCHASE_RESTRICTED_ERROR'),
             show_alert=True,
         )
         return
@@ -968,7 +916,7 @@ async def handle_gift_confirm(
             await callback.answer()
             return
         await callback.answer(
-            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков временно недоступна.'),
+            texts.t('GIFT_FEATURE_DISABLED'),
             show_alert=True,
         )
         return
@@ -980,14 +928,14 @@ async def handle_gift_confirm(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_CANCEL_BUTTON', '❌ Отмена'),
+                        text=texts.t('GIFT_CANCEL_BUTTON'),
                         callback_data='gift_cancel',
                     )
                 ]
             ]
         )
         await callback.message.edit_text(
-            texts.t('GIFT_TARIFF_UNAVAILABLE', 'Выбранный тариф недоступен для подарка.'),
+            texts.t('GIFT_TARIFF_UNAVAILABLE'),
             reply_markup=_bind_gift_actions(back_kb, {}, None),
         )
         await callback.answer()
@@ -1000,14 +948,14 @@ async def handle_gift_confirm(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_BACK_TO_TARIFFS_BUTTON', '◀️ К тарифам'),
+                        text=texts.t('GIFT_BACK_TO_TARIFFS_BUTTON'),
                         callback_data='gift_back_tariffs',
                     )
                 ]
             ]
         )
         await callback.message.edit_text(
-            texts.t('GIFT_PERIOD_UNAVAILABLE', 'Выбранный период недоступен.'),
+            texts.t('GIFT_PERIOD_UNAVAILABLE'),
             reply_markup=_bind_gift_actions(back_kb, {}, None),
         )
         await callback.answer()
@@ -1015,14 +963,14 @@ async def handle_gift_confirm(
     except GiftError as err:
         logger.error('Unexpected gift domain failure', buyer_id=db_user.id, error=str(err))
         await callback.answer(
-            texts.t('GIFT_GENERIC_ERROR', 'Произошла ошибка при оформлении подарка. Попробуйте позже.'),
+            texts.t('GIFT_GENERIC_ERROR'),
             show_alert=True,
         )
         return
     except Exception as err:
         logger.error('Unhandled error in gift confirmation', buyer_id=db_user.id, error=str(err), exc_info=True)
         await callback.answer(
-            texts.t('GIFT_GENERIC_ERROR', 'Произошла ошибка при оформлении подарка. Попробуйте позже.'),
+            texts.t('GIFT_GENERIC_ERROR'),
             show_alert=True,
         )
         return
@@ -1064,7 +1012,7 @@ async def handle_return_to_gift_cart(
     cart_data = await user_cart_service.get_user_cart(db_user.id)
     if not cart_data:
         await callback.answer(
-            texts.t('GIFT_CART_EXPIRED', '❌ Срок действия сохраненной корзины подарка истек.'),
+            texts.t('GIFT_CART_EXPIRED'),
             show_alert=True,
         )
         return
@@ -1075,7 +1023,7 @@ async def handle_return_to_gift_cart(
         if cart_data.get('cart_mode') == 'gift_purchase':
             await user_cart_service.delete_processed_cart(db_user.id, cart_data)
         await callback.answer(
-            texts.t('GIFT_CART_INVALID', '❌ Сохраненный подарок недоступен или некорректен.'),
+            texts.t('GIFT_CART_INVALID'),
             show_alert=True,
         )
         return
@@ -1088,7 +1036,7 @@ async def handle_return_to_gift_cart(
     if not tariff_id or not period_days:
         await user_cart_service.delete_processed_cart(db_user.id, cart_data)
         await callback.answer(
-            texts.t('GIFT_CART_INVALID', '❌ Сохраненный подарок недоступен или некорректен.'),
+            texts.t('GIFT_CART_INVALID'),
             show_alert=True,
         )
         return
@@ -1137,7 +1085,7 @@ async def handle_return_to_gift_cart(
             await callback.answer()
             return
         await callback.answer(
-            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков временно недоступна.'),
+            texts.t('GIFT_FEATURE_DISABLED'),
             show_alert=True,
         )
         return
@@ -1150,14 +1098,14 @@ async def handle_return_to_gift_cart(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_CANCEL_BUTTON', '❌ Отмена'),
+                        text=texts.t('GIFT_CANCEL_BUTTON'),
                         callback_data='gift_cancel',
                     )
                 ]
             ]
         )
         await callback.message.edit_text(
-            texts.t('GIFT_TARIFF_UNAVAILABLE', 'Выбранный тариф недоступен для подарка.'),
+            texts.t('GIFT_TARIFF_UNAVAILABLE'),
             reply_markup=_bind_gift_actions(back_kb, {}, None),
         )
         await callback.answer()
@@ -1171,14 +1119,14 @@ async def handle_return_to_gift_cart(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('GIFT_BACK_TO_TARIFFS_BUTTON', '◀️ К тарифам'),
+                        text=texts.t('GIFT_BACK_TO_TARIFFS_BUTTON'),
                         callback_data='gift_back_tariffs',
                     )
                 ]
             ]
         )
         await callback.message.edit_text(
-            texts.t('GIFT_PERIOD_UNAVAILABLE', 'Выбранный период недоступен.'),
+            texts.t('GIFT_PERIOD_UNAVAILABLE'),
             reply_markup=_bind_gift_actions(back_kb, {}, None),
         )
         await callback.answer()
@@ -1189,14 +1137,14 @@ async def handle_return_to_gift_cart(
             await callback.answer()
             return
         await callback.answer(
-            texts.t('GIFT_PURCHASE_RESTRICTED_ERROR', '❌ Покупка подписок недоступна для вашего аккаунта.'),
+            texts.t('GIFT_PURCHASE_RESTRICTED_ERROR'),
             show_alert=True,
         )
         return
     except GiftError as err:
         logger.warning('Failed to requote gift on resume', error=str(err), tariff_id=tariff_id, period_days=period_days)
         await callback.answer(
-            texts.t('GIFT_GENERIC_ERROR', 'Произошла ошибка при оформлении подарка. Попробуйте позже.'),
+            texts.t('GIFT_GENERIC_ERROR'),
             show_alert=True,
         )
         return
@@ -1220,7 +1168,7 @@ async def handle_return_to_gift_cart(
         )
         if not updated:
             await callback.answer(
-                texts.t('GIFT_CART_EXPIRED', '❌ Срок действия сохраненной корзины подарка истек.'),
+                texts.t('GIFT_CART_EXPIRED'),
                 show_alert=True,
             )
             return
@@ -1257,10 +1205,7 @@ async def handle_return_to_gift_cart(
             await callback.message.edit_text(text, reply_markup=keyboard, parse_mode='HTML')
             if price_changed:
                 await callback.answer(
-                    texts.t(
-                        'GIFT_PRICE_CHANGED_ERROR',
-                        '⚠️ Цена на выбранный тариф изменилась. Пожалуйста, подтвердите покупку заново.',
-                    ),
+                    texts.t('GIFT_PRICE_CHANGED_ERROR'),
                     show_alert=True,
                 )
             else:
@@ -1271,15 +1216,7 @@ async def handle_return_to_gift_cart(
         bal_str = texts.format_price(db_user.balance_kopeks)
         missing_str = texts.format_price(new_missing)
 
-        text = texts.t(
-            'GIFT_INSUFFICIENT_BALANCE_TITLE',
-            '💰 <b>Недостаточно средств для оформления подарка</b>\n\n'
-            'Требуется: <b>{required}</b>\n'
-            'У вас: <b>{balance}</b>\n'
-            'Не хватает: <b>{missing}</b>\n\n'
-            '🛒 <i>Ваша корзина сохранена! После пополнения баланса вы сможете вернуться к оформлению подарка.</i>\n\n'
-            'Выберите способ пополнения:',
-        ).format(
+        text = texts.t('GIFT_INSUFFICIENT_BALANCE_TITLE').format(
             required=req_str,
             balance=bal_str,
             missing=missing_str,
@@ -1289,7 +1226,7 @@ async def handle_return_to_gift_cart(
             amount_kopeks=new_missing,
             resume_callback='return_to_gift_cart',
             has_saved_cart=True,
-            resume_text=texts.t('GIFT_RETURN_TO_CART_BUTTON', '🎁 Вернуться к подарку'),
+            resume_text=texts.t('GIFT_RETURN_TO_CART_BUTTON'),
         )
         await callback.message.edit_text(text, reply_markup=reply_markup, parse_mode='HTML')
         await callback.answer()
@@ -1299,7 +1236,7 @@ async def handle_return_to_gift_cart(
     # that was read before the quote, not a checkout replaced while awaiting it.
     if await user_cart_service.get_user_cart(db_user.id) != cart_data:
         await callback.answer(
-            texts.t('GIFT_CART_EXPIRED', '❌ Срок действия сохраненной корзины подарка истек.'),
+            texts.t('GIFT_CART_EXPIRED'),
             show_alert=True,
         )
         return
@@ -1335,10 +1272,7 @@ async def handle_return_to_gift_cart(
 
     if saved_total_price is not None and quote.final_price_kopeks != saved_total_price:
         await callback.answer(
-            texts.t(
-                'GIFT_PRICE_CHANGED_ERROR',
-                '⚠️ Цена на выбранный тариф изменилась. Пожалуйста, подтвердите покупку заново.',
-            ),
+            texts.t('GIFT_PRICE_CHANGED_ERROR'),
             show_alert=True,
         )
     else:
@@ -1359,15 +1293,12 @@ async def handle_gift_enter_code(
     texts = get_texts(db_user.language)
     await state.set_state(GiftActivationStates.waiting_for_code)
 
-    text = texts.t(
-        'GIFT_ENTER_CODE_PROMPT',
-        '🎁 <b>Активация подарка</b>\n\nОтправьте код подарка или полученную ссылку:',
-    )
+    text = texts.t('GIFT_ENTER_CODE_PROMPT')
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_ACTIVATION_CANCEL_BUTTON', '❌ Отмена'),
+                    text=texts.t('GIFT_ACTIVATION_CANCEL_BUTTON'),
                     callback_data='gift_activation_cancel',
                 )
             ]
@@ -1407,7 +1338,7 @@ async def handle_gift_code_input(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_ACTIVATION_CANCEL_BUTTON', '❌ Отмена'),
+                    text=texts.t('GIFT_ACTIVATION_CANCEL_BUTTON'),
                     callback_data='gift_activation_cancel',
                 )
             ]
@@ -1416,10 +1347,7 @@ async def handle_gift_code_input(
 
     if not message.text:
         await message.answer(
-            texts.t(
-                'GIFT_ACTIVATION_NON_TEXT_ERROR',
-                '⚠️ Пожалуйста, отправьте текстовый код или ссылку на подарок.',
-            ),
+            texts.t('GIFT_ACTIVATION_NON_TEXT_ERROR'),
             reply_markup=cancel_kb,
             parse_mode='HTML',
         )
@@ -1436,40 +1364,28 @@ async def handle_gift_code_input(
         )
     except GiftClaimNotFoundError:
         await message.answer(
-            texts.t(
-                'GIFT_ACTIVATION_NOT_FOUND',
-                'Подарок не найден или недоступен.',
-            ),
+            texts.t('GIFT_ACTIVATION_NOT_FOUND'),
             reply_markup=cancel_kb,
             parse_mode='HTML',
         )
         return
     except GiftClaimSelfActivationError:
         await message.answer(
-            texts.t(
-                'GIFT_ACTIVATION_SELF_CLAIM_ERROR',
-                '⚠️ Нельзя активировать свой собственный подарок.\nОтправьте код другу!',
-            ),
+            texts.t('GIFT_ACTIVATION_SELF_CLAIM_ERROR'),
             reply_markup=cancel_kb,
             parse_mode='HTML',
         )
         return
     except GiftClaimAlreadyOwnedError:
         await message.answer(
-            texts.t(
-                'GIFT_ACTIVATION_ALREADY_OWNED_ERROR',
-                'ℹ️ Этот подарок уже был активирован.',
-            ),
+            texts.t('GIFT_ACTIVATION_ALREADY_OWNED_ERROR'),
             reply_markup=cancel_kb,
             parse_mode='HTML',
         )
         return
     except GiftClaimNotActivatableError:
         await message.answer(
-            texts.t(
-                'GIFT_ACTIVATION_NOT_ACTIVATABLE_ERROR',
-                '❌ Этот подарок невозможно активировать.',
-            ),
+            texts.t('GIFT_ACTIVATION_NOT_ACTIVATABLE_ERROR'),
             reply_markup=cancel_kb,
             parse_mode='HTML',
         )
@@ -1481,15 +1397,9 @@ async def handle_gift_code_input(
             error=exc.message,
         )
         if exc.status_code >= 500:
-            msg_text = texts.t(
-                'GIFT_ACTIVATION_GENERIC_ERROR',
-                '❌ Произошла ошибка при активации подарка. Попробуйте активировать через личный кабинет.',
-            )
+            msg_text = texts.t('GIFT_ACTIVATION_GENERIC_ERROR')
         else:
-            msg_text = texts.t(
-                'GIFT_ACTIVATION_FAILED_PREFIX',
-                'Не удалось активировать подарок: {error}',
-            ).format(error=html.escape(exc.message))
+            msg_text = texts.t('GIFT_ACTIVATION_FAILED_PREFIX').format(error=html.escape(exc.message))
         await message.answer(msg_text, reply_markup=cancel_kb, parse_mode='HTML')
         return
     except Exception:
@@ -1498,10 +1408,7 @@ async def handle_gift_code_input(
             claimant_user_id=db_user.id,
         )
         await message.answer(
-            texts.t(
-                'GIFT_ACTIVATION_GENERIC_ERROR',
-                '❌ Произошла ошибка при активации подарка. Попробуйте активировать через личный кабинет.',
-            ),
+            texts.t('GIFT_ACTIVATION_GENERIC_ERROR'),
             reply_markup=cancel_kb,
             parse_mode='HTML',
         )
@@ -1511,20 +1418,17 @@ async def handle_gift_code_input(
 
     tariff_name = html.escape(purchase.tariff.name) if purchase.tariff and purchase.tariff.name else ''
     period_days = purchase.period_days or 0
-    success_text = texts.t(
-        'GIFT_ACTIVATION_SUCCESS_TEXT',
-        '🎁 <b>Подарок активирован!</b>\n{tariff_name} — {period_days} дн.\n\nВаша подписка обновлена.',
-    ).format(tariff_name=tariff_name, period_days=period_days)
+    success_text = texts.t('GIFT_ACTIVATION_SUCCESS_TEXT').format(tariff_name=tariff_name, period_days=period_days)
 
     success_kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_BACK_TO_SUBSCRIPTION_BUTTON', '◀️ К подписке'),
+                    text=texts.t('GIFT_BACK_TO_SUBSCRIPTION_BUTTON'),
                     callback_data='menu_subscription',
                 ),
                 InlineKeyboardButton(
-                    text=texts.t('BACK_TO_MAIN_MENU_BUTTON', '⬅️ В главное меню'),
+                    text=texts.t('BACK_TO_MAIN_MENU_BUTTON'),
                     callback_data='back_to_menu',
                 ),
             ]
@@ -1622,23 +1526,23 @@ async def handle_gift_my_open(
 
     texts = get_texts(db_user.language)
     if not callback.data or not callback.data.startswith('gift_my_open:'):
-        await callback.answer(texts.t('GIFT_MY_ITEM_NOT_FOUND', 'Подарок не найден или недоступен.'), show_alert=True)
+        await callback.answer(texts.t('GIFT_MY_ITEM_NOT_FOUND'), show_alert=True)
         return
 
     parts = callback.data.split(':', 1)
     if len(parts) != 2:
-        await callback.answer(texts.t('GIFT_MY_ITEM_NOT_FOUND', 'Подарок не найден или недоступен.'), show_alert=True)
+        await callback.answer(texts.t('GIFT_MY_ITEM_NOT_FOUND'), show_alert=True)
         return
 
     try:
         purchase_id = int(parts[1])
     except ValueError:
-        await callback.answer(texts.t('GIFT_MY_ITEM_NOT_FOUND', 'Подарок не найден или недоступен.'), show_alert=True)
+        await callback.answer(texts.t('GIFT_MY_ITEM_NOT_FOUND'), show_alert=True)
         return
 
     item = await get_sender_gift(db, buyer_id=db_user.id, purchase_id=purchase_id)
     if item is None:
-        await callback.answer(texts.t('GIFT_MY_ITEM_NOT_FOUND', 'Подарок не найден или недоступен.'), show_alert=True)
+        await callback.answer(texts.t('GIFT_MY_ITEM_NOT_FOUND'), show_alert=True)
         return
 
     bot_username, cabinet_url = await resolve_gift_claim_channel(bot=callback.bot)
@@ -1657,7 +1561,7 @@ async def handle_gift_my_open(
             error=str(err),
         )
         await callback.answer(
-            texts.t('GIFT_GENERIC_ERROR', 'Произошла ошибка при оформлении подарка. Попробуйте позже.'),
+            texts.t('GIFT_GENERIC_ERROR'),
             show_alert=True,
         )
         return
@@ -1674,7 +1578,7 @@ async def _load_shareable_gift(callback: types.CallbackQuery, db_user: User, db:
     проверку владельца в двух местах значило бы однажды забыть её в одном.
     """
     texts = get_texts(db_user.language)
-    not_found = texts.t('GIFT_MY_ITEM_NOT_FOUND', 'Подарок не найден или недоступен.')
+    not_found = texts.t('GIFT_MY_ITEM_NOT_FOUND')
 
     raw = (callback.data or '').split(':', 1)
     if len(raw) != 2:
@@ -1697,7 +1601,7 @@ async def _load_shareable_gift(callback: types.CallbackQuery, db_user: User, db:
     if not item.is_claimable:
         # Активированный подарок делиться нечем, а ссылка на него уже недействительна.
         await callback.answer(
-            texts.t('GIFT_ITEM_NOT_CLAIMABLE', 'Этот подарок уже активирован — делиться нечем.'),
+            texts.t('GIFT_ITEM_NOT_CLAIMABLE'),
             show_alert=True,
         )
         return None
@@ -1719,7 +1623,7 @@ def _gift_back_keyboard(texts, purchase_id: int) -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_MY_BACK_TO_CARD', '◀️ К подарку'),
+                    text=texts.t('GIFT_MY_BACK_TO_CARD'),
                     callback_data=f'gift_my_open:{purchase_id}',
                 )
             ]
@@ -1760,10 +1664,7 @@ async def handle_gift_my_qr(
     if not file_path.exists():
         qrcode.make(claim_link).save(file_path)
 
-    caption = texts.t(
-        'GIFT_QR_CAPTION',
-        '📱 <b>QR-код подарка</b>\n\nПокажите его получателю — камера откроет активацию.\n\n🔑 Код: <code>{public_code}</code>',
-    ).format(public_code=html.escape(artifacts.public_code))
+    caption = texts.t('GIFT_QR_CAPTION').format(public_code=html.escape(artifacts.public_code))
     keyboard = _gift_back_keyboard(texts, item.purchase_id)
     photo = FSInputFile(file_path)
 
@@ -1801,21 +1702,16 @@ async def handle_gift_my_text(
     item, artifacts, claim_link = loaded
     texts = get_texts(db_user.language)
 
-    body = texts.t(
-        'GIFT_COPY_TEXT_BODY',
-        '🎁 Дарю тебе подписку {tariff_name} на {period_days} дн.\n\n'
-        'Активировать: {claim_link}\n\n'
-        'Если ссылка не открывается, введи код в боте: {public_code}',
-    ).format(
-        tariff_name=item.tariff_name or texts.t('GIFT_TARIFF_DEFAULT_NAME', 'VPN'),
+    body = texts.t('GIFT_COPY_TEXT_BODY').format(
+        tariff_name=item.tariff_name or texts.t('GIFT_TARIFF_DEFAULT_NAME'),
         period_days=item.period_days,
         claim_link=claim_link,
         public_code=artifacts.public_code,
     )
 
     text = (
-        f'{texts.t("GIFT_COPY_TEXT_TITLE", "📋 <b>Текст для отправки</b>")}\n\n'
-        f'{texts.t("GIFT_COPY_TEXT_HINT", "Нажмите на текст ниже — он скопируется целиком.")}\n\n'
+        f'{texts.t("GIFT_COPY_TEXT_TITLE")}\n\n'
+        f'{texts.t("GIFT_COPY_TEXT_HINT")}\n\n'
         # Экранируется ВСЁ содержимое: имя тарифа задаёт человек, и угловая
         # скобка в нём иначе оборвала бы разметку сообщения.
         f'<pre>{html.escape(body)}</pre>'

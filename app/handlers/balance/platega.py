@@ -63,25 +63,19 @@ async def _prompt_amount(
     max_amount_kopeks = settings.PLATEGA_MAX_AMOUNT_KOPEKS
     max_amount_label = settings.format_price(max_amount_kopeks) if max_amount_kopeks and max_amount_kopeks > 0 else ''
 
-    default_prompt_body = (
-        texts.t('PAYMENT_UI_AMOUNT_RANGE', 'Введите сумму для пополнения от {min_amount} до {max_amount}.\n')
+    # Без заданного максимума — строка «от {min_amount}», иначе осталось бы «до .».
+    amount_prompt = (
+        texts.t('PAYMENT_UI_AMOUNT_RANGE')
         if max_amount_kopeks and max_amount_kopeks > 0
-        else texts.t('PAYMENT_UI_AMOUNT_MINIMUM', 'Введите сумму для пополнения от {min_amount}.\n')
-    )
+        else texts.t('PAYMENT_UI_AMOUNT_MINIMUM')
+    ).format(min_amount=min_amount_label, max_amount=max_amount_label)
 
-    prompt_template = texts.t(
-        'PLATEGA_TOPUP_PROMPT',
-        (f'💳 <b>Оплата через Platega ({{method_name}})</b>\n\n{default_prompt_body}Оплата происходит через Platega.'),
-    )
+    prompt_template = texts.t('PLATEGA_TOPUP_PROMPT')
 
     keyboard = await get_topup_amount_keyboard('platega', db_user.language, back_callback='back_to_menu')
 
     await message.edit_text(
-        prompt_template.format(
-            method_name=method_name,
-            min_amount=min_amount_label,
-            max_amount=max_amount_label,
-        ),
+        prompt_template.format(method_name=method_name, amount_prompt=amount_prompt),
         reply_markup=keyboard,
         parse_mode='HTML',
     )
@@ -103,27 +97,17 @@ async def start_platega_payment(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await callback.message.edit_text(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
         await callback.answer()
@@ -131,10 +115,7 @@ async def start_platega_payment(
 
     if not settings.is_platega_enabled():
         await callback.answer(
-            texts.t(
-                'PLATEGA_TEMPORARILY_UNAVAILABLE',
-                '❌ Оплата через Platega временно недоступна',
-            ),
+            texts.t('PLATEGA_TEMPORARILY_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -142,10 +123,7 @@ async def start_platega_payment(
     active_methods = _get_active_methods()
     if not active_methods:
         await callback.answer(
-            texts.t(
-                'PLATEGA_METHODS_NOT_CONFIGURED',
-                '⚠️ На стороне Platega нет доступных методов оплаты',
-            ),
+            texts.t('PLATEGA_METHODS_NOT_CONFIGURED'),
             show_alert=True,
         )
         return
@@ -174,10 +152,7 @@ async def start_platega_payment(
     method_buttons.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='balance_topup')])
 
     await callback.message.edit_text(
-        texts.t(
-            'PLATEGA_SELECT_PAYMENT_METHOD',
-            'Выберите способ оплаты Platega:',
-        ),
+        texts.t('PLATEGA_SELECT_PAYMENT_METHOD'),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=method_buttons),
     )
     if not has_pending_amount:
@@ -195,13 +170,11 @@ async def handle_platega_method_selection(
     try:
         method_code = int(callback.data.rsplit('_', 1)[-1])
     except ValueError:
-        await callback.answer(texts.t('PAYMENT_UI_INVALID_METHOD', '❌ Некорректный способ оплаты'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_INVALID_METHOD'), show_alert=True)
         return
 
     if method_code not in _get_active_methods():
-        await callback.answer(
-            texts.t('PAYMENT_UI_METHOD_UNAVAILABLE', '⚠️ Этот способ сейчас недоступен'), show_alert=True
-        )
+        await callback.answer(texts.t('PAYMENT_UI_METHOD_UNAVAILABLE'), show_alert=True)
         return
 
     await _prompt_amount(callback.message, db_user, state, method_code)
@@ -220,31 +193,21 @@ async def start_platega_direct_method(
     try:
         method_code = int(callback.data.removeprefix('topup_platega_m'))
     except (ValueError, IndexError):
-        await callback.answer(texts.t('PAYMENT_UI_INVALID_METHOD', '❌ Некорректный способ оплаты'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_INVALID_METHOD'), show_alert=True)
         return
 
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await callback.message.edit_text(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
         await callback.answer()
@@ -252,18 +215,13 @@ async def start_platega_direct_method(
 
     if not settings.is_platega_enabled():
         await callback.answer(
-            texts.t(
-                'PLATEGA_TEMPORARILY_UNAVAILABLE',
-                '❌ Оплата через Platega временно недоступна',
-            ),
+            texts.t('PLATEGA_TEMPORARILY_UNAVAILABLE'),
             show_alert=True,
         )
         return
 
     if method_code not in _get_active_methods():
-        await callback.answer(
-            texts.t('PAYMENT_UI_METHOD_UNAVAILABLE', '⚠️ Этот способ сейчас недоступен'), show_alert=True
-        )
+        await callback.answer(texts.t('PAYMENT_UI_METHOD_UNAVAILABLE'), show_alert=True)
         return
 
     await _prompt_amount(callback.message, db_user, state, method_code)
@@ -282,27 +240,17 @@ async def process_platega_payment_amount(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await message.answer(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
             parse_mode='HTML',
         )
@@ -310,23 +258,13 @@ async def process_platega_payment_amount(
         return
 
     if not settings.is_platega_enabled():
-        await message.answer(
-            texts.t(
-                'PLATEGA_TEMPORARILY_UNAVAILABLE',
-                '❌ Оплата через Platega временно недоступна',
-            )
-        )
+        await message.answer(texts.t('PLATEGA_TEMPORARILY_UNAVAILABLE'))
         return
 
     data = await state.get_data()
     method_code = int(data.get('platega_method', 0))
     if method_code not in _get_active_methods():
-        await message.answer(
-            texts.t(
-                'PLATEGA_METHOD_SELECTION_REQUIRED',
-                '⚠️ Выберите способ оплаты Platega перед вводом суммы',
-            )
-        )
+        await message.answer(texts.t('PLATEGA_METHOD_SELECTION_REQUIRED'))
         await state.set_state(BalanceStates.waiting_for_platega_method)
         return
 
@@ -365,12 +303,7 @@ async def process_platega_payment_amount(
         payment_result = None
 
     if not payment_result or not payment_result.get('redirect_url'):
-        await message.answer(
-            texts.t(
-                'PLATEGA_PAYMENT_ERROR',
-                '❌ Ошибка создания платежа Platega. Попробуйте позже или обратитесь в поддержку.',
-            )
-        )
+        await message.answer(texts.t('PLATEGA_PAYMENT_ERROR'))
         await state.clear()
         return
 
@@ -383,16 +316,13 @@ async def process_platega_payment_amount(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'PLATEGA_PAY_BUTTON',
-                        '💳 Оплатить через {method}',
-                    ).format(method=method_title),
+                    text=texts.t('PLATEGA_PAY_BUTTON').format(method=method_title),
                     url=redirect_url,
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('CHECK_STATUS_BUTTON', '📊 Проверить статус'),
+                    text=texts.t('CHECK_STATUS_BUTTON'),
                     callback_data=f'check_platega_{local_payment_id}',
                 )
             ],
@@ -400,20 +330,7 @@ async def process_platega_payment_amount(
         ]
     )
 
-    instructions_template = texts.t(
-        'PLATEGA_PAYMENT_INSTRUCTIONS',
-        (
-            '💳 <b>Оплата через Platega ({method})</b>\n\n'
-            '💰 Сумма: {amount}\n'
-            '🆔 ID транзакции: {transaction}\n\n'
-            '📱 <b>Инструкция:</b>\n'
-            '1. Нажмите кнопку «Оплатить»\n'
-            '2. Следуйте подсказкам платёжной системы\n'
-            '3. Подтвердите перевод\n'
-            '4. Средства зачислятся автоматически\n\n'
-            '❓ Если возникнут проблемы, обратитесь в {support}'
-        ),
-    )
+    instructions_template = texts.t('PLATEGA_PAYMENT_INSTRUCTIONS')
 
     state_data = await state.get_data()
     prompt_message_id = state_data.get('platega_prompt_message_id')
@@ -479,21 +396,19 @@ async def check_platega_payment_status(
         or DEFAULT_LANGUAGE
     )
     if db_user is None:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
     try:
         local_payment_id = int(callback.data.split('_')[-1])
     except ValueError:
-        await callback.answer(
-            texts.t('PAYMENT_UI_INVALID_ID', '❌ Некорректный идентификатор платежа'), show_alert=True
-        )
+        await callback.answer(texts.t('PAYMENT_UI_INVALID_ID'), show_alert=True)
         return
 
     from app.database.crud.platega import get_platega_payment_by_id
 
     payment = await get_platega_payment_by_id(db, local_payment_id)
     if not payment or payment.user_id != db_user.id:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
 
     payment_service = PaymentService(callback.bot)
@@ -502,20 +417,20 @@ async def check_platega_payment_status(
         status_info = await payment_service.get_platega_payment_status(db, local_payment_id)
     except Exception as error:
         logger.exception('Ошибка проверки статуса Platega', error=error)
-        await callback.answer(texts.t('PAYMENT_UI_STATUS_ERROR_WARNING', '⚠️ Ошибка проверки статуса'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_STATUS_ERROR_WARNING'), show_alert=True)
         return
 
     if not status_info:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND_WARNING', '⚠️ Платёж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND_WARNING'), show_alert=True)
         return
 
     status = status_info.get('status')
     is_paid = status_info.get('is_paid')
 
     if is_paid:
-        await callback.answer(texts.t('PLATEGA_PAYMENT_ALREADY_CONFIRMED', '✅ Платёж уже зачислен'), show_alert=True)
+        await callback.answer(texts.t('PLATEGA_PAYMENT_ALREADY_CONFIRMED'), show_alert=True)
     else:
         await callback.answer(
-            texts.t('PLATEGA_PAYMENT_STATUS', 'Текущий статус платежа: {status}').format(status=status),
+            texts.t('PLATEGA_PAYMENT_STATUS').format(status=status),
             show_alert=True,
         )

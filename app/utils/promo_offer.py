@@ -155,10 +155,7 @@ async def build_promo_offer_timer_line(
     bar = _build_progress_bar(seconds_left, total_seconds)
     time_left_text = _format_time_left(seconds_left, getattr(texts, 'language', 'ru'))
 
-    template = texts.t(
-        'SUBSCRIPTION_PROMO_DISCOUNT_TIMER',
-        '⏳ Discount active for {time_left}\n<code>{bar}</code>',
-    )
+    template = texts.t('SUBSCRIPTION_PROMO_DISCOUNT_TIMER')
     return template.format(bar=bar, time_left=time_left_text)
 
 
@@ -174,10 +171,7 @@ async def build_promo_offer_hint(
     if percent <= 0:
         return None
 
-    base_hint = texts.t(
-        'SUBSCRIPTION_PROMO_DISCOUNT_HINT',
-        '⚡ Extra {percent}% discount is active and will apply automatically. It stacks with other discounts.',
-    ).format(percent=percent)
+    base_hint = texts.t('SUBSCRIPTION_PROMO_DISCOUNT_HINT').format(percent=percent)
 
     timer_line = await build_promo_offer_timer_line(db, user, texts)
     if timer_line:
@@ -268,14 +262,8 @@ async def build_test_access_hint(
     else:
         servers_display = str(len(active_entries))
 
-    header_template = texts.t(
-        'MAIN_MENU_TEST_ACCESS_HEADER',
-        '🧪 Test servers active: {servers}',
-    )
-    timer_template = texts.t(
-        'MAIN_MENU_TEST_ACCESS_TIMER',
-        '⏳ Access active for {time_left}\n<code>{bar}</code>',
-    )
+    header_template = texts.t('MAIN_MENU_TEST_ACCESS_HEADER')
+    timer_template = texts.t('MAIN_MENU_TEST_ACCESS_TIMER')
 
     header = header_template.format(servers=_escape_format_braces(servers_display))
     timer_line = timer_template.format(time_left=time_left_text, bar=bar)

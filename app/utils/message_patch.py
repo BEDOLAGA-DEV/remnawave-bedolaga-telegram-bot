@@ -247,10 +247,7 @@ def _default_privacy_hint(language: str | None) -> str:
 def append_privacy_hint(text: str | None, language: str | None) -> str:
     base_text = text or ''
     try:
-        hint = get_texts(language).t(
-            'PRIVACY_RESTRICTED_BUTTON_HINT',
-            default=_default_privacy_hint(language),
-        )
+        hint = get_texts(language).t('PRIVACY_RESTRICTED_BUTTON_HINT')
     except Exception:
         hint = _default_privacy_hint(language)
 

@@ -3,8 +3,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
-import tempfile
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -12,6 +10,11 @@ from typing import Any
 import structlog
 
 from app.config import settings
+from app.localization.locale_keys import (
+    locale_text_fingerprint,
+    normalize_language_code as _normalize_language_code,
+    normalize_locale_dict as _normalize_locale_dict,
+)
 
 
 _logger = structlog.get_logger(__name__)
@@ -20,14 +23,9 @@ _FALLBACK_LANGUAGE = 'ru'
 
 _BASE_DIR = Path(__file__).resolve().parent
 _DEFAULT_LOCALES_DIR = _BASE_DIR / 'locales'
-
-
-def _normalize_language_code(value: Any) -> str:
-    if isinstance(value, str):
-        return value.strip().lower()
-    if value is None:
-        return ''
-    return str(value).strip().lower()
+# Отпечатки всех текстов, которые бот поставлял, пока копировал локали в LOCALES_PATH
+# (scripts/generate_shipped_locale_fingerprints.py). Список заморожен: копий бот больше не делает.
+_SHIPPED_FINGERPRINTS_PATH = _BASE_DIR / 'shipped_text_fingerprints.txt'
 
 
 def _resolve_user_locales_dir() -> Path:
@@ -150,109 +148,18 @@ def _determine_default_language() -> str:
 DEFAULT_LANGUAGE = _determine_default_language()
 
 
-def _normalize_key(raw_key: Any) -> str:
-    key = str(raw_key).strip().replace(' ', '_')
-    return key.upper()
-
-
-def _flatten_locale_dict(data: dict[str, Any], parent_key: str = '') -> dict[str, Any]:
-    flattened: dict[str, Any] = {}
-    for key, value in (data or {}).items():
-        composite_key = _normalize_key(key)
-        if parent_key:
-            composite_key = f'{parent_key}_{composite_key}'
-
-        if isinstance(value, dict):
-            flattened.update(_flatten_locale_dict(value, composite_key))
-        else:
-            flattened[composite_key] = value
-    return flattened
-
-
-def _normalize_locale_dict(data: dict[str, Any]) -> dict[str, Any]:
-    normalized: dict[str, Any] = {}
-    for key, value in (data or {}).items():
-        if isinstance(value, dict):
-            normalized.update(_flatten_locale_dict(value, _normalize_key(key)))
-        else:
-            normalized[_normalize_key(key)] = value
-    return normalized
-
-
-def _directory_is_writable(directory: Path) -> bool:
-    try:
-        current_user = f'{os.geteuid()}:{os.getegid()}'
-        user_hint = f' (running as UID:GID {current_user})'
-    except Exception:  # pragma: no cover - best effort only
-        user_hint = ''
-
-    try:
-        with tempfile.NamedTemporaryFile(dir=directory, prefix='.locale_write_test_', delete=True):
-            pass
-        return True
-    except PermissionError as error:
-        _logger.warning(
-            'Locale directory is not writable. Ensure the mounted directory allows writes for the container user or configure LOCALES_PATH to a writable path.',
-            directory=directory,
-            user_hint=user_hint,
-            error=error,
-        )
-    except OSError as error:
-        _logger.warning(
-            'Unable to prepare locale directory for writing. Configure LOCALES_PATH to a writable path.',
-            directory=directory,
-            user_hint=user_hint,
-            error=error,
-        )
-    except Exception as error:  # pragma: no cover - defensive logging
-        _logger.warning(
-            'Unexpected error while checking locale directory', directory=directory, user_hint=user_hint, error=error
-        )
-    return False
-
-
 def ensure_locale_templates() -> None:
+    """Создать каталог переопределений оператора (``LOCALES_PATH``), если его нет.
+
+    Встроенные локали сюда больше не копируются: копия замораживала все тексты на
+    версии первого запуска и перекрывала каждое следующее исправление. В каталоге
+    лежат только файлы оператора с теми ключами, которые он меняет.
+    """
     destination = _resolve_user_locales_dir()
     try:
         destination.mkdir(parents=True, exist_ok=True)
     except Exception as error:
         _logger.warning('Unable to create locales directory', destination=destination, error=error)
-        return
-
-    if not _DEFAULT_LOCALES_DIR.exists():
-        _logger.debug('Default locales directory is missing', DEFAULT_LOCALES_DIR=_DEFAULT_LOCALES_DIR)
-        return
-
-    if not _directory_is_writable(destination):
-        return
-
-    destination_has_files = any(destination.glob('*'))
-
-    def _copy_locale(source: Path, target: Path) -> None:
-        try:
-            shutil.copyfile(source, target)
-        except Exception as error:
-            _logger.warning('Failed to copy default locale', source=source, target=target, error=error)
-
-    if not destination_has_files:
-        for template in _DEFAULT_LOCALES_DIR.iterdir():
-            if not template.is_file():
-                continue
-            _copy_locale(template, destination / template.name)
-        return
-
-    for locale_code in ('ru', 'en', 'fa'):
-        source_path = _DEFAULT_LOCALES_DIR / f'{locale_code}.json'
-        target_path = destination / f'{locale_code}.json'
-
-        if target_path.exists():
-            continue
-
-        if not source_path.exists():
-            _logger.debug('Default locale template is missing', locale_code=locale_code, source_path=source_path)
-            continue
-
-        _copy_locale(source_path, target_path)
 
 
 def _load_default_locale(language: str) -> dict[str, Any]:
@@ -262,12 +169,44 @@ def _load_default_locale(language: str) -> dict[str, Any]:
     return _normalize_locale_dict(_load_locale_file(default_path))
 
 
+@cache
+def _shipped_text_fingerprints() -> frozenset[str]:
+    try:
+        return frozenset(_SHIPPED_FINGERPRINTS_PATH.read_text(encoding='utf-8').split())
+    except OSError as error:
+        _logger.warning(
+            'Shipped locale fingerprints are unavailable', path=str(_SHIPPED_FINGERPRINTS_PATH), error=error
+        )
+        return frozenset()
+
+
+def _drop_shipped_copies(language: str, overrides: dict[str, Any], path: Path) -> dict[str, Any]:
+    """Не применять тексты, которые бот сам когда-то скопировал в каталог оператора.
+
+    Текст, дословно совпадающий с выпущенным ботом, — не правка оператора, а
+    устаревшая копия: она перекрыла бы актуальный встроенный текст.
+    """
+    shipped = _shipped_text_fingerprints()
+    kept = {
+        key: value for key, value in overrides.items() if locale_text_fingerprint(language, key, value) not in shipped
+    }
+    ignored = len(overrides) - len(kept)
+    if ignored:
+        _logger.info(
+            'Ignoring old copies of built-in texts in the operator locale file',
+            path=str(path),
+            ignored=ignored,
+            kept=len(kept),
+        )
+    return kept
+
+
 def _load_user_locale(language: str) -> dict[str, Any]:
     user_dir = _resolve_user_locales_dir()
     for extension in ('.json', '.yml', '.yaml'):
         candidate = _locale_path(user_dir, language, extension)
         if candidate is not None and candidate.exists():
-            return _normalize_locale_dict(_load_locale_file(candidate))
+            return _drop_shipped_copies(language, _normalize_locale_dict(_load_locale_file(candidate)), candidate)
     return {}
 
 

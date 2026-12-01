@@ -725,11 +725,11 @@ class PlategaPaymentMixin:
 
             texts = get_texts(user.language)
             messages = {
-                'confirmed': texts.t('SBP_RECURRING_NOTIFY_CONFIRMED', '✅ Подписка продлена автосписанием через СБП.'),
-                'failed': texts.t('SBP_RECURRING_NOTIFY_FAILED', '⚠️ Не удалось списать оплату по СБП-автопродлению.'),
-                'past_due': texts.t('SBP_RECURRING_NOTIFY_PAST_DUE', '⚠️ СБП-автопродление просрочено.'),
-                'cancelled': texts.t('SBP_RECURRING_NOTIFY_CANCELLED', 'ℹ️ СБП-автопродление отменено.'),
-                'activated': texts.t('SBP_RECURRING_NOTIFY_ACTIVATED', '✅ СБП-автопродление активировано.'),
+                'confirmed': texts.t('SBP_RECURRING_NOTIFY_CONFIRMED'),
+                'failed': texts.t('SBP_RECURRING_NOTIFY_FAILED'),
+                'past_due': texts.t('SBP_RECURRING_NOTIFY_PAST_DUE'),
+                'cancelled': texts.t('SBP_RECURRING_NOTIFY_CANCELLED'),
+                'activated': texts.t('SBP_RECURRING_NOTIFY_ACTIVATED'),
             }
             text = messages.get(kind)
             if text:
@@ -1092,10 +1092,7 @@ class PlategaPaymentMixin:
                     user.telegram_id,
                     (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t(
-                            'PAYMENT_NOTICE_007',
-                            '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n🦊 Способ: {v1}\n🆔 Транзакция: {v2}\n\nБаланс пополнен автоматически!',
-                        )
+                        .t('PAYMENT_NOTICE_007')
                         .format(v0=settings.format_price(payment.amount_kopeks), v1=method_title, v2=transaction.id)
                     ),
                     parse_mode='HTML',

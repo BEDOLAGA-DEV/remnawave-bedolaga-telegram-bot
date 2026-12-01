@@ -525,13 +525,13 @@ async def _reject_unavailable_saved_squads(user: User, squads, bot: Bot | None) 
 
     try:
         await validate_checkout_squads(squads)
-    except CheckoutSquadsUnavailableError as error:
+    except CheckoutSquadsUnavailableError:
         logger.warning('Saved checkout refused because all assigned squads were deleted', user_id=user.id)
         if bot and user.telegram_id:
             try:
                 await bot.send_message(
                     chat_id=user.telegram_id,
-                    text=get_texts(user.language).t('TARIFF_SERVERS_UNAVAILABLE', error.message),
+                    text=get_texts(user.language).t('TARIFF_SERVERS_UNAVAILABLE'),
                 )
             except Exception as notification_error:
                 logger.warning(
@@ -738,24 +738,15 @@ async def _auto_extend_subscription(
     # Send user notification only for Telegram users
     if bot and user.telegram_id and settings.is_notifications_enabled():
         try:
-            auto_message = texts.t(
-                'AUTO_PURCHASE_SUBSCRIPTION_EXTENDED',
-                '✅ Subscription automatically extended for {period}.',
-            ).format(period=period_label)
+            auto_message = texts.t('AUTO_PURCHASE_SUBSCRIPTION_EXTENDED').format(period=period_label)
             if settings.is_multi_tariff_enabled() and prepared.tariff_name:
                 auto_message += (
                     get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                    .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                    .t('PAYMENT_NOTICE_010')
                     .format(v0=prepared.tariff_name)
                 )
-            details_message = texts.t(
-                'AUTO_PURCHASE_SUBSCRIPTION_EXTENDED_DETAILS',
-                'New expiration date: {date}.',
-            ).format(date=end_date_label)
-            hint_message = texts.t(
-                'AUTO_PURCHASE_SUBSCRIPTION_HINT',
-                "Open the 'My subscription' section to access your link.",
-            )
+            details_message = texts.t('AUTO_PURCHASE_SUBSCRIPTION_EXTENDED_DETAILS').format(date=end_date_label)
+            hint_message = texts.t('AUTO_PURCHASE_SUBSCRIPTION_HINT')
 
             full_message = '\n\n'.join(
                 part.strip() for part in [auto_message, details_message, hint_message] if part and part.strip()
@@ -765,13 +756,13 @@ async def _auto_extend_subscription(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 My subscription'),
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                             callback_data='menu_subscription',
                         )
                     ],
                     [
                         InlineKeyboardButton(
-                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON', '🏠 Main menu'),
+                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON'),
                             callback_data='back_to_menu',
                         )
                     ],
@@ -1321,33 +1312,27 @@ async def _auto_purchase_tariff(
             texts = get_texts(getattr(user, 'language', 'ru'))
             period_label = format_period_description(period_days, getattr(user, 'language', 'ru'))
 
-            message = texts.t(
-                'AUTO_PURCHASE_SUBSCRIPTION_SUCCESS',
-                '✅ Подписка на {period} автоматически оформлена после пополнения баланса.',
-            ).format(period=period_label)
+            message = texts.t('AUTO_PURCHASE_SUBSCRIPTION_SUCCESS').format(period=period_label)
             if settings.is_multi_tariff_enabled() and tariff_name_for_label:
                 message += (
                     get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                    .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                    .t('PAYMENT_NOTICE_010')
                     .format(v0=tariff_name_for_label)
                 )
 
-            hint = texts.t(
-                'AUTO_PURCHASE_SUBSCRIPTION_HINT',
-                'Перейдите в раздел «Моя подписка», чтобы получить ссылку.',
-            )
+            hint = texts.t('AUTO_PURCHASE_SUBSCRIPTION_HINT')
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                             callback_data='menu_subscription',
                         )
                     ],
                     [
                         InlineKeyboardButton(
-                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON', '🏠 Главное меню'),
+                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON'),
                             callback_data='back_to_menu',
                         )
                     ],
@@ -1688,10 +1673,7 @@ async def _auto_purchase_daily_tariff(
 
             message = (
                 get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                .t(
-                    'DAILY_NOTICE_006',
-                    '✅ <b>Суточный тариф «{v0}» активирован!</b>\n\n💰 Списано: {v1:.0f} ₽ за первый день\n🔄 Средства будут списываться автоматически раз в сутки.\n\nℹ️ Вы можете приостановить подписку в любой момент.',
-                )
+                .t('DAILY_NOTICE_006')
                 .format(v0=html.escape(tariff.name), v1=final_price / 100)
             )
 
@@ -1699,13 +1681,13 @@ async def _auto_purchase_daily_tariff(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                             callback_data='menu_subscription',
                         )
                     ],
                     [
                         InlineKeyboardButton(
-                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON', '🏠 Главное меню'),
+                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON'),
                             callback_data='back_to_menu',
                         )
                     ],
@@ -2072,13 +2054,13 @@ async def _auto_add_devices(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                             callback_data='menu_subscription',
                         )
                     ],
                     [
                         InlineKeyboardButton(
-                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON', '🏠 Главное меню'),
+                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON'),
                             callback_data='back_to_menu',
                         )
                     ],
@@ -2413,13 +2395,13 @@ async def _auto_add_traffic(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                             callback_data='menu_subscription',
                         )
                     ],
                     [
                         InlineKeyboardButton(
-                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON', '🏠 Главное меню'),
+                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON'),
                             callback_data='back_to_menu',
                         )
                     ],
@@ -2753,24 +2735,15 @@ async def _try_auto_extend_expired_after_topup(
     # Send user notification (only for Telegram users)
     if bot and user.telegram_id and settings.is_notifications_enabled():
         try:
-            auto_message = texts.t(
-                'AUTO_PURCHASE_SUBSCRIPTION_EXTENDED',
-                '✅ Subscription automatically extended for {period}.',
-            ).format(period=period_label)
+            auto_message = texts.t('AUTO_PURCHASE_SUBSCRIPTION_EXTENDED').format(period=period_label)
             if settings.is_multi_tariff_enabled() and tariff_name_for_label:
                 auto_message += (
                     get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                    .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                    .t('PAYMENT_NOTICE_010')
                     .format(v0=tariff_name_for_label)
                 )
-            details_message = texts.t(
-                'AUTO_PURCHASE_SUBSCRIPTION_EXTENDED_DETAILS',
-                'New expiration date: {date}.',
-            ).format(date=end_date_label)
-            hint_message = texts.t(
-                'AUTO_PURCHASE_SUBSCRIPTION_HINT',
-                "Open the 'My subscription' section to access your link.",
-            )
+            details_message = texts.t('AUTO_PURCHASE_SUBSCRIPTION_EXTENDED_DETAILS').format(date=end_date_label)
+            hint_message = texts.t('AUTO_PURCHASE_SUBSCRIPTION_HINT')
 
             full_message = '\n\n'.join(
                 part.strip() for part in [auto_message, details_message, hint_message] if part and part.strip()
@@ -2780,13 +2753,13 @@ async def _try_auto_extend_expired_after_topup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 My subscription'),
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                             callback_data='menu_subscription',
                         )
                     ],
                     [
                         InlineKeyboardButton(
-                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON', '🏠 Main menu'),
+                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON'),
                             callback_data='back_to_menu',
                         )
                     ],
@@ -3154,13 +3127,7 @@ async def try_resume_disabled_daily_after_topup(
         try:
             texts = get_texts(getattr(user, 'language', 'ru'))
 
-            message = texts.t(
-                'DAILY_SUBSCRIPTION_RESUMED_AFTER_TOPUP',
-                '✅ <b>Подписка возобновлена!</b>\n\n'
-                'Ваш суточный тариф «{tariff_name}» возобновлён после пополнения баланса.\n\n'
-                '💳 Списано: {amount}\n'
-                '💰 Остаток: {balance}',
-            ).format(
+            message = texts.t('DAILY_SUBSCRIPTION_RESUMED_AFTER_TOPUP').format(
                 tariff_name=html.escape(tariff.name),
                 amount=settings.format_price(daily_price),
                 balance=settings.format_price(user.balance_kopeks),
@@ -3170,13 +3137,13 @@ async def try_resume_disabled_daily_after_topup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 My subscription'),
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                             callback_data='menu_subscription',
                         )
                     ],
                     [
                         InlineKeyboardButton(
-                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON', '🏠 Main menu'),
+                            text=texts.t('BACK_TO_MAIN_MENU_BUTTON'),
                             callback_data='back_to_menu',
                         )
                     ],
@@ -3541,10 +3508,7 @@ async def _auto_purchase_gift(
         await user_cart_service.delete_processed_cart(user.id, cart_data)
         if bot and getattr(user, 'telegram_id', None) and settings.is_notifications_enabled():
             try:
-                err_msg = texts.t(
-                    'GIFT_AUTO_PURCHASE_FAILED',
-                    '❌ Не удалось автоматически оформить подарок: выбранный тариф или услуга более недоступны.',
-                )
+                err_msg = texts.t('GIFT_AUTO_PURCHASE_FAILED')
                 await bot.send_message(chat_id=user.telegram_id, text=err_msg)
             except Exception as notify_err:
                 logger.warning('Не удалось уведомить пользователя о сбое автопокупки подарка', error=str(notify_err))
@@ -3892,10 +3856,7 @@ async def _process_legacy_generic_cart(
                     selection.period.days,
                     getattr(user, 'language', 'ru'),
                 )
-                auto_message = texts.t(
-                    'AUTO_PURCHASE_SUBSCRIPTION_SUCCESS',
-                    '✅ Subscription purchased automatically after balance top-up ({period}).',
-                ).format(period=period_label)
+                auto_message = texts.t('AUTO_PURCHASE_SUBSCRIPTION_SUCCESS').format(period=period_label)
                 if settings.is_multi_tariff_enabled() and subscription and getattr(subscription, 'tariff_id', None):
                     try:
                         from app.database.crud.tariff import get_tariff_by_id as _get_tariff_label
@@ -3904,16 +3865,13 @@ async def _process_legacy_generic_cart(
                         if _t:
                             auto_message += (
                                 get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                                .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                                .t('PAYMENT_NOTICE_010')
                                 .format(v0=_t.name)
                             )
                     except Exception:
                         pass
 
-                hint_message = texts.t(
-                    'AUTO_PURCHASE_SUBSCRIPTION_HINT',
-                    "Open the 'My subscription' section to access your link.",
-                )
+                hint_message = texts.t('AUTO_PURCHASE_SUBSCRIPTION_HINT')
 
                 purchase_message = purchase_result.get('message', '')
                 full_message = '\n\n'.join(
@@ -3924,13 +3882,13 @@ async def _process_legacy_generic_cart(
                     inline_keyboard=[
                         [
                             InlineKeyboardButton(
-                                text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 My subscription'),
+                                text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                                 callback_data='menu_subscription',
                             )
                         ],
                         [
                             InlineKeyboardButton(
-                                text=texts.t('BACK_TO_MAIN_MENU_BUTTON', '🏠 Main menu'),
+                                text=texts.t('BACK_TO_MAIN_MENU_BUTTON'),
                                 callback_data='back_to_menu',
                             )
                         ],

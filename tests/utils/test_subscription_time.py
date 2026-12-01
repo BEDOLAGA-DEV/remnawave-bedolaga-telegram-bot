@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.localization.texts import get_texts
 from app.utils.subscription_time import (
     days_left_rounded_up,
     ends_within_days,
@@ -22,8 +23,8 @@ from tests.fixtures.local_day import reset_local_timezone_cache, use_timezone  #
 
 
 class _Texts:
-    def t(self, key: str, default: str) -> str:
-        return default
+    def t(self, key: str, default: str | None = None) -> str:
+        return get_texts('ru').t(key, default)
 
 
 # 16.09 14:21 МСК и 18.09 14:17 МСК — ровно случай из жалобы.

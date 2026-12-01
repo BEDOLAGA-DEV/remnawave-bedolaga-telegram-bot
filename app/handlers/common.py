@@ -48,10 +48,7 @@ async def handle_unknown_callback(callback: types.CallbackQuery, db_user: User):
     texts = get_texts(db_user.language if db_user else 'ru')
 
     await callback.answer(
-        texts.t(
-            'UNKNOWN_CALLBACK_ALERT',
-            '❓ Неизвестная команда. Попробуйте ещё раз.',
-        ),
+        texts.t('UNKNOWN_CALLBACK_ALERT'),
         show_alert=True,
     )
 
@@ -89,10 +86,7 @@ async def handle_unknown_message(
     texts = get_texts(db_user.language if db_user else 'ru')
 
     await message.answer(
-        texts.t(
-            'UNKNOWN_COMMAND_MESSAGE',
-            '❓ Не понимаю эту команду. Используйте кнопки меню.',
-        ),
+        texts.t('UNKNOWN_COMMAND_MESSAGE'),
         reply_markup=get_back_keyboard(db_user.language if db_user else 'ru'),
     )
 

@@ -7,10 +7,12 @@ import structlog
 
 from app.config import settings
 from app.localization.loader import (
+    _FALLBACK_LANGUAGE,
     DEFAULT_LANGUAGE,
     clear_locale_cache,
     load_locale,
 )
+from app.localization.locale_keys import normalize_key
 
 
 _logger = structlog.get_logger(__name__)
@@ -147,12 +149,16 @@ class Texts:
         raw_data = load_locale(self.language)
         self._values = {key: value for key, value in raw_data.items()}
 
-        if self.language != DEFAULT_LANGUAGE:
-            fallback_data = load_locale(DEFAULT_LANGUAGE)
-        else:
-            fallback_data = self._values
-
-        self._fallback_values = {key: value for key, value in fallback_data.items() if key not in self._values}
+        # Недостающий ключ берётся из языка по умолчанию, а затем из встроенной русской
+        # локали — она полная (это проверяют тесты). Так даже добавленный оператором язык
+        # с неполным переводом показывает актуальный текст, а не падает с KeyError.
+        self._fallback_values: dict[str, Any] = {}
+        for fallback_language in (DEFAULT_LANGUAGE, _FALLBACK_LANGUAGE):
+            if fallback_language == self.language:
+                continue
+            for key, value in load_locale(fallback_language).items():
+                if key not in self._values:
+                    self._fallback_values.setdefault(key, value)
 
         self._values.update(_build_dynamic_values(self.language))
 
@@ -190,6 +196,15 @@ class Texts:
 
         if item in self._fallback_values:
             return self._fallback_values[item]
+
+        # Ключи локалей загрузчик хранит в нормализованном виде (верхний регистр):
+        # вызов вроде t('registration_invite_required') иначе никогда не находил перевод.
+        normalized = normalize_key(item)
+        if normalized != item:
+            if normalized in self._values:
+                return self._values[normalized]
+            if normalized in self._fallback_values:
+                return self._fallback_values[normalized]
 
         # Предупреждаем только когда у вызова НЕТ запасного текста. t(key, default) и
         # get(key, default) передают warn=False: для них отсутствие ключа штатно —
