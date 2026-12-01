@@ -1,6 +1,57 @@
-"""Normalize ticket galleries for Telegram, preserving legacy single attachments."""
+"""Ticket attachments of every Telegram file type: parsing, labels and delivery."""
 
 from itertools import groupby
+
+
+# Порядок важен: у GIF Telegram заполняет и `animation`, и `document`.
+TICKET_MEDIA_TYPES = ('photo', 'video', 'animation', 'audio', 'voice', 'video_note', 'document', 'sticker')
+
+# Кружок и стикер Telegram отправляет без подписи — текст уходит отдельным сообщением.
+CAPTIONLESS_MEDIA_TYPES = frozenset({'video_note', 'sticker'})
+
+# Альбомом Telegram отправляет фото вместе с видео; остальные типы — поштучно.
+_ALBUM_MEDIA_TYPES = frozenset({'photo', 'video'})
+
+# Пользовательская карточка тикета написана по-русски целиком, подписи — тоже.
+_RU_LABELS = {
+    'photo': 'фото',
+    'video': 'видео',
+    'animation': 'GIF',
+    'audio': 'аудио',
+    'voice': 'голосовое сообщение',
+    'video_note': 'видеосообщение',
+    'document': 'файл',
+    'sticker': 'стикер',
+}
+
+
+def extract_ticket_media(message) -> tuple[str | None, str | None]:
+    """Тип и file_id файла из сообщения Telegram; (None, None), если файла нет."""
+    for media_type in TICKET_MEDIA_TYPES:
+        media = getattr(message, media_type, None)
+        if not media:
+            continue
+        if media_type == 'photo':
+            return media_type, media[-1].file_id
+        return media_type, media.file_id
+    return None, None
+
+
+def ticket_media_label(media_type: str | None, texts=None) -> str:
+    """Название вложения для карточки тикета; без `texts` — русское."""
+    if texts is None:
+        return _RU_LABELS.get(media_type, _RU_LABELS['document'])
+    labels = {
+        'photo': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_011', 'фото'),
+        'video': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_012', 'видео'),
+        'animation': texts.t('TICKET_MEDIA_ANIMATION', 'GIF'),
+        'audio': texts.t('TICKET_MEDIA_AUDIO', 'аудио'),
+        'voice': texts.t('TICKET_MEDIA_VOICE', 'голосовое сообщение'),
+        'video_note': texts.t('TICKET_MEDIA_VIDEO_NOTE', 'видеосообщение'),
+        'document': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_013', 'файл'),
+        'sticker': texts.t('TICKET_MEDIA_STICKER', 'стикер'),
+    }
+    return labels.get(media_type, labels['document'])
 
 
 def get_ticket_media(message) -> list[dict[str, str]]:
@@ -10,14 +61,45 @@ def get_ticket_media(message) -> list[dict[str, str]]:
     return [
         item
         for item in items
-        if isinstance(item, dict) and item.get('type') in {'photo', 'video', 'document'} and item.get('file_id')
+        if isinstance(item, dict) and item.get('type') in TICKET_MEDIA_TYPES and item.get('file_id')
     ]
 
 
 def ticket_media_chunks(items: list[dict[str, str]]):
-    # Telegram cannot mix documents with photos/videos in one album. Keep order.
-    for is_document, group in groupby(items, key=lambda item: item['type'] == 'document'):
+    # Альбом — только фото с видео, не больше 10; остальное по одному. Порядок сохраняется.
+    for in_album, group in groupby(items, key=lambda item: item['type'] in _ALBUM_MEDIA_TYPES):
         batch = list(group)
-        size = 1 if is_document else 10
+        size = 10 if in_album else 1
         for offset in range(0, len(batch), size):
             yield batch[offset : offset + size]
+
+
+async def send_ticket_media(bot, chat_id: int, media_type: str, file_id: str, *, caption: str | None = None, **kwargs):
+    """Отправить файл тикета методом Telegram для его типа (send_photo, send_audio, …).
+
+    Подпись кружку и стикеру не передаётся: Telegram их не принимает.
+    """
+    if caption is not None and media_type not in CAPTIONLESS_MEDIA_TYPES:
+        kwargs['caption'] = caption
+    sender = getattr(bot, f'send_{media_type}')
+    return await sender(chat_id=chat_id, **{media_type: file_id}, **kwargs)
+
+
+async def deliver_ticket_attachments(bot, chat_id: int, items: list[dict[str, str]]):
+    """Отправить вложения тикета по порядку; вернуть последнее отправленное сообщение."""
+    from aiogram.types import InputMediaPhoto, InputMediaVideo
+
+    album_media = {'photo': InputMediaPhoto, 'video': InputMediaVideo}
+    last_message = None
+    for chunk in ticket_media_chunks(items):
+        try:
+            if len(chunk) == 1:
+                messages = [await send_ticket_media(bot, chat_id, chunk[0]['type'], chunk[0]['file_id'])]
+            else:
+                media = [album_media[item['type']](media=item['file_id']) for item in chunk]
+                messages = await bot.send_media_group(chat_id=chat_id, media=media)
+            if messages:
+                last_message = messages[-1]
+        except Exception:
+            pass
+    return last_message

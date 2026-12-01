@@ -26,7 +26,12 @@ from app.utils.cache import RateLimitCache, cache, cache_key
 from app.utils.formatters import format_username_link
 from app.utils.miniapp_buttons import build_admin_ticket_cabinet_button
 from app.utils.photo_message import edit_or_answer_photo, safe_edit_or_resend
-from app.utils.ticket_media import get_ticket_media, ticket_media_chunks
+from app.utils.ticket_media import (
+    deliver_ticket_attachments,
+    extract_ticket_media,
+    get_ticket_media,
+    ticket_media_label,
+)
 from app.utils.ticket_text import (
     TICKET_MESSAGE_MAX_LENGTH,
     TICKET_PAGE_MAX_LEN,
@@ -226,19 +231,10 @@ async def handle_ticket_message_input(message: types.Message, state: FSMContext,
         pass
 
     """Обработать ввод сообщения тикета и создать тикет"""
-    # Сохраняем вложение отдельно от подписи, в том числе видео без текста.
+    # Сохраняем вложение отдельно от подписи: файл любого типа, в том числе без текста.
     message_text = (message.text or message.caption or '').strip()
-    media_type = None
-    media_file_id = None
-    media_caption = None
-    if message.photo:
-        media_type = 'photo'
-        media_file_id = message.photo[-1].file_id
-        media_caption = message.caption
-    elif message.video:
-        media_type = 'video'
-        media_file_id = message.video.file_id
-        media_caption = message.caption
+    media_type, media_file_id = extract_ticket_media(message)
+    media_caption = message.caption if media_file_id else None
     # Глобальный блок
     from app.database.crud.ticket import TicketCRUD
 
@@ -323,7 +319,7 @@ async def handle_ticket_message_input(message: types.Message, state: FSMContext,
             f'📊 Статус: {ticket.status_emoji} '
             f'{texts.t("TICKET_STATUS_OPEN", "Открыт")}\n'
             f'📅 Создан: {format_local_datetime(ticket.created_at, "%d.%m.%Y %H:%M")}\n'
-            + (f'📎 Вложение: {"видео" if media_type == "video" else "фото"}\n' if media_file_id else '')
+            + (f'📎 Вложение: {ticket_media_label(media_type)}\n' if media_file_id else '')
         )
 
         data_prompt = await state.get_data()
@@ -556,8 +552,7 @@ async def view_ticket(callback: types.CallbackQuery, db_user: User, db: AsyncSes
             sender = '👤 Вы' if msg.is_user_message else '🛠️ Поддержка'
             block = f'{sender} ({format_local_datetime(msg.created_at, "%d.%m %H:%M")}):\n{html.escape(msg.message_text or "")}\n\n'
             for item in get_ticket_media(msg):
-                label = {'photo': 'фото', 'video': 'видео', 'document': 'файл'}[item['type']]
-                block += f'📎 Вложение: {label}\n\n'
+                block += f'📎 Вложение: {ticket_media_label(item["type"])}\n\n'
             message_blocks.append(block)
     pages = build_ticket_pages(header, message_blocks, max_len=TICKET_PAGE_MAX_LEN)
     total_pages = len(pages)
@@ -625,29 +620,7 @@ async def send_ticket_attachments(callback: types.CallbackQuery, db_user: User, 
         await callback.answer(texts.t('NO_ATTACHMENTS', 'Вложений нет.'), show_alert=True)
         return
 
-    # Telegram ограничивает media group до 10 элементов. Отправим чанками.
-    from aiogram.types import InputMediaDocument, InputMediaPhoto, InputMediaVideo
-
-    chunks = ticket_media_chunks(attachments)
-    last_group_message = None
-    for chunk in chunks:
-        media = [
-            {'photo': InputMediaPhoto, 'video': InputMediaVideo, 'document': InputMediaDocument}[m['type']](
-                media=m['file_id']
-            )
-            for m in chunk
-        ]
-        try:
-            if len(media) == 1:
-                item = media[0]
-                sender = getattr(callback.message.bot, f'send_{item.type.value}')
-                messages = [await sender(chat_id=callback.from_user.id, **{item.type: item.media})]
-            else:
-                messages = await callback.message.bot.send_media_group(chat_id=callback.from_user.id, media=media)
-            if messages:
-                last_group_message = messages[-1]
-        except Exception:
-            pass
+    last_group_message = await deliver_ticket_attachments(callback.message.bot, callback.from_user.id, attachments)
     if last_group_message:
         try:
             kb = types.InlineKeyboardMarkup(
@@ -779,19 +752,10 @@ async def handle_ticket_reply(message: types.Message, state: FSMContext, db_user
         logger.debug('Антиспам ответа на тикет: состояние не обновлено', error=str(exc))
 
     """Обработать ответ на тикет"""
-    # Фото и видео для ответа пользователя.
+    # Файл любого типа в ответе пользователя сохраняется и без подписи.
     reply_text = (message.text or message.caption or '').strip()
-    media_type = None
-    media_file_id = None
-    media_caption = None
-    if message.photo:
-        media_type = 'photo'
-        media_file_id = message.photo[-1].file_id
-        media_caption = message.caption
-    elif message.video:
-        media_type = 'video'
-        media_file_id = message.video.file_id
-        media_caption = message.caption
+    media_type, media_file_id = extract_ticket_media(message)
+    media_caption = message.caption if media_file_id else None
 
     if len(reply_text) < 5 and not media_file_id:
         texts = get_texts(db_user.language)
