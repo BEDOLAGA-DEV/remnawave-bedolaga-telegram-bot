@@ -1636,7 +1636,7 @@ def _tariff_copy_choice_keyboard(tariff: Tariff, owned: list, back_callback: str
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('TARIFF_COPY_EXTEND_BUTTON', '🔄 Продлить: до {date}').format(date=until),
+                    text=texts.t('TARIFF_COPY_EXTEND_BUTTON').format(date=until),
                     callback_data=f'tariff_extend:{subscription.id}:{tariff.id}',
                 )
             ]
@@ -1644,7 +1644,7 @@ def _tariff_copy_choice_keyboard(tariff: Tariff, owned: list, back_callback: str
     rows.append(
         [
             InlineKeyboardButton(
-                text=texts.t('TARIFF_COPY_BUY_BUTTON', '➕ Купить ещё одну'),
+                text=texts.t('TARIFF_COPY_BUY_BUTTON'),
                 callback_data=f'tariff_copy:{tariff.id}',
             )
         ]
@@ -1657,12 +1657,7 @@ async def _show_tariff_copy_choice(callback, db_user: User, tariff: Tariff, owne
     """Тариф уже есть: продлить имеющуюся подписку (какую) или купить ещё одну."""
     texts = get_texts(db_user.language)
     await callback.message.edit_text(
-        texts.t(
-            'TARIFF_COPY_CHOICE_TEXT',
-            '📦 <b>{name}</b> у вас уже есть.\n\n'
-            'Продлите имеющуюся подписку или купите ещё одну — у каждой подписки '
-            'свои устройства, трафик и ссылка подключения.',
-        ).format(name=html.escape(tariff.name)),
+        texts.t('TARIFF_COPY_CHOICE_TEXT').format(name=html.escape(tariff.name)),
         reply_markup=_tariff_copy_choice_keyboard(tariff, owned, back_callback, texts),
         parse_mode='HTML',
     )
@@ -1680,16 +1675,14 @@ async def buy_tariff_copy(
     texts = get_texts(db_user.language)
     tariff_id = int(callback.data.split(':')[1])
     if not settings.is_multi_tariff_enabled():
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
     from app.database.crud.subscription import get_active_subscriptions_by_user_id
 
     active = await get_active_subscriptions_by_user_id(db, db_user.id)
     if sum(not sub.is_trial for sub in active) >= settings.get_max_active_subscriptions():
         await callback.answer(
-            texts.t('TARIFF_PURCHASE_MAX_SUBSCRIPTIONS', '❌ Максимум подписок: {max}').format(
-                max=settings.get_max_active_subscriptions()
-            ),
+            texts.t('TARIFF_PURCHASE_MAX_SUBSCRIPTIONS').format(max=settings.get_max_active_subscriptions()),
             show_alert=True,
         )
         return

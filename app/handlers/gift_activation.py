@@ -28,12 +28,7 @@ GIFT_NEW_COPY = 'n'
 
 
 def gift_tariff_choice_text(texts) -> str:
-    return texts.t(
-        'GIFT_COPY_CHOICE_TEXT',
-        '🎁 Тариф этого подарка у вас уже есть.\n\n'
-        'Добавьте дни к имеющейся подписке или активируйте подарок отдельной подпиской — '
-        'у неё будут свои устройства, трафик и ссылка подключения.',
-    )
+    return texts.t('GIFT_COPY_CHOICE_TEXT')
 
 
 def gift_tariff_choice_markup(texts, choice: TariffChoiceRequiredError) -> InlineKeyboardMarkup:
@@ -44,7 +39,7 @@ def gift_tariff_choice_markup(texts, choice: TariffChoiceRequiredError) -> Inlin
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_COPY_EXTEND_BUTTON', '🔄 Добавить к подписке: до {date}').format(date=until),
+                    text=texts.t('GIFT_COPY_EXTEND_BUTTON').format(date=until),
                     callback_data=f'gift_activate:{choice.purchase_id}:t{subscription.id}',
                 )
             ]
@@ -52,7 +47,7 @@ def gift_tariff_choice_markup(texts, choice: TariffChoiceRequiredError) -> Inlin
     rows.append(
         [
             InlineKeyboardButton(
-                text=texts.t('GIFT_COPY_NEW_BUTTON', '➕ Отдельной подпиской'),
+                text=texts.t('GIFT_COPY_NEW_BUTTON'),
                 callback_data=f'gift_activate:{choice.purchase_id}:{GIFT_NEW_COPY}',
             )
         ]

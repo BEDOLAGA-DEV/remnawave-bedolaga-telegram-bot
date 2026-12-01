@@ -6363,7 +6363,7 @@ async def admin_buy_tariff_period(callback: types.CallbackQuery, db_user: User, 
             keyboard = [
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('TARIFF_COPY_EXTEND_BUTTON', '🔄 Продлить: до {date}').format(
+                        text=texts.t('TARIFF_COPY_EXTEND_BUTTON').format(
                             date=format_local_datetime(owned_sub.end_date, '%d.%m.%Y')
                         ),
                         callback_data=f'admin_tariff_buy_select_{user_id}_{tariff_id}_t{owned_sub.id}',
@@ -6374,7 +6374,7 @@ async def admin_buy_tariff_period(callback: types.CallbackQuery, db_user: User, 
             keyboard.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('TARIFF_COPY_BUY_BUTTON', '➕ Купить ещё одну'),
+                        text=texts.t('TARIFF_COPY_BUY_BUTTON'),
                         callback_data=f'admin_tariff_buy_select_{user_id}_{tariff_id}_{ADMIN_TARIFF_BUY_NEW_COPY}',
                     )
                 ]
@@ -6382,18 +6382,13 @@ async def admin_buy_tariff_period(callback: types.CallbackQuery, db_user: User, 
             keyboard.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_PURCHASE_096', '⬅️ К тарифам'),
+                        text=texts.t('ADMIN_USERS_PURCHASE_096'),
                         callback_data=f'admin_tariff_buy_{user_id}',
                     )
                 ]
             )
             await callback.message.edit_text(
-                texts.t(
-                    'ADMIN_TARIFF_COPY_CHOICE_TEXT',
-                    '📦 <b>{name}</b> у пользователя уже есть.\n\n'
-                    'Продлите имеющуюся подписку или купите ещё одну — у каждой подписки '
-                    'свои устройства, трафик и ссылка подключения.',
-                ).format(name=html.escape(tariff.name)),
+                texts.t('ADMIN_TARIFF_COPY_CHOICE_TEXT').format(name=html.escape(tariff.name)),
                 reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
                 parse_mode='HTML',
             )
