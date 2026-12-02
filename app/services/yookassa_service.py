@@ -11,6 +11,7 @@ from yookassa.domain.exceptions.not_found_error import NotFoundError as YooKassa
 from yookassa.domain.request.payment_request_builder import PaymentRequestBuilder
 
 from app.config import settings
+from app.services.sbp_banks import sbp_bank_name
 
 
 logger = structlog.get_logger(__name__)
@@ -189,6 +190,10 @@ class YooKassaService:
         receipt_email: str | None = None,
         receipt_phone: str | None = None,
         return_url: str | None = None,
+        *,
+        bank_card_only: bool = False,
+        save_method: bool = False,
+        link_type: str | None = None,
     ) -> dict[str, Any] | None:
         """Создает платеж в YooKassa"""
 
@@ -217,6 +222,10 @@ class YooKassaService:
             builder.set_amount({'value': str(round(amount, 2)), 'currency': currency.upper()})
             builder.set_capture(True)
             builder.set_confirmation({'type': ConfirmationType.REDIRECT, 'return_url': return_url or self.return_url})
+            if save_method and link_type:
+                builder.set_payment_method_data({'type': link_type})
+            elif bank_card_only:
+                builder.set_payment_method_data({'type': 'bank_card'})
             builder.set_description(description)
             builder.set_metadata(metadata)
 
@@ -237,7 +246,7 @@ class YooKassaService:
 
             # Рекуррентные платежи: сохранение карты
             if settings.YOOKASSA_RECURRENT_ENABLED:
-                if settings.YOOKASSA_RECURRENT_REQUIRED:
+                if save_method or settings.YOOKASSA_RECURRENT_REQUIRED:
                     builder.set_save_payment_method(True)
                 # Если не required — не устанавливаем, YooKassa покажет чекбокс
 
@@ -425,6 +434,8 @@ class YooKassaService:
                     if card
                     else None
                 )
+                method = payment_info_yk.payment_method
+                account = getattr(method, 'account_number', None) or getattr(method, 'phone', None)
                 logger.info(
                     'Информация о платеже YooKassa',
                     payment_id_in_yookassa=payment_id_in_yookassa,
@@ -454,6 +465,10 @@ class YooKassaService:
                     if payment_info_yk.payment_method and hasattr(payment_info_yk.payment_method, 'saved')
                     else False,
                     'payment_method_card': card_info,
+                    'payment_method_bank_name': sbp_bank_name(getattr(method, 'payer_bank_details', None))
+                    if method and method.type == 'sbp'
+                    else None,
+                    'payment_method_last4': str(account)[-4:] if account else None,
                     'test_mode': payment_info_yk.test if hasattr(payment_info_yk, 'test') else None,
                 }
             logger.warning('Платеж не найден в YooKassa', payment_id_in_yookassa=payment_id_in_yookassa)
@@ -533,7 +548,6 @@ class YooKassaService:
                 'Создание автоплатежа YooKassa',
                 amount=amount,
                 currency=currency,
-                payment_method_id=payment_method_id,
                 metadata=metadata,
                 idempotence_key=idempotence_key,
             )
@@ -569,7 +583,6 @@ class YooKassaService:
         except Exception as e:
             logger.error(
                 'Ошибка создания автоплатежа YooKassa',
-                payment_method_id=payment_method_id,
                 error=e,
                 exc_info=True,
             )

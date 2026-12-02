@@ -30,6 +30,7 @@ from app.database.models import (
 )
 from app.localization.texts import get_texts
 from app.services.admin_notification_service import AdminNotificationService
+from app.services.autopay_period import resolve_subscription_autopay_period
 from app.services.gift_notification_service import (
     resolve_gift_claim_channel,
     send_gift_result_message,
@@ -627,6 +628,7 @@ async def _auto_extend_subscription(
             db,
             subscription,
             prepared.period_days,
+            remember_purchase_period=True,
             tariff_id=(prepared.tariff_id or subscription.tariff_id) if is_tariff_change or was_trial else None,
             traffic_limit_gb=conversion_traffic_limit_gb if is_tariff_change or was_trial else None,
             device_limit=prepared.device_limit if is_tariff_change or was_trial else None,
@@ -1151,6 +1153,7 @@ async def _auto_purchase_tariff(
             subscription = await extend_subscription(
                 db,
                 existing_subscription,
+                remember_purchase_period=True,
                 days=period_days,
                 tariff_id=tariff.id,
                 traffic_limit_gb=traffic_limit_gb,
@@ -1168,6 +1171,7 @@ async def _auto_purchase_tariff(
         else:
             # Создаём новую подписку
             subscription = await create_paid_subscription(
+                remember_purchase_period=True,
                 db=db,
                 user_id=user.id,
                 duration_days=period_days,
@@ -2582,10 +2586,7 @@ async def _try_auto_extend_expired_after_topup(
 
     tariff = subscription.tariff
     tariff_name_for_label = tariff.name if tariff else None
-    if tariff:
-        period_days = tariff.get_shortest_period() or 30
-    else:
-        period_days = 30
+    period_days = resolve_subscription_autopay_period(subscription)
 
     # Calculate renewal price via PricingEngine
     subscription_service = SubscriptionService()

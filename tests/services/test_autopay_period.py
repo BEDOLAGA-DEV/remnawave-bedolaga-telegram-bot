@@ -345,3 +345,11 @@ async def test_set_autopay_period_invalid_int_alerts_without_writing(monkeypatch
     callback.answer.assert_awaited_once()
     # Alert must be shown (show_alert=True) so user sees the rejection.
     assert callback.answer.await_args.kwargs.get('show_alert') is True
+
+
+@pytest.mark.parametrize('period', [30, 90, 180])
+def test_prepaid_period_drives_next_charge(monkeypatch, period):
+    tariff = SimpleNamespace(get_available_periods=lambda: [30, 90, 180], get_shortest_period=lambda: 30)
+    sub = SimpleNamespace(tariff=tariff, autopay_period_days=period)
+    monkeypatch.setattr(autopay_period.settings, 'DEFAULT_AUTOPAY_PERIOD_DAYS', 30)
+    assert autopay_period.resolve_subscription_autopay_period(sub) == period

@@ -102,7 +102,8 @@ async def test_revive_alive_extends_from_end_date(monkeypatch):
     await sub_crud._revive_paid_subscription(
         db,
         s,
-        duration_days=30,
+        duration_days=90,
+        remember_purchase_period=True,
         traffic_limit_gb=100,
         device_limit=2,
         connected_squads=None,
@@ -110,7 +111,8 @@ async def test_revive_alive_extends_from_end_date(monkeypatch):
         commit=True,
     )
 
-    assert s.end_date > future + timedelta(days=29)  # продлено от end_date, не от now
+    assert s.autopay_period_days == 90
+    assert s.end_date == future + timedelta(days=90)  # продлено от end_date, не от now
     assert s.traffic_used_gb == 20.0  # живой трафик не трогаем
 
 

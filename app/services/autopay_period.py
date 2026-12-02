@@ -46,3 +46,13 @@ def resolve_autopay_period_candidate(candidate, tariff) -> int | None:
     if not available_periods or candidate not in available_periods:
         return None
     return candidate
+
+
+def resolve_subscription_autopay_period(subscription) -> int:
+    tariff = getattr(subscription, 'tariff', None)
+    return (
+        resolve_autopay_period_candidate(getattr(subscription, 'autopay_period_days', None), tariff)
+        or resolve_autopay_period_candidate(settings.DEFAULT_AUTOPAY_PERIOD_DAYS, tariff)
+        or (tariff.get_shortest_period() if tariff else None)
+        or 30
+    )

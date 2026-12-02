@@ -60,11 +60,14 @@ class YooKassaPaymentMixin:
         if 'refundable' in remote_data:
             merged['refundable'] = bool(remote_data.get('refundable'))
 
-        payment_method_type = remote_data.get('payment_method_type')
-        if payment_method_type:
-            payment_method = dict(merged.get('payment_method') or {})
-            payment_method['type'] = payment_method_type
-            merged['payment_method'] = payment_method
+        merged['payment_method'] = {
+            'type': remote_data.get('payment_method_type'),
+            'id': remote_data.get('payment_method_id'),
+            'saved': remote_data.get('payment_method_saved') is True,
+            'card': remote_data.get('payment_method_card'),
+            'last4': remote_data.get('payment_method_last4'),
+            'bank_name': remote_data.get('payment_method_bank_name'),
+        }
 
         amount_value = remote_data.get('amount_value')
         amount_currency = remote_data.get('amount_currency')
@@ -100,6 +103,12 @@ class YooKassaPaymentMixin:
         receipt_phone: str | None = None,
         metadata: dict[str, Any] | None = None,
         return_url: str | None = None,
+        *,
+        bank_card_only: bool = False,
+        save_method: bool = False,
+        link_type: str | None = None,
+        saved_method_id: str | None = None,
+        idempotence_key: str | None = None,
     ) -> dict[str, Any] | None:
         """Создаёт обычный платёж в YooKassa и сохраняет локальную запись."""
         if not getattr(self, 'yookassa_service', None):
@@ -135,15 +144,29 @@ class YooKassaPaymentMixin:
                 }
             )
 
-            yookassa_response = await self.yookassa_service.create_payment(
-                amount=amount_rubles,
-                currency='RUB',
-                description=description,
-                metadata=payment_metadata,
-                receipt_email=receipt_email,
-                receipt_phone=receipt_phone,
-                return_url=return_url,
-            )
+            if saved_method_id:
+                yookassa_response = await self.yookassa_service.create_autopayment(
+                    amount=amount_rubles,
+                    currency='RUB',
+                    description=description,
+                    payment_method_id=saved_method_id,
+                    metadata=payment_metadata,
+                    receipt_email=receipt_email,
+                    receipt_phone=receipt_phone,
+                    idempotence_key=idempotence_key,
+                )
+            else:
+                yookassa_response = await self.yookassa_service.create_payment(
+                    amount=amount_rubles,
+                    currency='RUB',
+                    description=description,
+                    metadata=payment_metadata,
+                    receipt_email=receipt_email,
+                    receipt_phone=receipt_phone,
+                    return_url=return_url,
+                    bank_card_only=bank_card_only,
+                    **({'save_method': True, 'link_type': link_type} if save_method else {}),
+                )
 
             if not yookassa_response or yookassa_response.get('error'):
                 logger.error('Ошибка создания платежа YooKassa', yookassa_response=yookassa_response)
@@ -158,6 +181,11 @@ class YooKassaPaymentMixin:
                     logger.warning('Не удалось распарсить created_at', error=error)
                     yookassa_created_at = None
 
+            # A saved card can be charged before the creation request returns. The
+            # result page polls this record; let the webhook verify and credit it first.
+            local_status = yookassa_response['status']
+            if saved_method_id and local_status == 'succeeded':
+                local_status = 'pending'
             local_payment = await payment_module.create_yookassa_payment(
                 db=db,
                 user_id=user_id,
@@ -165,7 +193,7 @@ class YooKassaPaymentMixin:
                 amount_kopeks=amount_kopeks,
                 currency='RUB',
                 description=description,
-                status=yookassa_response['status'],
+                status=local_status,
                 confirmation_url=yookassa_response.get('confirmation_url'),
                 metadata_json=payment_metadata,
                 payment_method_type=None,
@@ -370,7 +398,8 @@ class YooKassaPaymentMixin:
                 )
             else:
                 try:
-                    await self._process_successful_yookassa_payment(db, payment)
+                    event = self._merge_remote_yookassa_payload({}, remote_data) if remote_data else None
+                    await self._process_successful_yookassa_payment(db, payment, event_object=event)
                 except Exception as process_error:  # pragma: no cover - defensive logging
                     logger.error(
                         'Ошибка обработки успешного платежа YooKassa',
@@ -1259,7 +1288,17 @@ class YooKassaPaymentMixin:
             # Проверяем, не сохранён ли уже (включая деактивированные —
             # если пользователь удалил карту, не реактивируем её)
             existing = await get_payment_method_by_yookassa_id(db, pm_id, include_inactive=True)
+            bank_name = pm.get('bank_name') if pm.get('type') == 'sbp' else None
             if existing:
+                if (
+                    bank_name
+                    and existing.method_type == 'sbp'
+                    and existing.user_id == payment.user_id
+                    and existing.is_active
+                    and existing.title != bank_name
+                ):
+                    existing.title = bank_name
+                    await db.commit()
                 logger.debug(
                     'Метод оплаты уже сохранён',
                     yookassa_payment_method_id=pm_id,
@@ -1285,9 +1324,11 @@ class YooKassaPaymentMixin:
             if card_last4:
                 type_label = card_type or 'Card'
                 title = f'{type_label} *{card_last4}'
+            elif bank_name:
+                title = bank_name
             elif method_type != 'bank_card':
                 # Для не-карточных методов: yoo_money (account_number), sbp/sberbank (phone) и т.д.
-                account = pm.get('account_number') or pm.get('phone')
+                account = pm.get('last4') or pm.get('account_number') or pm.get('phone')
                 if account:
                     masked = account[-4:] if len(account) >= 4 else account
                     title = f'*{masked}'
@@ -1509,9 +1550,9 @@ class YooKassaPaymentMixin:
         payment.status = event_object.get('status', payment.status)
         payment.confirmation_url = self._extract_confirmation_url(event_object)
 
-        payment.payment_method_type = (event_object.get('payment_method') or {}).get(
-            'type'
-        ) or payment.payment_method_type
+        payment.payment_method_type = (event_object.get('payment_method') or {}).get('type') or getattr(
+            payment, 'payment_method_type', None
+        )
         payment.refundable = event_object.get('refundable', getattr(payment, 'refundable', False))
 
         current_paid = bool(getattr(payment, 'is_paid', getattr(payment, 'paid', False)))
