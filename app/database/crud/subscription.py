@@ -389,6 +389,7 @@ async def _revive_paid_subscription(
     connected_squads: list[str] | None,
     update_server_counters: bool,
     commit: bool,
+    remember_purchase_period: bool = False,
 ) -> Subscription:
     """Revive/extend an existing (possibly expired) tariff subscription in place.
 
@@ -408,6 +409,8 @@ async def _revive_paid_subscription(
         apply_trial_conversion_defaults(subscription)
         subscription._converted_from_trial = True
 
+    if remember_purchase_period:
+        subscription.autopay_period_days = duration_days
     subscription.is_trial = False
     subscription.status = SubscriptionStatus.ACTIVE.value
     subscription.traffic_limit_gb = traffic_limit_gb
@@ -507,6 +510,7 @@ async def _convert_trial_subscription_to_paid(
     device_limit: int | None,
     connected_squads: list[str] | None,
     commit: bool,
+    remember_purchase_period: bool = False,
 ) -> Subscription | None:
     """Convert a live or expired trial into the purchased paid tariff in place.
 
@@ -557,6 +561,7 @@ async def _convert_trial_subscription_to_paid(
         db,
         trial_subscription,
         days=duration_days,
+        remember_purchase_period=remember_purchase_period,
         tariff_id=tariff_id,
         traffic_limit_gb=traffic_limit_gb,
         device_limit=device_limit if device_limit is not None else settings.DEFAULT_DEVICE_LIMIT,
@@ -642,6 +647,7 @@ async def create_paid_subscription(
     tariff_id: int | None = None,
     commit: bool = True,
     conversion_trial: Subscription | None = None,
+    remember_purchase_period: bool = False,
 ) -> Subscription:
     # Multi-tariff invariant: at most ONE subscription per (user, tariff). If a
     # subscription for this tariff has EXPIRED, revive it in place instead of
@@ -661,6 +667,7 @@ async def create_paid_subscription(
                 db,
                 _existing,
                 duration_days=duration_days,
+                remember_purchase_period=remember_purchase_period,
                 traffic_limit_gb=traffic_limit_gb,
                 device_limit=device_limit,
                 connected_squads=connected_squads,
@@ -687,6 +694,7 @@ async def create_paid_subscription(
                 _trial_candidate,
                 tariff_id=tariff_id,
                 duration_days=duration_days,
+                remember_purchase_period=remember_purchase_period,
                 traffic_limit_gb=traffic_limit_gb,
                 device_limit=device_limit,
                 connected_squads=connected_squads,
@@ -710,6 +718,7 @@ async def create_paid_subscription(
         user_id=user_id,
         status=SubscriptionStatus.ACTIVE.value,
         is_trial=is_trial,
+        autopay_period_days=duration_days if remember_purchase_period and not is_trial else None,
         start_date=datetime.now(UTC),
         end_date=end_date,
         traffic_limit_gb=traffic_limit_gb,
@@ -1295,6 +1304,7 @@ async def extend_subscription(
     paid_traffic_reset: bool | None = None,
     commit: bool = True,
     provider_charge: bool = False,
+    remember_purchase_period: bool = False,
 ) -> Subscription:
     """Продлевает подписку на указанное количество дней.
 
@@ -1334,6 +1344,8 @@ async def extend_subscription(
             raise ValueError(CONFLICT_MESSAGE)
         if await has_live_cispay(db, subscription.id):
             raise ValueError('Сначала отключите автоплатёж CisPay и дождитесь подтверждения отключения.')
+    if remember_purchase_period and days > 0:
+        subscription.autopay_period_days = days
     original_base_gb = max(0, (subscription.traffic_limit_gb or 0) - (subscription.purchased_traffic_gb or 0))
 
     if days > 0:
@@ -2997,6 +3009,8 @@ async def activate_pending_subscription(
         effective_start = pending_subscription.start_date or current_time
         effective_start = max(effective_start, current_time)
         pending_subscription.end_date = effective_start + timedelta(days=period_days)
+        if period_days > 0 and not pending_subscription.is_trial:
+            pending_subscription.autopay_period_days = period_days
 
     # Обновляем дату начала, если она не установлена или в прошлом
     if not pending_subscription.start_date or pending_subscription.start_date < current_time:

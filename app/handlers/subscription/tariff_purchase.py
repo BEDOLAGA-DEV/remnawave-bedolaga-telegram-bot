@@ -3236,6 +3236,7 @@ async def confirm_tariff_extend(
             subscription = await extend_subscription(
                 db,
                 subscription,
+                remember_purchase_period=True,
                 days=period,
                 tariff_id=tariff.id if was_trial else None,
                 traffic_limit_gb=tariff.traffic_limit_gb if was_trial else None,
@@ -4118,6 +4119,7 @@ async def confirm_tariff_switch(
             subscription = await extend_subscription(
                 db,
                 subscription,
+                remember_purchase_period=True,
                 days=days_for_new_tariff,  # Даем ровно оплаченный период
                 tariff_id=tariff.id,
                 traffic_limit_gb=tariff.traffic_limit_gb,

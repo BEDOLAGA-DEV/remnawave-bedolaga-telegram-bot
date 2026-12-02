@@ -179,6 +179,10 @@ if 'yookassa' not in sys.modules:
             self.data['receipt'] = value
             return self
 
+        def set_save_payment_method(self, value):
+            self.data['save_payment_method'] = value
+            return self
+
         def set_payment_method_data(self, value):
             self.data['payment_method_data'] = value
             return self

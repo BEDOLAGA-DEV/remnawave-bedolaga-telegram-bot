@@ -49,7 +49,18 @@ def test_init_without_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.anyio('asyncio')
-async def test_create_payment_success(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ('bank_card_only', 'save_method', 'link_type'),
+    [
+        (True, False, None),
+        (False, False, None),
+        (False, True, None),
+        (False, True, 'sbp'),
+    ],
+)
+async def test_create_payment_success(monkeypatch, bank_card_only, save_method, link_type) -> None:
+    monkeypatch.setattr(settings, 'YOOKASSA_RECURRENT_ENABLED', True)
+    monkeypatch.setattr(settings, 'YOOKASSA_RECURRENT_REQUIRED', False)
     _prepare_config(monkeypatch)
     monkeypatch.setattr(settings, 'YOOKASSA_DEFAULT_RECEIPT_EMAIL', None, raising=False)
     monkeypatch.setattr(asyncio, 'get_running_loop', DummyLoop, raising=False)
@@ -74,12 +85,13 @@ async def test_create_payment_success(monkeypatch: pytest.MonkeyPatch) -> None:
         test=False,
     )
 
-    monkeypatch.setattr(
-        YooKassaPayment,
-        'create',
-        staticmethod(lambda payload, key: response_obj),
-        raising=False,
-    )
+    def create(payload, key):
+        kind = 'bank_card' if bank_card_only else link_type
+        assert dict(payload).get('payment_method_data') == ({'type': kind} if kind else None)
+        assert bool(dict(payload).get('save_payment_method')) is save_method
+        return response_obj
+
+    monkeypatch.setattr(YooKassaPayment, 'create', staticmethod(create))
 
     service = YooKassaService()
     monkeypatch.setattr(settings, 'YOOKASSA_DEFAULT_RECEIPT_EMAIL', 'fallback@example.com', raising=False)
@@ -90,6 +102,9 @@ async def test_create_payment_success(monkeypatch: pytest.MonkeyPatch) -> None:
         description='Пополнение',
         metadata={'order': '1'},
         receipt_email='user@example.com',
+        bank_card_only=bank_card_only,
+        save_method=save_method,
+        link_type=link_type,
     )
 
     assert service.configured is True
@@ -272,3 +287,54 @@ def test_real_sdk_payment_models_are_supported():
         [sys.executable, '-c', script], capture_output=True, text=True, timeout=30, check=False
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ('details', 'expected'),
+    [
+        (SimpleNamespace(bank_id=' 100000000111'), 'Сбербанк'),
+        ({'bank_id': '100000000004'}, 'Т-Банк'),
+        ({'bank_id': '999999999999'}, None),
+        (None, None),
+    ],
+)
+async def test_saved_sbp_bank_title(monkeypatch, details, expected):
+    from unittest.mock import AsyncMock
+
+    from app.database.crud import saved_payment_method as crud
+    from app.services.payment.yookassa import YooKassaPaymentMixin
+
+    _prepare_config(monkeypatch)
+    monkeypatch.setattr(asyncio, 'get_running_loop', DummyLoop)
+    method = SimpleNamespace(type='sbp', id='saved', saved=True, payer_bank_details=details)
+    response = SimpleNamespace(
+        id='payment',
+        status='succeeded',
+        paid=True,
+        amount=SimpleNamespace(value='100', currency='RUB'),
+        metadata={},
+        description='',
+        refundable=True,
+        created_at=None,
+        captured_at=None,
+        test=True,
+        payment_method=method,
+    )
+    monkeypatch.setattr(YooKassaPayment, 'find_one', staticmethod(lambda _: response), raising=False)
+    info = await YooKassaService().get_payment_info('payment')
+    mixin = YooKassaPaymentMixin()
+    event = mixin._merge_remote_yookassa_payload({}, info)
+    db = AsyncMock()
+    payment = SimpleNamespace(user_id=12, yookassa_payment_id='payment')
+    lookup = AsyncMock(return_value=None)
+    create = AsyncMock(return_value=None)
+    monkeypatch.setattr(crud, 'get_payment_method_by_yookassa_id', lookup)
+    monkeypatch.setattr(crud, 'create_saved_payment_method', create)
+    await mixin._save_payment_method_if_available(db, payment, event)
+    assert create.await_args.kwargs['title'] == expected
+    existing = SimpleNamespace(user_id=12, title=None, method_type='sbp', is_active=True)
+    lookup.return_value = existing
+    await mixin._save_payment_method_if_available(db, payment, event)
+    assert existing.title == expected
+    assert db.commit.await_count == int(expected is not None)

@@ -1,7 +1,8 @@
 """Balance and payment schemas for cabinet."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
@@ -80,6 +81,22 @@ class TopUpRequest(BaseModel):
     payment_method: str = Field(..., description='Payment method ID')
     customer_email: EmailStr | None = None
     payment_option: str | None = Field(None, description='Payment option (e.g. Platega method code)')
+    saved_card_id: int | None = Field(default=None, gt=0)
+    checkout_id: UUID | None = None
+
+    @model_validator(mode='after')
+    def validate_saved_card(self):
+        if self.payment_option == 'saved_card':
+            if self.payment_method != 'yookassa' or self.saved_card_id is None or self.checkout_id is None:
+                raise ValueError('Saved-card top-up requires YooKassa, a card and a checkout ID')
+        elif self.saved_card_id is not None or self.checkout_id is not None:
+            raise ValueError('Unexpected saved-card details')
+        return self
+
+
+class SavedCardTopUpRequest(TopUpRequest):
+    payment_method: Literal['yookassa'] = 'yookassa'
+    payment_option: Literal['saved_card'] = 'saved_card'
 
 
 class TopUpResponse(BaseModel):
@@ -175,3 +192,4 @@ class SavedCardsListResponse(BaseModel):
 
     cards: list[SavedCardResponse]
     recurrent_enabled: bool = False
+    topup_enabled: bool = False

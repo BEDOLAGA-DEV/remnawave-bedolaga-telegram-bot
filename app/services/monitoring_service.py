@@ -56,7 +56,7 @@ from app.external.remnawave_api import (
 )
 from app.localization.texts import get_texts
 from app.services.autopay_guard import lock_autopay_target
-from app.services.autopay_period import resolve_autopay_period_candidate
+from app.services.autopay_period import resolve_subscription_autopay_period
 from app.services.grace_access_runtime import update_panel_user_grace_safe
 from app.services.notification_delivery_service import (
     NotificationType,
@@ -1714,12 +1714,7 @@ class MonitoringService:
                     # без тарифа) settings.get_available_renewal_periods().
                     tariff = getattr(subscription, 'tariff', None)
 
-                    autopay_period = (
-                        resolve_autopay_period_candidate(getattr(subscription, 'autopay_period_days', None), tariff)
-                        or resolve_autopay_period_candidate(getattr(settings, 'DEFAULT_AUTOPAY_PERIOD_DAYS', 0), tariff)
-                        or (tariff.get_shortest_period() if tariff else None)
-                        or 30
-                    )
+                    autopay_period = resolve_subscription_autopay_period(subscription)
 
                     try:
                         from app.services.pricing_engine import pricing_engine

@@ -605,6 +605,7 @@ async def handle_simple_subscription_pay_with_balance(
             was_trial = getattr(existing_subscription, 'is_trial', False)
 
             subscription = await extend_subscription(
+                remember_purchase_period=True,
                 db=db,
                 subscription=existing_subscription,
                 days=subscription_params['period_days'],
@@ -645,6 +646,7 @@ async def handle_simple_subscription_pay_with_balance(
             from app.database.crud.subscription import create_paid_subscription
 
             subscription = await create_paid_subscription(
+                remember_purchase_period=True,
                 db=db,
                 user_id=db_user.id,
                 duration_days=subscription_params['period_days'],
@@ -2793,6 +2795,7 @@ async def confirm_simple_subscription_purchase(
             was_trial = getattr(existing_subscription, 'is_trial', False)
 
             subscription = await extend_subscription(
+                remember_purchase_period=True,
                 db=db,
                 subscription=existing_subscription,
                 days=subscription_params['period_days'],
@@ -2833,6 +2836,7 @@ async def confirm_simple_subscription_purchase(
             from app.database.crud.subscription import create_paid_subscription
 
             subscription = await create_paid_subscription(
+                remember_purchase_period=True,
                 db=db,
                 user_id=db_user.id,
                 duration_days=subscription_params['period_days'],

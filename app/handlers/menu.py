@@ -1652,6 +1652,7 @@ async def handle_activate_button(callback: types.CallbackQuery, db_user: User, d
                 db,
                 db_user.id,
                 best_period,
+                remember_purchase_period=True,
                 traffic_limit_gb=traffic_limit_gb,
                 device_limit=device_limit,
                 connected_squads=connected_squads,
