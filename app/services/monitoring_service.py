@@ -430,6 +430,7 @@ class MonitoringService:
                             error=recurrent_error,
                             exc_info=True,
                         )
+                        await db.rollback()
                 # Реконсилиация Platega SBP-подписок: страховка на случай потерянных
                 # коллбеков / зависших PENDING. Гейт внутри метода (PLATEGA_RECURRENT_ENABLED).
                 await self._reconcile_platega_subscriptions(db)
@@ -618,6 +619,7 @@ class MonitoringService:
 
         except Exception as e:
             logger.error('Ошибка проверки истёкших подписок', error=e)
+            await db.rollback()
 
     async def _expire_if_due(self, db: AsyncSession, subscription: Subscription) -> None:
         """Погасить одну подписку из выборки истёкших, если её не продлили ни в панели, ни в боте."""
@@ -1961,6 +1963,7 @@ class MonitoringService:
 
         except Exception as e:
             logger.error('Ошибка обработки автоплатежей', error=e, exc_info=True)
+            await db.rollback()
 
     async def _send_subscription_expired_notification(
         self, user: User, subscription: Subscription, *, tariff_name: str | None = None
@@ -3038,6 +3041,7 @@ class MonitoringService:
                     )
         except Exception as e:
             logger.warning('Ошибка реконсиляции Platega-подписок', error=e)
+            await db.rollback()
 
     async def _reconcile_lava_subscriptions(self, db: AsyncSession):
         """Safety net для рекуррентных подписок Lava — зеркало Platega-реконсиляции.
@@ -3149,6 +3153,7 @@ class MonitoringService:
                     )
         except Exception as e:
             logger.warning('Ошибка реконсиляции Lava-подписок', error=e)
+            await db.rollback()
 
     async def _reconcile_cashera_subscriptions(self, db: AsyncSession):
         """Safety net для подписок Cashera — зеркало Platega/Lava-реконсиляции.
@@ -3254,6 +3259,7 @@ class MonitoringService:
                     )
         except Exception as e:
             logger.warning('Ошибка реконсиляции подписок Cashera', error=e)
+            await db.rollback()
 
     async def _check_ticket_sla(self, db: AsyncSession):
         try:
@@ -3501,6 +3507,7 @@ class MonitoringService:
 
         except Exception as e:
             logger.error('Ошибка логирования события мониторинга', error=e)
+            await db.rollback()
 
     async def get_monitoring_status(self, db: AsyncSession) -> dict[str, Any]:
         try:
