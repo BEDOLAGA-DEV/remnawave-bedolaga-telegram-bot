@@ -95,6 +95,32 @@ async def test_sends_to_user_and_duplicates_to_admin_topic(monkeypatch):
     assert 'v@example.com' in admin_text
 
 
+async def test_disabled_user_delivery_still_notifies_admin_topic(monkeypatch):
+    monkeypatch.setattr(settings, 'NALOGO_SEND_RECEIPT_TO_USER', False)
+    monkeypatch.setattr(settings, 'ADMIN_NOTIFICATIONS_CHAT_ID', '-100500')
+    monkeypatch.setattr(settings, 'ADMIN_NOTIFICATIONS_NALOG_TOPIC_ID', 77)
+    _patch_user_lookup(monkeypatch, None)
+    send_receipt_email = AsyncMock()
+    monkeypatch.setattr(nalogo_service, '_send_receipt_email', send_receipt_email)
+    bot = _bot()
+
+    await send_nalogo_receipt_notifications(
+        bot=bot,
+        nalogo_service=_nalogo(),
+        receipt_uuid='uuid-1',
+        amount_kopeks=10000,
+        telegram_user_id=111,
+        user_email='buyer@example.com',
+    )
+
+    send_receipt_email.assert_not_awaited()
+    bot.send_photo.assert_not_awaited()
+    bot.send_document.assert_not_awaited()
+    bot.send_message.assert_awaited_once()
+    assert bot.send_message.await_args.kwargs['chat_id'] == -100500
+    assert bot.send_message.await_args.kwargs['message_thread_id'] == 77
+
+
 async def test_no_telegram_id_admin_only_with_guest_mark(monkeypatch):
     monkeypatch.setattr(settings, 'ADMIN_NOTIFICATIONS_CHAT_ID', '-100500', raising=False)
     monkeypatch.setattr(settings, 'ADMIN_NOTIFICATIONS_NALOG_TOPIC_ID', None, raising=False)

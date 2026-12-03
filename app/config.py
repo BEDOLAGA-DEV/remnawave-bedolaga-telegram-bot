@@ -700,6 +700,7 @@ class Settings(BaseSettings):
     PAYMENT_VERIFICATION_AUTO_CHECK_INTERVAL_MINUTES: int = 10
 
     NALOGO_ENABLED: bool = False
+    NALOGO_SEND_RECEIPT_TO_USER: bool = True
     NALOGO_INN: str | None = None
     NALOGO_PASSWORD: str | None = None
     NALOGO_DEVICE_ID: str | None = None
