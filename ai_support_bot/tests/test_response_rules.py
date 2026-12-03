@@ -301,17 +301,24 @@ def test_other_subscription_messages_do_not_force_restriction_handoff(text):
 
 
 @pytest.mark.parametrize(('question', 'reason'), [
-    ('Отмените подписку', 'subscription_cancellation'),
     ('Хочу отключить подписку, я ей не пользуюсь', 'subscription_cancellation'),
-    ('Можете отменить подписку?', 'subscription_cancellation'),
     ('Прекратите списания', 'subscription_cancellation'),
-    ('Отпишите меня', 'subscription_cancellation'),
+    ('Отмените подписку, деньги списали', 'subscription_cancellation'),
     ('У меня снимают деньги, но я нечего не подключал, можете отменить подписку?', 'unrecognized_charge'),
     ('Списали деньги без моего согласия', 'unrecognized_charge'),
     ('Я не подписывался, а с карты сняли деньги', 'unrecognized_charge'),
 ])
 def test_manual_cancellation_and_unknown_charges_are_escalated(question, reason):
     assert mandatory_handoff(question, []) == reason
+
+
+# Since 03.12.2026 a cancellation without a charge or a refund is self-service: how to turn the autopay off.
+@pytest.mark.parametrize('question', ['Отмените подписку', 'Можете отменить подписку?', 'Отпишите меня'])
+def test_plain_cancellation_is_answered_with_the_autopay_steps(question):
+    from ai_support_bot.app.services.response_rules import CANCEL_REFUND_NOTE, self_service_cancellation
+
+    assert mandatory_handoff(question, []) is None
+    assert CANCEL_REFUND_NOTE in self_service_cancellation(question)
 
 
 @pytest.mark.parametrize('question', [

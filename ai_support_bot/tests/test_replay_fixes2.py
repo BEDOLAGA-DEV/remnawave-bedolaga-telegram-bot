@@ -99,7 +99,6 @@ def _labels(result):
     ('Можно ли вернуть ту часть денег, которая не будет использоваться?', 'refund'),
     # #258
     ('Здравствуйте, есть ли возможность отменить подписку? Я случайно купил семейный тариф, а мне нужен стандартный', 'wrong_tariff'),
-    ('Есть ли возможность отменить подписку?', 'subscription_cancellation'),
     # #172
     ('Оплатила дважды подписку,деньги списались, пополнений нет ', 'payment_dispute'),
     ('Деньги списали два раза за одну подписку', 'payment_dispute'),
@@ -116,10 +115,20 @@ def _labels(result):
     # #233, #176, #262
     ('Отмена подписки на 30 дней, я такую подписку не оформляла ! Откуда она ?!', 'subscription_cancellation'),
     ('Я не пользуюсь вашим впн а оплата списывается каждый месяц автоматически с карты ', 'subscription_cancellation'),
-    ('Отмена вашей услуги', 'subscription_cancellation'),
 ])
 def test_money_and_account_requests_are_handed_over(question, reason):
     assert mandatory_handoff(question, []) == reason
+    assert money_dispute_topic(question)
+
+
+# Since 03.12.2026 a cancellation without a charge or a refund gets the autopay steps instead of a handoff;
+# it stays a money topic: plain text, no renew buttons.
+@pytest.mark.parametrize('question', ['Есть ли возможность отменить подписку?', 'Отмена вашей услуги'])
+def test_plain_cancellation_is_self_service_but_still_a_money_topic(question):
+    from ai_support_bot.app.services.response_rules import self_service_cancellation
+
+    assert mandatory_handoff(question, []) is None
+    assert 'Автоплатеж → Выключить' in self_service_cancellation(question)
     assert money_dispute_topic(question)
 
 
@@ -212,23 +221,44 @@ async def test_autopay_question_never_gets_a_renew_button(flow):
 async def test_cancel_renewal_wish_is_not_mistaken_for_a_renewal(flow):
     captured, agent_mod, Session = flow
     result = await _ask(agent_mod, Session, 'Хочу отменить продление подписки')
-    assert result['escalate']
-    assert result['escalation_reason'] == 'subscription_cancellation'
+    # Since 03.12.2026: the autopay steps, not a handoff; still no renew button.
+    assert not result['escalate']
+    assert result['model'] == 'rules' and not captured['prompts']
+    assert 'Автоплатеж → Выключить' in result['answer']
     assert result['buttons'] == []
     assert 'кнопке' not in result['answer']
 
 
 # 2. «Already tried» goes to diagnostics instead of the same template.
 
-@pytest.mark.parametrize('question', [
-    # #303, #302, #301, #298, #297, #304
+LONG_OUTAGES = [
+    # #303, #302, #301, #297, #304
     'впн работает только с wi-fi. как только переключаешься на сотовые данные, все сервера недоступны. проблема длится уже около недели.',
     'Добрый день!Уже 3 день,у меня переодически не работает впн надолго.Можно ли решить эту проблему?',
     'Нет впн,тест пинга нажимаю все равно всё n\\a и так 3 сутки',
-    'Неделю уже вот такая ситуация, обновляю, но ничего не меняется',
     'Послание пару дней ужасно работает ВПН, много серверов вообще не работают ,а остальные с большим пингом',
     'Давно не работает VPN',
     'Несколько дней не грузит ничего через VPN',
+]
+
+
+# Since 03.12.2026 (owner's decision) a failure that lasts days gets one round of steps on the first message;
+# the team takes it after our steps or when everything was already tried (#298).
+@pytest.mark.parametrize('question', LONG_OUTAGES)
+def test_long_outage_gets_one_round_of_steps_first(question):
+    assert mandatory_handoff(question, []) is None
+
+
+@pytest.mark.parametrize('question', LONG_OUTAGES)
+def test_long_outage_after_our_steps_goes_to_diagnostics(question):
+    history = [SimpleNamespace(role='user', content='VPN не работает'),
+               SimpleNamespace(role='assistant', content='Выберите в приложении «Авто выбор», обновите подписку и перезапустите приложение.')]
+    assert mandatory_handoff(question, history) == 'diagnostics_failed'
+
+
+@pytest.mark.parametrize('question', [
+    'Неделю уже вот такая ситуация, обновляю, но ничего не меняется',
+    'уже неделю не работает, всё пробовал',
 ])
 def test_already_tried_or_long_outage_goes_to_diagnostics(question):
     assert mandatory_handoff(question, []) == 'diagnostics_failed'
@@ -291,14 +321,17 @@ async def test_template_is_not_repeated_after_already_tried_242(flow):
 
 
 @pytest.mark.asyncio
-async def test_long_outage_303_is_handed_over_on_the_first_message(flow):
+async def test_long_outage_303_gets_steps_first_then_goes_to_the_team(flow):
+    # Since 03.12.2026: one round of steps on the first message, the handoff on «не помогло».
     captured, agent_mod, Session = flow
     captured['reply'] = TEMPLATE
-    result = await _ask(agent_mod, Session, 'впн работает только с wi-fi. как только переключаешься на сотовые данные, '
-                                            'все сервера недоступны. проблема длится уже около недели.')
+    first = await _ask(agent_mod, Session, 'впн работает только с wi-fi. как только переключаешься на сотовые данные, '
+                                           'все сервера недоступны. проблема длится уже около недели.')
+    assert not first['escalate'] and len(captured['prompts']) == 1
+    result = await _ask(agent_mod, Session, 'не помогло')
     assert result['escalate']
     assert result['escalation_reason'] == 'diagnostics_failed'
-    assert not captured['prompts']
+    assert len(captured['prompts']) == 1
 
 
 @pytest.mark.asyncio
@@ -426,11 +459,12 @@ def test_other_words_are_left_alone(text):
 @pytest.mark.asyncio
 async def test_model_answer_is_neutralised_in_the_flow(flow):
     captured, agent_mod, Session = flow
-    captured['reply'] = 'Понял. Ссылка подписки есть в кабинете.'
-    result = await _ask(agent_mod, Session, 'Где посмотреть ссылку от моего впн для приложения?')
+    captured['reply'] = 'Понял. Список серверов — на главном экране приложения.'
+    # «Где посмотреть ссылку от моего впн?» is answered by the link rule since 03.12.2026: another question reaches the model.
+    result = await _ask(agent_mod, Session, 'Где в приложении посмотреть список серверов?')
     assert captured['prompts']
     assert 'Понял' not in result['answer']
-    assert 'Понятно. Ссылка подписки есть в кабинете.' in result['answer']
+    assert 'Понятно. Список серверов — на главном экране приложения.' in result['answer']
 
 
 # 5. A «Подключить устройство» answer gets its button.

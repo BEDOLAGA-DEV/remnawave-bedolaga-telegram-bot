@@ -174,6 +174,24 @@ def topic_switch_question(question: str) -> str | None:
     return remainder if re.match(r'^(?:как|где|почему|что|зачем|како\w*|сколько|vpn|впн)\b', remainder, re.IGNORECASE) else ''
 
 
+# Messages a few minutes apart are one conversation: «Не могу подключить ссылку» → «Но я уже оплатила» →
+# «Ссылка не открывается». Within this window only an explicit switch starts a new one.
+TOPIC_SWITCH_WINDOW_MINUTES = 30
+_EXPLICIT_SWITCH = re.compile(
+    r'\b(?:другой|новый|отдельный)\s+вопрос|\bещ[её]\s+(?:один\s+|1\s+|такой\s+)?вопрос|\bвопрос\s+ещ[её]\b'
+    # «А теперь как продлить?», but not «а теперь не работает / опять / тоже»: that goes on with the same problem.
+    r'|^\W*(?:и\s+)?а\s+теперь\b(?!\s+(?:\w+\s+)?(?:не|опять|снова|тоже|вс[её]|ещ[её]|и)\b)'
+    r'|^\W*теперь\s+(?:другое|другой|по\s+друго)|\b(?:другая|новая)\s+тема\b'
+    r'|\b(?:сменим|сменить|поменяем)\s+тему\b|^\W*другое\b|\bпо\s+другому\s+вопросу|\bне\s+по\s+теме\b',
+    re.IGNORECASE,
+)
+
+
+def explicit_topic_switch(question: str) -> bool:
+    """«Другой вопрос», «ещё вопрос», «а теперь …»: the customer says the topic changes."""
+    return bool(_EXPLICIT_SWITCH.search(question or ''))
+
+
 # Offers from advertisers, agencies and payment providers. First person only: «какие услуги вы предлагаете» is a customer.
 _PARTNERSHIP = re.compile(
     r'сотрудничеств|партн[её]рств|амбассадор|предложени\w*\s+(?:о\s+|по\s+)?(?:реклам|размещени)'
@@ -436,13 +454,34 @@ _TRIED = re.compile(
     r'уже\s+(?:вс[её]\s+)?(?:пробовал\w*|попробовал\w*|перепробовал\w*|делал\w*|сделал\w*)|перепробовал\w*'
     r'|пробовал\w*\s+(?:через\s+|в\s+|на\s+)?(?:разн\w*|все|вс[её]|други\w*|несколько)'
     r'|не\s+помог\w*|не\s+помогает|ничего\s+не\s+(?:помог\w*|измен\w*|поменял\w*|меня\w*)|(?:' + STILL_FAILING + r')\s+не\b'
+    r'|вс[её]\s+(?:уже\s+)?(?:пере|по)?пробовал\w*'
 )
 _LONG_OUTAGE = re.compile(
     r'(?<!на\s)(?<!в\s)(?:уже\s+|больше\s+|более\s+|около\s+|почти\s+|целую\s+|всю\s+)?недел[юиья]\b'
-    r'|(?<!на\s)(?:\d+|два|три|четыре|пять|несколько|пару|пара)(?:-?(?:х|й|ий|ой|ый|ти|е))?\s+(?:дн(?:я|ей)|день|сут(?:ки|ок))\b(?!\s+назад)'
+    # «На 60 дней» must not match from its second digit («0 дней»).
+    r'|(?<![\w])(?<!на\s)(?:\d+|два|три|четыре|пять|несколько|пару|пара)(?:-?(?:х|й|ий|ой|ый|ти|е))?\s+(?:дн(?:я|ей)|день|сут(?:ки|ок))\b(?!\s+назад)'
     r'|(?:второй|третий|четв[её]ртый|пятый)\s+день|(?:целый|весь)\s+день|(?:уже|больше|более|почти|целый)\s+месяц\w*'
     r'|давно\s+(?:уже\s+)?не\s+(?:работа|подключ|грузит|открыва)'
 )
+# «Впн оплачен ещё на 60 дней вперёд», «осталось 20 дней», «подписка 30 дней», «купил 3 дня назад»: the subscription
+# term, not the outage. «Подписка уже 3 дня не работает» is the outage: «уже» stands between.
+_TERM_BEFORE = re.compile(
+    r'(?:(?:о|про)плач\w*|оплат\w*|осталос\w*|остал(?:ось|ась|ись)|оста[её]тся|продлил\w*|продлен\w*|продлён\w*|куплен\w*'
+    r'|купил\w*|подписк\w*|тариф\w*|срок\w*|ещ[её]|на|в)\s+(?:ещ[её]\s+)?$'
+)
+_TERM_AFTER = re.compile(r'^\s*(?:вперед|вперёд|подписк|оплач|оплат|остал|назад|до\s+конц|по\s+подписк)')
+
+
+def long_outage(text: str) -> bool:
+    """«Второй день не работает», «уже неделю»: the failure lasts days. A paid term («оплачен на 60 дней») is not that."""
+    text = (text or '').casefold()
+    for match in _LONG_OUTAGE.finditer(text):
+        before, after = text[max(0, match.start() - 30):match.start()], text[match.end():match.end() + 25]
+        if not (_TERM_BEFORE.search(before) or _TERM_AFTER.search(after)):
+            return True
+    return False
+
+
 _PROMISE = re.compile(
     r'попробую|попробуем|сейчас\s+(?:сделаю|поменяю|проверю|попробую|гляну)|(?<![а-яё])щас(?![а-яё])|посмотрю|отпишусь|напишу',
     re.IGNORECASE,
@@ -466,18 +505,23 @@ def basic_steps_given(answer: str) -> bool:
 
 
 def diagnostics_exhausted(question: str, history: list) -> bool:
-    """«Уже пробовал», «неделю не работает» or a new «не работает» after the template: a new round of the same steps won't help."""
+    """«Уже пробовал», «неделю не работает, всё пробовал» or a new «не работает» after the template: a new round of the
+    same steps won't help.
+
+    Since 03.12.2026 a failure that lasts days («второй день плохо работает») gets one round of steps first: the team
+    takes it after our steps did not help or when the customer says everything was already tried.
+    """
     text = question.casefold()
     # Payments have their own checks; a client missing from the App Store gets the region instructions.
     if re.search(r'плат[её]ж|оплат|попол|деньг|списал|чек\b|app\s*store|апп?\s*стор|аппстор|эпп\s*стор|google\s*play|плей\s*маркет', text):
         return False
     tried = bool(_TRIED.search(text) or re.search(r'та\s+же\s+(?:ошибк|тема|проблем)|то\s+же\s+самое|вс[её]\s+так\s+же', text))
-    if _LONG_OUTAGE.search(text) and (_TECH_FAILURE.search(text) or tried):
+    steps_given = any(item.role == 'assistant' and basic_steps_given(getattr(item, 'content', '') or '') for item in history[-6:])
+    if long_outage(text) and (tried or (steps_given and _TECH_FAILURE.search(text))):
         return True
     # «Попробую щас, если не ок — напишу»: a promise to try is not a failed attempt.
     if _PROMISE.search(text) and not tried:
         return False
-    steps_given = any(item.role == 'assistant' and basic_steps_given(getattr(item, 'content', '') or '') for item in history[-6:])
     if tried:
         # «Пробовал переподключаться» before any of our steps: give them first; «сменил сервер, обновил» counts as done.
         return steps_given or basic_steps_given(text)
@@ -513,7 +557,11 @@ def mandatory_handoff(question: str, history: list) -> str | None:
         return 'unwanted_renewal'
     if reason := money_handoff(question):
         return reason
-    if cancellation_request(question) or (manual_review_followup(question) and cancellation_request(recent_user)):
+    # «Отключите автопродление», «хочу отменить подписку» without a charge or a refund: the customer turns it off
+    # in the bot or the cabinet (self_service_cancellation answers). A disputed charge still goes to the team.
+    if cancellation_request(question) and not self_service_cancellation(question):
+        return 'subscription_cancellation'
+    if manual_review_followup(question) and cancellation_request(recent_user) and not self_service_cancellation(recent_user):
         return 'subscription_cancellation'
     if subscription_restricted(question):
         return 'subscription_restricted'
@@ -524,7 +572,10 @@ def mandatory_handoff(question: str, history: list) -> str | None:
         return 'human'
     if re.search(r'(?:можно|может|хочу|пусть).{0,35}(?:ответит|ответить|поговорить).{0,20}(?:не\s+бот|человек|сотрудник)|(?:можно|хочу)\s+не\s+бота?\b', text):
         return 'human'
-    if re.search(r'передайте\s+(?:это\s+)?обращение|передайте\s+.*команде', text):
+    # «Лучше передайте обращение на проверку», «переведите на оператора».
+    if re.search(r'передайте\s+(?:это\s+)?обращение|передайте\s+.*команде'
+                 r'|передайте\s+(?:\w+\s+){0,2}?(?:на\s+проверку|специалист\w*|оператор\w*|человеку|сотрудник\w*|в\s+поддержку|дальше)'
+                 r'|(?:переведите|переключите)\s+(?:меня\s+)?на\s+(?:жив\w*\s+)?(?:человек|оператор|специалист|сотрудник|поддержк)', text):
         return 'human'
     if _REFUND.search(text) or re.fullmatch(r'\s*воз[а-яё]{0,3}в?рат[а-яё]*[.!?\s]*', text):
         return 'refund'
@@ -532,6 +583,8 @@ def mandatory_handoff(question: str, history: list) -> str | None:
         return 'account_transfer'
     if partnership_offer(question):
         return 'partnership'
+    if compensation_code_request(question):
+        return 'compensation_code'
     if price_mismatch(question):
         return 'price_mismatch'
     if re.search(r'списал\w*.*(?:продлен|продлён|продление)', text) and re.search(r'(?:срок|подписк).*не (?:измен|продл)', text):
@@ -575,6 +628,74 @@ def cancellation_request(question: str) -> bool:
 
 def manual_review_followup(question: str) -> bool:
     return bool(re.fullmatch(r'[?\s]+|\s*(?:уже\s+)?(?:отменили|отключили|отписали|ну что|не пользуюсь|я (?:им )?не пользуюсь|я не подписывался)[?!.\s]*', question, re.IGNORECASE))
+
+
+AUTOPAY_OFF_ANSWER = (
+    'Автопродление можно выключить самостоятельно:\n'
+    '• в боте https://t.me/SligVPN_bot — Мои подписки → выберите подписку → Автоплатеж → Выключить;\n'
+    '• на сайте https://web.slig.app/subscriptions — переключатель «Автопродление» на карточке подписки.\n'
+    'Подписка продолжит работать до конца оплаченного срока.'
+)
+CANCEL_REFUND_NOTE = 'Если нужен возврат денег — напишите, передам команде.'
+# «Хочу отписаться» without «подписку»; not from a mailing, a channel or notifications.
+_UNSUBSCRIBE = re.compile(
+    r'отпис(?:аться|ать\s+меня|ывайте|ать|ываюсь)\b(?!\s+(?:\w+\s+)?от\s+(?:рассылк|уведомлен|канал|сообщени|спам|новост|бот))'
+)
+_AUTOPAY_OFF = re.compile(
+    r'(?:отключите|выключите|уберите|отмените|отключить|выключить|убрать|отменить)\s+(?:мне\s+)?(?:[\w-]+\s+)?'
+    r'(?:авто\s*-?\s*(?:продл|плат|списан)|автопродл|автопл|автосп)\w*'
+)
+# A charge that already happened, a refund or a dispute: the team checks it, the answer is not self-service.
+_MONEY_COMPLAINT = re.compile(
+    r'(?<!бы\s)(?<!не\s)\b(?:спис|снима|снял|сняли|снят)\w*|деньг\w*\s+(?:\w+\s+)?(?:ушл|пришл|сняли|списали)'
+    r'|возврат|' + _RETURN + r'|верните|\d\s*(?:₽|р\b|руб)|чарджб|спорн|незнаком'
+    r'|не\s+(?:подписывал|оформлял|заказывал|подключал|просил|хотел)\w*|без\s+(?:моего\s+)?(?:спроса|согласия|предупреждени)'
+    r'|не\s+пользу(?:юсь|емся)'
+)
+
+
+def self_service_cancellation(question: str) -> str | None:
+    """«Отключите автопродление», «хочу отменить подписку», «отписаться» without a charge: how to turn the renewal off.
+
+    The subscription works till the end of the paid term; for a cancelled subscription the refund is offered as a
+    handoff on request. None for a disputed or unwanted charge, a refund or a cancellation that does not go through.
+    """
+    text = (question or '').casefold()
+    # «Как отключить автопродление?» is a how-to question: the navigation answers it.
+    how_to = re.match(r'^\W*(?:а\s+)?как\b', text)
+    if not (cancellation_request(question) or (not how_to and (_UNSUBSCRIBE.search(text) or _AUTOPAY_OFF.search(text)))):
+        return None
+    # «Не могу отключить автопродление»: the steps did not work for the customer, the model looks into it.
+    if cancellation_blocked(text) or _MONEY_COMPLAINT.search(text) or re.search(
+            r'\bне\s+(?:хочу\s+|(?:могу|получается|получилось|удаётся|удается|удалось|выходит|смог\w*)\s+(?:[\w-]+\s+)?)?'
+            r'(?:отмен|отключ|отпис|выключ)', text):
+        return None
+    # «Отключите автопродление», «отменить продление подписки» turn off the renewal; «отменить подписку» may want money back.
+    autopay_only = re.search(r'авто\s*-?\s*(?:продл|плат|списан)|автопродл|автопл|автосп|продлени|списани', text) and not re.search(
+        r'подписк\w*\s+(?:и|а\s+также)\s+(?:авто|продлени)|отпис', text)
+    return AUTOPAY_OFF_ANSWER if autopay_only else AUTOPAY_OFF_ANSWER + '\n' + CANCEL_REFUND_NOTE
+
+
+# «Дали промокод на 3 дня из-за перебоев, но сообщение пропало»: a compensation code, not a prize from the wheel.
+COMPENSATION_ANSWER = 'Передаю команде — пришлём код компенсации ещё раз, подождите, пожалуйста.'
+_COMPENSATION = re.compile(
+    r'перебо\w*|(?<![\w])сбо(?:й|я|е|ю|ем|ев|ями|ях)(?![\w])|компенсац\w*|извинени\w*|\bday\w*'
+    r'|(?:на|в)\s+\d+\s+(?:дн|день|дня|сут)'
+)
+_CODE_WORD = re.compile(r'промо\w*|промик\w*|(?<![\w])код\w*')
+_CODE_LOST = re.compile(
+    r'не\s+успел\w*|потер\w*|пропал\w*|исчез\w*|удал\w*|забыл\w*|не\s+помн\w*'
+    r'|не\s+(?:могу|можем|получается|получилось|удаётся|удается|удалось)\s+(?:\w+\s+)?(?:найти|посмотреть|вспомнить|увидеть|открыть|скопировать)'
+    r'|как(?:ой|ая)\s+(?:\w+\s+)?(?:был|была|код)|где\s+(?:\w+\s+)?(?:код|промо)|пришлите|скиньте|отправьте|напомните|верн\w*'
+    r'|восстанов\w*|повтор\w*|ещ[её]\s+раз'
+)
+
+
+def compensation_code_request(question: str) -> bool:
+    """A lost promo code that was given for an outage: the team sends it again (the wheel answer would be wrong)."""
+    text = (question or '').casefold()
+    return bool(_CODE_WORD.search(text) and _COMPENSATION.search(text) and _CODE_LOST.search(text)
+                and not re.search(r'колес|выигр|вращен|wheel', text))
 
 
 HAPP_RECOVERY = (
@@ -681,17 +802,75 @@ def repeated_answer(answer: str, question: str, history: list) -> bool:
     return bool(current) and any(normalized(item.content or '') == current for item in history if item.role == 'assistant')
 
 
-def handoff_answer(reason: str, question: str) -> str:
+# «Откройте https://web.slig.app в обычном браузере» ten times in a row, three identical «не могу оплатить» answers.
+REPEAT_SHARE = 0.7
+REPEAT_MIN_WORDS = 10
+
+
+def _reply_words(text: str) -> set[str]:
+    return set(re.findall(r'[а-яёa-z0-9]+', unescape(re.sub(r'<[^>]*>', '', text or '')).casefold())) - {'здравствуйте'}
+
+
+def repeated_reply(answer: str, question: str, history: list) -> bool:
+    """The new reply nearly repeats one of the agent's two previous replies: more than REPEAT_SHARE of the words are
+    shared. The dialogue goes in circles, so the team takes it instead of a third copy."""
+    if re.search(r'повтор|ещ[её] раз|продублир|напомн', question or '', re.IGNORECASE):
+        return False
+    current = _reply_words(answer)
+    if len(current) < REPEAT_MIN_WORDS:
+        return False
+    previous = [getattr(item, 'content', '') or '' for item in history if getattr(item, 'role', '') == 'assistant'][-2:]
+    for old in previous:
+        words = _reply_words(old)
+        if words and len(current & words) / max(len(current), len(words)) > REPEAT_SHARE:
+            return True
+    return False
+
+
+def auto_select_advised(history: list, last: int = 1) -> bool:
+    """One of the last ``last`` replies of the agent already advised «Авто выбор»."""
+    replies = [getattr(item, 'content', '') or '' for item in history if getattr(item, 'role', '') == 'assistant'][-last:]
+    return any(re.search(_AUTO, reply, re.IGNORECASE) for reply in replies)
+
+
+_CONNECTIVE = re.compile(r'^\W*(?:затем|потом|после|если|также|тоже|и|а|ещ[её]|или|это|он|она|там|так)\b', re.IGNORECASE)
+
+
+def drop_repeated_auto_select(answer: str, question: str, history: list) -> str:
+    """The previous reply already advised «Авто выбор»: the new one does not open with the same advice again.
+
+    Only a leading sentence is dropped, and only when a self-contained rest of the answer remains; a customer who asks
+    about «Авто выбор» itself keeps the whole answer.
+    """
+    if not answer or not auto_select_advised(history) or re.search(_AUTO, question or '', re.IGNORECASE):
+        return answer
+    greeting = re.match(r'\s*(?:здравствуйте|добр(?:ый|ое)\s+\w+|привет)[!.,]?\s*', answer, re.IGNORECASE)
+    start = greeting.end() if greeting else 0
+    sentence = re.match(r'(?:[^.!?\n]|[.!?](?=\S))+[.!?]*[ \t]*\n?', answer[start:])
+    if not sentence or not re.search(_AUTO, sentence.group(0), re.IGNORECASE):
+        return answer
+    rest = answer[start + sentence.end():]
+    visible = re.sub(r'<[^>]*>', '', rest).strip()
+    if len(visible) < 40 or _CONNECTIVE.match(visible):
+        return answer
+    return answer[:start] + rest.lstrip()
+
+
+def handoff_answer(reason: str, question: str, history: list = ()) -> str:
     if reason == 'partnership':
         return 'Спасибо за предложение о сотрудничестве! Передаю его команде, пожалуйста, подождите.'
     if reason == 'subscription_cancellation':
         return 'Передаю запрос на отмену подписки команде для ручной проверки. Отмена пока не подтверждена.'
     if reason == 'unrecognized_charge':
         return 'Передаю обращение о незнакомых списаниях команде для ручной проверки и запроса на отключение. Отмена и возврат пока не подтверждены.'
+    if reason == 'compensation_code':
+        return COMPENSATION_ANSWER
     if not re.search(r'[а-яё]', question, re.IGNORECASE):
         return 'I am passing your request to the support team for review. Please wait.'
-    if reason == 'diagnostics_failed' and _LONG_OUTAGE.search(question.casefold()) and not _TRIED.search(question.casefold()):
-        # Days without VPN: the team takes it, and one quick step may solve it before they answer.
+    if (reason == 'diagnostics_failed' and long_outage(question) and not _TRIED.search(question.casefold())
+            and not auto_select_advised(history, last=3)):
+        # Days without VPN: the team takes it, and one quick step may solve it before they answer — unless
+        # «Авто выбор» was just advised: a copy of it would only repeat our previous answer.
         return NOTICE + '\n\n' + OUTAGE_STEP
     if reason == 'unwanted_renewal':
         # The devices question from the same message is self-service: it should not wait for the team.

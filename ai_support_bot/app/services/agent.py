@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai_support_bot.app.core.config import DEFAULT_SYSTEM_PROMPT, ESCALATION_MARKER
 from ai_support_bot.app.db import crud
 from ai_support_bot.app.navigation import tool as navigation_tool
-from ai_support_bot.app.navigation.query import contextual_navigation_query, is_context_followup
+from ai_support_bot.app.navigation.query import contextual_navigation_query, is_context_followup, without_device_purchase
 from ai_support_bot.app.services import answer_buttons, settings_store
 from ai_support_bot.app.services.account_support import wheel_reward_answer
 from ai_support_bot.app.services.dialogue_tools import (
@@ -34,13 +34,17 @@ from ai_support_bot.app.services.response_rules import (
     NOTICE,
     PAYMENT_TROUBLE_ANSWER,
     SUPPORT_SCOPE_ANSWER,
+    TOPIC_SWITCH_WINDOW_MINUTES,
     apps_answer,
+    auto_select_advised,
     auto_select_only,
     blank_page_answer,
     boundary_answer,
     cannot_provide_payment_details,
     compact_knowledge,
     deduplicate_answer,
+    drop_repeated_auto_select,
+    explicit_topic_switch,
     partnership_offer,
     drop_scope_disclaimer,
     generated_program,
@@ -62,6 +66,8 @@ from ai_support_bot.app.services.response_rules import (
     repeated_answer,
     repeated_clarification,
     repeated_diagnostics,
+    repeated_reply,
+    self_service_cancellation,
     smalltalk_answer,
     starts_new_topic,
     starts_technical_issue,
@@ -85,6 +91,9 @@ from ai_support_bot.app.services.subscription_address import (
     address_answer,
     address_help_given,
     address_problem,
+    link_answer,
+    link_help_given,
+    link_request,
     own_codes,
     paid_answer,
     paid_claim,
@@ -157,6 +166,8 @@ _PAYMENT_MADE = re.compile(
 
 
 def _payment_claimed(evidence: str) -> bool:
+    # «Я новый телефон купил, а привязать не могу» is about devices: buying a phone is not a payment to us.
+    evidence = without_device_purchase(evidence)
     if not _PAYMENT_CLAIM.search(evidence):
         return False
     if _PRICE_TOPIC.search(evidence) and not _PAYMENT_MADE.search(evidence):
@@ -212,6 +223,8 @@ _ACK_PROBLEM = re.compile(
 )
 ACK_ANSWER = 'Хорошо! Если что-то не получится — напишите сюда, разберёмся.'
 ACK_ANSWER_EN = 'Sounds good! If anything doesn’t work, just write here.'
+# Short service replies that may come twice in a row without going in circles.
+_MAY_REPEAT = frozenset({ACK_ANSWER, ACK_ANSWER_EN, WAITING_ANSWER, WAITING_ANSWER_EN})
 
 
 def _acknowledgement(question: str) -> bool:
@@ -375,6 +388,16 @@ def strip_escalation_marker(answer_text: str) -> str:
 
 def _role_label(role: str) -> str:
     return 'assistant' if role == 'assistant' else 'user'
+
+
+def _last_message_age(history: list) -> timedelta | None:
+    """Time since the last message of the conversation; None when it is unknown."""
+    moment = getattr(history[-1], 'created_at', None) if history else None
+    if not isinstance(moment, datetime):
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return datetime.now(UTC) - moment
 
 
 def build_retrieval_query(question: str, history: list, summary: str | None, recent_count: int = 2) -> str:
@@ -650,7 +673,12 @@ class SupportAgent:
                 replied_at = replied_at.replace(tzinfo=UTC)
             first_reply = first_reply or datetime.now(UTC) - replied_at >= timedelta(days=1)
         switched_question = topic_switch_question(question)
-        if switched_question is not None or starts_new_topic(question, history, support_state):
+        new_topic = switched_question is None and starts_new_topic(question, history, support_state)
+        # «Не могу подключить ссылку» → «Но я уже оплатила» → «Ссылка не открывается» a minute apart is one conversation:
+        # within the window only an explicit «другой вопрос», «ещё вопрос», «а теперь…» starts a new one.
+        age = _last_message_age(history)
+        recent = age is not None and age < timedelta(minutes=TOPIC_SWITCH_WINDOW_MINUTES)
+        if switched_question is not None or (new_topic and (not recent or explicit_topic_switch(question))):
             conversation = await crud.start_conversation(db, telegram_id)
             summary = None
             support_state = {'issue': 'other'}
@@ -658,6 +686,10 @@ class SupportAgent:
             if switched_question:
                 question = switched_question
             smalltalk = _is_smalltalk(question) and not image_url
+        elif new_topic:
+            # Another topic minutes later keeps the conversation and its history; only the old flow (payment check,
+            # wheel, a sticky receipt request) ends, as it did with a new conversation.
+            support_state = {'issue': 'other'}
         if history and (is_context_followup(question) or question.strip().casefold() in {'да', 'нет', 'ага', 'угу'}):
             smalltalk = False
 
@@ -714,13 +746,22 @@ class SupportAgent:
             address_kind = address_problem(question, ' '.join(item.content or '' for item in history[-4:] if item.role == 'user'))
             if image_url and address_kind == 'stale':
                 address_kind = None  # a receipt or an app screen with dates: the model reads the photo first
-            if payment_case or address_kind:
+            # «Где моя ссылка?», «Оплатил, как активировать?»: the personal link and three steps, once per dialogue,
+            # before the payment check (it asked such customers for a receipt) and after a money dispute or a handoff.
+            wants_link = not image_url and not link_help_given(history) and link_request(question)
+            if payment_case or address_kind or wants_link:
                 account_context = await build_user_context(telegram_id)
+                if address_kind == 'refresh' and await connection_data.fetched_recently(account_context):
+                    # The app fetched the subscription hours ago, so it does refresh: the model answers with the panel data.
+                    address_kind = None
                 paid = paid_answer(account_context) if payment_case else None
                 if paid and image_url:
                     deferred_paid = paid  # decided after verify_service_source: the photo may be another service's receipt
                 else:
                     rule_answer = paid or (address_answer(account_context, question) if address_kind else None)
+                    if rule_answer is None and wants_link:
+                        not_added = await connection_data.never_added(account_context)
+                        rule_answer = link_answer(account_context, not_added=not_added)
             if rule_answer:
                 forced_reason, recovery_answer = None, None
         rule_text = rule_answer.text if rule_answer else None
@@ -730,14 +771,17 @@ class SupportAgent:
         auto_answer = AUTO_SELECT_ANSWER if auto_only and not forced_reason else None
         # «Почему не могу оплатить?» without a photo: the browser and the other payment methods, not a receipt.
         pay_answer = PAYMENT_TROUBLE_ANSWER if not_a_payment_check['_payment_trouble'] and not forced_reason and not image_url else None
-        direct_answer = (None if forced_reason else scope_answer) or page_answer or rule_text or auto_answer or pay_answer or recovery_answer or (None if forced_reason or image_url else apps_answer(question, history))
-        kinds = ((scope_answer, None), (page_answer, 'navigation'), (rule_text, 'address'), (auto_answer, 'auto_select'),
-                 (pay_answer, 'payment_help'), (recovery_answer, 'recovery'))
+        # «Отключите автопродление», «хочу отменить подписку» without a charge: how to turn it off, not a handoff.
+        cancel_answer = None if forced_reason or waiting else self_service_cancellation(question)
+        direct_answer = (None if forced_reason else scope_answer) or cancel_answer or page_answer or rule_text or auto_answer or pay_answer or recovery_answer or (None if forced_reason or image_url else apps_answer(question, history))
+        kinds = ((scope_answer, None), (cancel_answer, 'cancel'), (page_answer, 'navigation'), (rule_text, 'address'),
+                 (auto_answer, 'auto_select'), (pay_answer, 'payment_help'), (recovery_answer, 'recovery'))
         direct_kind = None if not direct_answer else next((kind for text, kind in kinds if text and direct_answer == text), 'apps')
         if direct_answer and support_state.get('issue') == 'payment_activation':
             support_state = {'issue': 'other'}
-        if direct_kind == 'address' and (support_state.get('renewal_verification') or support_state.get('issue') == 'payment_missing'):
-            # The answer settles the payment question from our data: no sticky receipt requests afterwards.
+        sticky_payment = support_state.get('renewal_verification') or support_state.get('issue') == 'payment_missing'
+        if direct_kind in {'address', 'cancel'} and sticky_payment:
+            # The answer settles the question from our data: no sticky receipt requests afterwards.
             support_state = {'issue': 'other'}
         if not forced_reason and wheel_reward_request(question, history, support_state):
             if scope_email := extract_reported_email(question):
@@ -860,7 +904,7 @@ class SupportAgent:
             # A payment check gets its templated answer after the model, so the panel is not asked for it.
             payment_check = support_state.get('renewal_verification') or support_state.get('issue') in {'payment_missing', 'payment_activation'}
             if not payment_check and connection_data.connection_relevant(question, recent_user):
-                connection_block = await connection_data.build_block(user_context)
+                connection_block = await connection_data.build_block(user_context, question=question)
 
         system_prompt = self._build_system_prompt(
             knowledge, user_context, summary, navigation=navigation_block, catalog=catalog_block, status=status_block,
@@ -876,6 +920,9 @@ class SupportAgent:
         details = support_state_block(support_state)
         if details:
             system_prompt += '\n\n' + details
+        if not smalltalk and auto_select_advised(history):
+            system_prompt += ('\n\nВ прошлом ответе уже был совет «Авто выбор»: не начинай ответ с него снова — '
+                              'клиент его уже получил, предложи следующий шаг или уточни, что именно не работает.')
         if image_urls and settings_store.get_bool('VISION_ENABLED'):
             system_prompt += (
                 '\nПеред выводами об оплате или продлении по изображению вызови verify_service_source. '
@@ -920,7 +967,7 @@ class SupportAgent:
         tokens_prompt = None
         tokens_completion = None
         if forced_reason or direct_answer:
-            answer_text = direct_answer or handoff_answer(forced_reason, question)
+            answer_text = direct_answer or handoff_answer(forced_reason, question, history)
             if forced_reason:
                 answer_text += '\n' + _ESCALATION_MARKER
             model_used = 'rules'
@@ -999,6 +1046,9 @@ class SupportAgent:
         answer_text = deduplicate_answer(strip_escalation_marker(answer_text))
         if model_used != 'rules':
             answer_text = neutral_self_reference(drop_scope_disclaimer(answer_text, question))
+            if not escalate:
+                # «Авто выбор» in every answer in a row: the advice already given does not open the next answer.
+                answer_text = drop_repeated_auto_select(answer_text, question, history)
         escalation_reason = forced_reason
         if not escalate and subscription_restricted(answer_text):
             escalation_reason = 'subscription_restricted'
@@ -1014,6 +1064,14 @@ class SupportAgent:
             escalation_reason = 'repeated_answer'
             answer_text, escalate = NOTICE, True
             logger.info('Repeated templated answer replaced with handoff', telegram_id=telegram_id)
+        # The same «откройте web.slig.app в браузере» or «не могу оплатить» answer again, by the model or by a rule:
+        # the dialogue goes in circles, the team takes it. Acknowledgements and the wheel codes may repeat.
+        wheel_codes = direct_kind == 'wheel' or '_wheel_result' in support_state
+        if (not escalate and not smalltalk and not waiting and not wheel_codes and answer_text not in _MAY_REPEAT
+                and repeated_reply(answer_text, question, history)):
+            escalation_reason = 'repeated_answer'
+            answer_text, escalate = NOTICE, True
+            logger.info('Repeated answer replaced with handoff', telegram_id=telegram_id)
         if not answer_text:
             answer_text = NOTICE
             escalate = True

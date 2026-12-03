@@ -40,6 +40,10 @@ MAX_DEVICES = 8
 RECENT_REQUESTS = 20  # «ранее» looks at this many latest app requests
 MAX_EARLIER_APPS = 2
 STALE_AFTER = timedelta(hours=24)
+# The app fetched the subscription this recently: it refreshes, so «не обновляется» is not the moved address.
+REFRESHED_WITHIN = timedelta(hours=6)
+# The last server connection this recently: a device is connected right now.
+CONNECTED_WITHIN = timedelta(minutes=10)
 # 23.11.2026 13:00 MSK the subscription moved to sub.slig.my: a fetch before that came by the old address.
 ADDRESS_MOVED_AT = datetime(2026, 11, 23, 10, 0, tzinfo=UTC)
 BROWSER = 'браузер'
@@ -499,7 +503,50 @@ def _devices_line(connection: Connection, now: datetime) -> str:
     return line
 
 
-def format_block(connections: list[Connection], now: datetime | None = None) -> str:
+CONCLUSION_STALE = 'Вывод: приложение не получает подписку — её нужно добавить заново по ссылке.'
+CONCLUSION_NOT_ADDED = 'Вывод: подписка ещё не добавлена ни в одно приложение.'
+CONCLUSION_FULL = 'Вывод: все места заняты — новое устройство не подключится, пока не удалить старое.'
+CONCLUSION_CONNECTED = ('Вывод: устройство сейчас подключено к серверу — VPN подключается; '
+                        'если что-то не открывается, уточни что именно.')
+CONCLUSION_NO_SERVERS = ('Вывод: подписка обновляется, но к серверам не подключается — дело в подключении: '
+                         '«Авто выбор», другая сеть, для Happ — дополнительная диагностика.')
+
+
+def not_added(connection: Connection) -> bool:
+    """No device and not one app request: the subscription was never added to an app. Missing data is not «never»."""
+    return (connection.devices is not None and connection.devices_total == 0
+            and connection.fetches is not None and not _app_fetches(connection))
+
+
+def all_places_taken(connection: Connection) -> bool:
+    limit = connection.device_limit
+    return connection.devices is not None and bool(limit) and connection.devices_total >= limit
+
+
+def conclusion(connection: Connection, now: datetime, devices_first: bool = False) -> str:
+    """The one most important finding for the model to tell first; '' when the data shows nothing certain.
+
+    ``devices_first`` — the question is about devices or the limit: «all places are taken» goes before the rest.
+    """
+    apps = _app_fetches(connection)
+    if devices_first and all_places_taken(connection):
+        return CONCLUSION_FULL
+    if apps and (apps[0].at < ADDRESS_MOVED_AT or now - apps[0].at > STALE_AFTER):
+        return CONCLUSION_STALE
+    if not_added(connection):
+        return CONCLUSION_NOT_ADDED
+    if all_places_taken(connection):
+        return CONCLUSION_FULL
+    if connection.online_at is not None and now - connection.online_at <= CONNECTED_WITHIN:
+        return CONCLUSION_CONNECTED
+    never_connected = connection.online_at is None and connection.connected is False
+    long_ago = connection.online_at is not None and now - connection.online_at > STALE_AFTER
+    if apps and now - apps[0].at <= STALE_AFTER and (never_connected or long_ago):
+        return CONCLUSION_NO_SERVERS
+    return ''
+
+
+def format_block(connections: list[Connection], now: datetime | None = None, devices_first: bool = False) -> str:
     """The <connection_data> block; '' without data. It carries no IPs, HWIDs or panel ids: parsing never keeps them."""
     if not connections:
         return ''
@@ -513,11 +560,17 @@ def format_block(connections: list[Connection], now: datetime | None = None) -> 
         lines.append(_online_line(connection, now))
         lines.extend(_fetch_lines(connection, now))
         lines.append(_devices_line(connection, now))
+        if finding := conclusion(connection, now, devices_first):
+            lines.append(f'  • {finding}')
     lines.append('</connection_data>')
     return '\n'.join(lines)
 
 
-async def build_block(user_context: str, now: datetime | None = None) -> str:
+def _about_devices(question: str) -> bool:
+    return bool(question) and bool(_DEVICES.search(question) or device_action(question))
+
+
+async def build_block(user_context: str, now: datetime | None = None, question: str = '') -> str:
     """The block for the prompt; '' when switched off, without working subscriptions or panel data. Never raises."""
     try:
         if not enabled():
@@ -525,10 +578,41 @@ async def build_block(user_context: str, now: datetime | None = None) -> str:
         subscriptions = subscription_codes(user_context)
         if not subscriptions:
             return ''
-        return format_block(await read_connections(subscriptions), now=now)
+        return format_block(await read_connections(subscriptions), now=now, devices_first=_about_devices(question))
     except Exception as error:
         logger.warning('Connection data block failed', error=type(error).__name__)
         return ''
+
+
+async def _own_connections(user_context: str) -> list[Connection]:
+    if not enabled():
+        return []
+    subscriptions = subscription_codes(user_context)
+    return await read_connections(subscriptions) if subscriptions else []
+
+
+async def fetched_recently(user_context: str, within: timedelta = REFRESHED_WITHIN, now: datetime | None = None) -> bool:
+    """An app fetched one of the customer's subscriptions within ``within``: the subscription refreshes. Never raises."""
+    try:
+        now = now or datetime.now(UTC)
+        return any(
+            (apps := _app_fetches(connection)) and now - apps[0].at <= within
+            for connection in await _own_connections(user_context)
+        )
+    except Exception as error:
+        logger.warning('Connection data check failed', error=type(error).__name__)
+        return False
+
+
+async def never_added(user_context: str) -> bool:
+    """Every working subscription with a link has panel data, and none was ever added to an app. Never raises."""
+    try:
+        subscriptions = subscription_codes(user_context) if enabled() else []
+        connections = await read_connections(subscriptions) if subscriptions else []
+        return bool(connections) and len(connections) == len(subscriptions) and all(map(not_added, connections))
+    except Exception as error:
+        logger.warning('Connection data check failed', error=type(error).__name__)
+        return False
 
 
 # ---------------------------------------------------------------- is the block needed

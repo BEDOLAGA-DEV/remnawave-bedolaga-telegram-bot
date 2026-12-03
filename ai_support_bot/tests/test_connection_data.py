@@ -585,7 +585,12 @@ async def test_rule_answers_and_handoffs_do_not_ask_the_panel(flow, monkeypatch,
     panel = _use(monkeypatch, FakePanel())
     result = await _send(agent_mod, Session, question)
     assert result['model'] == 'rules'
-    assert not panel.calls
+    if question == 'Нет серверов':
+        # Since 03.12.2026 a «refresh» complaint first checks the last app fetch (it is days old here): the rule answers.
+        assert 'Мы сменили адрес подписки' in result['answer']
+        assert {kind for kind, _ in panel.calls} <= {'user', 'devices', 'history'}
+    else:
+        assert not panel.calls
 
 
 @pytest.mark.asyncio

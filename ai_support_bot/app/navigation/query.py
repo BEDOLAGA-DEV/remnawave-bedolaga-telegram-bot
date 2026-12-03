@@ -1,6 +1,29 @@
 import re
 
 
+# «Я новый телефон купил», «купила ноутбук»: a new device, not a payment to SligVPN.
+_GADGET = (
+    r'(?:телефон\w*|айфон\w*|iphone\w*|смартфон\w*|ноутбук\w*|ноут\b|компьютер\w*|комп\b|пк\b|планшет\w*|айпад\w*|ipad\w*'
+    r'|телевизор\w*|тв\b|телек\w*|приставк\w*|устройств\w*|девайс\w*|макбук\w*|macbook\w*|андроид\w*|android\w*'
+    r'|самсунг\w*|samsung\w*|xiaomi\w*|сяоми|роутер\w*)'
+)
+_BUY = r'(?:купил\w*|приобр[её]л\w*|взял[аи]?|сменил[аи]?|поменял[аи]?)'
+_NEW = r'(?:нов\w*|друг\w*|втор\w*)'
+DEVICE_PURCHASE = re.compile(
+    _BUY + r'\s+(?:себе\s+|я\s+)?(?:(?:' + _NEW + r'|ещ[её]|один|одну|одно)\s+){0,2}' + _GADGET
+    # «Я новый телефон купил», but not «на новый телефон купил подписку».
+    + r'|(?<![\w])(?<!на\s)(?<!для\s)' + _NEW + r'\s+' + _GADGET + r'\s+(?:\w+\s+)?' + _BUY
+    + r'(?!\w)(?!\s+(?:\w+\s+)?(?:подписк|тариф|впн|vpn|ключ|доступ))'
+    + r'|\bя\s+' + _GADGET + r'\s+' + _BUY + r'(?!\w)(?!\s+(?:\w+\s+)?(?:подписк|тариф|впн|vpn|ключ|доступ))',
+    re.IGNORECASE,
+)
+
+
+def without_device_purchase(text: str) -> str:
+    """The text without «купил новый телефон»: buying a device is not a payment for the subscription."""
+    return DEVICE_PURCHASE.sub(' ', text or '')
+
+
 def device_occupancy(query: str) -> tuple[int, int] | None:
     if not re.search(r'занят|подключен|подключён|использу', query, re.IGNORECASE):
         return None
@@ -87,13 +110,16 @@ def navigation_target(query: str) -> str | None:
         return 'web_change_email'
     if re.search(r'автоплат|автопродл', text):
         return 'subscription_autopay'
-    if re.search(r'продл', text):
+    # «Мне не нужно продлить, мне нужно перенести подписку» is not a renewal.
+    if re.search(r'продл', re.sub(r'не\s+(?:нужн\w*|надо|хочу|буду|собираюсь|планирую)\s+(?:\w+\s+)?продл\w*', ' ', text)):
         return 'subscription_extend'
     # «Купила подписку, как активировать ключ» is already bought: the next step is connecting it.
-    bought = re.search(r'купил|приобр[её]л|оформил|оплатил', text)
+    # «Купил новый телефон» is a device, not the subscription: neither bought nor to buy.
+    plain = without_device_purchase(text)
+    bought = re.search(r'купил|приобр[её]л|оформил|оплатил', plain)
     if bought and re.search(r'активир|ключ|подключ|установ|что\s+(?:дальше|делать)', text):
         return 'subscription_connect'
-    if re.search(r'куп\w*.*подпис|оформ\w*.*подпис', text) and not bought:
+    if re.search(r'куп\w*.*подпис|оформ\w*.*подпис', plain) and not bought:
         return 'subs_buy_subscription'
     if re.search(r'пополн\w*.*баланс', text):
         return 'balance_topup'

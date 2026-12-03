@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit, urlunsplit
 
+from ai_support_bot.app.navigation.query import without_device_purchase
 from ai_support_bot.app.services.service_identity import renewal_payment_request
 
 SUBSCRIPTION_HOST = 'sub.slig.my'
@@ -129,12 +130,13 @@ def address_help_given(history: list) -> bool:
 # --- What the customer writes -------------------------------------------------------------------------------------
 # All patterns run on casefolded text.
 
-# The mailing, the domains and «you changed the address»: always about the move.
+# The mailing, the old domain and «you changed the address»: always about the move.
+# A link on sub.slig.my is not: the customer is already on the new address («https://sub.slig.my/… превышение устройств»).
 _ADDRESS_NEWS = re.compile(
     r'(?:смени|поменя|измени)(?:ли|лся|лась|лось)\s+(?:\w+\s+){0,2}?(?:адрес|домен|ссылк)'
     r'|(?:адрес|домен)\w*\s+(?:\w+\s+){0,2}?(?:смени|поменя|измени)(?:ли|лся|лась|лось)'
     r'|нов\w*\s+(?:адрес|домен)|прежн\w*\s+(?:адрес|домен)|стар\w*\s+домен'
-    r'|connect\.sligvpn|(?<![\w.-])(?:sub\.)?slig\.my\b'
+    r'|connect\.sligvpn'
     r'|обновите\s+подписку\s*[—–-]+\s*1\s+минут'
     r'|перевыпуст\w*\s+или\s+обнов|обнов\w*\s+или\s+перевыпуст'
     r'|(?:прислал\w*|присла\w*|пришл\w*|рассылк\w*|сообщени\w*|уведомлени\w*|написал\w*)[^.!?\n]{0,80}?'
@@ -188,6 +190,10 @@ _REFRESH_ERROR = re.compile(
     r'|нет\s+(?:ни\s+одного\s+|доступных\s+|никаких\s+)?(?:серверов|ни\s+одного\s+сервера)|серверов\s+(?:\w+\s+){0,2}?нет\b'
     # All servers gone, not one: «сервер Нидерланды пропал» is a server question for the live status.
     r'|сервер(?:ы|а)\s+(?:\w+\s+)?(?:пропал|исчез)\w*|(?:пропал|исчез)\w*\s+(?:все\s+)?сервер(?:ы|а)\b'
+    # «При обновлении пишет, что связь с сервером отсутствует»: the refresh itself fails, not a server connection.
+    r'|(?:при|во\s+время)\s+обновлени\w*[^.!?\n]{0,60}?(?:связ\w*\s+с\s+сервер\w*\s+(?:\w+\s+)?(?:отсутств|нет|потерян|прерван)'
+    r'|нет\s+связи\s+с\s+сервер|сервер\w*\s+не\s+отвеча)'
+    r'|(?:связ\w*\s+с\s+сервер\w*\s+(?:\w+\s+)?отсутств|нет\s+связи\s+с\s+сервер\w*)[^.!?\n]{0,40}?(?:при|во\s+время)\s+обновлени'
 )
 # «В приложении пропали страны для выбора», «нет стран», «страны исчезли»: the whole list is gone, like the servers.
 # One country gone («пропала локация Германия») or «каких стран нет?» is a server question for the live status.
@@ -209,13 +215,18 @@ def _refresh_error(text: str) -> bool:
     return bool(_TIMEOUT.search(text)) and not (_CONNECTING.search(text) and not _SUBSCRIPTION_WORDS.search(text))
 
 
-# N/A on every server; «пинг 80, потом 800 или N/A» on one server is a speed complaint.
+# N/A on every server or on most of them; «пинг 80, потом 800 или N/A» on one server is a speed complaint.
 _NOT_AVAILABLE = re.compile(r'(?<![\w/])n\s*/\s*a(?![\w/])')
-_EVERY_SERVER = re.compile(r'кажд\w*|\bвсе[хм]?\b|\bвс[её]\b|везде|сервер(?:ы|а|ов|ам|ах)\b')
-# «Не могу обновить», «не обновляется» — unless it is the app itself that does not update.
+_EVERY_SERVER = re.compile(
+    r'кажд\w*|\bвсе[хм]?\b|\bвс[её]\b|везде|сервер(?:ы|а|ов|ам|ах)\b|большинств\w*|почти\s+(?:все|везде|кажд|на\s+всех)'
+)
+# «Не могу обновить», «не обновляется», «не даёт обновить» — unless it is the app itself that does not update.
 _REFRESH_FAILED = re.compile(
     r'не\s+обновля\w*|не\s+обновил(?:ась|ось|ся|ись)|не\s+обнов(?:ится|ятся)'
     r'|не\s+(?:могу|можем|может|получается|получилось|удаётся|удается|удалось|выходит|вышло|смог\w*)\s+(?:\w+\s+){0,2}?обнов\w*'
+    r'|не\s+да[её]т\s+(?:\w+\s+)?обнов\w*'
+    # «Ошибка сертификата» while the subscription refreshes.
+    r'|ошибк\w*\s+(?:\w+\s+)?сертификат\w*[^.!?\n]{0,60}?(?:подписк|обнов)|(?:подписк|обнов)\w*[^.!?\n]{0,60}?ошибк\w*\s+(?:\w+\s+)?сертификат'
 )
 _APP_UPDATE = re.compile(
     r'не\s+(?:\w+\s+){0,2}?обнов\w*\s+(?:само\s+)?приложени\w*(?!\s+подписк)'
@@ -328,13 +339,87 @@ def paid_claim(question: str, pending: bool = False) -> bool:
 
     A balance top-up, an old date in the bot or on the site, and money disputes are not this case.
     Only the current message counts: an old «оплатил» must not turn «как добавить устройство» into a payment.
+    «Купил новый телефон» is a device, not a payment.
     """
-    text = (question or '').casefold()
+    text = without_device_purchase((question or '').casefold())
     if _TOPUP.search(text) or _own_data_stale(text) or _DISPUTE.search(text):
         return False
     if not (_PAID.search(text) or pending):
         return False
     return bool(_STALE_ANY_RE.search(text)) or renewal_payment_request(question, [])
+
+
+# «Где моя ссылка», «потеряла ссылку на ключ», «не могу подключить ссылку», «оплатил, как активировать впн?» --------
+# The personal subscription link or key.
+_LINK_WORD = re.compile(r'ссылк\w*|(?<![\w])ключ(?:а|у|ом|е|и|ей|ик|ика|ики)?(?![\w])')
+# Other links: the payment page, the app in a store, the bot, a referral link, a license key.
+_OTHER_LINK = re.compile(
+    r'ссылк\w*\s+(?:\w+\s+)?(?:на|для)\s+(?:\w+\s+)?(?:оплат|продлен|продлить|сайт|бот|кабинет|приложени|скач|загруз|установ'
+    r'|app\s*store|апп?\s*стор|google|play|маркет|магазин|happ|incy|хапп|инси|канал|чат|групп|реферал|друз|друг|приглаш'
+    r'|телеграм|telegram|тг\b|почт|email|колес)'
+    r'|реферальн\w*|пригласительн\w*|партн[её]рск\w*|ссылк\w*\s+(?:\w+\s+)?(?:оплат|продлени)|(?:оплат|продл)\w*\s+(?:\w+\s+)?по\s+ссылк'
+    r'|ключ\w*\s+(?:\w+\s+)?(?:активаци|продукт|windows|лиценз|api|апи)'
+)
+# Asking for it or failing with it.
+_LINK_TROUBLE = re.compile(
+    r'(?<![\w])(?:где|как|куда|откуда)(?![\w])|потерял\w*|утерял\w*|удалил\w*|пропал\w*|исчез\w*|(?<![\w])нет(?:у)?(?![\w])'
+    r'|не\s+(?:могу|можем|получается|получилось|выходит|удаётся|удается|удалось|смог\w*|знаю|понимаю|вижу|нашл\w*|наход\w*'
+    r'|найти|откр\w*|работа\w*|подключ\w*|добав\w*|вставл\w*|вставил\w*|импортир\w*|копир\w*|приход\w*|пришл\w*|пришёл|пришел)'
+    r'|дайте|пришлите|скиньте|отправьте|скинь|пришли|(?<![\w])дай(?![\w])|нужн[аоы]?(?![\w])|нужен|(?<![\w])можно(?![\w])'
+    r'|получить|взять|найти|верните|восстанов\w*|забыл\w*|что\s+(?:с\s+ней\s+|мне\s+|теперь\s+)?(?:делать|дальше)'
+)
+# A new link wanted: a reissue or the moved address, not the current link.
+_LINK_CHANGE = re.compile(
+    r'(?:смен|помен|измен|обнов|перевыпус|сброс|заменит)\w*\s+(?:\w+\s+)?(?:ссылк|ключ)|нов\w*\s+(?:\w+\s+)?(?:ссылк|ключ)'
+)
+# «Добавил ссылку в Happ, но не подключается»: the link is in the app already, the failure is elsewhere.
+_ALREADY_ADDED = re.compile(
+    r'(?<!не\s)(?:добавил|вставил|импортировал|ввел|ввёл|загрузил)\w*\s+(?:\w+\s+){0,2}?(?:ссылк|ключ|подписк)'
+    r'|(?:ссылк|ключ|подписк)\w*\s+(?:уже\s+)?(?:добавлен|вставлен|импортирован)\w*'
+)
+_BOUGHT = re.compile(
+    r'(?<![\w])(?:о|про)плат(?:ил|ила|или)\w*|(?<![\w])заплатил\w*|купил\w*|приобр[её]л\w*|оформил\w*'
+    r'|(?<![\w])(?:о|про)плачен\w*|(?<![\w])куплен\w*'
+)
+_ACTIVATE = re.compile(
+    r'(?<![\w])как\s+(?:\w+\s+){0,2}?(?:активир|подключ|включ|пользова|настро|начать|запуст|добав|вставить|ввести|получить)\w*'
+    r'|(?:где|куда)\s+(?:\w+\s+){0,2}?(?:ключ|ссылк|впн|vpn|подписк|вводить|вставлять|нажать)'
+    r'|что\s+(?:мне\s+)?(?:теперь\s+|дальше\s+)?делать|что\s+(?:теперь\s+)?дальше|дальше\s+что'
+    r'|не\s+(?:могу|можем|получается|получилось|выходит|удаётся|удается|удалось|понимаю|знаю)\s+(?:\w+\s+)?(?:как\s+)?'
+    r'(?:активир|подключ|включ|добав|настро|пользова|начать)\w*'
+    r'|(?<!не\s)активир\w*'
+)
+# The money did not arrive, the term did not grow, a charge to dispute: the payment check answers, not the link.
+_PAYMENT_PROBLEM = re.compile(
+    r'(?<!бы\s)(?<!не\s)(?<![\w])(?:спис|снима|снял|сняли|снят)\w*|возврат|верн\w*\s+(?:мне\s+)?(?:деньг|денег|средств)'
+    r'|дважды|два\s+раза|двойн\w*'
+    r'|не\s+(?:продл|зачисл|поступ|засчит)\w*'
+    r'|(?:подписк|дн|срок|оплат|плат[её]ж|деньг|продлени|тариф|баланс)\w*\s+(?:\w+\s+)?не\s+'
+    r'(?:пришл|пришёл|пришел|прош|активир|добав|появ|отобража|обнов|измен|включ)\w*'
+    r'|не\s+(?:пришл|пришёл|пришел|появил|активир|добавил)\w*\s+(?:подписк|дн|срок|продлени|оплат|деньг)'
+    r'|ист[её]к\w*|закончил\w*|\b0\s*дн'
+)
+# «Купил подписку, VPN не работает»: a failure after the purchase is diagnostics, not the link.
+_VPN_FAILURE = re.compile(
+    r'не\s+(?:работа|грузит|загружа|открыва|заход|коннект|соедин)\w*|плохо|медленн|тормоз|вылета|отвалива|ошибк'
+)
+LINK_REQUEST_MAX_CHARS = 250
+
+
+def link_request(question: str) -> bool:
+    """The customer needs the personal subscription link: lost it, cannot add or open it, or paid and asks how to start.
+
+    Not for a payment that did not arrive or a charge (the payment check), not for a VPN failure without the link,
+    not for a new or reissued link, and not for a new phone («купил новый телефон, как подключить»).
+    """
+    text = without_device_purchase((question or '').casefold())
+    if not text.strip() or len(text) > LINK_REQUEST_MAX_CHARS:
+        return False
+    if _PAYMENT_PROBLEM.search(text) or _REISSUE_WISH.search(text) or _LINK_CHANGE.search(text) or _ALREADY_ADDED.search(text):
+        return False
+    if _LINK_WORD.search(text) and not _OTHER_LINK.search(text) and _LINK_TROUBLE.search(text):
+        return True
+    return bool(_BOUGHT.search(text) and _ACTIVATE.search(text) and not _VPN_FAILURE.search(text))
 
 
 # --- Answers ------------------------------------------------------------------------------------------------------
@@ -381,6 +466,49 @@ def address_answer(user_context: str, question: str = '') -> RuleAnswer | None:
              else 'Или откройте ссылку в браузере и нажмите «Добавить в Happ» или «Добавить в INCY».')
     text = (f'{_INTRO}\n\nДобавьте подписку заново — это 1 минута:\n{_steps(linked)}\n\n{other}\n'
             'Перевыпускать подписку не нужно.' + check)
+    return RuleAnswer(text, tuple(sub.link for sub in linked))
+
+
+NOT_IN_BROWSER = 'Ссылку не нужно открывать в браузере — её добавляют в приложение.'
+_LINK_STEPS = ('1. Установите Happ или Incy, если ещё нет.\n'
+               '2. Откройте приложение, нажмите «+» и добавьте подписку из буфера обмена.\n'
+               '3. Выберите «Авто выбор» и подключитесь.')
+NOT_ADDED = 'Подписка ещё не добавлена ни в одно приложение.'
+NOT_ADDED_SEVERAL = 'Подписки ещё не добавлены ни в одно приложение.'
+
+
+def link_help_given(history: list) -> bool:
+    """The link answer goes once per dialogue; the moved-address answer already carried the link too."""
+    return any(
+        getattr(item, 'role', '') == 'assistant'
+        and (NOT_IN_BROWSER in (getattr(item, 'content', '') or '') or ADDRESS_MARK in (getattr(item, 'content', '') or ''))
+        for item in history
+    )
+
+
+def link_answer(user_context: str, not_added: bool = False) -> RuleAnswer | None:
+    """Rule «где моя ссылка / как подключить после оплаты»: the personal link in <code> and three steps.
+
+    None without a working subscription: the expired-subscription and purchase answers are the right ones then.
+    ``not_added`` — the panel shows no device and no app request: said first, so the customer knows why it does not work.
+    """
+    active = active_subscriptions(user_context)
+    if not active:
+        return None
+    linked = [sub for sub in active if sub.link][:MAX_LINKS]
+    head = ((NOT_ADDED if len(linked) <= 1 else NOT_ADDED_SEVERAL) + '\n') if not_added else ''
+    if not linked:
+        text = (f'{head}🔑 {_BOT_PATH} Приложение добавит подписку само; если Happ или Incy ещё нет — сначала установите его. '
+                f'Затем выберите «Авто выбор» и подключитесь.\n{NOT_IN_BROWSER}')
+        return RuleAnswer(text, ())
+    if len(linked) == 1:
+        text = (f'{head}🔑 Ваша ссылка подписки — нажмите на неё, она скопируется:\n<code>{linked[0].link}</code>\n'
+                f'{_LINK_STEPS}\n'
+                f'Или откройте подписку по кнопке ниже и нажмите «Добавить в Happ» или «Добавить в INCY». {NOT_IN_BROWSER}')
+    else:
+        links = '\n'.join(f'Подписка №{sub.number}: <code>{sub.link}</code>' for sub in linked)
+        text = (f'{head}🔑 Ваши ссылки подписок — нажмите на нужную, она скопируется:\n{links}\n{_LINK_STEPS}\n'
+                f'Или {_BOT_PATH[0].lower()}{_BOT_PATH[1:]} {NOT_IN_BROWSER}')
     return RuleAnswer(text, tuple(sub.link for sub in linked))
 
 

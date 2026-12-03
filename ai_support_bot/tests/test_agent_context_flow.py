@@ -15,6 +15,18 @@ from ai_support_bot.app.core.config import ESCALATION_MARKER
 from ai_support_bot.app.services.emoji_style import decorate
 
 
+async def _pause(db, minutes=31):
+    """The customer comes back after a pause: since 03.12.2026 an automatic topic switch needs 30 minutes of silence."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from ai_support_bot.app.db.models import Message
+
+    await db.execute(update(Message).values(created_at=datetime.now(UTC) - timedelta(minutes=minutes)))
+    await db.commit()
+
+
 USER_CONTEXT = (
     'Telegram ID: 4242\n'
     'Баланс: 150.00 ₽\n'
@@ -106,6 +118,7 @@ async def test_topic_switch_keeps_focus_rule_and_contextualizes_retrieval(flow):
 
     async with Session() as db:
         await agent_mod.support_agent.generate_answer(db, 4242, 'не проходит оплата картой')
+        await _pause(db)
     async with Session() as db:
         await agent_mod.support_agent.generate_answer(db, 4242, 'сколько устройств можно подключить')
     async with Session() as db:
@@ -801,6 +814,7 @@ async def test_automatic_topic_switch_clears_context_for_non_payment_questions(f
         old.summary = 'OLD_TOPIC_SECRET'
         old.support_state = {'issue': 'other', 'attachment_file_id': 'old-photo'}
         await db.commit()
+        await _pause(db)
     captured['prompts'].clear()
     captured['queries'].clear()
     async with Session() as db:
@@ -958,7 +972,8 @@ async def test_cancellation_status_uses_persisted_manual_review_context(flow):
     captured, agent_mod, Session = flow
     from ai_support_bot.app.services import settings_store
     await settings_store.set_value('CONTEXT_MESSAGES', '1')
-    for question in ('Отмените подписку', 'Отменили?', '?'):
+    # A plain «Отмените подписку» gets the autopay steps since 03.12.2026; a charge in it keeps the manual review.
+    for question in ('Отмените подписку, деньги списали', 'Отменили?', '?'):
         async with Session() as db:
             result = await agent_mod.support_agent.generate_answer(db, 4242, question)
         assert result['escalate']

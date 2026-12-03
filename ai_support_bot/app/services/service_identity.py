@@ -77,10 +77,13 @@ def renewal_request(question: str) -> bool:
     """A plain wish to renew: no claim that a payment was made or that the renewal failed.
 
     Only the wish forms count; «продлится», «продлилась», «продлили» ask about a result, not for a renewal.
+    «Мне не нужно продлить, мне нужно перенести» and «отключите продление» are not a wish to renew either.
     """
     return bool(re.search(r'\bпродл(?:ить|ите|ю|им|ение|ения|ении)\b', question, re.IGNORECASE)) and not re.search(
         r'оплатил|оплачен|заплат|проплат|списал|деньги|чек|выписк|не\s+продл|не\s+добав|не\s+зачисл|автопродл'
-        r'|не\s+(?:проход|получа|выход|могу|удаётся|удается)|ошибк|отклон|недействит',
+        r'|не\s+(?:проход|получа|выход|могу|удаётся|удается)|ошибк|отклон|недействит'
+        r'|не\s+(?:нужн\w*|надо|хочу|буду|собираюсь|планирую)\s+(?:\w+\s+)?продл'
+        r'|отмен|отключ|выключ|убер|убра|отказ|отпис|перен[её]с|перенос',
         question, re.IGNORECASE,
     )
 
