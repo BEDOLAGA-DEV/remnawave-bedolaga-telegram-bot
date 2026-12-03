@@ -261,8 +261,7 @@ class NaloGoService:
 
         Args:
             payment_id: ID платежа
-            bot: экземпляр aiogram Bot — чтобы доставить созданный чек покупателю.
-                Без него чек будет создан в ФНС, но покупатель его не увидит.
+            bot: экземпляр aiogram Bot для уведомлений о созданном чеке.
 
         Returns:
             UUID созданного чека или None
@@ -310,9 +309,8 @@ class NaloGoService:
             await self.mark_pending_as_verified(payment_id, receipt_uuid, was_created=True)
             logger.info('Чек успешно создан после ручной проверки', payment_id=payment_id, receipt_uuid=receipt_uuid)
 
-            # Ручная пересылка была единственной веткой создания чека без
-            # доставки: чек уходил в ФНС, а покупатель не получал его ни по
-            # одному каналу. По 422-ФЗ чек обязан до него дойти.
+            # Ручная пересылка использует общую настройку доставки покупателю.
+            # Уведомление в админский топик отправляется независимо от неё.
             if bot is not None:
                 amount_kopeks = target_receipt.get('amount_kopeks')
                 if amount_kopeks is None:
@@ -896,8 +894,9 @@ async def send_nalogo_receipt_notifications(
     context_label: str | None = None,
     user_email: str | None = None,
 ) -> None:
-    """Отправляет ссылку на созданный чек NaloGO пользователю и дублирует её в
-    админский топик чеков (settings.ADMIN_NOTIFICATIONS_NALOG_TOPIC_ID).
+    """Отправляет созданный чек NaloGO в настроенный админский топик.
+
+    Отправка покупателю зависит от settings.NALOGO_SEND_RECEIPT_TO_USER.
 
     Используется из всех точек создания чека (YooKassa, отложенная очередь,
     гостевые покупки с лендинга), чтобы не дублировать логику отправки.
@@ -1028,8 +1027,9 @@ async def send_nalogo_receipt_notifications(
         return False
 
     # --- Отправка пользователю ---
+    send_to_user = settings.NALOGO_SEND_RECEIPT_TO_USER
     tg_delivered = False
-    if telegram_user_id:
+    if send_to_user and telegram_user_id:
         try:
             file_delivered = await _deliver(
                 telegram_user_id,
@@ -1089,7 +1089,7 @@ async def send_nalogo_receipt_notifications(
     # --- Email-фоллбек: чек не ушёл в Telegram (нет аккаунта или бот
     # заблокирован) — пытаемся доставить на почту. По 422-ФЗ чек обязан
     # дойти до покупателя хотя бы одним каналом. ---
-    if not tg_delivered:
+    if send_to_user and not tg_delivered:
         recipient_email = (user_email or '').strip()
         if not recipient_email and recipient_data and recipient_data['email']:
             recipient_email = recipient_data['email'].strip()

@@ -761,6 +761,11 @@ class BotConfigurationService:
     }
 
     SETTING_HINTS: dict[str, dict[str, str]] = {
+        'NALOGO_SEND_RECEIPT_TO_USER': {
+            'description': 'Отправлять чек NaloGO покупателю в Telegram или на почту.',
+            'warning': 'При отключении отправки через бота передайте чек покупателю другим способом.',
+            'dependencies': 'NALOGO_ENABLED',
+        },
         'SUBSCRIPTION_MIRROR_LINKS': {
             'description': 'Запасные адреса той же подписки в боте и кабинете.',
             'format': 'Название|https://домен; несколько адресов через ; или новую строку. До 100 адресов, название до 64 символов.',
