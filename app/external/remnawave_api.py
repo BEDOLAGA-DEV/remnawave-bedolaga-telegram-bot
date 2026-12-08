@@ -678,8 +678,18 @@ class RemnaWaveAPI:
                             if response.status in (502, 503, 504) or is_harmless or is_not_found
                             else logger.error
                         )
-                        log('API Error %s: %s', response.status, error_message)
-                        log('Response: %s', response_text[:500])
+                        # Include validation details without logging request values
+                        # or the complete response, which may contain user data.
+                        issues = response_data.get('errors') or []
+                        validation_fields = [
+                            {'path': issue.get('path'), 'message': issue.get('message')}
+                            for issue in issues
+                            if isinstance(issue, dict)
+                        ] if isinstance(issues, list) else []
+                        log(
+                            'API Error %s: %s', response.status, error_message,
+                            method=method, endpoint=endpoint, validation_errors=validation_fields,
+                        )
                         raise RemnaWaveAPIError(error_message, response.status, response_data)
 
                     return response_data

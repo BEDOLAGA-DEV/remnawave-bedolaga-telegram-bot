@@ -1111,3 +1111,26 @@ async def test_update_user_leaves_tag_alone_when_not_given():
     await api.update_user(42, telegram_id=555)
 
     assert 'tag' not in api._make_request.call_args.args[2]
+
+
+@pytest.mark.asyncio
+async def test_validation_error_logs_request_and_fields_without_response_values(monkeypatch):
+    import json
+    from unittest.mock import MagicMock
+
+    import app.external.remnawave_api as module
+
+    body = {'message': 'Validation failed', 'errors': [{'path': ['expireAt'], 'message': 'Invalid date'}], 'secret': 'private'}
+    api, _ = _api_with_session(_FakeResponse(400, json.dumps(body)))
+    logger = MagicMock()
+    monkeypatch.setattr(module, 'logger', logger)
+    monkeypatch.setattr(api, '_wait_for_shared_throttle', AsyncMock())
+    monkeypatch.setattr(api, '_wait_for_pace', AsyncMock())
+
+    with pytest.raises(RemnaWaveAPIError):
+        await api._make_request('PATCH', '/api/users', data={'secret': 'private'})
+
+    assert logger.error.call_count == 1
+    assert logger.error.call_args.kwargs['endpoint'] == '/api/users'
+    assert logger.error.call_args.kwargs['validation_errors'] == [{'path': ['expireAt'], 'message': 'Invalid date'}]
+    assert 'private' not in str(logger.error.call_args)

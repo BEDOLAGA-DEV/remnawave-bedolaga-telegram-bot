@@ -1321,3 +1321,30 @@ async def test_rolled_back_renewal_announces_nothing(runtime_lab):
         await asyncio.sleep(0)
 
     runtime_lab.announce.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_candidate_preserves_original_error_when_checkpoint_commit_fails(monkeypatch):
+    from app.services import grace_access_runtime as rt
+    from app.services.grace_access_service import GraceAccessMode
+
+    runtime = rt.GraceAccessRuntime()
+    runtime._mode = GraceAccessMode.ACTIVE
+    original = RuntimeError('original panel failure')
+    commit_error = RuntimeError('invalid transaction')
+    db = AsyncMock()
+    db.commit.side_effect = commit_error
+    context = AsyncMock()
+    context.__aenter__.return_value = db
+    monkeypatch.setattr(rt, 'AsyncSessionLocal', lambda: context)
+    monkeypatch.setattr(rt, '_acquire_database_lock', AsyncMock())
+    monkeypatch.setattr(rt, 'SQLAlchemyGraceBillingGateway', lambda db: SimpleNamespace(get_subscription=AsyncMock(return_value=object())))
+    monkeypatch.setattr(rt, '_build_core', lambda *args, **kwargs: SimpleNamespace(start_if_eligible=AsyncMock(side_effect=original)))
+    logged = []
+    monkeypatch.setattr(rt.logger, 'exception', lambda *args, **kwargs: logged.append(__import__('sys').exc_info()[1]))
+
+    result = await runtime.consider_candidate(42, GraceReason.EXPIRED, source='worker')
+
+    assert result is None
+    db.rollback.assert_awaited_once()
+    assert logged == [original]

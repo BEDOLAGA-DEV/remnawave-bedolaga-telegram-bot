@@ -818,7 +818,16 @@ class GraceAccessRuntime:
                     except Exception:
                         # Overlay failures intentionally leave a durable PENDING
                         # row with last_error for the next reconciliation retry.
-                        await db.commit()
+                        try:
+                            await db.commit()
+                        except Exception as commit_error:
+                            # A broken connection/transaction cannot commit the
+                            # pending changes. Preserve the original failure.
+                            logger.warning('Grace failure checkpoint could not be committed', error=commit_error)
+                            try:
+                                await db.rollback()
+                            except Exception as rollback_error:
+                                logger.warning('Grace failure checkpoint rollback failed', error=rollback_error)
                         raise
                     else:
                         await db.execute(

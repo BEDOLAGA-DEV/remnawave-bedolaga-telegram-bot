@@ -17,6 +17,7 @@ GlobalErrorMiddleware — и каждый обрыв приезжает отчё
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from unittest.mock import MagicMock
 
@@ -101,3 +102,31 @@ def test_processor_suppresses_only_the_transport_noise(monkeypatch, error, expec
     assert len(sends) == expected_sends
     if not expected_sends:
         assert statuses == [STATUS_SUPPRESSED]
+
+
+@pytest.mark.parametrize(('logger', 'message', 'error', 'expected'), [
+    ('sqlalchemy.pool.impl.AsyncAdaptedQueuePool', 'Exception closing connection <connection>', asyncio.CancelledError(), True),
+    ('sqlalchemy.pool.impl.AsyncAdaptedQueuePool', 'Exception closing connection <connection>', ValueError('boom'), False),
+    ('app.other', 'Exception closing connection <connection>', asyncio.CancelledError(), False),
+])
+def test_pool_close_cancellation_filter(logger, message, error, expected):
+    from app.logging_handler import _is_cancelled_pool_close
+
+    assert _is_cancelled_pool_close({'logger': logger, 'event': message, 'error': error}) is expected
+
+
+@pytest.mark.asyncio
+async def test_panel_validation_details_reach_admin_report(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    import app.middlewares.global_error as ge
+
+    sent = AsyncMock(return_value='sent')
+    monkeypatch.setattr(ge, 'send_error_to_admin_chat', sent)
+    event = {'event': 'API Error 400: Validation failed', 'level': 'error',
+             'logger': 'app.external.remnawave_api', 'method': 'PATCH', 'endpoint': '/api/users',
+             'validation_errors': [{'path': ['expireAt'], 'message': 'Invalid date'}]}
+    await TelegramNotifierProcessor._send(MagicMock(), event)
+    context = sent.await_args.args[2]
+    assert 'PATCH /api/users' in context
+    assert 'expireAt' in context and 'Invalid date' in context

@@ -188,6 +188,28 @@ def _is_transient_telegram_error(event_dict: dict[str, Any]) -> bool:
     return False
 
 
+def _is_unreachable_account_error(event_dict: dict[str, Any]) -> bool:
+    """Не уведомлять о блокировке бота или удалённом аккаунте пользователя."""
+    from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+
+    from app.utils.telegram_delivery import BOT_BLOCKED_PHRASE, USER_DEACTIVATED_PHRASE
+
+    return any(
+        isinstance(exc, (TelegramBadRequest, TelegramForbiddenError))
+        and any(phrase in str(exc).lower() for phrase in (BOT_BLOCKED_PHRASE, USER_DEACTIVATED_PHRASE))
+        for exc in _exception_chain(_event_exception(event_dict))
+    )
+
+
+def _is_cancelled_pool_close(event_dict: dict[str, Any]) -> bool:
+    """SQLAlchemy logs cancellation during connection cleanup as an error."""
+    return (
+        str(event_dict.get('logger') or '').startswith('sqlalchemy.pool')
+        and str(event_dict.get('event') or '').startswith('Exception closing connection')
+        and any(isinstance(exc, asyncio.CancelledError) for exc in _exception_chain(_event_exception(event_dict)))
+    )
+
+
 class TelegramNotifierProcessor:
     """Structlog processor that sends ERROR/CRITICAL events to the admin Telegram chat.
 
@@ -280,7 +302,12 @@ class TelegramNotifierProcessor:
         # 4b. Skip transient RemnaWave panel failures (slow / briefly unreachable)
         # — forwarding them would spam the admin chat on every slow-panel request.
         # Same for Telegram transport drops: aiogram re-polls by itself.
-        if _is_transient_remnawave_error(event_dict) or _is_transient_telegram_error(event_dict):
+        if (
+            _is_transient_remnawave_error(event_dict)
+            or _is_transient_telegram_error(event_dict)
+            or _is_unreachable_account_error(event_dict)
+            or _is_cancelled_pool_close(event_dict)
+        ):
             _mark_error_event(event_uid, STATUS_SUPPRESSED)
             return event_dict
 
@@ -395,6 +422,14 @@ class TelegramNotifierProcessor:
             logger_name = event_dict.get('logger', '')
             if logger_name:
                 context_parts.append(f'Logger: {logger_name}')
+            if logger_name == 'app.external.remnawave_api':
+                method = event_dict.get('method')
+                endpoint = event_dict.get('endpoint')
+                if method and endpoint:
+                    context_parts.append(f'Request: {method} {endpoint}')
+                validation_errors = event_dict.get('validation_errors')
+                if validation_errors:
+                    context_parts.append(f'Validation: {validation_errors}')
             user_id = event_dict.get('user_id')
             username = event_dict.get('username')
             if user_id:
