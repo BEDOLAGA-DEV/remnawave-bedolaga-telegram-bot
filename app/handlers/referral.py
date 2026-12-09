@@ -164,11 +164,27 @@ async def show_referral_info(callback: types.CallbackQuery, db_user: User, db: A
             minimum=texts.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
         )
 
-    if not levels_scheme and settings.REFERRAL_INVITER_BONUS_KOPEKS > 0:
+    if not levels_scheme:
+        from app.services.referral_service import calculate_referral_commission_percent
+
+        first_payment_commission_percent = await calculate_referral_commission_percent(
+            db,
+            db_user,
+            is_first_payment=True,
+        )
+        recurring_commission_percent = await calculate_referral_commission_percent(
+            db,
+            db_user,
+            is_first_payment=False,
+        )
+
         referral_text += '\n' + texts.t(
             'REFERRAL_REWARD_INVITER',
-            '• Вы получаете при первом пополнении реферала: <b>{bonus}</b>',
-        ).format(bonus=texts.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS))
+            '• Вы получаете при первом пополнении реферала: <b>{bonus} + {percent}%</b> от суммы пополнения',
+        ).format(
+            bonus=texts.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS),
+            percent=first_payment_commission_percent,
+        )
 
     if not levels_scheme:
         if settings.REFERRAL_MAX_COMMISSION_PAYMENTS > 0:
@@ -176,14 +192,14 @@ async def show_referral_info(callback: types.CallbackQuery, db_user: User, db: A
                 'REFERRAL_REWARD_COMMISSION_LIMITED',
                 '• Комиссия с первых {max_payments} пополнений реферала: <b>{percent}%</b>',
             ).format(
-                percent=get_effective_referral_commission_percent(db_user),
+                percent=recurring_commission_percent,
                 max_payments=settings.REFERRAL_MAX_COMMISSION_PAYMENTS,
             )
         else:
             commission_line = texts.t(
                 'REFERRAL_REWARD_COMMISSION',
                 '• Комиссия с каждого пополнения реферала: <b>{percent}%</b>',
-            ).format(percent=get_effective_referral_commission_percent(db_user))
+            ).format(percent=recurring_commission_percent)
 
         referral_text += '\n' + commission_line + '\n\n'
 

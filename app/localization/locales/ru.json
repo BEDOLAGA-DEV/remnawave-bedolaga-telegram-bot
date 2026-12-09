@@ -1519,7 +1519,7 @@
   "REFERRAL_REWARDS_HEADER": "🎁 <b>Как работают награды:</b>",
   "REFERRAL_REWARD_COMMISSION": "• Комиссия с каждого пополнения реферала: <b>{percent}%</b>",
   "REFERRAL_REWARD_COMMISSION_LIMITED": "• Комиссия с первых {max_payments} пополнений реферала: <b>{percent}%</b>",
-  "REFERRAL_REWARD_INVITER": "• Вы получаете при первом пополнении реферала: <b>{bonus}</b>",
+  "REFERRAL_REWARD_INVITER": "• Вы получаете при первом пополнении реферала: <b>{bonus} + {percent}%</b> от суммы пополнения",
   "REFERRAL_REWARD_NEW_USER": "• Новый пользователь дополнительно получает: <b>{bonus}</b> при первом пополнении от <b>{minimum}</b>",
   "REFERRAL_SHARE_BUTTON": "📤 Поделиться",
   "REFERRAL_STATS_ACTIVE": "• Активных рефералов: <b>{count}</b>",
