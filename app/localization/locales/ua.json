@@ -1329,7 +1329,7 @@
   "REFERRAL_REWARDS_HEADER": "🎁 <b>Як працюють нагороди:</b>",
   "REFERRAL_REWARD_COMMISSION": "• Комісія з кожного поповнення реферала: <b>{percent}%</b>",
   "REFERRAL_REWARD_COMMISSION_LIMITED": "• Комісія з перших {max_payments} поповнень реферала: <b>{percent}%</b>",
-  "REFERRAL_REWARD_INVITER": "• Ви отримуєте при першому поповненні реферала: <b>{bonus}</b>",
+  "REFERRAL_REWARD_INVITER": "• Ви отримуєте при першому поповненні реферала: <b>{bonus} + {percent}%</b> від суми поповнення",
   "REFERRAL_REWARD_NEW_USER": "• Новий користувач додатково отримує: <b>{bonus}</b> при першому поповненні від <b>{minimum}</b>",
   "REFERRAL_SHARE_BUTTON": "📤 Поділитися",
   "REFERRAL_STATS_ACTIVE": "• Активних рефералів: <b>{count}</b>",

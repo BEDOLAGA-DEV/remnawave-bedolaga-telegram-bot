@@ -1393,7 +1393,7 @@
   "REFERRAL_REWARDS_HEADER": "🎁 <b>How rewards work:</b>",
   "REFERRAL_REWARD_COMMISSION": "• Commission from each referral top-up: <b>{percent}%</b>",
   "REFERRAL_REWARD_COMMISSION_LIMITED": "• Commission from the first {max_payments} referral top-ups: <b>{percent}%</b>",
-  "REFERRAL_REWARD_INVITER": "• You receive on the referral's first top-up: <b>{bonus}</b>",
+  "REFERRAL_REWARD_INVITER": "• You receive on the referral's first top-up: <b>{bonus} + {percent}%</b> of the top-up amount",
   "REFERRAL_REWARD_NEW_USER": "• New user receives an additional bonus: <b>{bonus}</b> on the first top-up from <b>{minimum}</b>",
   "REFERRAL_SHARE_BUTTON": "📤 Share",
   "REFERRAL_STATS_ACTIVE": "• Active referrals: <b>{count}</b>",

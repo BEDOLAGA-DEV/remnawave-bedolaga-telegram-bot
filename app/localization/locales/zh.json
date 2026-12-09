@@ -1328,7 +1328,7 @@
   "REFERRAL_REWARDS_HEADER": "🎁<b>奖励如何运作：</b>",
   "REFERRAL_REWARD_COMMISSION": "•每次推荐充值的佣金：<b>{percent}%</b>",
   "REFERRAL_REWARD_COMMISSION_LIMITED": "•前{max_payments}次推荐充值的佣金：<b>{percent}%</b>",
-  "REFERRAL_REWARD_INVITER": "•推荐首次充值时您将获得：<b>{bonus}</b>",
+  "REFERRAL_REWARD_INVITER": "• 推荐用户首次充值时，您将获得：<b>{bonus} + {percent}%</b> 的充值金额",
   "REFERRAL_REWARD_NEW_USER": "•新用户首次充值<b>{minimum}</b>起将额外获得：<b>{bonus}</b>",
   "REFERRAL_SHARE_BUTTON": "📤分享",
   "REFERRAL_STATS_ACTIVE": "•活跃推荐：<b>{count}</b>",

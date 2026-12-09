@@ -1519,7 +1519,7 @@
   "REFERRAL_REWARDS_HEADER": "🎁 <b>نحوه عملکرد پاداش‌ها:</b>",
   "REFERRAL_REWARD_COMMISSION": "• کمیسیون از هر شارژ دعوت‌شده: <b>{percent}%</b>",
   "REFERRAL_REWARD_COMMISSION_LIMITED": "• کمیسیون از {max_payments} شارژ اول دعوت‌شده: <b>{percent}%</b>",
-  "REFERRAL_REWARD_INVITER": "• پاداش اولین شارژ دعوت‌شده: <b>{bonus}</b>",
+  "REFERRAL_REWARD_INVITER": "• پاداش اولین شارژ دعوت‌شده: <b>{bonus} + {percent}%</b> از مبلغ شارژ",
   "REFERRAL_REWARD_NEW_USER": "• کاربر جدید پاداش اضافه دریافت می‌کند: <b>{bonus}</b> با اولین شارژ از <b>{minimum}</b>",
   "REFERRAL_SHARE_BUTTON": "📤 اشتراک‌گذاری",
   "REFERRAL_STATS_ACTIVE": "• دعوت‌شدگان فعال: <b>{count}</b>",
