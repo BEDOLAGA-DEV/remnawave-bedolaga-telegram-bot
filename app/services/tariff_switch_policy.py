@@ -16,6 +16,10 @@
   обычное обновление панели такой статус бережёт, и человек, оплативший
   тариф больше, оставался в грейсе до его конца.
 
+* переход с платного тарифа на бесплатный переносил оплаченные дни на
+  бесплатный тариф, а при возврате на платный они сгорали
+  (``TARIFF_SWITCH_RESET_FREE_DAYS``) — см. ``paid_to_free_switch_blocked``.
+
 Здесь эти правила в одном месте, чтобы четвёртый флоу не завёл их заново.
 """
 
@@ -100,3 +104,65 @@ def lift_traffic_limit_after_switch(subscription, now: datetime | None = None) -
 
     subscription.status = SubscriptionStatus.ACTIVE.value
     return True
+
+
+PAID_TO_FREE_SWITCH_BLOCKED_CODE = 'paid_to_free_switch_blocked'
+
+
+def paid_to_free_switch_blocked(subscription, source_tariff, target_tariff, now: datetime | None = None) -> bool:
+    """Переход с платного тарифа на бесплатный, пока платная подписка действует.
+
+    При ``TARIFF_SWITCH_RESET_FREE_DAYS`` остаток бесплатного (0₽) тарифа на платный
+    не переносится. Оплаченные дни, перенесённые на бесплатный тариф, становятся его
+    остатком и сгорают при возврате на платный тариф: одним нажатием пользователь
+    теряет оплаченное время. Поэтому переход запрещён во всех трёх операциях —
+    мгновенной смене, смене с выбором периода и покупке бесплатного тарифа поверх
+    действующей платной подписки.
+
+    Не запрещается: без ``TARIFF_SWITCH_RESET_FREE_DAYS`` (остаток переносится и
+    обратно), с истёкшей подписки (оплаченных дней нет), с пробной (её дни не
+    оплачены), с бесплатного тарифа и продление того же тарифа. ``source_tariff`` —
+    тариф подписки; ``None`` у подписки без тарифа (куплена до режима тарифов)
+    считается платным.
+    """
+    if not settings.TARIFF_SWITCH_RESET_FREE_DAYS:
+        return False
+    if subscription is None or target_tariff is None or not target_tariff.is_free:
+        return False
+    if getattr(subscription, 'is_trial', False):
+        return False
+    if subscription.tariff_id == target_tariff.id:
+        return False
+    if source_tariff is not None and source_tariff.is_free:
+        return False
+
+    end_date = subscription.end_date
+    if end_date is None:
+        return False
+    if end_date.tzinfo is None:
+        end_date = end_date.replace(tzinfo=UTC)
+    return end_date > (now or datetime.now(UTC))
+
+
+async def paid_to_free_switch_blocked_for(db, subscription, target_tariff) -> bool:
+    """То же, что ``paid_to_free_switch_blocked``, когда тариф подписки ещё не загружен."""
+    if subscription is None or target_tariff is None or not target_tariff.is_free:
+        return False
+    source_tariff = None
+    if subscription.tariff_id:
+        from app.database.crud.tariff import get_tariff_by_id
+
+        source_tariff = await get_tariff_by_id(db, subscription.tariff_id)
+    return paid_to_free_switch_blocked(subscription, source_tariff, target_tariff)
+
+
+def paid_to_free_switch_message(language: str | None) -> str:
+    """Короткое объяснение запрета для пользователя — на его языке."""
+    from app.localization.texts import get_texts
+
+    return get_texts(language or settings.DEFAULT_LANGUAGE).t('TARIFF_SWITCH_PAID_TO_FREE_BLOCKED')
+
+
+def paid_to_free_switch_error(language: str | None) -> dict[str, str]:
+    """``detail`` ответа API: код для клиента и объяснение для пользователя."""
+    return {'code': PAID_TO_FREE_SWITCH_BLOCKED_CODE, 'message': paid_to_free_switch_message(language)}

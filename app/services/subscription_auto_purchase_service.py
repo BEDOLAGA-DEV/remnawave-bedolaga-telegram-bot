@@ -994,6 +994,17 @@ async def _auto_purchase_tariff(
         )
         return False
 
+    from app.services.tariff_switch_policy import paid_to_free_switch_blocked_for
+
+    if await paid_to_free_switch_blocked_for(db, existing_subscription, tariff):
+        logger.warning(
+            'Free tariff purchase over an active paid subscription refused',
+            user_id=user.id,
+            subscription_id=existing_subscription.id,
+            tariff_id=tariff_id,
+        )
+        return False
+
     if device_checkout:
         from types import SimpleNamespace
 

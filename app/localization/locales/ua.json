@@ -2101,6 +2101,7 @@
   "TARIFF_SWITCH_DAYS_LEFT_LINE": "⏰ Залишилося: <b>{days} дн.</b>",
   "TARIFF_SWITCH_DISABLED": "🚫 <b>Зміна тарифу недоступна</b>\n\nАдміністратор вимкнув можливість зміни тарифу.",
   "TARIFF_SWITCH_DOWNGRADE_DISABLED": "Пониження тарифу недоступне",
+  "TARIFF_SWITCH_PAID_TO_FREE_BLOCKED": "⚠️ Перехід на безкоштовний тариф недоступний, поки діє платна підписка: оплачені дні згоріли б при поверненні на платний тариф.",
   "TARIFF_SWITCH_DOWNGRADE_NOTE": "⬇️ Пониження = безкоштовно",
   "TARIFF_SWITCH_DOWNGRADE_PREVIEW": "⬇️ <b>Перемикання тарифу</b>\n\n📌 Поточний: <b>{current}</b>\n   • Трафік: {current_traffic}\n   • Пристроїв: {current_devices}\n\n📦 Новий: <b>{name}</b>\n   • Трафік: {traffic}\n   • Пристроїв: {devices}\n\n⏰ Залишилося днів: <b>{days}</b>\n💰 <b>Безкоштовно</b> (пониження/рівний тариф)",
   "TARIFF_SWITCH_ERROR": "❌ Сталася помилка під час перемикання тарифу",

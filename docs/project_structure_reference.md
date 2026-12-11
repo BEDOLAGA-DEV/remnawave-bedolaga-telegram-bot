@@ -1944,7 +1944,7 @@
   Функции: `schedule_tariff_squad_sync` — Запустить синхронизацию в фоне; ссылка на задачу держится до её конца., `sync_tariff_squads_in_background` — Прогнать сквады тарифа по всем его живым подпискам со своей сессией БД.
 - `app/services/tariff_switch_policy.py` — Python-модуль
   Классы: нет
-  Функции: `remaining_days_for_switch` — Сколько дней остатка оплачивать при переключении тарифа., `should_reset_used_traffic` — Обнулять ли счётчик трафика при переключении тарифа., `lift_traffic_limit_after_switch` — Снять статус «трафик кончился», если новый тариф даёт трафик.
+  Функции: `remaining_days_for_switch` — Сколько дней остатка оплачивать при переключении тарифа., `should_reset_used_traffic` — Обнулять ли счётчик трафика при переключении тарифа., `lift_traffic_limit_after_switch` — Снять статус «трафик кончился», если новый тариф даёт трафик., `paid_to_free_switch_blocked` — Переход с платного тарифа на бесплатный, пока платная подписка действует., `paid_to_free_switch_blocked_for` — То же, что ``paid_to_free_switch_blocked``, когда тариф подписки ещё не загружен., `paid_to_free_switch_message` — Короткое объяснение запрета для пользователя — на его языке., `paid_to_free_switch_error` — ``detail`` ответа API: код для клиента и объяснение для пользователя.
 - `app/services/traffic_accounting.py` — Python-модуль
   Классы: `AccountingConflict`, `Allowance` (1 методов), `TrafficAccount` (4 методов)
   Функции: `observe_usage` — Settle the next sample, then expire remainders; never create a debt., `refresh_base` — Replace the base allowance once per period/operation, preserving packages., `migrate_preserving_available` — Bootstrap a finite account without increasing or reducing available bytes.
@@ -3423,6 +3423,9 @@
 - `tests/test_no_undefined_names.py` — Python-модуль
   Классы: нет
   Функции: `test_no_new_undefined_names`, `test_baseline_does_not_rot` — Исправленное имя обязано выпадать из базы, иначе она копит ложь.
+- `tests/test_paid_to_free_tariff_switch.py` — Python-модуль
+  Классы: нет
+  Функции: `test_active_paid_subscription_cannot_move_to_free_tariff`, `test_subscription_without_tariff_counts_as_paid` — Подписка, купленная до режима тарифов, — платная: её дни тоже сгорели бы., `test_naive_end_date_is_read_as_utc`, `test_other_transitions_stay_allowed`, `test_allowed_when_free_days_are_carried_back` — Без TARIFF_SWITCH_RESET_FREE_DAYS остаток переносится и обратно — терять нечего., `test_loader_reads_the_subscription_tariff`, `test_reason_is_localized_and_fits_telegram_alert`, `test_bot_instant_switch_preview_explains_refusal`, `test_bot_instant_switch_confirm_refuses_without_switching`, `test_bot_period_switch_tariff_choice_explains_refusal`, `test_bot_period_switch_period_choice_explains_refusal`, `test_bot_period_switch_confirm_refuses_without_charging`, `test_bot_free_tariff_purchase_choice_explains_refusal`, `test_bot_free_tariff_purchase_confirm_refuses_without_buying`, `test_auto_purchase_refuses_free_tariff_over_paid_subscription` — Корзина (например, после пополнения) не обходит запрет: покупки нет., `test_cabinet_switch_preview_explains_refusal`, `test_cabinet_switch_refuses`, `test_cabinet_free_tariff_purchase_refuses`, `test_miniapp_switch_preview_explains_refusal`, `test_miniapp_switch_refuses`, `test_miniapp_free_tariff_purchase_refuses_without_charging`
 - `tests/test_pg_shard.py` — Python-модуль
   Классы: `Item` (1 методов)
   Функции: `test_partitions_cover_all_items_once_and_are_order_independent`, `test_invalid_partition_is_an_error`

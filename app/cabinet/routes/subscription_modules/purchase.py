@@ -51,6 +51,7 @@ from app.services.subscription_purchase_service import (
     PurchaseValidationError,
 )
 from app.services.subscription_service import SubscriptionService
+from app.services.tariff_switch_policy import paid_to_free_switch_blocked_for, paid_to_free_switch_error
 from app.services.traffic_reset_policy import should_reset_traffic_on_tariff_purchase
 from app.services.user_cart_service import user_cart_service
 from app.utils.pricing_utils import (
@@ -810,6 +811,13 @@ async def _resolve_tariff_purchase_target(
             await require_no_cispay(db, user_id=user.id, subscription_id=existing_subscription.id)
         except ValueError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
+    # Бесплатный тариф поверх действующей платной подписки — переход с платного на
+    # бесплатный: оплаченные дни сгорели бы при возврате на платный тариф.
+    if await paid_to_free_switch_blocked_for(db, existing_subscription, tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
+        )
     return existing_subscription
 
 
