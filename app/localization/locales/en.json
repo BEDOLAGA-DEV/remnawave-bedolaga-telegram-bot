@@ -6814,6 +6814,8 @@
   "ADMIN_NOTIFY_TOPUP_ICON": "🔄 Top-up",
   "ADMIN_NOTIFY_FIRST_TOPUP": "First top-up",
   "ADMIN_NOTIFY_TOPUP": "Top-up",
+  "ADMIN_NOTIFY_DISCOUNT_CLAIM_TITLE": "🎁 <b>PERSONAL DISCOUNT ACTIVATION</b>",
+  "ADMIN_NOTIFY_DISCOUNT_CLAIM_VALID_UNTIL": "⏳ Discount validity: until {v0}",
   "TRIBUTE_SUCCESS_NOTICE": "✅ **Payment received successfully!**\n\n💰 Amount: {amount} ₽\n💳 Payment method: Tribute\n🎉 Funds have been credited to your balance!\n\nThank you for your payment! 🙏",
   "TRIBUTE_FAILED_NOTICE": "⌘ **Payment failed**\n\nUnfortunately, your payment through Tribute was declined.\n\nPossible reasons:\n• Insufficient funds on your card\n• Technical issues at your bank\n• Transaction limit exceeded\n\nPlease try again or contact support.",
   "TRIBUTE_REFUND_NOTICE": "🔄 **Refund**\n\n💰 Refund amount: {amount} ₽\n💳 Method: Tribute\n\nThe funds will be returned to your card within 3–5 business days.\n\nIf you have any questions, please contact support.",

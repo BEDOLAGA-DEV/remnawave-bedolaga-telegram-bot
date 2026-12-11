@@ -1484,7 +1484,7 @@
   Классы: нет
   Функции: `get_merge_preview` — Возвращает превью данных обоих аккаунтов для подтверждения мержа., `flush_remnawave_deletions` — Удаляет (или деактивирует как fallback) пользователей RemnaWave., `execute_merge` — Выполняет атомарный мерж двух аккаунтов. Caller отвечает за commit/rollback.
 - `app/services/admin_notification_service.py` — Python-модуль
-  Классы: `NotificationCategory`, `AdminNotificationService` (52 методов)
+  Классы: `NotificationCategory`, `AdminNotificationService` (53 методов)
   Функции: нет
 - `app/services/anore_service.py` — Python-модуль
   Классы: `AnoreAPIError` (1 методов), `AnoreConfig` (1 методов), `AnoreService` (5 методов)
@@ -5381,6 +5381,9 @@
 - `tests/services/test_device_limit_overflow.py` — Python-модуль
   Классы: `DictCache` (3 методов)
   Функции: `overflow_settings`, `fake_cache`, `test_reports_only_subscriptions_above_their_limit`, `test_unlimited_subscription_is_not_checked`, `test_active_devices_counted_by_last_update`, `test_multi_tariff_uses_subscription_panel_user`, `test_largest_overflow_first`, `test_case_is_reported_once_until_it_changes`, `test_check_sends_unreported_and_remembers_them`, `test_check_is_skipped_when_addons_notifications_are_off`, `test_failed_send_is_not_marked_reported`, `test_short_summary_is_one_message`, `test_every_case_reaches_admins_in_parts` — 30 случаев с самыми длинными именами — все доходят до админа, каждая часть в лимите Telegram., `test_long_names_fit_plain_send_when_rich_is_unavailable` — Обычная отправка (rich выключен или недоступен) — Telegram отклоняет текст длиннее 4096., `test_undelivered_part_stays_a_candidate` — Сбой одной из частей: её случаи не помечаются показанными и приходят в следующей проверке.
+- `tests/services/test_discount_offer_claim_notification.py` — Python-модуль
+  Классы: нет
+  Функции: `test_text_names_user_discount_source_and_deadline`, `test_discount_without_deadline_lasts_until_first_purchase`, `test_source_is_html_escaped`, `test_nothing_is_sent_when_notifications_are_off`, `test_send_failure_does_not_raise`, `test_bot_discount_claim_notifies_admins`, `test_bot_test_access_claim_does_not_notify`, `test_bot_expired_offer_does_not_notify`, `test_cabinet_discount_claim_notifies_admins`, `test_cabinet_test_access_claim_does_not_notify`, `test_cabinet_expired_offer_does_not_notify`, `test_miniapp_discount_claim_notifies_admins`, `test_miniapp_test_access_claim_does_not_notify`, `test_miniapp_expired_offer_does_not_notify`
 - `tests/services/test_disposable_email_service.py` — Python-модуль
   Классы: нет
   Функции: `test_parse_extra_domains_tolerates_separators_case_and_at_sign`, `test_operator_extra_domains_block_even_without_fetched_list`, `test_parent_domain_matches_for_both_lists`, `test_disabled_flag_and_malformed_email`

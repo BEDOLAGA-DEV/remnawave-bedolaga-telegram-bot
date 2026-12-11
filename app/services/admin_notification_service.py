@@ -27,6 +27,7 @@ from app.database.database import AsyncSessionLocal
 from app.database.models import (
     AdvertisingCampaign,
     AdvertisingCampaignRegistration,
+    DiscountOffer,
     GuestPurchase,
     PromoCodeType,
     PromoGroup,
@@ -109,7 +110,7 @@ class NotificationCategory(StrEnum):
     ADDONS = 'addons'  # Докупка трафика/устройств/серверов
     INFRASTRUCTURE = 'infrastructure'  # Ноды, техработы, статус панели, вебхуки
     ERRORS = 'errors'  # Ошибки бота, краши
-    PROMO = 'promo'  # Промокоды, кампании, промогруппы
+    PROMO = 'promo'  # Промокоды, кампании, промогруппы, персональные скидки
     PARTNERS = 'partners'  # Партнёрки, выводы, админ-действия
     TICKETS = 'tickets'  # Тикеты (уже существует)
 
@@ -1329,6 +1330,56 @@ class AdminNotificationService:
 
         except Exception as e:
             logger.error('Ошибка отправки уведомления об активации промокода', error=e)
+            return False
+
+    async def send_discount_offer_claim_notification(
+        self,
+        db: AsyncSession,
+        user: User,
+        offer: DiscountOffer,
+        discount_percent: int,
+        discount_expires_at: datetime | None,
+    ) -> bool:
+        """Пользователь активировал персональную скидку из промо-предложения.
+
+        О выдаче предложений не сообщаем: автоматика рассылает их десятками в
+        сутки, а поддержке важно, воспользовался ли пользователь скидкой.
+        """
+        if not self._is_enabled():
+            return False
+
+        try:
+            texts = await self._notification_texts(db)
+            user_display = self._get_user_display(user)
+            user_id_label = self._get_user_identifier_label(user)
+            user_id_display = self._get_user_identifier_display(user)
+            username = format_username_link(getattr(user, 'username', None), texts.t('ADMIN_NOTIFY_088'))
+
+            if discount_expires_at:
+                validity = texts.t('ADMIN_NOTIFY_DISCOUNT_CLAIM_VALID_UNTIL').format(
+                    v0=format_local_datetime(discount_expires_at, '%d.%m.%Y %H:%M')
+                )
+            else:
+                validity = texts.t('ADMIN_NOTIFY_174')
+
+            message_lines = [
+                texts.t('ADMIN_NOTIFY_DISCOUNT_CLAIM_TITLE'),
+                '',
+                texts.t('ADMIN_NOTIFY_059').format(v0=user_display),
+                f'🆔 <b>{user_id_label}:</b> {user_id_display}',
+                f'📱 <b>Username:</b> {username}',
+                '',
+                texts.t('ADMIN_NOTIFY_130').format(v0=discount_percent),
+                texts.t('ADMIN_PROMO_OFFER_LOGS_SOURCE').format(source=html.escape(offer.notification_type or '')),
+                validity,
+                '',
+                f'⏰ <i>{format_local_datetime(datetime.now(UTC), "%d.%m.%Y %H:%M:%S")}</i>',
+            ]
+
+            return await self._send_message('\n'.join(message_lines), category=NotificationCategory.PROMO)
+
+        except Exception as e:
+            logger.error('Ошибка отправки уведомления об активации персональной скидки', error=e)
             return False
 
     async def send_campaign_link_visit_notification(

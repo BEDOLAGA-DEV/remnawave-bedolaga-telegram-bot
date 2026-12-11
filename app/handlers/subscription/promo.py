@@ -13,6 +13,7 @@ from app.database.crud.discount_offer import (
 from app.database.crud.promo_offer_template import get_promo_offer_template_by_id
 from app.database.models import User
 from app.localization.texts import get_texts
+from app.services.admin_notification_service import AdminNotificationService
 from app.services.promo_offer_service import promo_offer_service
 from app.utils.miniapp_buttons import build_miniapp_or_callback_button
 from app.utils.pricing_utils import (
@@ -261,6 +262,9 @@ async def claim_discount_offer(
         },
     )
     await db.refresh(db_user)
+    await AdminNotificationService(callback.bot).send_discount_offer_claim_notification(
+        db, db_user, offer, discount_percent, discount_expires_at
+    )
 
     success_template = texts.get(
         'DISCOUNT_CLAIM_SUCCESS',

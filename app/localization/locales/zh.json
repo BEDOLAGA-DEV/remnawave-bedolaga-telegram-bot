@@ -6814,6 +6814,8 @@
   "ADMIN_NOTIFY_TOPUP_ICON": "🔄 充值",
   "ADMIN_NOTIFY_FIRST_TOPUP": "首次充值",
   "ADMIN_NOTIFY_TOPUP": "充值",
+  "ADMIN_NOTIFY_DISCOUNT_CLAIM_TITLE": "🎁 <b>个人折扣激活</b>",
+  "ADMIN_NOTIFY_DISCOUNT_CLAIM_VALID_UNTIL": "⏳ 折扣有效期：至 {v0}",
   "TRIBUTE_SUCCESS_NOTICE": "✅ **已成功收到付款！**\n\n💰 金额：{amount} ₽\n💳 付款方式：Tribute\n🎉 款项已存入您的余额！\n\n感谢您的付款！🙏",
   "TRIBUTE_FAILED_NOTICE": "⌘ **付款失败**\n\n很抱歉，您通过 Tribute 的付款被拒绝。\n\n可能原因：\n• 银行卡余额不足\n• 银行技术问题\n• 超过交易限额\n\n请重试或联系客服。",
   "TRIBUTE_REFUND_NOTICE": "🔄 **退款**\n\n💰 退款金额：{amount} ₽\n💳 方式：Tribute\n\n款项将在 3–5 个工作日内退回您的银行卡。\n\n如有疑问，请联系客服。",
