@@ -2101,6 +2101,7 @@
   "TARIFF_SWITCH_DAYS_LEFT_LINE": "⏰ 剩余：<b>{days} 天</b>",
   "TARIFF_SWITCH_DISABLED": "🚫 <b>无法更换套餐</b>\n\n管理员已禁用套餐切换功能。",
   "TARIFF_SWITCH_DOWNGRADE_DISABLED": "无法降级套餐",
+  "TARIFF_SWITCH_PAID_TO_FREE_BLOCKED": "⚠️ 付费订阅有效期间无法切换到免费套餐：返回付费套餐时，已付费的天数将作废。",
   "TARIFF_SWITCH_DOWNGRADE_NOTE": "⬇️ 降级 = 免费",
   "TARIFF_SWITCH_DOWNGRADE_PREVIEW": "⬇️ <b>切换套餐</b>\n\n📌 当前：<b>{current}</b>\n   • 流量：{current_traffic}\n   • 设备：{current_devices}\n\n📦 新套餐：<b>{name}</b>\n   • 流量：{traffic}\n   • 设备：{devices}\n\n⏰ 剩余天数：<b>{days}</b>\n💰 <b>免费</b>（降级/同级套餐）",
   "TARIFF_SWITCH_ERROR": "❌ 切换套餐时出错",

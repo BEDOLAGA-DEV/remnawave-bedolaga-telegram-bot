@@ -2104,6 +2104,7 @@
   "TARIFF_SWITCH_DAYS_LEFT_LINE": "⏰ Remaining: <b>{days} days</b>",
   "TARIFF_SWITCH_DISABLED": "🚫 <b>Plan change unavailable</b>\n\nThe administrator has disabled plan switching.",
   "TARIFF_SWITCH_DOWNGRADE_DISABLED": "Plan downgrade is unavailable",
+  "TARIFF_SWITCH_PAID_TO_FREE_BLOCKED": "⚠️ You can't switch to the free tariff while your paid subscription is active: the paid days would be lost when you return to a paid tariff.",
   "TARIFF_SWITCH_DOWNGRADE_NOTE": "⬇️ Downgrade = free",
   "TARIFF_SWITCH_DOWNGRADE_PREVIEW": "⬇️ <b>Plan switch</b>\n\n📌 Current: <b>{current}</b>\n   • Traffic: {current_traffic}\n   • Devices: {current_devices}\n\n📦 New: <b>{name}</b>\n   • Traffic: {traffic}\n   • Devices: {devices}\n\n⏰ Days remaining: <b>{days}</b>\n💰 <b>Free</b> (downgrade/same tier)",
   "TARIFF_SWITCH_ERROR": "❌ An error occurred while switching the plan",
