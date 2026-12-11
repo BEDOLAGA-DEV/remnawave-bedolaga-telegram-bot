@@ -4526,6 +4526,11 @@ async def claim_promo_offer(
         },
     )
     await db.refresh(user)
+    await with_admin_notification_service(
+        lambda service: service.send_discount_offer_claim_notification(
+            db, user, offer, discount_percent, discount_expires_at
+        )
+    )
 
     return MiniAppPromoOfferClaimResponse(success=True, code='discount_claimed')
 
