@@ -1,0 +1,31 @@
+{
+  "mode": "observe",
+  "panel_url": "https://PANEL_DOMAIN/api",
+  "prometheus_url": "http://172.18.0.6:9090",
+  "node_uuid": "4a5556f2-3148-4ba0-b3d7-2a913a75b0dc",
+  "host_uuid": "d879aab0-7ae5-41b3-a6b7-2ee3519a2335",
+  "profile_uuid": "f081ede9-ba87-4bbc-b2d1-b25591044534",
+  "state_dir": "/var/lib/fi03-guard",
+  "reserve_file": "/etc/fi03-guard/reserves.json",
+  "xray_binary": "/opt/fi03-guard/bin/xray",
+  "poll_seconds": 30,
+  "window_seconds": 300,
+  "drop_ratio": 0.5,
+  "minimum_baseline": 20,
+  "max_metric_age_seconds": 90,
+  "minimum_fresh_probes": 5,
+  "minimum_operators": 2,
+  "blocked_ratio": 0.5,
+  "chebur_interval_seconds": 900,
+  "approval_seconds": 600,
+  "cooldown_seconds": 3600,
+  "update_node_address": true,
+  "ssh": {
+    "host": "2.26.52.174",
+    "port": 22,
+    "user": "root",
+    "identity_file": "/etc/fi03-guard/id_ed25519",
+    "known_hosts_file": "/etc/fi03-guard/known_hosts",
+    "expected_hostname": "racial-tomato-wildfowl.play2go.cloud"
+  }
+}

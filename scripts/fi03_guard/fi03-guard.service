@@ -1,0 +1,31 @@
+[Unit]
+Description=FI_03 approval-gated endpoint guard
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fi03-guard
+Group=fi03-guard
+WorkingDirectory=/opt/fi03-guard
+EnvironmentFile=/etc/fi03-guard/guard.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/fi03-guard/venv/bin/python -m scripts.fi03_guard --config /etc/fi03-guard/config.json run
+Restart=on-failure
+RestartSec=15
+StateDirectory=fi03-guard
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+KillMode=control-group
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
