@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from app.config import Settings
+from app.database.models import Tariff
 from app.handlers.subscription import tariff_purchase as m
 
 
@@ -36,21 +37,22 @@ def _user():
     return user
 
 
-def _period_tariff(tariff_id: int = 42):
-    tariff = MagicMock()
-    tariff.id = tariff_id
-    tariff.name = 'Единственный'
-    tariff.is_active = True
-    tariff.is_daily = False
-    tariff.is_free = False
-    tariff.can_purchase_custom_days = MagicMock(return_value=False)
-    tariff.can_purchase_custom_traffic = MagicMock(return_value=False)
-    tariff.period_prices = {'30': 10000}
-    tariff.device_limit = 1
-    tariff.max_device_limit = 5
-    tariff.device_price_kopeks = 0
-    tariff.traffic_limit_gb = 0
-    return tariff
+def _period_tariff(tariff_id: int = 42) -> Tariff:
+    # Настоящая модель, а не MagicMock: у подменного тарифа любое поле истинно
+    # (например, is_free), и тест молча уходил бы в чужую ветку.
+    return Tariff(
+        id=tariff_id,
+        name='Единственный',
+        is_active=True,
+        is_daily=False,
+        custom_days_enabled=False,
+        custom_traffic_enabled=False,
+        period_prices={'30': 10000},
+        device_limit=1,
+        max_device_limit=5,
+        device_price_kopeks=0,
+        traffic_limit_gb=0,
+    )
 
 
 async def test_show_tariffs_list_single_tariff_skips_list_and_proceeds(monkeypatch):

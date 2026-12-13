@@ -29,7 +29,7 @@ import app.services.traffic_purchase_service as traffic_purchase
 from app.cabinet.routes.subscription_modules import purchase as cabinet_purchase, tariff_switch as cabinet_switch
 from app.cabinet.schemas.subscription import TariffPurchaseRequest
 from app.config import Settings, settings
-from app.database.models import Tariff
+from app.database.models import Tariff, User
 from app.services.tariff_switch_policy import (
     PAID_TO_FREE_SWITCH_BLOCKED_CODE,
     paid_to_free_switch_blocked,
@@ -158,12 +158,10 @@ def _callback(data: str) -> MagicMock:
     return callback
 
 
-def _bot_user() -> MagicMock:
-    user = MagicMock()
-    user.id = 1
-    user.language = 'ru'
-    user.balance_kopeks = 1_000_000
-    return user
+def _bot_user() -> User:
+    # Настоящая модель, а не MagicMock: у подменного объекта любое поле истинно,
+    # и тест молча меняет ветку, как только код начинает читать новое поле.
+    return User(id=1, language='ru', balance_kopeks=1_000_000)
 
 
 def _state(data: dict | None = None) -> AsyncMock:
