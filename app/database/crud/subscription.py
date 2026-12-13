@@ -1923,9 +1923,24 @@ async def update_subscription_autopay(
     return subscription
 
 
-async def deactivate_subscription(db: AsyncSession, subscription: Subscription, *, commit: bool = True) -> Subscription:
+async def deactivate_subscription(
+    db: AsyncSession,
+    subscription: Subscription,
+    *,
+    commit: bool = True,
+    channel_pause: bool = False,
+) -> Subscription:
+    """Отключить подписку.
+
+    ``channel_pause=True`` — только для паузы за выход из обязательного канала:
+    такую паузу (и только её) снимает возвращение в канал. Любое другое
+    отключение метку паузы стирает, даже если подписка уже была DISABLED, —
+    иначе реподписка сняла бы отключение админа или панели.
+    """
+    now = datetime.now(UTC)
     subscription.status = SubscriptionStatus.DISABLED.value
-    subscription.updated_at = datetime.now(UTC)
+    subscription.channel_paused_at = now if channel_pause else None
+    subscription.updated_at = now
 
     if commit:
         await db.commit()
@@ -1946,6 +1961,7 @@ async def reset_subscription(db: AsyncSession, subscription: Subscription, *, co
     """
     now = datetime.now(UTC)
     subscription.status = SubscriptionStatus.DISABLED.value
+    subscription.channel_paused_at = None  # отключение админа, а не пауза за канал
     subscription.end_date = now  # обнуляем срок — наспамленные дни больше не переносятся
     subscription.connected_squads = []
     subscription.traffic_used_gb = 0.0

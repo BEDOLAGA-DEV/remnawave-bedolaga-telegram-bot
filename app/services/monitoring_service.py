@@ -1249,7 +1249,9 @@ class MonitoringService:
                             if not should_disable:
                                 continue
 
-                            subscription = await deactivate_subscription(batch_db, subscription, commit=False)
+                            subscription = await deactivate_subscription(
+                                batch_db, subscription, commit=False, channel_pause=True
+                            )
                             disabled_count += 1
                             logger.info(
                                 'Subscription deactivated (channel unsubscribe)',
@@ -1306,18 +1308,13 @@ class MonitoringService:
                                 )
                                 continue
 
-                            # Guard: disabled by webhook, not by monitoring
-                            if (
-                                subscription.last_webhook_update_at
-                                and subscription.updated_at
-                                and subscription.last_webhook_update_at
-                                >= subscription.updated_at - timedelta(seconds=10)
-                            ):
+                            # Guard: снимаем только паузу за выход из канала. DISABLED от
+                            # админа, панели (лимитер, webhook user.disabled) и других
+                            # политик реподписка не отменяет.
+                            if subscription.channel_paused_at is None:
                                 logger.debug(
-                                    'Skipping reactivation: disabled by RemnaWave panel',
+                                    'Skipping reactivation: not paused by the channel policy',
                                     subscription_id=subscription.id,
-                                    last_webhook_at=subscription.last_webhook_update_at,
-                                    updated_at=subscription.updated_at,
                                 )
                                 continue
 

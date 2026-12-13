@@ -33,7 +33,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import Mapped, backref, mapped_column, relationship
+from sqlalchemy.orm import Mapped, backref, mapped_column, relationship, validates
 from sqlalchemy.sql import func
 
 
@@ -2866,6 +2866,14 @@ class Subscription(Base):
     last_webhook_update_at = Column(AwareDateTime(), nullable=True)
     last_revoke_at = Column(AwareDateTime(), nullable=True)
 
+    # Когда текущий DISABLED поставила политика обязательного канала (выход из
+    # канала). Только такую паузу снимает возвращение в канал: DISABLED от
+    # админа, панели (webhook user.disabled) или другой политики после
+    # реподписки не должен включаться. Любая смена статуса метку сбрасывает
+    # (см. _drop_channel_pause_on_status_change), ставит её только
+    # deactivate_subscription(channel_pause=True).
+    channel_paused_at = Column(AwareDateTime(), nullable=True)
+
     # Grace-access ingress marker.  Only trusted status transitions set the
     # candidate timestamp; generic updated_at/webhooks must not resurrect old
     # expired subscriptions when the feature is enabled.
@@ -2924,6 +2932,16 @@ class Subscription(Base):
     grace_access_sessions = relationship(
         'GraceAccessSessionModel', back_populates='subscription', passive_deletes=True, lazy='noload'
     )
+
+    @validates('status')
+    def _drop_channel_pause_on_status_change(self, _key: str, value: str) -> str:
+        # Метка паузы верна, только пока статус не менялся после неё. Статус
+        # присваивается напрямую во многих местах (покупка, продление, синхронизация
+        # с панелью, учёт трафика), и без сброса здесь устаревшая метка от прошлой
+        # паузы позволила бы реподписке снять чужое отключение.
+        if value != self.status:
+            self.channel_paused_at = None
+        return value
 
     @property
     def is_active(self) -> bool:
