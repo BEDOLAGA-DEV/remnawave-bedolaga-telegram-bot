@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import app.database.crud.subscription as sub_crud
 from app.config import Settings
+from app.database.models import Tariff, User
 from app.handlers.subscription import tariff_purchase as m
 from app.handlers.subscription.common import TARIFF_COPY_STATE_KEY
 
@@ -45,26 +46,22 @@ def _state(data: dict | None = None):
     return state
 
 
-def _user():
-    user = MagicMock()
-    user.id = 7
-    user.language = 'ru'
-    user.balance_kopeks = 100_000
-    user.get_primary_promo_group = MagicMock(return_value=None)
-    return user
+def _user() -> User:
+    # Настоящие модели, а не MagicMock: у подменного объекта любое поле истинно,
+    # и тест молча меняет ветку, как только код начинает читать новое поле.
+    return User(id=7, language='ru', balance_kopeks=100_000)
 
 
-def _tariff(tariff_id: int = 42):
-    tariff = MagicMock()
-    tariff.id = tariff_id
-    tariff.name = 'Премиум'
-    tariff.is_active = True
-    tariff.is_daily = False
-    tariff.is_free = False
-    tariff.can_purchase_custom_days = MagicMock(return_value=False)
-    tariff.can_purchase_custom_traffic = MagicMock(return_value=False)
-    tariff.period_prices = {'30': 10000}
-    return tariff
+def _tariff(tariff_id: int = 42) -> Tariff:
+    return Tariff(
+        id=tariff_id,
+        name='Премиум',
+        is_active=True,
+        is_daily=False,
+        period_prices={'30': 10000},
+        custom_days_enabled=False,
+        custom_traffic_enabled=False,
+    )
 
 
 def _owned(subscription_id: int, days: int):
