@@ -60,6 +60,7 @@ def _tariff(tariff_id: int = 42):
     tariff.name = 'Премиум'
     tariff.is_active = True
     tariff.is_daily = False
+    tariff.is_free = False
     tariff.can_purchase_custom_days = MagicMock(return_value=False)
     tariff.can_purchase_custom_traffic = MagicMock(return_value=False)
     tariff.period_prices = {'30': 10000}
