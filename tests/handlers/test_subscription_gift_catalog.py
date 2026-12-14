@@ -192,6 +192,7 @@ class TestSubscriptionGiftEntryVisibility:
         assert 'sm:10' in callbacks
         assert 'menu_buy' in callbacks
         assert 'back_to_menu' in callbacks
+        assert '⚙️ Настроить Basic' in _button_texts(kb)
 
     def test_multi_mode_build_subscriptions_keyboard_gift_disabled(self):
         subs = [SimpleNamespace(id=10, tariff=SimpleNamespace(name='Basic'), tariff_id=10, is_trial=False)]

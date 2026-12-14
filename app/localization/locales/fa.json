@@ -2503,6 +2503,7 @@
   "SUBSCRIPTION_UI_BUY": "🛒 خرید اشتراک",
   "SUBSCRIPTION_UI_NOT_FOUND": "اشتراک یافت نشد",
   "SUBSCRIPTION_UI_MANAGE_DEVICES": "📱 مدیریت دستگاه‌ها",
+  "SUBSCRIPTION_UI_MANAGE_BUTTON": "⚙️ مدیریت {name}",
   "SUBSCRIPTION_UI_BUY_DEVICES": "➕ خرید ظرفیت دستگاه اضافه",
   "SUBSCRIPTION_UI_DELETE_EXPIRED_ONLY": "فقط اشتراک منقضی یا غیرفعال را می‌توان حذف کرد",
   "SUBSCRIPTION_UI_CONFIRM_DELETE": "🗑 بله، حذف شود",

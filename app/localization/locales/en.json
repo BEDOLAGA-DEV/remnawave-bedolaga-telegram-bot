@@ -2503,6 +2503,7 @@
   "SUBSCRIPTION_UI_BUY": "🛒 Buy a subscription",
   "SUBSCRIPTION_UI_NOT_FOUND": "Subscription not found",
   "SUBSCRIPTION_UI_MANAGE_DEVICES": "📱 Manage devices",
+  "SUBSCRIPTION_UI_MANAGE_BUTTON": "⚙️ Manage {name}",
   "SUBSCRIPTION_UI_BUY_DEVICES": "➕ Buy extra devices",
   "SUBSCRIPTION_UI_DELETE_EXPIRED_ONLY": "Only expired or disabled subscriptions can be deleted",
   "SUBSCRIPTION_UI_CONFIRM_DELETE": "🗑 Yes, delete",
