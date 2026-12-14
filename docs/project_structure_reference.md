@@ -941,6 +941,9 @@
 - `app/external/remnawave_errors.py` — Python-модуль
   Классы: `RemnaWaveAPIError` (1 методов), `RemnaWaveInvalidUserIdError`
   Функции: `coerce_panel_user_id` — Привести локально хранимый идентификатор к числовому id панели.
+- `app/external/remnawave_status_requests.py` — Python-модуль
+  Классы: нет
+  Функции: `note_disable_requested` — Бот просит панель отключить аккаунт., `note_enable_done` — Бот включил аккаунт: прежняя просьба отключить больше не объясняет новое отключение., `disable_was_requested` — Просил ли бот отключить аккаунт и не включал ли его с тех пор., `clear` — Для тестов.
 - `app/external/telegram_stars.py` — Python-модуль
   Классы: `TelegramStarsService` (6 методов)
   Функции: нет
@@ -1865,7 +1868,7 @@
   Классы: `RemnaWaveAutoSyncStatus`, `FullSyncAlreadyRunning` (1 методов), `RemnaWaveAutoSyncService` (12 методов)
   Функции: `is_full_sync_running`, `perform_full_sync` — Полная синхронизация — одна для бота, кабинета и расписания., `sync_servers_from_panel` — Сквады панели → серверы бота; кеш стран сбрасывается.
 - `app/services/remnawave_webhook_service.py` — Python-модуль
-  Классы: `RemnaWaveWebhookService` (49 методов)
+  Классы: `RemnaWaveWebhookService` (51 методов)
   Функции: нет
 - `app/services/reporting_service.py` — Python-модуль
   Классы: `ReportingServiceError`, `ReportPeriod`, `ReportPeriodRange`, `ReportingService` (22 методов)
@@ -3318,6 +3321,9 @@
 - `migrations/alembic/versions/0144_subscription_channel_pause.py` — Python-модуль
   Классы: нет
   Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0145_subscription_panel_disable.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
 
 ## scripts
 
@@ -4303,6 +4309,12 @@
 - `tests/database/test_panel_account_reuse_postgres.py` — Python-модуль
   Классы: нет
   Функции: `multi_tariff`, `single_tariff`, `test_multi_tariff_row_with_panel_id_is_updated`, `test_multi_tariff_row_without_id_adopts_free_user_account` — Старая подписка без id, аккаунт у человека есть и свободен — привязать и обновить, не создавать., `test_multi_tariff_row_without_id_creates_when_user_account_is_taken` — Аккаунт человека уже у другой подписки — новой строке нужен свой аккаунт., `test_multi_tariff_row_without_any_account_creates`, `test_single_tariff_follows_user_account_only`, `test_single_tariff_adopts_subscription_account_when_user_has_none` — Аккаунт создан в мультитарифе (записан у подписки), оператор вернулся в одиночный режим:, `test_single_tariff_does_not_steal_account_held_by_another_user`
+- `tests/database/test_panel_disable_holds_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_renewal_does_not_lift_a_limiter_disable` — Случай с прода: бесплатный тариф продлевается за 0 ₽ и раньше тем самым включал подписку., `test_limiter_disable_right_after_an_event_is_not_taken_for_an_echo` — Случай с прода: отключение через 3 с после продления бот пропускал как эхо., `test_echo_of_the_bots_own_disable_is_not_marked` — Бот отправил отключение в панель раньше, чем записал его у себя: эхо застаёт живую подписку., `test_stale_echo_after_the_bot_enabled_again_is_skipped` — Пауза за канал и сразу возвращение: запоздавшее эхо отключения подписку не выключает., `test_disable_of_a_subscription_the_bot_considers_over_is_not_marked` — Срок вышел: бот сам отправляет в панель отключение, даже если его просьба забыта., `test_enable_in_the_panel_lifts_the_disable` — Кнопка «Включить подписку» лимитера включает аккаунт в панели — так отключение и снимается., `test_late_enable_event_does_not_lift_a_newer_disable`, `test_enable_in_the_panel_forgets_the_bots_old_request` — Бот отключал, панель потом включила — следующее отключение уже не эхо бота., `test_daily_subscription` — Суточную подписку событие отключения не трогает — кроме отключения в самой панели.
+- `tests/database/test_panel_disable_migration_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_panel_disable_migration_adds_an_empty_mark`
 - `tests/database/test_panel_echo_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_panel_echo_converges`
@@ -4459,6 +4471,9 @@
 - `tests/database/test_subscription_link_refresh_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_url_refresh_invalidates_only_its_stale_crypto`, `test_cabinet_regenerates_crypto_for_the_changed_url`
+- `tests/database/test_subscription_panel_disable.py` — Python-модуль
+  Классы: `TestStatusRequests` (4 методов), `TestChannelCheckButton` (3 методов)
+  Функции: `test_no_status_assignment_lifts_a_panel_disable` — Прямое присваивание статуса (покупка, продление, промокод, докупка) подписку не включает., `test_held_status_keeps_a_channel_pause_mark` — Удержанный статус — не смена статуса: метка паузы за канал от этого не стирается., `test_without_the_mark_status_changes_as_before`, `test_panel_disable_marks_the_subscription`, `test_other_disables_do_not_mark_and_do_not_drop_the_mark`, `test_reactivation_keeps_a_panel_disable`, `test_admin_activation_lifts_a_panel_disable`, `test_fresh_panel_snapshot_of_an_enabled_account_lifts_the_mark` — Включили в панели, а событие потерялось: сверка с панелью снимает отметку., `test_panel_event_does_not_lift_the_mark` — Событию нельзя верить на слово: оно бывает старше отключения., `test_snapshot_that_does_not_show_an_enabled_account_keeps_the_mark`
 - `tests/database/test_tabpay_payments_schema_parity.py` — Python-модуль
   Классы: нет
   Функции: `both`, `test_columns_match`, `test_indexes_match`, `test_column_types_match` — Integer вместо Boolean в рукописном DDL иначе не заметить., `test_order_id_is_unique` — Уникальность orderId не даёт двум записям претендовать на один вебхук., `test_downgrade_removes_the_table` — Откат обязан снимать таблицу, иначе повторный upgrade упрётся в неё.

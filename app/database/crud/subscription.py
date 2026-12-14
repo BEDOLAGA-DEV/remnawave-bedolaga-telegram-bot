@@ -1433,7 +1433,16 @@ async def extend_subscription(
         days=days,
     )
 
-    if days > 0 and subscription.status in (
+    if days > 0 and getattr(subscription, 'panel_disabled_at', None) is not None:
+        # Срок продлевается, но отключение из панели снимают только панель и админ:
+        # иначе продление (на бесплатном тарифе — за 0 ₽) было бы кнопкой
+        # «включить» для подписки, отключённой лимитером.
+        logger.info(
+            '🔄 Подписка продлена, но остаётся отключённой из панели',
+            subscription_id=subscription.id,
+            status=subscription.status,
+        )
+    elif days > 0 and subscription.status in (
         SubscriptionStatus.EXPIRED.value,
         SubscriptionStatus.DISABLED.value,
         SubscriptionStatus.LIMITED.value,
@@ -1929,6 +1938,7 @@ async def deactivate_subscription(
     *,
     commit: bool = True,
     channel_pause: bool = False,
+    panel_disable: bool = False,
 ) -> Subscription:
     """Отключить подписку.
 
@@ -1936,8 +1946,14 @@ async def deactivate_subscription(
     такую паузу (и только её) снимает возвращение в канал. Любое другое
     отключение метку паузы стирает, даже если подписка уже была DISABLED, —
     иначе реподписка сняла бы отключение админа или панели.
+
+    ``panel_disable=True`` — подписку отключили в панели (лимитер устройств, админ
+    в панели), а бот только узнал об этом. Такое отключение бот сам не снимает
+    (см. ``Subscription.panel_disabled_at``).
     """
     now = datetime.now(UTC)
+    if panel_disable:
+        subscription.panel_disabled_at = now
     subscription.status = SubscriptionStatus.DISABLED.value
     subscription.channel_paused_at = now if channel_pause else None
     subscription.updated_at = now
@@ -1992,6 +2008,16 @@ async def reactivate_subscription(db: AsyncSession, subscription: Subscription, 
         getattr(subscription, 'traffic_accounting_mode', None) in ('managed', 'migrating')
         and subscription.status == SubscriptionStatus.DISABLED.value
     ):
+        return subscription
+
+    # То же для отключения из панели в любом режиме: снимают его только панель и
+    # админ (см. Subscription.panel_disabled_at).
+    if getattr(subscription, 'panel_disabled_at', None) is not None:
+        logger.info(
+            'Реактивация пропущена: подписка отключена из панели',
+            subscription_id=subscription.id,
+            user_id=subscription.user_id,
+        )
         return subscription
 
     now = datetime.now(UTC)
@@ -3174,6 +3200,8 @@ async def get_disabled_daily_subscriptions_for_resume(
                 # Не возобновляем подписки, приостановленные пользователем вручную
                 # is_(False) не ловит NULL, поэтому добавляем OR is_(None)
                 (Subscription.is_daily_paused.is_(False) | Subscription.is_daily_paused.is_(None)),
+                # Отключённую из панели возобновление не включит — и списывать за неё нельзя.
+                Subscription.panel_disabled_at.is_(None),
                 # Баланс пользователя > 0 (permissive pre-filter;
                 # actual discounted price check happens in _process_single_charge)
                 User.balance_kopeks > 0,

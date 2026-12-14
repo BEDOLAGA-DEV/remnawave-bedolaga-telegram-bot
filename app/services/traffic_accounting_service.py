@@ -793,6 +793,9 @@ async def stage_authorized_activation(db, subscription):
     from app.database.models import Subscription
     from app.services.traffic_accounting_store import load_account
 
+    # Явная активация снимает и отключение из панели (лимитер, админ в панели):
+    # кроме самой панели, его снимает только такое решение.
+    subscription.panel_disabled_at = None
     mode = await db.scalar(select(Subscription.traffic_accounting_mode).where(Subscription.id == subscription.id))
     if mode == 'legacy':
         return subscription
