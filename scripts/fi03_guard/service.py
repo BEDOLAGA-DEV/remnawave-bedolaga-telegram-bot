@@ -35,6 +35,7 @@ class Service:
         sample = self.state.get('last_sample')
         return (
             f'FI_03 guard: {self.cfg.raw.get("mode", "observe")}\n'
+            f'Проверка: {"сканеры API" if self.cfg.chebur_token else "списки + ручное подтверждение блокировки"}\n'
             f'Онлайн: {sample}\nПоследний перенос/запрос: {latest}\n'
             f'Использовано резервов: {len(self.state.used())}\n'
             'Балансировщик, другие хосты и сетевые адреса ОС не изменяются.'
@@ -55,7 +56,14 @@ class Service:
             self.state.set('last_chebur', now)
             verdict = self.chebur.check(snapshot['ip'])
             self.state.event(None, verdict.summary())
-            if not verdict.blocked:
+            manual = verdict.manual_required
+            instructions = (
+                f'\nПроверь IP {snapshot["ip"]} вручную на https://cheburcheck.ru/ . '
+                'Отсутствие IP в списках не доказывает доступность.'
+                if manual
+                else ''
+            )
+            if not verdict.blocked and not manual:
                 self.notify(
                     None,
                     f'FI_03: {reason}\n{verdict.summary()}\n'
@@ -64,13 +72,17 @@ class Service:
                 return
             if self.cfg.raw.get('mode', 'observe') != 'armed':
                 self.notify(
-                    None, f'FI_03: {reason}\n{verdict.summary()}\nРежим observe: подтверждение и перенос отключены.'
+                    None,
+                    f'FI_03: {reason}\n{verdict.summary()}{instructions}\n'
+                    'Режим observe: подтверждение и перенос отключены.',
                 )
                 return
             used = self.state.used()
             endpoint = next((e for e in self.cfg.reserves() if e.ip != snapshot['ip'] and e.ip not in used), None)
             if endpoint is None:
-                self.notify(None, 'FI_03: блокировка подтверждена, но свободных резервов нет. Ничего не меняю.')
+                self.notify(
+                    None, f'FI_03: свободных резервов нет.\n{verdict.summary()}{instructions}\nНичего не меняю.'
+                )
                 return
             self.remote.call('preflight', endpoint, '0000000000000000', snapshot['ip'])
             switched_config(snapshot['profile']['config'], endpoint)  # refuse unsupported config before approval
@@ -85,8 +97,14 @@ class Service:
             key = self.state.create(payload, self.cfg.number('approval_seconds', 600))
             try:
                 self.telegram.send(
-                    f'Разрешить перенос FI_03?\n{reason}\n{verdict.summary()}\n'
-                    f'Было: {snapshot["ip"]} / {snapshot["host"]["address"]}\n'
+                    f'Разрешить перенос FI_03?\n{reason}\n{verdict.summary()}{instructions}\n'
+                    + (
+                        'Нажимай «Разрешить перенос» только после ручной проверки: '
+                        'этим ты подтверждаешь блокировку и разрешаешь изменения.\n'
+                        if manual
+                        else ''
+                    )
+                    + f'Было: {snapshot["ip"]} / {snapshot["host"]["address"]}\n'
                     f'Будет: {endpoint.ip} / {endpoint.domain}\n'
                     f'Хост: {HOST_UUID}\n'
                     f'Разрешение действует {int(self.cfg.number("approval_seconds", 600) / 60)} мин.\n'

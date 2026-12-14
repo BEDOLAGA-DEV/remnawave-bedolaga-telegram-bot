@@ -48,8 +48,16 @@ class Verdict:
     operators: int
     cached: int
     complete: bool
+    manual_required: bool = False
+    list_blocked: bool | None = None
 
     def summary(self) -> str:
+        if self.manual_required:
+            listed = {True: 'найден в списках', False: 'не найден в списках', None: 'нет данных'}[self.list_blocked]
+            return (
+                f'Чебурчек: {listed}. Сканеры не запускались: API-ключ не задан. '
+                'Доступность из РФ и ТСПУ-блокировка автоматически не подтверждены.'
+            )
         return (
             f'Чебурчек: блокировка у {self.blocked_count}/{self.fresh} свежих сканеров, '
             f'операторов с блокировкой: {self.operators}; кеш: {self.cached}; '
@@ -88,6 +96,18 @@ class Cheburcheck:
         ipaddress.IPv4Address(ip)
         base = 'https://cheburcheck.ru/api/v1'
         data = http_json(self.client, 'GET', base + '/check', params={'target': ip})
+        if not self.cfg.chebur_token:
+            listed = data.get('blocked')
+            return Verdict(
+                False,
+                0,
+                0,
+                0,
+                0,
+                False,
+                manual_required=True,
+                list_blocked=listed if isinstance(listed, bool) else None,
+            )
         context = data.get('id')
         if not isinstance(context, str) or not context:
             raise GuardError('Чебурчек не выдал контекст сетевой проверки')

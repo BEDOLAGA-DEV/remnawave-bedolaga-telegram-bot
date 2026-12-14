@@ -55,7 +55,6 @@ class Config:
         required = [
             'PANEL_API_TOKEN',
             'TELEGRAM_BOT_TOKEN',
-            'CHEBURCHECK_API_TOKEN',
             'FI03_TEST_AUTH',
             'TELEGRAM_ADMIN_IDS',
             'TELEGRAM_CHAT_ID',
@@ -66,7 +65,7 @@ class Config:
             raw,
             os.environ['PANEL_API_TOKEN'],
             os.environ['TELEGRAM_BOT_TOKEN'],
-            os.environ['CHEBURCHECK_API_TOKEN'],
+            os.environ.get('CHEBURCHECK_API_TOKEN', '').strip(),
             os.environ['FI03_TEST_AUTH'],
             frozenset(int(x.strip()) for x in os.environ['TELEGRAM_ADMIN_IDS'].split(',')),
             int(os.environ['TELEGRAM_CHAT_ID']),

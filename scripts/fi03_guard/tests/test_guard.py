@@ -3,6 +3,7 @@ from __future__ import annotations
 # Standalone unittest suite deliberately runs without the sales bot's pytest/conftest dependencies.
 # ruff: noqa: PT009, PT027
 import copy
+import json
 import tempfile
 import time
 import unittest
@@ -11,7 +12,16 @@ from unittest.mock import Mock, patch
 
 import httpx
 
-from scripts.fi03_guard.clients import GuardError, Panel, fingerprint, http_json, parse_sse, probe_verdict
+from scripts.fi03_guard.clients import (
+    Cheburcheck,
+    GuardError,
+    Panel,
+    Verdict,
+    fingerprint,
+    http_json,
+    parse_sse,
+    probe_verdict,
+)
 from scripts.fi03_guard.config import HOST_UUID, INBOUND, NODE_UUID, PROFILE_UUID, Config, Endpoint
 from scripts.fi03_guard.remote import switched_config
 from scripts.fi03_guard.service import Service, sudden_drop
@@ -128,6 +138,57 @@ class DetectionTests(GuardTestCase):
 
 
 class CheburTests(unittest.TestCase):
+    def test_config_accepts_missing_chebur_token(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            reserves = path / 'reserves.json'
+            reserves.write_text('[]')
+            raw = json.loads(Path('scripts/fi03_guard/config.example.json').read_text())
+            raw['reserve_file'] = str(reserves)
+            config_file = path / 'config.json'
+            config_file.write_text(json.dumps(raw))
+            env = {
+                'PANEL_API_TOKEN': 'panel',
+                'TELEGRAM_BOT_TOKEN': 'telegram',
+                'FI03_TEST_AUTH': 'test',
+                'TELEGRAM_ADMIN_IDS': '123',
+                'TELEGRAM_CHAT_ID': '-1001',
+            }
+            with patch.dict('os.environ', env, clear=True):
+                self.assertEqual(Config.load(config_file).chebur_token, '')
+
+    def test_no_token_only_checks_lists_even_without_context(self):
+        config = cfg()
+        config.chebur_token = ''
+        checker = Cheburcheck(config)
+        self.addCleanup(checker.client.close)
+        for listed in (True, False, None):
+            with patch('scripts.fi03_guard.clients.http_json', return_value={'blocked': listed}) as request:
+                with patch.object(checker.client, 'stream') as stream:
+                    verdict = checker.check('185.216.71.203')
+            self.assertTrue(verdict.manual_required)
+            self.assertFalse(verdict.blocked)
+            self.assertIs(verdict.list_blocked, listed)
+            request.assert_called_once()
+            stream.assert_not_called()
+
+    def test_invalid_token_does_not_fall_back_to_manual(self):
+        checker = Cheburcheck(cfg())
+        self.addCleanup(checker.client.close)
+        checker.client.close()
+        checker.client = httpx.Client(
+            transport=httpx.MockTransport(
+                lambda request: (
+                    httpx.Response(200, json={'id': 'context'})
+                    if request.url.path.endswith('/check')
+                    else httpx.Response(403)
+                )
+            )
+        )
+        self.addCleanup(checker.client.close)
+        with self.assertRaises(GuardError):
+            checker.check('185.216.71.203')
+
     def test_fresh_dynamic_block_confirmed(self):
         self.assertTrue(probe_verdict(probes(), True, cfg()).blocked)
 
@@ -338,6 +399,36 @@ class RotationTests(GuardTestCase):
         self.assertEqual(self.service.remote.call.call_args.args[0], 'preflight')
         self.service.panel.patch_profile.assert_not_called()
         self.service.panel.patch_host.assert_not_called()
+
+    def test_no_token_requests_explicit_manual_confirmation_without_mutation(self):
+        self.service.cfg.chebur_token = ''
+        self.service.chebur.check.return_value = Verdict(False, 0, 0, 0, 0, False, True, False)
+        self.service.check('drop')
+        key = self.state.latest()[0]
+        self.assertEqual(self.state.incident(key)['status'], 'pending')
+        self.assertTrue(self.state.incident(key)['payload']['verdict']['manual_required'])
+        text = self.service.telegram.send.call_args.args[0]
+        self.assertIn('только после ручной проверки', text)
+        self.assertIn('https://cheburcheck.ru/', text)
+        self.service.remote.call.assert_called_once()
+        self.assertEqual(self.service.remote.call.call_args.args[0], 'preflight')
+        self.service.panel.patch_profile.assert_not_called()
+        self.service.panel.patch_host.assert_not_called()
+
+    def test_no_token_observe_notifies_without_approval(self):
+        self.service.cfg.raw['mode'] = 'observe'
+        self.service.cfg.chebur_token = ''
+        self.service.chebur.check.return_value = Verdict(False, 0, 0, 0, 0, False, True)
+        self.service.check('drop')
+        self.assertIsNone(self.state.latest())
+        self.service.remote.call.assert_not_called()
+        self.assertIn('https://cheburcheck.ru/', self.service.telegram.send.call_args.args[0])
+
+    def test_inconclusive_scanners_do_not_request_manual_fallback(self):
+        self.service.chebur.check.return_value = probe_verdict(probes(True), True, cfg())
+        self.service.check('drop')
+        self.assertIsNone(self.state.latest())
+        self.service.remote.call.assert_not_called()
 
     def test_unauthorized_callback_does_nothing(self):
         key = self.incident()
