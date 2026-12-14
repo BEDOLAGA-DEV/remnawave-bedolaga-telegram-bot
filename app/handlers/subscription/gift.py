@@ -33,7 +33,6 @@ from app.services.gift_claim_service import (
 from app.services.gift_history_service import (
     GiftHistoryItem,
     get_sender_gift,
-    has_sender_gifts,
     list_sender_gifts,
 )
 from app.services.gift_notification_service import (
@@ -355,69 +354,15 @@ async def handle_gift_catalog(
     entry_data = await state.get_data() if expected_data is None else expected_data
     entry_state = await state.get_state() if expected_data is None else expected_state
     sales_enabled = await is_gift_enabled(db)
-    has_history = await has_sender_gifts(db, db_user.id)
     if await state.get_data() != entry_data or await state.get_state() != entry_state:
         await callback.answer()
         return
 
+    # Кнопка подарков показывается только при включённой продаже; сюда без
+    # неё попадают из старого сообщения или посреди покупки, если продажу
+    # тем временем выключили.
     if not sales_enabled:
-        if has_history:
-            text = texts.t(
-                'GIFT_FEATURE_DISABLED_WITH_HISTORY',
-                '🎁 <b>Подарки</b>\n\nПокупка новых подарков временно недоступна, но вы можете просмотреть свои подарки или активировать код.',
-            )
-            back_kb = InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('GIFT_MY_BUTTON', '🎁 Мои подарки'),
-                            callback_data='gift_my',
-                        )
-                    ],
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('GIFT_ENTER_CODE_BUTTON', '🎁 Активировать код'),
-                            callback_data='gift_enter_code',
-                        )
-                    ],
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('GIFT_CANCEL_BUTTON', '❌ Отмена'),
-                            callback_data='gift_cancel',
-                        )
-                    ],
-                ]
-            )
-            await callback.message.edit_text(
-                text, reply_markup=_bind_gift_actions(back_kb, entry_data, entry_state), parse_mode='HTML'
-            )
-            await callback.answer()
-            return
-
-        text = texts.t(
-            'GIFT_FEATURE_DISABLED_NO_HISTORY',
-            '🎁 <b>Подарки</b>\n\nПокупка новых подарков временно недоступна, но вы можете активировать полученный подарочный код.',
-        )
-        back_kb = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    InlineKeyboardButton(
-                        text=texts.t('GIFT_ENTER_CODE_BUTTON', '🎁 Активировать код'),
-                        callback_data='gift_enter_code',
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
-                        text=texts.t('GIFT_CANCEL_BUTTON', '❌ Отмена'),
-                        callback_data='gift_cancel',
-                    )
-                ],
-            ]
-        )
-        await callback.message.edit_text(
-            text, reply_markup=_bind_gift_actions(back_kb, entry_data, entry_state), parse_mode='HTML'
-        )
-        await callback.answer()
+        await callback.answer(texts.t('GIFT_FEATURE_DISABLED'), show_alert=True)
         return
 
     offers = await list_gift_offers(db, buyer=db_user)

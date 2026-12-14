@@ -230,31 +230,3 @@ async def get_sender_gift(
         return None
 
     return _to_history_item(purchase)
-
-
-async def has_sender_gifts(
-    db: AsyncSession,
-    buyer_id: int,
-) -> bool:
-    """Check whether the buyer has any eligible gift history (lightweight check).
-
-    Used for menu visibility decisions without loading entity relationships.
-
-    Args:
-        db: Database session.
-        buyer_id: User ID of the gift buyer.
-
-    Returns:
-        True if the buyer has at least one eligible gift, False otherwise.
-    """
-    query = (
-        select(GuestPurchase.id)
-        .where(
-            GuestPurchase.buyer_user_id == buyer_id,
-            GuestPurchase.is_gift.is_(True),
-            GuestPurchase.status.in_(ELIGIBLE_GIFT_HISTORY_STATUSES),
-        )
-        .limit(1)
-    )
-    result = await db.execute(query)
-    return result.scalar_one_or_none() is not None

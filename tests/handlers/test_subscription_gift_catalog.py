@@ -27,7 +27,7 @@ from aiogram.types import CallbackQuery, InaccessibleMessage, InlineKeyboardMark
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.database.models import User
+from app.database.models import SystemSetting, User
 from app.handlers.gift_activation import register_handlers as register_gift_activation_handlers
 from app.handlers.subscription import register_gift_handlers
 from app.handlers.subscription.gift import (
@@ -44,7 +44,7 @@ from app.handlers.subscription.my_subscriptions import (
 )
 from app.handlers.subscription.purchase import show_subscription_info
 from app.keyboards.inline import get_subscription_keyboard
-from app.services.gift_purchase_service import GiftQuote, GiftTariffOffer
+from app.services.gift_purchase_service import GIFT_ENABLED_KEY, GiftQuote, GiftTariffOffer
 from app.states import GiftPurchaseStates
 from tests.fixtures.gift_callbacks import bind_gift_action
 
@@ -170,10 +170,11 @@ class TestSubscriptionGiftEntryVisibility:
         assert 'back_to_menu' in callbacks
 
     @pytest.mark.asyncio
-    async def test_show_subscription_info_no_sub_keeps_gift_entry_reachable(
+    async def test_show_subscription_info_no_sub_shows_gift_entry_when_sales_enabled(
         self, mock_callback, mock_db_user, mock_db, monkeypatch
     ):
         mock_db_user.subscription = None
+        mock_db.execute.return_value.scalar_one_or_none.return_value = SystemSetting(key=GIFT_ENABLED_KEY, value='true')
         monkeypatch.setattr(Settings, 'is_multi_tariff_enabled', lambda self: False)
         await show_subscription_info(mock_callback, mock_db_user, mock_db)
 
@@ -201,9 +202,10 @@ class TestSubscriptionGiftEntryVisibility:
         assert 'menu_buy' in callbacks
 
     @pytest.mark.asyncio
-    async def test_show_my_subscriptions_empty_keeps_gift_entry_reachable(
+    async def test_show_my_subscriptions_empty_shows_gift_entry_when_sales_enabled(
         self, mock_callback, mock_db_user, mock_db, monkeypatch
     ):
+        mock_db.execute.return_value.scalar_one_or_none.return_value = SystemSetting(key=GIFT_ENABLED_KEY, value='true')
         monkeypatch.setattr(Settings, 'is_multi_tariff_enabled', lambda self: True)
         with patch(
             'app.handlers.subscription.my_subscriptions.get_all_subscriptions_by_user_id',
@@ -226,20 +228,15 @@ class TestSubscriptionGiftCatalogFlow:
     """Test catalog rendering, period choices, summary, and FSM navigation."""
 
     @pytest.mark.asyncio
-    async def test_gift_catalog_feature_disabled_shows_activation_hub(
+    async def test_gift_catalog_feature_disabled_answers_with_alert(
         self, mock_callback, mock_db_user, mock_db, memory_state
     ):
-        with (
-            patch('app.handlers.subscription.gift.is_gift_enabled', AsyncMock(return_value=False)),
-            patch('app.handlers.subscription.gift.has_sender_gifts', AsyncMock(return_value=False)),
-        ):
+        # A gift button from an old message, or one pressed after sales were turned off.
+        with patch('app.handlers.subscription.gift.is_gift_enabled', AsyncMock(return_value=False)):
             await handle_gift_catalog(mock_callback, mock_db_user, mock_db, memory_state)
 
-            assert mock_callback.message.edit_text.called
-            _, kwargs = mock_callback.message.edit_text.call_args
-            callbacks = _callbacks(kwargs['reply_markup'])
-            assert 'gift_enter_code' in callbacks
-            assert 'gift_my' not in callbacks
+            mock_callback.message.edit_text.assert_not_awaited()
+            mock_callback.answer.assert_awaited_once_with('Покупка подарков недоступна.', show_alert=True)
             current_state = await memory_state.get_state()
             assert current_state is None
 
