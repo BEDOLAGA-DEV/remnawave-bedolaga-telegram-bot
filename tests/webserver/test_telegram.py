@@ -370,10 +370,15 @@ async def test_health_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, 'WEBHOOK_MAX_QUEUE_SIZE', 42, raising=False)
     monkeypatch.setattr(settings, 'WEBHOOK_WORKERS', 2, raising=False)
 
+    # Подробности health отдаёт только по ключу Web API.
+    from app.webserver import telegram as telegram_module
+
+    monkeypatch.setattr(telegram_module, 'has_valid_api_token', AsyncMock(return_value=True))
+
     router = create_telegram_router(bot, dispatcher)
     route = _get_route(router, '/health/telegram-webhook', method='GET')
 
-    response = await route.endpoint()
+    response = await route.endpoint(_build_request('/health/telegram-webhook', b''))
 
     assert response.status_code == 200
     payload = json.loads(response.body.decode('utf-8'))

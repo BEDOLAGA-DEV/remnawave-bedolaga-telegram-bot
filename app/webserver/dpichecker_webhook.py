@@ -15,6 +15,8 @@ import structlog
 from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
 
+from app.webserver.body_limit import read_body_limited
+
 
 logger = structlog.get_logger(__name__)
 
@@ -39,12 +41,14 @@ def create_dpichecker_webhook_router(service: Any) -> APIRouter:
 
     @router.post(WEBHOOK_PATH)
     async def dpichecker_webhook(request: Request) -> JSONResponse:
-        raw_body = await request.body()
+        raw_body = await read_body_limited(request, MAX_BODY_BYTES)
+        if raw_body is None:
+            logger.warning(
+                'DPI//CHECKER webhook: тело слишком большое', content_length=request.headers.get('content-length')
+            )
+            return _reply('payload_too_large', status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
         if not raw_body:
             return _reply('empty_body', status.HTTP_400_BAD_REQUEST)
-        if len(raw_body) > MAX_BODY_BYTES:
-            logger.warning('DPI//CHECKER webhook: тело слишком большое', size=len(raw_body))
-            return _reply('payload_too_large', status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
         header = request.headers.get('X-DPIChecker-Signature') or ''
         if not header:
             return _reply('missing_signature', status.HTTP_401_UNAUTHORIZED)

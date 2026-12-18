@@ -23,6 +23,7 @@ from app.external.wata_webhook import WataWebhookHandler
 from app.services.pal24_service import Pal24Service
 from app.services.payment_service import PaymentService
 from app.services.tribute_service import TributeService
+from app.webapi.dependencies import has_valid_api_token
 
 
 logger = structlog.get_logger(__name__)
@@ -2135,7 +2136,10 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
     if routes_registered:
 
         @router.get('/health/payment-webhooks')
-        async def payment_webhooks_health() -> JSONResponse:
+        async def payment_webhooks_health(request: Request) -> JSONResponse:
+            # Список включённых платёжек — только по ключу Web API.
+            if not await has_valid_api_token(request):
+                return JSONResponse({'status': 'ok'})
             return JSONResponse(
                 {
                     'status': 'ok',

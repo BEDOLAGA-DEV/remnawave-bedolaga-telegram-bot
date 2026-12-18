@@ -23,3 +23,11 @@ class HealthCheckResponse(BaseModel):
     features: HealthFeatureFlags
 
     model_config = ConfigDict(extra='forbid')
+
+
+class HealthStatusResponse(BaseModel):
+    """Публичный ответ health-check без API-ключа: только статус."""
+
+    status: str
+
+    model_config = ConfigDict(extra='forbid')

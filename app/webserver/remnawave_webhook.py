@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.database.database import AsyncSessionLocal
 from app.services.remnawave_webhook_service import RemnaWaveWebhookService
+from app.webserver.body_limit import read_body_limited
 
 
 logger = structlog.get_logger(__name__)
@@ -60,18 +61,18 @@ def create_remnawave_webhook_router(bot: Bot, webhook_service: RemnaWaveWebhookS
 
     @router.post(webhook_path)
     async def remnawave_webhook(request: Request) -> JSONResponse:
-        raw_body = await request.body()
+        raw_body = await read_body_limited(request, _MAX_BODY_SIZE)
+        if raw_body is None:
+            logger.warning('RemnaWave webhook: payload too large', content_length=request.headers.get('content-length'))
+            return JSONResponse(
+                {'status': 'error', 'reason': 'payload_too_large'},
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
+
         if not raw_body:
             return JSONResponse(
                 {'status': 'error', 'reason': 'empty_body'},
                 status_code=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if len(raw_body) > _MAX_BODY_SIZE:
-            logger.warning('RemnaWave webhook: payload too large', raw_body_count=len(raw_body))
-            return JSONResponse(
-                {'status': 'error', 'reason': 'payload_too_large'},
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             )
 
         # Verify HMAC-SHA256 signature (always required)

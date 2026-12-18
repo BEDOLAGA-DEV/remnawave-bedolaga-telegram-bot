@@ -211,8 +211,9 @@ async def upload_media(
             detail=f'Unsupported media type. Allowed: {", ".join(ALLOWED_MEDIA_TYPES)}',
         )
 
-    # Read and validate file
-    file_bytes = await file.read()
+    # Read at most one byte over the limit: enough to tell "too large" apart
+    # without pulling an arbitrarily large upload into memory.
+    file_bytes = await file.read(MAX_FILE_SIZE + 1)
     if not file_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

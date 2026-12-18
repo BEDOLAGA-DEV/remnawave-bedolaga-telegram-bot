@@ -96,8 +96,18 @@ async def get_cloudpayments_payment_by_id_for_update(
     db: AsyncSession,
     payment_id: int,
 ) -> CloudPaymentsPayment | None:
+    """Lock the payment row and reload it from the database.
+
+    ``populate_existing`` matters: callers usually loaded the payment before the
+    lock, and without it SQLAlchemy hands back the same identity-map object with
+    the values read before the lock (e.g. ``is_paid=False`` while a concurrent Pay
+    has already committed).
+    """
     result = await db.execute(
-        select(CloudPaymentsPayment).where(CloudPaymentsPayment.id == payment_id).with_for_update()
+        select(CloudPaymentsPayment)
+        .where(CloudPaymentsPayment.id == payment_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 

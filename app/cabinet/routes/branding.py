@@ -853,8 +853,8 @@ async def upload_logo(
             status_code=status.HTTP_400_BAD_REQUEST, detail='Invalid file type. Allowed: PNG, JPEG, WebP, SVG'
         )
 
-    # Read file content
-    content = await file.read()
+    # Read at most one byte over the limit, never the whole upload.
+    content = await file.read(MAX_FILE_SIZE + 1)
 
     # Validate file size
     if len(content) > MAX_FILE_SIZE:
