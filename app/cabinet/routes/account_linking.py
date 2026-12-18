@@ -2,10 +2,15 @@
 
 Router 1 (`router`): JWT-protected endpoints for linking/unlinking OAuth providers.
   Exception: `link/server-complete` uses state-token auth instead of JWT (for Mini App external browser flow).
+  It does not link anything: it keeps the provider result as pending and shows a code
+  in that browser; `link/server-confirm` finishes the link from the initiator's session
+  with that code.
 Router 2 (`merge_router`): Public endpoints for merge preview and execution.
 """
 
 import hashlib
+import hmac
+import secrets
 from datetime import UTC, datetime
 from typing import Literal, NotRequired, TypedDict
 
@@ -40,7 +45,7 @@ from app.services.rbac_bootstrap_service import (
     has_proven_email,
     is_admin_contact_email,
 )
-from app.utils.cache import RateLimitCache, TokenReplayCache
+from app.utils.cache import RateLimitCache, TokenReplayCache, cache, cache_key
 
 from ..auth.jwt_handler import IDENTITY_AUTH_METHODS, current_auth_version
 from ..auth.merge_service import (
@@ -51,6 +56,8 @@ from ..auth.merge_service import (
     restore_merge_token,
 )
 from ..auth.oauth_providers import (
+    STATE_TTL_SECONDS,
+    OAuthUserInfo,
     generate_oauth_state,
     get_provider,
     resolve_oauth_redirect_uri,
@@ -241,21 +248,16 @@ def _count_auth_methods(user: User) -> int:
     return len(compute_auth_methods(user))
 
 
-async def _exchange_and_link_oauth(
+async def _fetch_provider_identity(
     *,
-    db: AsyncSession,
-    user: User,
     provider: str,
     code: str,
     state: str,
     state_data: OAuthStateData,
     device_id: str | None,
     log_context: str,
-) -> LinkCallbackResponse:
-    """Shared OAuth linking logic: exchange code, fetch user info, link or merge.
-
-    Used by both link_provider_callback (JWT-authed) and link_server_complete (state-authed).
-    """
+) -> OAuthUserInfo:
+    """Exchange the authorization code and fetch the provider account."""
     # Тот же redirect_uri, что был выбран на init: провайдер сверяет их на
     # обмене кода, а разошедшиеся значения дают invalid_grant.
     oauth_provider = get_provider(provider, redirect_uri=state_data.get('oauth_redirect_uri'))
@@ -291,7 +293,53 @@ async def _exchange_and_link_oauth(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='Failed to fetch user information from provider',
         ) from exc
+    return user_info
 
+
+async def _exchange_and_link_oauth(
+    *,
+    db: AsyncSession,
+    user: User,
+    provider: str,
+    code: str,
+    state: str,
+    state_data: OAuthStateData,
+    device_id: str | None,
+    log_context: str,
+) -> LinkCallbackResponse:
+    """Exchange the code and link the provider to ``user`` (JWT-authed callback)."""
+    user_info = await _fetch_provider_identity(
+        provider=provider,
+        code=code,
+        state=state,
+        state_data=state_data,
+        device_id=device_id,
+        log_context=log_context,
+    )
+    return await _link_provider_identity(
+        db=db,
+        user=user,
+        provider=provider,
+        user_info=user_info,
+        state_data=state_data,
+        log_context=log_context,
+    )
+
+
+async def _link_provider_identity(
+    *,
+    db: AsyncSession,
+    user: User,
+    provider: str,
+    user_info: OAuthUserInfo,
+    state_data: OAuthStateData,
+    log_context: str,
+) -> LinkCallbackResponse:
+    """Link a fetched provider account to ``user``, or offer a merge.
+
+    The caller has already proven that ``user`` started this link and that the
+    provider account belongs to the same person.
+    """
     # Check if provider_id is already linked to THIS user
     column = OAUTH_PROVIDER_COLUMNS[provider]
     current_value = getattr(user, column, None)
@@ -383,10 +431,11 @@ async def _exchange_and_link_oauth(
     if not user.email and user_info.email and user_info.email_verified:
         normalized_email = user_info.email.strip().lower()
         email_owner = await get_user_by_email(db, normalized_email)
-        if not trusted_provider_email and is_admin_contact_email(normalized_email):
-            # Адрес из ADMIN_EMAILS от провайдера, который владение ящиком не проверяет.
+        if is_admin_contact_email(normalized_email):
+            # Адрес из ADMIN_EMAILS привязкой соцсети на аккаунт не записывается (в
+            # любом написании): права администратора по адресу не выдаются привязкой.
             logger.info(
-                'OAuth link: email backfill skipped for an administrator address from an unconfirming provider',
+                'OAuth link: email backfill skipped for an administrator address',
                 context=log_context,
                 provider=provider,
                 user_id=user.id,
@@ -424,9 +473,13 @@ async def _exchange_and_link_oauth(
         provider_id=user_info.provider_id,
         user_id=user.id,
     )
-    if email_backfilled or email_proven_now:
-        # Адрес от Google/Discord подтверждён — выдаём то, что ждало подтверждения почты.
-        # Для VK/Yandex функция ничего не делает: их адрес подтверждённым не считается.
+    if email_backfilled:
+        # Адрес, записанный привязкой, не даёт того, что выдаётся по адресу: подписку
+        # из панели с этим email, бонус кампании, реферальную регистрацию.
+        logger.info('OAuth link: email filled in from the provider', context=log_context, user_id=user.id)
+    elif email_proven_now:
+        # Google/Discord подтвердили адрес, который уже был на аккаунте, — выдаём то,
+        # что ждало подтверждения почты.
         await _complete_email_proof(db, user)
     return LinkCallbackResponse(success=True, message='linked')
 
@@ -801,6 +854,48 @@ class ServerCompleteRequest(BaseModel):
 
 class ServerCompleteResponse(LinkCallbackResponse):
     provider: str
+    # Привязка ждёт подтверждения из сессии того, кто её начал: этот браузер
+    # показывает код, который вводят там.
+    confirmation_required: bool = False
+    confirmation_code: str | None = None
+    provider_email: str | None = None
+
+
+class ServerConfirmRequest(BaseModel):
+    state: str = Field(..., min_length=1, max_length=128, description='State returned by link init')
+    code: str = Field(
+        ..., min_length=1, max_length=32, description='Code shown in the browser that finished the sign-in'
+    )
+
+
+class ServerConfirmResponse(LinkCallbackResponse):
+    provider: str
+    provider_email: str | None = None
+
+
+#: Сколько ждёт привязка, начатая во внешнем браузере, ввода кода в сессии инициатора.
+PENDING_LINK_TTL_SECONDS = STATE_TTL_SECONDS
+#: Код без похожих символов (0/O, 1/I/L): его переписывают руками.
+_CONFIRMATION_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+_CONFIRMATION_LENGTH = 8
+_INVALID_CONFIRMATION = 'Invalid or expired link confirmation'
+
+
+def _pending_link_key(state: str) -> str:
+    return cache_key('oauth_link_pending', hashlib.sha256(state.encode()).hexdigest())
+
+
+def _normalize_confirmation_code(code: str) -> str:
+    return ''.join(ch for ch in code.upper() if ch.isalnum())
+
+
+def _confirmation_digest(code: str) -> str:
+    return hashlib.sha256(_normalize_confirmation_code(code).encode()).hexdigest()
+
+
+def _new_confirmation_code() -> str:
+    raw = ''.join(secrets.choice(_CONFIRMATION_ALPHABET) for _ in range(_CONFIRMATION_LENGTH))
+    return f'{raw[:4]}-{raw[4:]}'
 
 
 @router.post('/link/server-complete', response_model=ServerCompleteResponse)
@@ -809,11 +904,14 @@ async def link_server_complete(
     raw_request: Request,
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> ServerCompleteResponse:
-    """Complete OAuth account linking without JWT.
+    """Finish the provider sign-in of a link started in the Mini App, without JWT.
 
-    Authenticates via the one-time state token stored in Redis during link_provider_init.
-    Used when OAuth opens in an external browser (e.g., from Telegram Mini App).
-    Provider is resolved from the state token if not explicitly provided.
+    Called by the external browser that went through the provider. The state only
+    says who STARTED the link, not which browser finishes it: a provider link handed
+    to someone else would otherwise attach their account to the initiator. So nothing
+    is linked here. The provider account is kept as pending and this browser gets a
+    code; the initiator finishes the link with ``/link/server-confirm`` from their
+    own session using that code.
     """
     # Rate limit by IP (unauthenticated endpoint)
     client_ip = get_client_ip(raw_request)
@@ -881,10 +979,8 @@ async def link_server_complete(
             detail='Invalid or expired OAuth state',
         )
 
-    # 5-9. Exchange code, fetch user info, link or merge
-    result = await _exchange_and_link_oauth(
-        db=db,
-        user=user,
+    # 5. Exchange the code now (it is single-use and short-lived) and keep the result.
+    user_info = await _fetch_provider_identity(
         provider=provider_name,
         code=request.code,
         state=request.state,
@@ -893,12 +989,98 @@ async def link_server_complete(
         log_context='server-complete',
     )
 
+    confirmation_code = _new_confirmation_code()
+    pending = {
+        'user_id': str(user.id),
+        'provider': provider_name,
+        'provider_id': user_info.provider_id,
+        'email': user_info.email,
+        'email_verified': bool(user_info.email_verified),
+        'auth_version': str(state_data.get('auth_version', '0')),
+        'auth_method': str(state_data.get('auth_method') or ''),
+        'code_digest': _confirmation_digest(confirmation_code),
+    }
+    if not await cache.set(_pending_link_key(request.state), pending, expire=PENDING_LINK_TTL_SECONDS):
+        logger.error('Failed to store pending account link', provider=provider_name)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail='Linking is temporarily unavailable',
+        )
+
+    logger.info('Account link waits for confirmation by its initiator', provider=provider_name, user_id=user.id)
     return ServerCompleteResponse(
+        success=False,
+        message='confirmation_required',
+        provider=provider_name,
+        confirmation_required=True,
+        confirmation_code=confirmation_code,
+        provider_email=user_info.email,
+    )
+
+
+@router.post('/link/server-confirm', response_model=ServerConfirmResponse)
+async def link_server_confirm(
+    request: ServerConfirmRequest,
+    user: User = Depends(get_current_cabinet_user),
+    db: AsyncSession = Depends(get_cabinet_db),
+) -> ServerConfirmResponse:
+    """Finish a link from the session that started it, with the code from the browser.
+
+    The pending result belongs to the user who started the link, and the code is
+    known only to the browser that went through the provider. Both are required:
+    the initiator alone cannot attach someone else's provider account, and the code
+    alone is useless without the initiator's session.
+    """
+    if await RateLimitCache.is_rate_limited(user.id, 'link_server_confirm', limit=10, window=600, fail_closed=True):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='Too many requests')
+
+    key = _pending_link_key(request.state)
+    pending = await cache.get(key)
+    if (
+        not isinstance(pending, dict)
+        or str(pending.get('user_id')) != str(user.id)
+        or not hmac.compare_digest(str(pending.get('code_digest', '')), _confirmation_digest(request.code))
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_INVALID_CONFIRMATION)
+
+    # Одноразово: из одновременных подтверждений дальше проходит одно.
+    if await cache.getdel(key) is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_INVALID_CONFIRMATION)
+
+    provider_name = str(pending.get('provider') or '')
+    if provider_name not in OAUTH_PROVIDER_COLUMNS or not pending.get('provider_id'):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_INVALID_CONFIRMATION)
+
+    state_data: OAuthStateData = {
+        'provider': provider_name,
+        'auth_version': str(pending.get('auth_version', '0')),
+        'auth_method': str(pending.get('auth_method') or ''),
+    }
+    # Привязка, начатая до сброса пароля или передачи аккаунта, не завершается.
+    if not _state_matches_auth_version(state_data, user):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_INVALID_CONFIRMATION)
+
+    user_info = OAuthUserInfo(
+        provider=provider_name,
+        provider_id=str(pending['provider_id']),
+        email=pending.get('email'),
+        email_verified=bool(pending.get('email_verified')),
+    )
+    result = await _link_provider_identity(
+        db=db,
+        user=user,
+        provider=provider_name,
+        user_info=user_info,
+        state_data=state_data,
+        log_context='server-confirm',
+    )
+    return ServerConfirmResponse(
         success=result.success,
         message=result.message,
         merge_required=result.merge_required,
         merge_token=result.merge_token,
         provider=provider_name,
+        provider_email=user_info.email,
     )
 
 
