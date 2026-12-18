@@ -128,3 +128,56 @@ async def test_filtered_list_page_is_restored_only_for_its_own_list(monkeypatch,
     await _open_card(state)
 
     assert card_back == ['admin_users_balance_list_page_2']
+
+
+def _shrunk_list(calls: list[int]):
+    """Список сократился до одной страницы: вторая теперь пуста."""
+
+    def fetch(db, page, **kwargs):
+        calls.append(page)
+        if page == 1:
+            first = _page(1, total_pages=1)
+            for user in first['users']:
+                user.subscription = None
+            return first
+        return {'users': [], 'current_page': page, 'total_pages': 1}
+
+    return AsyncMock(side_effect=fetch)
+
+
+def _rendered_text(callback) -> str:
+    call = callback.message.edit_text.await_args
+    return call.args[0] if call.args else call.kwargs['text']
+
+
+async def test_remembered_page_past_the_end_renders_the_last_page(monkeypatch, card_back):
+    calls: list[int] = []
+    monkeypatch.setattr(mod.UserService, 'get_users_page', _shrunk_list(calls))
+    state = _state()
+    await mod._remember_users_list_page(state, 'admin_users_list', 2)
+
+    callback = _callback('admin_users_list_page_2')
+    await _unwrap(mod.show_users_list)(callback, ADMIN, MagicMock(), state, 2)
+
+    assert calls == [2, 1]
+    assert '(стр. 1/1)' in _rendered_text(callback)
+    await _open_card(state)
+    assert card_back == ['admin_users_list']
+
+
+async def test_filtered_list_page_past_the_end_renders_the_last_page(monkeypatch, card_back):
+    calls: list[int] = []
+    monkeypatch.setattr(mod.UserService, 'get_users_ready_to_renew', _shrunk_list(calls))
+    state = _state()
+
+    callback = _callback('admin_users_ready_to_renew_list_page_2')
+    await _unwrap(mod.show_users_ready_to_renew)(callback, ADMIN, MagicMock(), state, 2)
+
+    assert calls == [2, 1]
+    markup = callback.message.edit_text.await_args.kwargs['reply_markup']
+    assert [row[0].callback_data for row in markup.inline_keyboard][:2] == [
+        'admin_user_manage_10',
+        'admin_user_manage_11',
+    ]
+    await _open_card(state)
+    assert card_back == ['admin_users_ready_to_renew_filter']

@@ -4948,7 +4948,7 @@
   Функции: `test_autopay_rerenders_without_mutation`
 - `tests/handlers/test_admin_users_list_return_page.py` — Python-модуль
   Классы: нет
-  Функции: `card_back` — Открывает карточку и запоминает, куда ведёт её кнопка «Назад»., `test_back_from_user_card_returns_to_the_list_page_it_was_opened_from`, `test_back_from_user_card_opened_on_first_page_keeps_plain_list`, `test_filtered_list_page_is_restored_only_for_its_own_list`
+  Функции: `card_back` — Открывает карточку и запоминает, куда ведёт её кнопка «Назад»., `test_back_from_user_card_returns_to_the_list_page_it_was_opened_from`, `test_back_from_user_card_opened_on_first_page_keeps_plain_list`, `test_filtered_list_page_is_restored_only_for_its_own_list`, `test_remembered_page_past_the_end_renders_the_last_page`, `test_filtered_list_page_past_the_end_renders_the_last_page`
 - `tests/handlers/test_admin_users_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_blocked_keyboard_localizes_without_changing_actions`, `test_messages_empty_list_uses_requested_language`, `test_html_validation_keeps_decision_and_localizes_error`, `test_html_help_retains_literal_tag_examples`, `test_html_validation_default_language_remains_russian`, `test_admin_subscription_overview_uses_admin_language`, `test_restriction_reason_is_stored_verbatim_and_escaped_for_display`, `test_admin_balance_ui_preserves_signed_amount_and_ledger_description`

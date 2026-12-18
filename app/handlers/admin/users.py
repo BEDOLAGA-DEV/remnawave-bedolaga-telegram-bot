@@ -1,5 +1,6 @@
 import html
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -115,6 +116,19 @@ _USERS_LIST_RETURN_KEY = 'admin_users_list_return'
 
 async def _remember_users_list_page(state: FSMContext, list_prefix: str, page: int) -> None:
     await state.update_data({_USERS_LIST_RETURN_KEY: {'list': list_prefix, 'page': page}})
+
+
+async def _load_users_page(fetch: Callable[[int], Awaitable[dict[str, Any]]], page: int) -> dict[str, Any]:
+    """Страница списка, а если она опустела (список сократился), — его последняя страница.
+
+    Запомненная страница и стрелки пагинации могут указывать за конец списка:
+    пока админ был в карточке, пользователи могли уйти из фильтра.
+    """
+    users_data = await fetch(page)
+    total_pages = users_data.get('total_pages') or 0
+    if not users_data.get('users') and page > 1 and total_pages >= 1:
+        users_data = await fetch(total_pages)
+    return users_data
 
 
 async def _users_list_return_callback(state: FSMContext, list_prefix: str, list_callback: str) -> str:
@@ -240,11 +254,18 @@ async def _show_users_list_filtered(
 
     # Получаем данные в зависимости от типа фильтра
     if filter_type == UserFilterType.CAMPAIGN:
-        users_data = await user_service.get_users_by_campaign_page(db, page=page, limit=10)
+        users_data = await _load_users_page(
+            lambda page_number: user_service.get_users_by_campaign_page(db, page=page_number, limit=10), page
+        )
         extra_data = users_data.get('campaigns', {})
     else:
-        kwargs = {'db': db, 'page': page, 'limit': 10, config.order_param: True}
-        users_data = await user_service.get_users_page(**kwargs)
+        users_data = await _load_users_page(
+            lambda page_number: user_service.get_users_page(
+                db=db, page=page_number, limit=10, **{config.order_param: True}
+            ),
+            page,
+        )
+    page = users_data.get('current_page', page)
 
     users = users_data.get('users', [])
 
@@ -347,7 +368,10 @@ async def show_users_list(
     await state.set_state(None)
 
     user_service = UserService()
-    users_data = await user_service.get_users_page(db, page=page, limit=10)
+    users_data = await _load_users_page(
+        lambda page_number: user_service.get_users_page(db, page=page_number, limit=10), page
+    )
+    page = users_data.get('current_page', page)
 
     if not users_data['users']:
         await callback.message.edit_text(
@@ -456,12 +480,16 @@ async def show_users_ready_to_renew(
     )
 
     user_service = UserService()
-    users_data = await user_service.get_users_ready_to_renew(
-        db,
-        min_balance_kopeks=threshold,
-        page=page,
-        limit=10,
+    users_data = await _load_users_page(
+        lambda page_number: user_service.get_users_ready_to_renew(
+            db,
+            min_balance_kopeks=threshold,
+            page=page_number,
+            limit=10,
+        ),
+        page,
     )
+    page = users_data.get('current_page', page)
 
     amount_text = settings.format_price(threshold)
     header = texts.t(
@@ -590,12 +618,16 @@ async def show_potential_customers(
     monthly_price = PERIOD_PRICES.get(30, 99000)
 
     user_service = UserService()
-    users_data = await user_service.get_potential_customers(
-        db,
-        min_balance_kopeks=monthly_price,
-        page=page,
-        limit=10,
+    users_data = await _load_users_page(
+        lambda page_number: user_service.get_potential_customers(
+            db,
+            min_balance_kopeks=monthly_price,
+            page=page_number,
+            limit=10,
+        ),
+        page,
     )
+    page = users_data.get('current_page', page)
 
     amount_text = settings.format_price(monthly_price)
     header = texts.t(
