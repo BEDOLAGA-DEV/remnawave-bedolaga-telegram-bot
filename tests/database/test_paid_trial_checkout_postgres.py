@@ -5,12 +5,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.config import settings
 from app.database.crud.subscription import create_pending_trial_subscription
 from app.database.crud.user import get_user_by_id
-from app.database.models import Base, PaymentMethod, Subscription, User
+from app.database.models import Base, PaymentMethod, Subscription, Transaction, User, YooKassaPayment
 from app.handlers import stars_payments
 from app.handlers.subscription import purchase
 from app.localization.texts import get_texts
@@ -148,3 +148,63 @@ async def test_stars_paid_trial_notifies_admins(postgres_database, paid_trial, a
         assert len(admin_notices) == 1
         assert admin_notices[0]['subscription'].id == draft.id
         assert admin_notices[0]['charged_amount_kopeks'] > 0
+
+
+_PAID_EVENT = {'event': 'payment.succeeded', 'object': {'id': 'masked-yk', 'status': 'succeeded', 'paid': True}}
+
+
+async def test_yookassa_payment_for_trial_that_no_longer_waits_is_credited_to_balance(
+    postgres_database, monkeypatch, paid_trial, admin_notices
+):
+    """The draft was settled another way before the card payment arrived: the money goes to the balance."""
+    bot = SimpleNamespace(send_message=AsyncMock())
+    async with postgres_session(postgres_database, list(Base.metadata.sorted_tables)) as db:
+        draft = await _start_yookassa_trial(db, monkeypatch, bot)
+        await db.execute(update(Subscription).where(Subscription.id == draft.id).values(status='active'))
+        await db.commit()
+
+        service = _payment_service(bot, _yookassa_service(True))
+        assert await service.process_yookassa_webhook(db, _PAID_EVENT) is True
+        # A repeated notification does not credit the payment twice.
+        assert await service.process_yookassa_webhook(db, _PAID_EVENT) is True
+
+        user = await get_user_by_id(db, 1)
+        assert user.balance_kopeks == TRIAL_PRICE_KOPEKS
+        transactions = (await db.scalars(select(Transaction).where(Transaction.user_id == 1))).all()
+        assert [(t.type, t.amount_kopeks) for t in transactions] == [('deposit', TRIAL_PRICE_KOPEKS)]
+        payment = (await db.scalars(select(YooKassaPayment))).one()
+        assert payment.transaction_id == transactions[0].id
+        assert payment.metadata_json['processing_completed'] is True
+        assert admin_notices == []
+        notice = (
+            get_texts('ru')
+            .t('PAYMENT_TRIAL_NOT_ACTIVATED_CREDITED')
+            .format(amount=settings.format_price(TRIAL_PRICE_KOPEKS))
+        )
+        assert any(call.kwargs.get('text') == notice for call in bot.send_message.await_args_list)
+
+
+async def test_yookassa_trial_activated_before_interruption_is_not_credited_again(
+    postgres_database, monkeypatch, paid_trial, admin_notices
+):
+    """Activation and its payment were committed, but the processing mark was not: no balance credit on retry."""
+    bot = SimpleNamespace(send_message=AsyncMock())
+    async with postgres_session(postgres_database, list(Base.metadata.sorted_tables)) as db:
+        draft = await _start_yookassa_trial(db, monkeypatch, bot)
+        service = _payment_service(bot, _yookassa_service(True))
+        assert await service.process_yookassa_webhook(db, _PAID_EVENT) is True
+
+        payment = (await db.scalars(select(YooKassaPayment))).one()
+        metadata = {key: value for key, value in payment.metadata_json.items() if key != 'processing_completed'}
+        await db.execute(update(YooKassaPayment).where(YooKassaPayment.id == payment.id).values(metadata_json=metadata))
+        await db.commit()
+        await db.refresh(payment)
+
+        assert await service._process_successful_yookassa_payment(db, payment) is True
+
+        await db.refresh(draft)
+        assert draft.status == 'active'
+        user = await get_user_by_id(db, 1)
+        assert user.balance_kopeks == 0
+        transactions = (await db.scalars(select(Transaction).where(Transaction.user_id == 1))).all()
+        assert [(t.type, t.amount_kopeks) for t in transactions] == [('subscription_payment', -TRIAL_PRICE_KOPEKS)]

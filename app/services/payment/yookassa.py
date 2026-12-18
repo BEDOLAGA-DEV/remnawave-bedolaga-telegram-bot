@@ -604,6 +604,9 @@ class YooKassaPaymentMixin:
                 else f'Пополнение через YooKassa: {payment_description}'
             )
 
+            # Транзакцию создаёт именно эта обработка (не повтор после сбоя, где
+            # она уже была записана вместе с активацией триала).
+            transaction_created_here = transaction is None
             if transaction is None:
                 transaction = await payment_module.create_transaction(
                     db=db,
@@ -635,6 +638,9 @@ class YooKassaPaymentMixin:
 
             user = await payment_module.get_user_by_id(db, payment.user_id)
             if user:
+                # Оплата триала, который не активировался (черновик уже не ждёт
+                # оплаты), зачисляется на баланс как обычное пополнение.
+                trial_credited_to_balance = False
                 if is_trial_payment:
                     # Обработка платного триала
                     logger.info(
@@ -726,13 +732,28 @@ class YooKassaPaymentMixin:
                                     subscription_id=subscription_id,
                                     user_id=user.id,
                                 )
+                                trial_credited_to_balance = transaction_created_here
                         else:
                             logger.error('Отсутствует subscription_id в metadata триального платежа YooKassa')
+                            trial_credited_to_balance = transaction_created_here
                     except Exception as trial_error:
                         logger.error(
                             'Ошибка обработки триального платежа YooKassa', trial_error=trial_error, exc_info=True
                         )
 
+                    if trial_credited_to_balance:
+                        logger.warning(
+                            'Триал по оплате YooKassa не активирован — сумма зачисляется на баланс',
+                            yookassa_payment_id=payment.yookassa_payment_id,
+                            user_id=user.id,
+                        )
+                        transaction_type = TransactionType.DEPOSIT
+                        transaction.type = TransactionType.DEPOSIT.value
+                        transaction.amount_kopeks = payment.amount_kopeks
+                        transaction.description = f'Пополнение через YooKassa: {payment_description}'
+
+                if is_trial_payment and not trial_credited_to_balance:
+                    pass  # Триал оплачен и обработан выше.
                 elif is_simple_subscription:
                     logger.info(
                         'YooKassa платеж обработан как покупка подписки. Баланс пользователя не изменяется.',
@@ -910,6 +931,20 @@ class YooKassaPaymentMixin:
                     if not is_recurrent_topup:
                         # Отправляем уведомление пользователю (только Telegram-пользователям)
                         if getattr(self, 'bot', None) and user.telegram_id and settings.is_notifications_enabled():
+                            if trial_credited_to_balance:
+                                try:
+                                    await self.bot.send_message(
+                                        chat_id=user.telegram_id,
+                                        text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
+                                        .t(
+                                            'PAYMENT_TRIAL_NOT_ACTIVATED_CREDITED',
+                                            '⚠️ Пробную подписку активировать не удалось: заказ уже не ожидает '
+                                            'оплаты. Оплата {amount} зачислена на баланс.',
+                                        )
+                                        .format(amount=settings.format_price(payment.amount_kopeks)),
+                                    )
+                                except Exception as error:
+                                    logger.warning('Ошибка уведомления о зачислении оплаты триала', error=error)
                             try:
                                 # Передаем только простые данные, чтобы избежать проблем с ленивой загрузкой
                                 await self._send_payment_success_notification(

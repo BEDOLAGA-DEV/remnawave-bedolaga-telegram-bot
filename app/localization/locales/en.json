@@ -6525,6 +6525,7 @@
   "PAYMENT_NOTICE_010": "\n📦 Plan: «{v0}»",
   "PAYMENT_NOTICE_011": "Bank card (YooKassa)",
   "PAYMENT_NOTICE_012": "🎉 <b>Trial subscription activated!</b>\n\n💳 Paid: {v0}\n📅 Period: {v1} days\n📱 Devices: {v2}\n\nUse the menu to connect to the VPN.",
+  "PAYMENT_TRIAL_NOT_ACTIVATED_CREDITED": "⚠️ The trial subscription could not be activated: the order is no longer awaiting payment. The payment of {amount} has been credited to your balance.",
   "PAYMENT_NOTICE_015": "✅ <b>Subscription activated!</b>\n\n📅 Period: {v0} days\n📱 Devices: {v1}\n📊 Traffic: {v2}\n⭐ Payment: {v3} ⭐ ({v4}){v5}\n\n🔗 Open 'My subscription' to connect",
   "PAYMENT_NOTICE_016": "Unlimited",
   "PAYMENT_NOTICE_017": "{v0} GB",
