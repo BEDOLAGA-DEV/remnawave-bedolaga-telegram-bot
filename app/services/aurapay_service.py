@@ -192,6 +192,10 @@ class AuraPayService:
         Header: X-SIGNATURE
         """
         try:
+            if not self.secret_key.strip():
+                # Пустой ключ подписи — отказ: HMAC с ключом b'' посчитает кто угодно.
+                logger.warning('AuraPay webhook: секрет подписи не задан, отклоняем')
+                return False
             if not received_signature:
                 logger.warning('AuraPay webhook: отсутствует X-SIGNATURE')
                 return False
