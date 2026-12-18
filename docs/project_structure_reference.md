@@ -670,7 +670,7 @@
   Функции: `create_aurapay_payment` — Создает запись о платеже AuraPay., `get_aurapay_payment_by_order_id` — Получает платеж по order_id (internal)., `get_aurapay_payment_by_invoice_id` — Получает платеж по UUID от AuraPay., `get_aurapay_payment_by_id` — Получает платеж по ID., `get_aurapay_payment_by_id_for_update` — Получает платеж по ID с блокировкой FOR UPDATE., `update_aurapay_payment_status` — Обновляет статус платежа., `get_pending_aurapay_payments` — Получает незавершенные платежи пользователя., `get_expired_pending_aurapay_payments` — Получает просроченные платежи в статусе pending., `link_aurapay_payment_to_transaction` — Связывает платеж с транзакцией.
 - `app/database/crud/campaign.py` — Python-модуль
   Классы: нет
-  Функции: `create_campaign`, `get_campaign_by_id`, `get_campaign_by_start_parameter`, `get_campaigns_list`, `get_campaigns_count`, `update_campaign`, `delete_campaign`, `get_campaign_registration_by_user`, `record_campaign_registration` — Создаёт или возвращает запись регистрации в рекламной кампании., `get_campaign_statistics`, `get_campaigns_overview`
+  Функции: `create_campaign`, `get_campaign_by_id`, `get_campaign_by_start_parameter`, `get_campaigns_list`, `get_campaigns_count`, `update_campaign`, `count_campaign_registrations` — Сколько пользователей пришло по кампании., `delete_campaign`, `get_campaign_registration_by_user`, `record_campaign_registration` — Создаёт или возвращает запись регистрации в рекламной кампании., `get_campaign_statistics`, `get_campaigns_overview`
 - `app/database/crud/cashera.py` — Python-модуль
   Классы: нет
   Функции: `create_cashera_payment` — Создаёт запись о платеже Cashera., `get_cashera_payment_by_order_id` — Получает платеж по нашему external_id., `get_cashera_payment_by_invoice_id` — Получает платёж по uuid транзакции Cashera., `get_cashera_payment_by_id` — Получает платеж по локальному ID., `get_cashera_payment_by_id_for_update` — Получает платёж с блокировкой FOR UPDATE., `update_cashera_payment_status` — Обновляет статус платежа., `get_pending_cashera_payments` — Возвращает незавершённые платежи пользователя., `link_cashera_payment_to_transaction` — Связывает платёж с транзакцией.
@@ -4868,6 +4868,9 @@
 - `tests/handlers/test_admin_buy_subscription_context.py` — Python-модуль
   Классы: нет
   Функции: `case`, `invoke`, `test_explicit_subscription_retained`, `test_explicit_missing_or_foreign_never_falls_back`, `test_legacy_unpinned_uses_profile_subscription`, `test_tariff_mode_requires_tariff_before_pricing`, `test_selected_tariff_controls_period_buttons`, `test_removed_tariff_period_rejected_before_money`, `test_paid_extension_keeps_price_and_duration_and_uses_recipient_language`
+- `tests/handlers/test_admin_campaign_delete_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `test_delete_prompt_for_campaign_with_registrations_offers_to_disable`, `test_inactive_campaign_with_registrations_gets_only_back_button`, `test_confirmed_delete_keeps_campaign_with_registrations` — Кнопка подтверждения могла быть открыта до первой регистрации., `test_campaign_without_registrations_is_deleted`
 - `tests/handlers/test_admin_campaign_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_campaign_summary_and_server_buttons_use_language_and_keep_values`, `test_traffic_keeps_original_threshold_and_precision`, `test_invalid_campaign_name_has_localized_error_and_no_state_mutation`, `test_campaign_helpers_always_receive_viewer_language`, `test_campaign_tariff_name_is_escaped_without_translating_operator_content`, `test_tariff_edit_prompt_escapes_operator_name`
@@ -6513,6 +6516,9 @@
 - `tests/webapi/test_broadcast_list_nullable_text.py` — Python-модуль
   Классы: нет
   Функции: `test_row_without_text_serializes` — Email-рассылка без текста отдаётся как есть, а не ломает сериализацию., `test_one_empty_row_does_not_break_the_whole_list` — Соседние рассылки обязаны доехать до ответа вместе с пустой., `test_list_endpoint_returns_rows_with_null_text` — Сам маршрут отвечает 200, а не 500, когда в выборку попала пустая строка.
+- `tests/webapi/test_campaign_delete_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `test_campaign_with_registrations_is_not_deleted`, `test_campaign_without_registrations_is_deleted`, `test_unknown_campaign_is_not_found`
 - `tests/webapi/test_list_total_counts_rows.py` — Python-модуль
   Классы: нет
   Функции: `test_users_total_counts_everyone_without_filters`, `test_users_total_matches_the_filter`, `test_paging_by_total_reaches_the_oldest_account` — Клиент листает `while offset < total` — он обязан дойти до самых старых записей., `test_transactions_total_counts_everyone_without_filters`, `test_subscription_events_total_counts_everyone_without_filters`, `test_referrers_total_counts_everyone_without_search`, `test_no_counter_loses_its_table` — Сторож на весь `app/`: счётчик страницы обязан считать по колонке.

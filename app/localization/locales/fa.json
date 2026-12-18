@@ -41,6 +41,7 @@
   "ADMIN_CAMPAIGN_BONUS_BALANCE": "💰 پاداش موجودی",
   "ADMIN_CAMPAIGN_BONUS_SUBSCRIPTION": "📱 پاداش اشتراک",
   "ADMIN_CAMPAIGN_DELETE": "🗑️ حذف",
+  "ADMIN_CAMPAIGN_DELETE_HAS_REGISTRATIONS": "🚫 <b>این کمپین قابل حذف نیست</b>\n\nنام: <b>{name}</b>\nثبت‌نام‌ها: <b>{count}</b>\n\nبا حذف کمپین، ثبت‌نام‌های آن هم حذف می‌شوند و کاربرانی که از طریق آن آمده‌اند دوباره می‌توانند پاداش کمپین دیگری را دریافت کنند.\n\nبه‌جای حذف، کمپین را غیرفعال کنید: لینک دیگر پاداش نمی‌دهد و آمار حفظ می‌شود.",
   "ADMIN_CAMPAIGN_DEVICES": "📱 دستگاه‌ها",
   "ADMIN_CAMPAIGN_DISABLE": "🔴 غیرفعال",
   "ADMIN_CAMPAIGN_DURATION": "📅 مدت",

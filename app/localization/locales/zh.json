@@ -40,6 +40,7 @@
   "ADMIN_CAMPAIGN_BONUS_BALANCE": "💰余额奖励",
   "ADMIN_CAMPAIGN_BONUS_SUBSCRIPTION": "📱订阅奖励",
   "ADMIN_CAMPAIGN_DELETE": "🗑️删除",
+  "ADMIN_CAMPAIGN_DELETE_HAS_REGISTRATIONS": "🚫 <b>无法删除此活动</b>\n\n名称：<b>{name}</b>\n注册数：<b>{count}</b>\n\n删除活动会同时删除其注册记录，通过该活动注册的用户将可以再次领取其他活动的奖励。\n\n请改为禁用活动：链接将不再发放奖励，统计数据会保留。",
   "ADMIN_CAMPAIGN_DEVICES": "📱设备",
   "ADMIN_CAMPAIGN_DISABLE": "🔴禁用",
   "ADMIN_CAMPAIGN_DURATION": "📅持续时间",

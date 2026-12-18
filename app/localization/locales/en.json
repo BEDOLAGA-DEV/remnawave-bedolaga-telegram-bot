@@ -41,6 +41,7 @@
   "ADMIN_CAMPAIGN_BONUS_BALANCE": "💰 Balance bonus",
   "ADMIN_CAMPAIGN_BONUS_SUBSCRIPTION": "📱 Subscription bonus",
   "ADMIN_CAMPAIGN_DELETE": "🗑️ Delete",
+  "ADMIN_CAMPAIGN_DELETE_HAS_REGISTRATIONS": "🚫 <b>This campaign cannot be deleted</b>\n\nName: <b>{name}</b>\nRegistrations: <b>{count}</b>\n\nDeleting the campaign also deletes its registrations, and users who came through it would become eligible for another campaign's bonus again.\n\nDisable the campaign instead: its link stops granting bonuses and the statistics are kept.",
   "ADMIN_CAMPAIGN_DEVICES": "📱 Devices",
   "ADMIN_CAMPAIGN_DISABLE": "🔴 Disable",
   "ADMIN_CAMPAIGN_DURATION": "📅 Duration",

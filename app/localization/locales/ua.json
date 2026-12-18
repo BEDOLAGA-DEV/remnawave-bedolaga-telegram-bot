@@ -41,6 +41,7 @@
   "ADMIN_CAMPAIGN_BONUS_BALANCE": "💰 Бонус на баланс",
   "ADMIN_CAMPAIGN_BONUS_SUBSCRIPTION": "📱 Бонус на підписку",
   "ADMIN_CAMPAIGN_DELETE": "🗑️ Видалити",
+  "ADMIN_CAMPAIGN_DELETE_HAS_REGISTRATIONS": "🚫 <b>Кампанію не можна видалити</b>\n\nНазва: <b>{name}</b>\nРеєстрацій: <b>{count}</b>\n\nРазом із кампанією видаляться її реєстрації, і користувачам, які прийшли через неї, знову стане доступний бонус іншої кампанії.\n\nВимкніть кампанію: посилання перестане видавати бонуси, статистика збережеться.",
   "ADMIN_CAMPAIGN_DEVICES": "📱 Пристрої",
   "ADMIN_CAMPAIGN_DISABLE": "🔴 Вимкнути",
   "ADMIN_CAMPAIGN_DURATION": "📅 Тривалість",

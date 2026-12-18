@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database.crud.campaign import (
+    count_campaign_registrations,
     create_campaign,
     delete_campaign,
     get_campaign_by_id,
@@ -1414,6 +1415,58 @@ async def show_campaign_stats(
     await callback.answer()
 
 
+async def _refuse_delete_if_registered(
+    callback: types.CallbackQuery,
+    db_user: User,
+    db: AsyncSession,
+    campaign,
+) -> bool:
+    """Не даёт удалить кампанию, по которой уже регистрировались пользователи.
+
+    Удаление кампании каскадом удаляет её регистрации, а только по ним видно,
+    что пользователь уже получил бонус кампании: без них ему снова доступен
+    бонус другой кампании. Поэтому такую кампанию только деактивируют, как и в
+    кабинете.
+    """
+    registrations = await count_campaign_registrations(db, campaign.id)
+    if registrations <= 0:
+        return False
+
+    texts = get_texts(db_user.language)
+    rows = []
+    if campaign.is_active:
+        rows.append(
+            [
+                types.InlineKeyboardButton(
+                    text=texts.t('ADMIN_CAMPAIGN_DISABLE', '🔴 Выключить'),
+                    callback_data=f'admin_campaign_toggle_{campaign.id}',
+                )
+            ]
+        )
+    rows.append(
+        [
+            types.InlineKeyboardButton(
+                text=texts.t('ADMIN_CAMPAIGN_UI_095', '⬅️ Назад'),
+                callback_data=f'admin_campaign_manage_{campaign.id}',
+            )
+        ]
+    )
+    await callback.message.edit_text(
+        texts.t(
+            'ADMIN_CAMPAIGN_DELETE_HAS_REGISTRATIONS',
+            '🚫 <b>Кампанию нельзя удалить</b>\n\n'
+            'Название: <b>{name}</b>\n'
+            'Регистраций: <b>{count}</b>\n\n'
+            'Вместе с кампанией удалятся её регистрации, и пришедшим по ней пользователям '
+            'снова станет доступен бонус другой кампании.\n\n'
+            'Выключите кампанию: ссылка перестанет выдавать бонусы, статистика сохранится.',
+        ).format(name=html.escape(campaign.name), count=registrations),
+        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
+    return True
+
+
 @admin_required
 @error_handler
 async def confirm_delete_campaign(
@@ -1427,6 +1480,9 @@ async def confirm_delete_campaign(
         await callback.answer(
             get_texts(db_user.language).t('ADMIN_CAMPAIGN_UI_071', '❌ Кампания не найдена'), show_alert=True
         )
+        return
+
+    if await _refuse_delete_if_registered(callback, db_user, db, campaign):
         return
 
     text = (
@@ -1461,6 +1517,10 @@ async def delete_campaign_confirmed(
         await callback.answer(
             get_texts(db_user.language).t('ADMIN_CAMPAIGN_UI_071', '❌ Кампания не найдена'), show_alert=True
         )
+        return
+
+    # Подтверждение могло быть открыто до первой регистрации.
+    if await _refuse_delete_if_registered(callback, db_user, db, campaign):
         return
 
     await delete_campaign(db, campaign)
