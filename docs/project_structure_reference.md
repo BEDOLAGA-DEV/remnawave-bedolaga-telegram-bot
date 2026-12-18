@@ -1501,6 +1501,9 @@
 - `app/services/apple_iap_reconciliation_service.py` — Python-модуль
   Классы: `AppleReconciliationResult`, `AppleIAPReconciliationService` (3 методов)
   Функции: нет
+- `app/services/audit_log_redaction.py` — Python-модуль
+  Классы: нет
+  Функции: `redact_request_body` — Тело запроса в том виде, в котором его можно хранить в журнале., `redact_query_params`, `redact_audit_details` — Очистить ``details`` строки журнала (новой или уже сохранённой).
 - `app/services/aurapay_service.py` — Python-модуль
   Классы: `AuraPayAPIError` (1 методов), `AuraPayService` (10 методов)
   Функции: нет
@@ -1511,7 +1514,7 @@
   Классы: нет
   Функции: `resolve_autopay_period_candidate` — Return ``candidate`` only if it is a valid renewal period for ``tariff``.
 - `app/services/backup_service.py` — Python-модуль
-  Классы: `BackupMetadata`, `BackupSettings`, `BackupService` (54 методов)
+  Классы: `BackupMetadata`, `BackupSettings`, `BackupService` (55 методов)
   Функции: нет
 - `app/services/ban_notification_service.py` — Python-модуль
   Классы: `BanNotificationService` (9 методов)
@@ -1771,8 +1774,8 @@
   Классы: `PendingPayment` (1 методов), `AutoPaymentVerificationService` (7 методов)
   Функции: `method_display_name`, `get_enabled_auto_methods`, `list_recent_pending_payments` — Return pending payments (top-ups) from supported providers within the age window., `get_payment_record` — Load single payment record and normalize it to :class:`PendingPayment`., `run_manual_check` — Trigger provider specific status refresh and return the updated record.
 - `app/services/permission_service.py` — Python-модуль
-  Классы: `PermissionService` (3 методов)
-  Функции: `get_all_permissions` — Return flat list of all permissions: ``['users:read', 'users:edit', ...]``., `permission_matches` — Check if *user_perm* grants access for *required_perm*.
+  Классы: `PermissionService` (4 методов)
+  Функции: `get_all_permissions` — Return flat list of all permissions: ``['users:read', 'users:edit', ...]``., `permission_matches` — Check if *user_perm* grants access for *required_perm*., `unknown_condition_keys` — Condition keys the engine does not evaluate (e.g. a rate limit it never enforced)., `validate_policy_conditions` — Reject conditions the engine cannot enforce, so a policy never silently means less than it says.
 - `app/services/phantom_service.py` — Python-модуль
   Классы: нет
   Функции: `claim_phantom` — Claim a phantom user by backfilling Telegram profile data., `merge_phantom_into_user` — Merge phantom user into active user using the full account merge service., `sync_remnawave_after_phantom_merge` — Sync Remnawave panel after a phantom merge that transferred a subscription.
@@ -1885,6 +1888,9 @@
 - `app/services/server_status_service.py` — Python-модуль
   Классы: `ServerStatusEntry`, `ServerStatusError`, `ServerStatusService` (7 методов)
   Функции: нет
+- `app/services/settings_access_policy.py` — Python-модуль
+  Классы: `CriticalSettingValueError`
+  Функции: `is_critical_setting` — Ключ управляет инфраструктурой или доверием и доступен только админам из окружения., `is_env_admin` — Пользователь назван в ADMIN_IDS/ADMIN_EMAILS (с проверкой источника почты)., `can_edit_setting` — Может ли пользователь с ``settings:edit`` менять этот ключ., `confine_path` — Путь внутри корня приложения, без скрытых компонентов; иначе ``None``., `validate_critical_value` — Проверить значение критичной настройки перед записью из админки., `notify_env_admins_about_critical_change` — Сообщить всем ADMIN_IDS о смене критичной настройки (значение не раскрывается).
 - `app/services/settings_store.py` — Python-модуль
   Классы: нет
   Функции: `store_setting` — Сохранить настройку в базу и применить к процессу; ошибка — в лог, ответ False., `read_legacy_json` — Содержимое старого файла настроек; None — файла нет или он не читается (остаётся человеку)., `import_legacy_values` — Перенести значения из старого файла в базу и переименовать файл.
@@ -1926,7 +1932,7 @@
   Функции: нет
 - `app/services/system_settings_service.py` — Python-модуль
   Классы: `SettingDefinition` (1 методов), `ChoiceOption`, `ReadOnlySettingError`, `BotConfigurationService` (55 методов)
-  Функции: `normalize_settings_language` — Resolve supported BCP-47 language tags without accepting locale paths.
+  Функции: `normalize_settings_language` — Resolve supported BCP-47 language tags without accepting locale paths., `mask_url_credentials` — Скрыть логин и пароль (и query, если ``mask_query``) в URL, оставив схему, хост и путь.
 - `app/services/tabpay_service.py` — Python-модуль
   Классы: `TabPayAPIError` (1 методов), `TabPayNetworkError`, `TabPayService` (15 методов)
   Функции: нет
@@ -2387,6 +2393,9 @@
 - `app/utils/check_reg_process.py` — Python-модуль
   Классы: нет
   Функции: `is_registration_process`
+- `app/utils/csv_safety.py` — Python-модуль
+  Классы: нет
+  Функции: `sanitize_csv_cell` — Prefix a cell that a spreadsheet would treat as a formula with a single quote., `sanitize_csv_row` — Same row with every string value sanitized; numbers stay numbers.
 - `app/utils/currency_converter.py` — Python-модуль
   Классы: `CurrencyConverter` (8 методов)
   Функции: нет
@@ -3335,6 +3344,9 @@
   Классы: нет
   Функции: `tracked_paths` — Файлы проекта: отслеживаемые плюс новые, которые git не игнорирует., `describe_module` — Строки «Классы:» и «Функции:» для модуля., `render_entries`, `render`, `build`, `main`
 - `scripts/pg-upgrade.sh` — файл
+- `scripts/redact_admin_audit_log.py` — Python-модуль
+  Классы: нет
+  Функции: `redact_existing_rows` — Return ``(scanned, changed)``; commit per batch when ``apply`` is set., `main`
 
 ## tests
 
@@ -3519,6 +3531,9 @@
 - `tests/cabinet/__init__.py` — Python-модуль
   Классы: нет
   Функции: нет
+- `tests/cabinet/test_abac_policy_hierarchy.py` — Python-модуль
+  Классы: нет
+  Функции: `rbac`, `test_admin_cannot_disable_policy_on_own_role`, `test_admin_cannot_delete_policy_on_own_role`, `test_admin_cannot_create_global_policy`, `test_admin_cannot_target_superadmin_role`, `test_admin_cannot_move_lower_policy_onto_own_role`, `test_admin_manages_lower_role_policies`, `test_env_admin_manages_global_policies`, `test_unknown_condition_keys_are_rejected`, `test_allow_policy_with_ip_condition_restricts_access`, `test_stored_unknown_condition_does_not_widen_access`, `test_weekday_condition_is_evaluated`, `test_no_matching_policy_keeps_rbac_grant`
 - `tests/cabinet/test_abuse_api_service.py` — Python-модуль
   Классы: нет
   Функции: `test_disabled_service_is_not_configured`, `test_missing_key_is_not_configured`, `test_unconfigured_service_answers_nothing` — Не настроен — вопросов к клиенту нет, а не «неизвестно, подозрительный»., `test_unreachable_service_does_not_block_anyone` — Сеть легла — клиент остаётся чистым, экраны кабинета работают., `test_limited_level_is_recognised`, `test_warned_customer_is_not_limited` — «Замечен» — повод написать человеку, а не отказывать ему в триале., `test_client_response_cannot_carry_detection_details` — Схема клиентского ответа не содержит полей со скорингом и видами., `test_malformed_notice_does_not_break_dashboard` — Поле не того типа от чужого сервиса — молчание, а не 500 на главной., `test_malformed_violations_do_not_break_admin_card`
@@ -3567,6 +3582,9 @@
 - `tests/cabinet/test_admin_remnawave_geocheck.py` — Python-модуль
   Классы: нет
   Функции: `patched_service` — Подменяет фабрику сервиса в роутере на заранее собранный дубль., `test_geocheck_routes_are_registered`, `test_geocheck_routes_require_expected_permission`, `test_geocheck_request_rejects_ip_and_interface_together`, `test_geocheck_request_rejects_malformed_ip`, `test_geocheck_request_accepts_ipv4_and_ipv6`, `test_geocheck_request_rejects_malformed_interface`, `test_geocheck_request_accepts_interface_names`, `test_geocheck_request_blank_strings_mean_default_route`, `test_start_geocheck_returns_job_id`, `test_start_geocheck_forwards_selected_route`, `test_start_geocheck_on_old_panel_names_required_version` — 404 = у панели нет такого эндпоинта; админ должен узнать почему, а не «ошибка»., `test_start_geocheck_propagates_panel_error_message`, `test_get_geocheck_maps_running_job`, `test_get_geocheck_maps_completed_result_to_snake_case`, `test_get_geocheck_maps_failed_job`, `test_get_geocheck_unknown_job_is_404`
+- `tests/cabinet/test_admin_route_permission_scope.py` — Python-модуль
+  Классы: нет
+  Функции: `test_immediate_broadcast_requires_send_permission`, `test_apple_iap_ledger_search_requires_payments_read`, `test_apple_iap_reconcile_requires_payments_edit`
 - `tests/cabinet/test_admin_send_user_message.py` — Python-модуль
   Классы: нет
   Функции: `test_send_message_success`, `test_send_message_email_only_user_rejected` — Email-only юзер → 400 с кодом no_telegram_id, бот не создаётся., `test_send_message_forbidden_maps_to_400_and_closes_session` — Юзер заблокировал бота → 400 с кодом forbidden, сессия бота закрыта., `test_send_message_user_not_found`, `test_send_message_permission_registered` — users:send_message должен существовать в реестре RBAC — иначе
@@ -3615,6 +3633,9 @@
 - `tests/cabinet/test_admin_users_multi_tariff_and_grace.py` — Python-модуль
   Классы: нет
   Функции: `test_expired_skips_anyone_who_still_has_a_live_tariff` — «Истекшие» — это кто остался без доступа, а не у кого нашлась старая истёкшая строка., `test_active_still_finds_anyone_with_a_live_tariff`, `test_limited_and_disabled_follow_the_same_rule` — Исчерпанный трафик и отключение — тоже «доступа нет», и тоже только без живых тарифов., `test_expired_tariff_of_a_live_person_still_found_by_tariff_filter` — Отбор по тарифу — про тариф, а не про доступ: истёкшая строка живого человека остаётся видна., `test_row_shows_the_tariff_that_got_the_person_into_the_view` — «Трафик на исходе»: в строке должен быть забитый тариф, а не пустой соседний., `test_row_shows_the_expired_tariff_in_the_expired_view`, `test_row_says_the_person_is_on_temporary_access` — Грейс: подписка истекла, но доступ ещё открыт — по списку это обязано быть видно., `test_closed_grace_leaves_no_mark` — Дата оверлея остаётся в подписке и после закрытия грейса — это не «временный доступ».
+- `tests/cabinet/test_audit_log_body_redaction.py` — Python-модуль
+  Классы: нет
+  Функции: `test_settings_write_stores_field_names_only`, `test_other_bodies_mask_secret_named_fields`, `test_existing_rows_can_be_redacted`, `test_cleanup_script_rewrites_stored_rows`
 - `tests/cabinet/test_autopay_cancels_sbp.py` — Python-модуль
   Классы: нет
   Функции: `test_enable_autopay_cancels_active_sbp_recurring`, `test_disable_autopay_does_not_cancel_sbp` — Disabling balance-autopay must NOT touch SBP — only the enable path, `test_enable_autopay_rejected_for_trial_does_not_cancel_sbp` — A rejected enable (trial subscription -> 400) must not fire the, `no_cispay_binding_in_legacy_unit_scenarios` — These scenarios have no CisPay consent; live-agreement guards use real PostgreSQL tests.
@@ -3624,6 +3645,9 @@
 - `tests/cabinet/test_best_value_reaches_every_showcase.py` — Python-модуль
   Классы: нет
   Функции: `test_gift_config_marks_the_highlighted_period`, `test_gift_config_marks_the_highlighted_tariff`, `test_gift_config_marks_nothing_without_a_highlight` — Без отметки оператора витрина остаётся ровной — как была., `test_landing_marks_the_highlighted_period_and_tariff`, `test_landing_marks_nothing_when_the_highlighted_period_is_not_offered` — Лендинг вправе сузить набор периодов: отметка на выброшенном периоде, `test_every_client_period_model_carries_the_best_value_flag`, `test_admin_only_exceptions_still_exist` — Список исключений не должен гнить: исчезнувшая модель прячет новую слепую., `test_the_guard_actually_sees_the_showcases` — Сторож бесполезен, если ничего не находит: три известные витрины обязаны
+- `tests/cabinet/test_bot_logo_file_confinement.py` — Python-модуль
+  Классы: нет
+  Функции: `app_root`, `test_logo_from_admin_outside_app_dir_is_not_served`, `test_non_image_file_is_not_served`, `test_dotfile_is_not_served`, `test_real_logo_is_served_with_detected_type`, `test_logo_from_environment_may_live_elsewhere`
 - `tests/cabinet/test_branding_favicon.py` — Python-модуль
   Классы: нет
   Функции: `test_without_logo_returns_png_monogram_of_the_first_letter`, `test_empty_name_falls_back_to_v`, `test_unset_name_uses_build_default`, `test_render_failure_falls_back_to_svg`, `test_monogram_png_is_a_square_raster_with_the_letter_drawn`, `test_corner_ratio_stays_below_the_safari_plate_threshold`, `test_with_logo_serves_a_rounded_tile_with_short_cache`, `test_rounded_tile_is_cached_until_the_logo_file_changes`, `test_svg_logo_is_served_as_is`, `test_unreadable_logo_falls_back_to_the_raw_file`, `test_logo_endpoint_keeps_its_hour_cache`, `test_monogram_escapes_and_uppercases`
@@ -3783,6 +3807,9 @@
 - `tests/cabinet/test_media_xss_hardening.py` — Python-модуль
   Классы: нет
   Функции: `test_raster_images_served_inline_with_their_type`, `test_non_raster_forced_to_download_as_octet_stream`, `test_html_is_never_text_html`, `test_svg_is_never_image_svg_xml`, `test_hardening_headers_always_present`, `test_filename_sanitized_against_header_injection`, `test_empty_filename_falls_back`, `test_blocked_upload_lists_cover_active_content`
+- `tests/cabinet/test_menu_layout_webapp_host.py` — Python-модуль
+  Классы: нет
+  Функции: `hosts`, `test_delegated_admin_cannot_point_webapp_button_elsewhere`, `test_cabinet_and_miniapp_hosts_are_allowed`, `test_external_links_are_not_restricted`, `test_env_admin_may_use_any_https_webapp`, `test_existing_button_saved_by_owner_survives_delegated_save`
 - `tests/cabinet/test_my_avatar.py` — Python-модуль
   Классы: нет
   Функции: `test_picks_the_smallest_size_that_is_still_sharp`, `test_falls_back_to_the_largest_when_all_are_small`, `test_no_photos_means_no_avatar`, `test_file_id_is_cached_including_the_absence_of_a_photo`, `test_telegram_error_does_not_break_the_cabinet`, `test_route_returns_signed_media_url`, `test_route_without_telegram_account_returns_nothing`
@@ -3879,6 +3906,9 @@
 - `tests/cabinet/test_settings_choice_types.py` — Python-модуль
   Классы: `TestChoiceKeyNormalisation` (2 методов)
   Функции: `test_every_listed_option_is_accepted` — Вариант, показанный админу, обязан сохраняться., `test_boolean_setting_accepts_both_shapes` — Кабинет шлёт настоящий bool, бот — строку. Принимать надо обе формы., `test_string_choices_still_reject_unknown_values` — Контроль: смягчение сравнения не должно открыть дорогу чему угодно., `test_setting_without_choices_is_not_restricted` — Ограничение задаётся списком, а не самим фактом проверки.
+- `tests/cabinet/test_settings_critical_tier.py` — Python-модуль
+  Классы: нет
+  Функции: `isolated_settings`, `test_delegated_admin_cannot_write_infrastructure_setting`, `test_delegated_admin_cannot_reset_infrastructure_setting`, `test_delegated_admin_keeps_product_settings`, `test_env_admin_writes_infrastructure_setting_and_owners_are_notified`, `test_listing_marks_infrastructure_settings_read_only_for_delegated_admin`, `test_web_api_refuses_infrastructure_settings`, `test_critical_classification`, `test_public_urls_must_be_https_and_public`, `test_paths_stay_inside_application_directory`, `test_settings_api_masks_url_credentials_and_query`, `test_masked_url_sent_back_does_not_overwrite`, `test_product_link_query_stays_visible`
 - `tests/cabinet/test_settings_writes_are_committed.py` — Python-модуль
   Классы: нет
   Функции: `isolated_settings` — Настройки — глобальный объект: возвращаем значения после теста., `test_set_value_survives_a_session_without_commit` — Сама запись настройки обязана коммитить — на неё полагаются все вызовы., `test_levels_mode_route_persists` — Переключение режима из кабинета доезжает до базы., `test_chain_depth_route_persists` — Глубина цепочки — та же поверхность, тот же дефект., `test_reward_scheme_route_persists` — Схема наград — и она тоже., `test_email_type_switch_persists` — Выключатель писем по типу — четвёртое место с тем же дефектом., `test_batch_writers_commit_themselves` — Кто отказался от коммита внутри записи — обязан коммитить сам.
@@ -3948,12 +3978,18 @@
 - `tests/cabinet/test_traffic_accounting_responses.py` — Python-модуль
   Классы: нет
   Функции: `summary`, `subscription`, `test_legacy_serialization_has_no_invented_remaining`, `test_info_exposes_settled_package_remaining`, `test_list_and_detail_expose_managed_quota`, `test_refresh_all_paths_preserve_managed_quota`, `test_summary_projection_reads_persisted_grants`, `test_detail_does_not_read_accounting_for_unowned_subscription`, `test_single_endpoints_preserve_ownership_guard`, `test_managed_unlimited_has_no_finite_remaining`, `test_unknown_managed_transition_is_safe_in_all_responses`, `test_persisted_pending_mode_switch_reports_unknown`
+- `tests/cabinet/test_traffic_csv_sanitized.py` — Python-модуль
+  Классы: нет
+  Функции: `test_user_controlled_cells_are_escaped`, `test_shared_sanitizer_rules`
 - `tests/cabinet/test_traffic_packages_discount.py` — Python-модуль
   Классы: нет
   Функции: `classic_mode` — Drive ``get_traffic_packages`` down the classic (non-tariff) branch., `test_traffic_packages_expose_promo_group_discount` — A 20% traffic promo-group discount surfaces on every package., `test_traffic_packages_no_discount_when_group_has_none` — No promo discount → no discount fields, raw price unchanged., `test_traffic_packages_respect_apply_discounts_to_addons_flag` — When the promo group opts out of addon discounts, traffic stays full price., `test_traffic_packages_apply_discount_in_tariff_mode` — Tariff-mode packages go through the same discount path as classic mode., `test_traffic_packages_floor_displayed_price_at_one_ruble` — An extreme discount never displays below 1₽ — matching POST's max(100,...) floor., `test_traffic_packages_default_group_uses_prorated_period_hint` — Default group period-based traffic discount uses the same ceil(remaining days)
 - `tests/cabinet/test_unlink_forgets_provider_email.py` — Python-модуль
   Классы: нет
   Функции: `test_unlink_forgets_the_email_that_only_this_provider_attested`, `test_unlink_keeps_the_email_once_a_password_made_it_a_login`, `test_unlink_keeps_an_email_verified_elsewhere`, `test_unlinking_another_provider_leaves_the_email_alone`
+- `tests/cabinet/test_user_status_target_hierarchy.py` — Python-модуль
+  Классы: нет
+  Функции: `rbac`, `test_moderator_cannot_act_on_equal_or_higher_staff`, `test_env_owner_account_is_never_a_target`, `test_moderator_still_manages_regular_users`, `test_env_owner_manages_db_superadmin`
 - `tests/cabinet/test_verification_resend.py` — Python-модуль
   Классы: нет
   Функции: `test_windows_come_from_settings`, `test_address_key_is_a_digest_and_ignores_case` — Ключ лимита оседает в Redis и в его логах — сам адрес туда попадать не должен., `test_one_inbox_is_protected_across_addresses` — Лимит по IP не спасает чужой ящик: окно по адресу отдаёт 429 само по себе., `test_zero_disables_the_address_window`, `test_pending_address_gets_a_fresh_link`, `test_unknown_address_answers_the_same_and_sends_nothing`, `test_verified_address_answers_the_same_and_keeps_its_token`, `test_throttle_stops_the_send`
@@ -5288,6 +5324,9 @@
 - `tests/services/test_backup_covers_all_payments.py` — Python-модуль
   Классы: нет
   Функции: `test_every_payment_table_is_exported`, `test_export_list_has_no_phantom_payment_tables` — Обратная сторона: модель в списке, а таблицы уже нет., `test_payment_table_is_cleared_on_restore` — Восстановление «с заменой» должно чистить и таблицы платежей.
+- `tests/services/test_backup_log_file_confinement.py` — Python-модуль
+  Классы: нет
+  Функции: `app_root`, `test_log_file_from_admin_outside_app_dir_is_skipped`, `test_log_file_inside_app_dir_is_included`
 - `tests/services/test_backup_schedule_skip.py` — Python-модуль
   Классы: нет
   Функции: `test_skips_all_missed_hourly_slots_in_one_step`, `test_skips_missed_15min_slots`, `test_future_next_run_advances_by_one_interval`
@@ -6107,6 +6146,9 @@
 - `tests/services/test_user_device_alias.py` — Python-модуль
   Классы: нет
   Функции: `test_normalize_alias_basic`, `test_normalize_alias_caps_at_max_length`, `test_normalize_alias_preserves_unicode`, `test_attach_aliases_to_devices_sets_local_name_when_match`, `test_attach_aliases_to_devices_handles_empty_aliases`, `test_attach_aliases_to_devices_handles_missing_hwid` — Device without hwid key — alias merge must not crash, just yield None., `test_attach_aliases_to_devices_is_in_place_mutation` — The helper mutates each dict for cheap downstream rendering., `test_attach_aliases_empty_alias_string_falls_back_to_none` — `''` in the alias dict is treated as 'not set' so renderers fall back., `test_set_alias_rejects_empty_input` — set_alias is the explicit setter — empty input must raise, not silently delete., `test_set_alias_executes_on_conflict_update_touching_updated_at` — The compiled statement must update both `alias` AND `updated_at`., `test_set_alias_with_commit_false_does_not_commit` — commit=False defers commit to caller (cabinet route session middleware)., `test_set_alias_with_commit_true_does_commit` — commit=True (default) commits — used by bot FSM handler that has no session middleware., `test_upsert_alias_with_empty_input_calls_delete` — Legacy upsert wrapper: empty/whitespace input → delete_alias path.
+- `tests/services/test_user_profile_admin_flag.py` — Python-модуль
+  Классы: нет
+  Функции: `env`, `test_untrusted_email_match_is_not_admin`, `test_trusted_email_match_is_admin`
 - `tests/services/test_user_revival_service.py` — Python-модуль
   Классы: нет
   Функции: `db`, `test_revive_flips_status_to_active`, `test_revive_preserves_balance_and_referral_state` — The cabinet revival path is NOT a wipe — value-bearing fields stay., `test_revive_never_commits_caller_owns_transaction` — Architect's call: revive_deleted_user must NEVER commit., `test_revive_raises_when_already_active` — Misuse-guard: revive must NEVER silently no-op on ACTIVE rows., `test_revive_raises_on_blocked_user` — A BLOCKED admin-action row is a separate domain — revival is wrong here.
@@ -6570,6 +6612,9 @@
 - `tests/webserver/test_unified_app.py` — Python-модуль
   Классы: нет
   Функции: `test_unified_app_health_reports_features`, `test_unified_app_apple_iap_only_mounts_only_apple_cabinet_routes`, `test_unified_app_health_path_without_admin`, `test_unified_app_docs_disabled`, `test_unified_app_docs_enabled_with_alias`
+- `tests/webserver/test_uploads_static_scope.py` — Python-модуль
+  Классы: нет
+  Функции: `test_only_media_subdirectories_are_served`
 - `tests/webserver/test_webhook_bg_tasks_drain.py` — Python-модуль
   Классы: нет
   Функции: `test_spawned_task_is_held_until_it_finishes` — Ссылка на задачу живёт, пока та работает, и снимается после., `test_drain_waits_for_unfinished_processing` — Дренаж не отпускает остановку, пока платёж дорабатывается., `test_drain_returns_immediately_without_tasks` — Пустой набор — выкат не задерживается., `test_drain_gives_up_by_timeout_and_shouts` — Застрявшая задача не держит выкат вечно, но и не уходит молча., `test_drain_is_registered_before_the_other_shutdowns` — Дренаж обязан идти раньше остановки telegram-процессора и БД., `test_webhook_acks_before_processing_finishes` — Ответ 200 уходит НЕ дожидаясь обработки платежа.
