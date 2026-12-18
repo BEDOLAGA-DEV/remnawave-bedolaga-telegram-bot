@@ -337,6 +337,7 @@ class CryptoBotPaymentMixin:
                         user.id,
                         amount_kopeks,
                         getattr(self, 'bot', None),
+                        source_transaction_id=transaction.id,
                     )
                 except Exception as error:
                     logger.error('Ошибка обработки реферального пополнения CryptoBot', error=error)

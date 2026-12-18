@@ -218,7 +218,9 @@ class TributeService:
                 try:
                     from app.services.referral_service import process_referral_topup
 
-                    await process_referral_topup(session, user.id, amount_kopeks, self.bot)
+                    await process_referral_topup(
+                        session, user.id, amount_kopeks, self.bot, source_transaction_id=transaction.id
+                    )
                 except Exception as e:
                     logger.error('Ошибка обработки реферального пополнения Tribute', error=e)
 
@@ -318,9 +320,21 @@ class TributeService:
             trb_user_id = refund_data.get('trb_user_id')
 
             async for session in get_db():
+                # user_id в событии — Telegram ID; транзакция пишется на внутренний users.id.
+                user = await get_user_by_telegram_id(session, user_id)
+                if not user:
+                    logger.warning(
+                        'Возврат Tribute: пользователь не найден', telegram_id=user_id, payment_id=payment_id
+                    )
+                    break
+
+                # Lock user row to prevent concurrent balance race conditions
+                from app.database.crud.user import lock_user_for_update
+
+                user = await lock_user_for_update(session, user)
                 await create_transaction(
                     db=session,
-                    user_id=user_id,
+                    user_id=user.id,
                     type=TransactionType.REFUND,
                     amount_kopeks=-amount_kopeks,
                     description=f'Возврат Tribute платежа {payment_id}',
@@ -329,19 +343,25 @@ class TributeService:
                     is_completed=True,
                     commit=False,
                 )
+                if user.balance_kopeks >= amount_kopeks:
+                    user.balance_kopeks -= amount_kopeks
 
-                user = await get_user_by_telegram_id(session, user_id)
-                if user:
-                    # Lock user row to prevent concurrent balance race conditions
-                    from app.database.crud.user import lock_user_for_update
+                # Комиссии пригласивших с возвращённого пополнения сторнируются в том же commit.
+                deposit = await get_transaction_by_external_id(session, f'donation_{payment_id}', PaymentMethod.TRIBUTE)
+                if deposit is not None and deposit.user_id == user.id:
+                    from app.services.referral_commission_ledger import (
+                        REVERSAL_REASON_PAYMENT_REFUND,
+                        reverse_referral_commissions,
+                    )
 
-                    user = await lock_user_for_update(session, user)
-                    if user.balance_kopeks >= amount_kopeks:
-                        user.balance_kopeks -= amount_kopeks
+                    await reverse_referral_commissions(session, deposit.id, reason=REVERSAL_REASON_PAYMENT_REFUND)
 
                 language = getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
                 await session.commit()
 
+                from app.services.referral_withdrawal_service import referral_withdrawal_service
+
+                await referral_withdrawal_service.notify_remembered_auto_rejections(session)
                 await self._send_refund_notification(user_id, amount_kopeks, language=language)
 
                 logger.info(

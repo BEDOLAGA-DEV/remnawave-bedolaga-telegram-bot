@@ -59,7 +59,13 @@ async def _referral_stage(db, payment_id):
                 Transaction.type == TransactionType.REFERRAL_REWARD.value
             )
             transaction_cursor = await stage.scalar(select(func.max(Transaction.id)).where(transaction_filter)) or 0
-            result = await process_referral_topup(stage, payment.user_id, payment.amount_kopeks, bot=None)
+            result = await process_referral_topup(
+                stage,
+                payment.user_id,
+                payment.amount_kopeks,
+                bot=None,
+                source_transaction_id=payment.transaction_id,
+            )
             if result is not True or stage.rolled_back:
                 raise RuntimeError('PayHot referral stage incomplete')
             user = await stage.get(User, payment.user_id)

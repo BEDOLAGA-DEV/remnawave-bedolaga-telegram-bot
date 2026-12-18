@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database.crud.subscription import get_subscription_by_user_id
+from app.database.crud.transaction import create_transaction
 from app.database.crud.user import add_user_balance
 from app.database.crud.wheel import (
     create_wheel_spin,
@@ -24,9 +25,11 @@ from app.database.crud.wheel import (
     get_wheel_statistics,
 )
 from app.database.models import (
+    PaymentMethod,
     PromoCode,
     PromoCodeType,
     Subscription,
+    TransactionType,
     User,
     WheelConfig,
     WheelPrize,
@@ -330,8 +333,22 @@ class FortuneWheelService:
         if user.balance_kopeks < kopeks:
             raise ValueError('Недостаточно средств на балансе')
 
-        # Списываем с баланса
+        # Списываем с баланса и пишем списание в историю. Строка попадает в тот же
+        # commit, что и спин (create_wheel_spin), и откатывается вместе с ним.
+        # WITHDRAWAL с методом «баланс»: в кабинете это «Списание», в доход и в
+        # продажи подписок не входит, а расходом сервиса не считается (статистика
+        # транзакций исключает списания с методом «баланс»).
         user.balance_kopeks -= kopeks
+        if kopeks > 0:
+            await create_transaction(
+                db,
+                user_id=user.id,
+                type=TransactionType.WITHDRAWAL,
+                amount_kopeks=-kopeks,
+                description=f'Спин колеса удачи ({config.spin_cost_stars} ⭐ с баланса)',
+                payment_method=PaymentMethod.BALANCE,
+                commit=False,
+            )
         logger.info(
             '💫 Списано ₽ (⭐) с баланса user_id',
             kopeks=round(kopeks / 100, 2),
@@ -623,6 +640,8 @@ class FortuneWheelService:
         5. Создать запись WheelSpin
         6. Вернуть результат
         """
+        # После rollback объект пользователя просрочен: id берём заранее для лога ошибки.
+        user_id = user.id
         try:
             # 1. Проверяем доступность
             availability = await self.check_availability(db, user)
@@ -792,7 +811,7 @@ class FortuneWheelService:
             )
         except Exception as e:
             await db.rollback()
-            logger.exception('Ошибка спина колеса для user_id', user_id=user.id, error=e)
+            logger.exception('Ошибка спина колеса для user_id', user_id=user_id, error=e)
             return SpinResult(
                 success=False,
                 error='internal_error',

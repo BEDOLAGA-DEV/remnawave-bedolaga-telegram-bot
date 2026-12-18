@@ -389,6 +389,7 @@ class HeleketPaymentMixin:
                 user.id,
                 amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:  # pragma: no cover - defensive
             logger.error('Ошибка реферального начисления Heleket', error=error)

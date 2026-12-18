@@ -1003,8 +1003,13 @@ async def award_referral_rewards(
     event: str,
     topup_amount_kopeks: int = 0,
     bot=None,
+    source_transaction_id: int | None = None,
 ) -> list[GrantOutcome]:
     """Посчитать и выдать награды всей цепочке. Возвращает фактически выданное.
+
+    При выключенной реферальной программе награды не выдаются вовсе — ни деньгами,
+    ни днями. ``source_transaction_id`` — пополнение, с которого идут награды:
+    строки ledger'а ссылаются на него, по нему комиссия сторнируется.
 
     Порядок внутри одного получателя — сначала дни, потом деньги. Это не вкусовщина:
     ``add_user_balance`` умеет триггерить авто-продление подписки с баланса, и если
@@ -1015,6 +1020,21 @@ async def award_referral_rewards(
     обрабатывается по звеньям, сбой звена логируется и не прерывает обход.
     """
     from app.database.crud.referral import get_user_campaign_id
+
+    if not settings.is_referral_program_enabled():
+        logger.info('Реферальная программа выключена, награды не выдаются', referee_id=referee.id, reward_event=event)
+        return []
+
+    from app.services.referral_commission_ledger import is_payment_disputed
+
+    if await is_payment_disputed(db, source_transaction_id):
+        logger.warning(
+            'Платёж оспорен, реферальные награды не выдаются',
+            referee_id=referee.id,
+            reward_event=event,
+            source_transaction_id=source_transaction_id,
+        )
+        return []
 
     components = await build_reward_components(db, referee, event=event, topup_amount_kopeks=topup_amount_kopeks)
     if not components:
@@ -1027,7 +1047,13 @@ async def award_referral_rewards(
     for component in components:
         try:
             outcome = await _grant_one(
-                db, component, referee_id=referee_id, event=event, campaign_id=campaign_id, bot=bot
+                db,
+                component,
+                referee_id=referee_id,
+                event=event,
+                campaign_id=campaign_id,
+                bot=bot,
+                source_transaction_id=source_transaction_id,
             )
         except Exception as error:
             # Изоляция по звеньям: сбой на одном получателе не должен съедать
@@ -1059,6 +1085,7 @@ async def _grant_one(
     event: str,
     campaign_id: int | None,
     bot=None,
+    source_transaction_id: int | None = None,
 ) -> GrantOutcome | None:
     """Выдать один компонент награды одному получателю.
 
@@ -1070,6 +1097,7 @@ async def _grant_one(
     from app.database.crud.referral import create_referral_earning
     from app.database.crud.user import add_user_balance
     from app.database.models import TransactionType
+    from app.services.referral_commission_ledger import credit_referral_commission
 
     recipient = await get_user_by_id(db, component.recipient_id)
     if recipient is None:
@@ -1108,6 +1136,7 @@ async def _grant_one(
                 level=component.level,
                 days_granted=grant.days,
                 tariff_id=component.tariff_id,
+                source_transaction_id=source_transaction_id,
             )
         else:
             outcome.failure = grant.failure
@@ -1125,38 +1154,36 @@ async def _grant_one(
             if component.is_referrer
             else 'Бонус по реферальной программе'
         )
-        credited = await add_user_balance(
-            db,
-            recipient,
-            component.money_kopeks,
-            description,
-            transaction_type=TransactionType.REFERRAL_REWARD,
-            bot=bot,
-        )
+        # Пригласившему деньги и строка ledger'а пишутся одним commit: сбой между
+        # ними не оставит ни денег без строки, ни строки без денег.
+        #
+        # Строка пишется ТОЛЬКО за пригласившего: приглашённому деньги идут
+        # транзакцией на баланс, и так было всегда — запись их в
+        # referral_earnings раздула бы его «реферальный доход» и, что хуже,
+        # сумму, доступную к выводу.
+        if component.is_referrer:
+            credited = await credit_referral_commission(
+                db,
+                recipient=recipient,
+                referral_id=referee_id,
+                amount_kopeks=component.money_kopeks,
+                description=description,
+                reason=_money_reason(event),
+                campaign_id=campaign_id,
+                source_transaction_id=source_transaction_id,
+                level=component.level,
+            )
+        else:
+            credited = await add_user_balance(
+                db,
+                recipient,
+                component.money_kopeks,
+                description,
+                transaction_type=TransactionType.REFERRAL_REWARD,
+                bot=bot,
+            )
         if credited:
             outcome.money_credited = component.money_kopeks
-            # Порядок «сначала деньги, потом строка ledger'а» выбран осознанно.
-            # Атомарности между ними нет: add_user_balance коммитит сам. Если
-            # запись строки упадёт, у пользователя останутся деньги без записи —
-            # заработок будет НЕДОоценён. Обратный порядок при том же сбое дал бы
-            # строку без денег, то есть завысил бы сумму, доступную к выводу.
-            # Из двух расхождений безопасно только первое.
-            #
-            # Строка пишется ТОЛЬКО за пригласившего: приглашённому деньги идут
-            # транзакцией на баланс, и так было всегда — запись их в
-            # referral_earnings раздула бы его «реферальный доход» и, что хуже,
-            # сумму, доступную к выводу.
-            if component.is_referrer:
-                await create_referral_earning(
-                    db=db,
-                    user_id=referrer_id,
-                    referral_id=referee_id,
-                    amount_kopeks=component.money_kopeks,
-                    reason=_money_reason(event),
-                    campaign_id=campaign_id,
-                    reward_type=ReferralRewardType.MONEY.value,
-                    level=component.level,
-                )
         else:
             outcome.failure = outcome.failure or 'balance_failed'
             logger.error(

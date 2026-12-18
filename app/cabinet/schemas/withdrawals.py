@@ -15,6 +15,11 @@ class WithdrawalBalanceResponse(BaseModel):
     referral_spent: int
     withdrawn: int
     pending: int
+    # Из pending: сумма заявок, удержанная с баланса при создании (вернётся при отказе/отмене)
+    pending_held: int = 0
+    # Начисления моложе earning_hold_days: тратить можно сразу, выводить — после созревания
+    maturing_kopeks: int = 0
+    earning_hold_days: int = 0
     available_referral: int
     available_total: int
     only_referral_mode: bool
@@ -43,6 +48,10 @@ class WithdrawalItemResponse(BaseModel):
     admin_comment: str | None = None
     created_at: datetime
     processed_at: datetime | None = None
+    # Сумма удержана с баланса при создании заявки
+    is_amount_held: bool = False
+    # Удержание возвращено на баланс (отказ или отмена)
+    is_hold_released: bool = False
 
     class Config:
         from_attributes = True
@@ -83,6 +92,10 @@ class AdminWithdrawalItem(BaseModel):
     admin_comment: str | None = None
     created_at: datetime
     processed_at: datetime | None = None
+    is_amount_held: bool = False
+    is_hold_released: bool = False
+    # Одобрение потребует confirm_risk=true (risk_score не ниже порога)
+    requires_risk_confirmation: bool = False
 
 
 class AdminWithdrawalListResponse(BaseModel):
@@ -115,12 +128,18 @@ class AdminWithdrawalDetailResponse(BaseModel):
     total_earnings_kopeks: int = 0
     created_at: datetime
     processed_at: datetime | None = None
+    is_amount_held: bool = False
+    is_hold_released: bool = False
+    requires_risk_confirmation: bool = False
+    risk_confirm_threshold: int = 0
 
 
 class AdminApproveWithdrawalRequest(BaseModel):
     """Request to approve a withdrawal."""
 
     comment: str | None = Field(None, max_length=2000)
+    # Явное подтверждение одобрения заявки с риском не ниже порога
+    confirm_risk: bool = False
 
 
 class AdminRejectWithdrawalRequest(BaseModel):

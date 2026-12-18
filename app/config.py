@@ -502,6 +502,10 @@ class Settings(BaseSettings):
     REFERRAL_WITHDRAWAL_ONLY_REFERRAL_BALANCE: bool = True  # Только реф. баланс (False = реф + свой)
     REFERRAL_WITHDRAWAL_REQUISITES_TEXT: str = ''  # Текст-подсказка для реквизитов при выводе
     REFERRAL_WITHDRAWAL_NOTIFICATIONS_TOPIC_ID: int | None = None  # Топик для уведомлений
+    # К выводу идут только начисления старше N дней (тратить их на подписку можно сразу). 0 — сразу.
+    REFERRAL_WITHDRAWAL_EARNING_HOLD_DAYS: int = 0
+    # Заявку с оценкой риска не ниже порога админ одобряет только с явным подтверждением. 0 — без подтверждения.
+    REFERRAL_WITHDRAWAL_RISK_CONFIRM_THRESHOLD: int = 70
     # Напоминания о заявках на вывод без решения — аналог SLA тикетов (SUPPORT_TICKET_SLA_*).
     # Заявка в статусе pending старше REMINDER_MINUTES получает напоминание в админ-чат, повтор по
     # той же заявке — не чаще REMINDER_COOLDOWN_MINUTES; любое решение по заявке их останавливает.

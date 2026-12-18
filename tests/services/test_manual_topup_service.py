@@ -239,9 +239,11 @@ async def test_bonuses_disabled_skips_post_topup_pipeline(monkeypatch: pytest.Mo
     async with memory_session(monkeypatch, TABLES) as db:
         user = await _seed_user(db)
         calls: list[str] = []
+        source_ids: list[int | None] = []
 
         async def _referral(*args, **kwargs):
             calls.append('referral')
+            source_ids.append(kwargs.get('source_transaction_id'))
 
         monkeypatch.setattr(manual_topup_service, '_apply_referral_topup', _referral)
 
@@ -249,8 +251,9 @@ async def test_bonuses_disabled_skips_post_topup_pipeline(monkeypatch: pytest.Mo
 
         assert calls == []
 
-        await credit_manual_topup(db, user, 10000, description='Пополнение', apply_topup_bonuses=True)
+        result = await credit_manual_topup(db, user, 10000, description='Пополнение', apply_topup_bonuses=True)
         assert calls == ['referral']
+        assert source_ids == [result.transaction.id]
 
 
 async def test_notify_user_gate_is_respected(monkeypatch: pytest.MonkeyPatch) -> None:

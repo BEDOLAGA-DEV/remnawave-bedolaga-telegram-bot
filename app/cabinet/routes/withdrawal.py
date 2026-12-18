@@ -6,8 +6,8 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database.models import User, WithdrawalRequest, WithdrawalRequestStatus
-from app.services.referral_withdrawal_service import referral_withdrawal_service
+from app.database.models import User, WithdrawalRequest
+from app.services.referral_withdrawal_service import CANCEL_NOT_FOUND, referral_withdrawal_service
 
 from ..dependencies import get_cabinet_db, get_current_cabinet_user
 from ..schemas.withdrawals import (
@@ -37,6 +37,9 @@ async def get_withdrawal_balance(
         referral_spent=stats['referral_spent'],
         withdrawn=stats['withdrawn'],
         pending=stats['pending'],
+        pending_held=stats['pending_held'],
+        maturing_kopeks=stats['maturing'],
+        earning_hold_days=stats['earning_hold_days'],
         available_referral=stats['available_referral'],
         available_total=stats['available_total'],
         only_referral_mode=stats['only_referral_mode'],
@@ -124,6 +127,8 @@ async def get_withdrawal_history(
             admin_comment=r.admin_comment,
             created_at=r.created_at,
             processed_at=r.processed_at,
+            is_amount_held=r.is_amount_held,
+            is_hold_released=r.is_hold_released,
         )
         for r in requests
     ]
@@ -137,30 +142,13 @@ async def cancel_withdrawal(
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
-    """Cancel a pending withdrawal request."""
-    result = await db.execute(
-        select(WithdrawalRequest)
-        .where(
-            WithdrawalRequest.id == request_id,
-            WithdrawalRequest.user_id == user.id,
-        )
-        .with_for_update()
-    )
-    withdrawal = result.scalar_one_or_none()
+    """Cancel a pending withdrawal request; the held amount returns to the balance."""
+    success, error = await referral_withdrawal_service.cancel_request(db, request_id, user.id)
 
-    if not withdrawal:
+    if not success:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail='Заявка не найдена',
+            status_code=status.HTTP_404_NOT_FOUND if error == CANCEL_NOT_FOUND else status.HTTP_400_BAD_REQUEST,
+            detail=error,
         )
-
-    if withdrawal.status != WithdrawalRequestStatus.PENDING.value:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Можно отменить только заявку в ожидании',
-        )
-
-    withdrawal.status = WithdrawalRequestStatus.CANCELLED.value
-    await db.commit()
 
     return {'success': True}

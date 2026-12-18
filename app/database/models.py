@@ -3386,6 +3386,13 @@ class Transaction(Base):
     created_at = Column(AwareDateTime(), default=func.now())
     completed_at = Column(AwareDateTime(), nullable=True)
 
+    # Пополнение, оспоренное админом (платёж отозван или не подтверждён провайдером).
+    # Комиссии пригласившему с такого пополнения сторнируются, повторная пометка
+    # ничего не меняет. Баланс плательщика пометка не трогает: его админ при
+    # необходимости корректирует отдельно. Кто пометил — в журнале действий админов.
+    disputed_at = Column(AwareDateTime(), nullable=True)
+    dispute_reason = Column(Text, nullable=True)
+
     user = relationship('User', back_populates='transactions')
 
     @property
@@ -3724,9 +3731,19 @@ class ReferralEarning(Base):
     tariff_id = Column(Integer, ForeignKey('tariffs.id', ondelete='SET NULL'), nullable=True)
 
     referral_transaction_id = Column(Integer, ForeignKey('transactions.id'), nullable=True)
+    # Внешний платёж приглашённого (DEPOSIT или SUBSCRIPTION_PAYMENT прямой покупки),
+    # с которого начислена награда. По нему комиссия сторнируется при возврате или
+    # оспаривании платежа.
+    source_transaction_id = Column(
+        Integer, ForeignKey('transactions.id', ondelete='SET NULL'), nullable=True, index=True
+    )
     campaign_id = Column(
         Integer, ForeignKey('advertising_campaigns.id', ondelete='SET NULL'), nullable=True, index=True
     )
+
+    # Сторнированное начисление не входит ни в «заработано», ни в доступное к выводу.
+    reversed_at = Column(AwareDateTime(), nullable=True)
+    reversal_reason = Column(String(50), nullable=True)
 
     created_at = Column(AwareDateTime(), default=func.now())
 
@@ -3745,7 +3762,8 @@ class ReferralEarning(Base):
 
     user = relationship('User', foreign_keys=[user_id], back_populates='referral_earnings')
     referral = relationship('User', foreign_keys=[referral_id])
-    referral_transaction = relationship('Transaction')
+    referral_transaction = relationship('Transaction', foreign_keys=[referral_transaction_id])
+    source_transaction = relationship('Transaction', foreign_keys=[source_transaction_id])
     campaign = relationship('AdvertisingCampaign')
 
     @property
@@ -3767,12 +3785,44 @@ class WithdrawalRequest(Base):
     """Заявка на вывод реферального баланса."""
 
     __tablename__ = 'withdrawal_requests'
+    __table_args__ = (
+        # Не больше одной заявки на рассмотрении у пользователя — на уровне БД,
+        # а не только проверкой «последней заявки» в сервисе.
+        Index(
+            'uq_withdrawal_requests_user_pending',
+            'user_id',
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
 
     amount_kopeks = Column(Integer, nullable=False)  # Сумма к выводу
     status = Column(String(50), default=WithdrawalRequestStatus.PENDING.value, nullable=False, index=True)
+
+    # Удержание суммы под заявку: списание с баланса при создании (WITHDRAWAL)
+    # и возврат при отказе или отмене (REFUND). Удержанная сумма хранится явно в
+    # held_amount_kopeks: ссылки на транзакции — только ссылки (при удалении
+    # транзакций они обнуляются). У заявок, созданных до удержания,
+    # held_amount_kopeks = 0 — их одобрение списывает сумму, как раньше.
+    held_amount_kopeks = Column(Integer, nullable=False, default=0, server_default='0')
+    hold_transaction_id = Column(Integer, ForeignKey('transactions.id', ondelete='SET NULL'), nullable=True)
+    release_transaction_id = Column(Integer, ForeignKey('transactions.id', ondelete='SET NULL'), nullable=True)
+
+    @property
+    def is_amount_held(self) -> bool:
+        return int(self.held_amount_kopeks or 0) > 0
+
+    @property
+    def is_hold_released(self) -> bool:
+        """Удержание вернулось на баланс: заявка с удержанием отклонена или отменена."""
+        return self.is_amount_held and self.status in (
+            WithdrawalRequestStatus.REJECTED.value,
+            WithdrawalRequestStatus.CANCELLED.value,
+        )
 
     # Данные для вывода (заполняет пользователь)
     payment_details = Column(Text, nullable=True)  # Реквизиты для перевода

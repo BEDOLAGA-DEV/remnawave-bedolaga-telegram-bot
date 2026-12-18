@@ -123,8 +123,16 @@ def wired(monkeypatch: pytest.MonkeyPatch):
         calls['guest_kwargs'] = kwargs
         return calls.get('guest_result')
 
-    async def fake_referral(_db: Any, user_id: int, amount: int, _bot: Any) -> None:
-        calls['referral'].append((user_id, amount))
+    async def fake_referral(
+        _db: Any,
+        user_id: int,
+        amount: int,
+        _bot: Any,
+        *,
+        source_transaction_id: int | None = None,
+        is_test_payment: bool = False,
+    ) -> None:
+        calls['referral'].append((user_id, amount, source_transaction_id, is_test_payment))
 
     async def fake_cart(*_args: Any, **_kwargs: Any) -> None:
         return None
@@ -192,7 +200,7 @@ async def test_credits_exact_amount_and_creates_transaction(
 
     assert wired['linked'] == [4242]
     assert wired['side_effects'][0]['payment_method'] is method
-    assert wired['referral'] == [(77, 125000)]
+    assert wired['referral'] == [(77, 125000, 4242, False)], 'комиссия привязана к депозиту этого платежа'
     assert payment.metadata_json['balance_credited'] is True
     assert payment.metadata_json['balance_change']['old_balance'] == 0
     assert payment.metadata_json['balance_change']['new_balance'] == 125000

@@ -818,6 +818,8 @@ class YooKassaPaymentMixin:
                             user.id,
                             payment.amount_kopeks,
                             getattr(self, 'bot', None),
+                            source_transaction_id=transaction.id,
+                            is_test_payment=bool(getattr(payment, 'test_mode', False)),
                         )
                     except Exception as ref_error:
                         logger.error(
@@ -939,6 +941,8 @@ class YooKassaPaymentMixin:
                             user.id,
                             payment.amount_kopeks,
                             getattr(self, 'bot', None),
+                            source_transaction_id=transaction.id,
+                            is_test_payment=bool(getattr(payment, 'test_mode', False)),
                         )
                     except Exception as error:
                         logger.error('Ошибка обработки реферального пополнения YooKassa', error=error)

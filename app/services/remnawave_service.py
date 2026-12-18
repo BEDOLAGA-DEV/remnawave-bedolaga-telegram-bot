@@ -2971,6 +2971,27 @@ class RemnaWaveService:
                 except Exception as e:
                     logger.warning('Failed to reset devices for panel user', panel_user_id=_panel_user_id, error=e)
 
+            # Удержание заявок на вывод хранится в заявке: вернуть его на баланс до
+            # удаления истории. Не вышло — очистку не продолжаем.
+            try:
+                from app.services.referral_withdrawal_service import (
+                    AUTO_CANCEL_CLEANUP_COMMENT,
+                    referral_withdrawal_service,
+                )
+
+                await db.flush()
+                await referral_withdrawal_service.release_pending_holds(
+                    db, user.id, comment=AUTO_CANCEL_CLEANUP_COMMENT
+                )
+            except Exception as hold_error:
+                logger.error(
+                    '❌ Не удалось вернуть удержание заявок на вывод, очистка прервана',
+                    user_id_display=user_id_display,
+                    error=hold_error,
+                )
+                await db.rollback()
+                return False
+
             try:
                 from sqlalchemy import delete
 

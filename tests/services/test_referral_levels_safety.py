@@ -366,7 +366,7 @@ class TestFirstTopupClaim:
                 return SimpleNamespace(rowcount=rows_affected.pop(0))
             return SimpleNamespace(rowcount=0)
 
-        async def fake_award(_db, _user, *, event, topup_amount_kopeks=0, bot=None):
+        async def fake_award(_db, _user, *, event, topup_amount_kopeks=0, bot=None, source_transaction_id=None):
             events.append(event)
             return []
 

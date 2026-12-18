@@ -565,6 +565,7 @@ class TelegramStarsMixin:
                 user.id,
                 amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as ref_error:
             logger.error('Ошибка реферального начисления при покупке подписки через Stars', ref_error=ref_error)
@@ -642,6 +643,7 @@ class TelegramStarsMixin:
                     user.id,
                     amount_kopeks,
                     getattr(self, 'bot', None),
+                    source_transaction_id=transaction.id,
                 )
             except Exception as error:  # pragma: no cover - диагностический лог
                 logger.error('Ошибка обработки реферального пополнения', error=error)

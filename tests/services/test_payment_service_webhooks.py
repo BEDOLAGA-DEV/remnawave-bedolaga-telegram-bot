@@ -582,6 +582,7 @@ async def test_process_heleket_webhook_success(monkeypatch: pytest.MonkeyPatch) 
     assert bot.sent_messages
     assert admin_calls
     referral_stub.process_referral_topup.assert_awaited_once()
+    assert referral_stub.process_referral_topup.await_args.kwargs['source_transaction_id'] == 321
 
 
 @pytest.mark.anyio('asyncio')
@@ -699,6 +700,10 @@ async def test_process_yookassa_webhook_success(monkeypatch: pytest.MonkeyPatch)
     assert user.balance_kopeks == 10000
     assert bot.sent_messages
     assert admin_calls
+    referral_mock.process_referral_topup.assert_awaited_once()
+    referral_kwargs = referral_mock.process_referral_topup.await_args.kwargs
+    assert referral_kwargs['source_transaction_id'] == 999
+    assert referral_kwargs['is_test_payment'] is False
 
 
 @pytest.mark.anyio('asyncio')
