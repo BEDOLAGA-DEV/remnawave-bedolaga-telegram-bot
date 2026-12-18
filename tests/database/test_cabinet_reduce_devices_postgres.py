@@ -10,11 +10,12 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.cabinet.routes.subscription_modules import devices
 from app.config import settings
-from app.database.models import Base, Subscription, User
+from app.database.models import Base, CisPaySubscription, Subscription, User
 from app.services.subscription_service import SubscriptionService
 from tests.database.test_managed_purchase_intent_atomic_postgres import _manage
 from tests.fixtures.postgres_db import postgres_session
@@ -116,3 +117,44 @@ async def test_excess_devices_are_removed_after_limit_is_saved(postgres_database
         assert panel.removed == [('b', 1), ('c', 1)]
         assert enqueued == ([] if panel_ok else [(10, 1, 'update')])
         assert await _committed_limit(db) == 1
+
+
+async def test_reduction_cancels_recurring_payments_bound_to_the_old_price(postgres_database, monkeypatch):
+    async with postgres_session(postgres_database, list(Base.metadata.sorted_tables)) as db:
+        await _prepare(db, monkeypatch, device_limit=3)
+        db.add(
+            CisPaySubscription(
+                user_id=1,
+                subscription_id=10,
+                owner_id=1,
+                shop_id='shop',
+                checkout_id='checkout',
+                snapshot={},
+                purpose='test',
+                status='ACTIVE',
+            )
+        )
+        await db.commit()
+        monkeypatch.setattr('app.services.remnawave_service.RemnaWaveService', lambda: _FakeDevicesPanel(db, []))
+
+        class _Sync:
+            async def update_remnawave_user(self, session, subscription, **kwargs):
+                return SimpleNamespace(id=9001)
+
+        monkeypatch.setattr(devices, 'SubscriptionService', _Sync)
+        binding_syncs: list[tuple[int, int]] = []
+
+        async def sync_bindings(session, subscription_id):
+            binding_syncs.append((subscription_id, await _committed_limit(session)))
+
+        monkeypatch.setattr('app.services.recurrent_amount.sync_recurrent_bindings_after_price_change', sync_bindings)
+        user = await db.get(User, 1)
+
+        result = await devices.reduce_devices(request={'new_device_limit': 2}, subscription_id=None, user=user, db=db)
+
+        assert result['success'] is True
+        # Provider bindings are checked against the price only after the new limit is saved.
+        assert binding_syncs == [(10, 2)]
+        async with async_sessionmaker(db.bind, expire_on_commit=False)() as other:
+            binding = (await other.scalars(select(CisPaySubscription))).one()
+        assert (binding.status, binding.reason) == ('CANCEL_PENDING', 'price_changed')

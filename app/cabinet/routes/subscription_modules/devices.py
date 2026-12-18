@@ -1389,6 +1389,12 @@ async def reduce_devices(
     locked_subscription_id = subscription.id
     _panel_user_id = _resolve_panel_user_id(subscription, user)
 
+    # A lower limit lowers the renewal price: recurring payments bound to the
+    # old amount are cancelled in the same commit as the new limit.
+    from app.services.cispay_recurrent_guard import stage_cispay_cancellation
+
+    await stage_cispay_cancellation(db, locked_subscription_id, reason='price_changed')
+
     # Save the new limit before any panel write: managed traffic accounting
     # refuses delivery while the session holds uncommitted changes.
     subscription.device_limit = new_device_limit
@@ -1414,6 +1420,12 @@ async def reduce_devices(
         from app.services.remnawave_retry_queue import remnawave_retry_queue
 
         remnawave_retry_queue.enqueue(subscription_id=locked_subscription_id, user_id=user_id, action='update')
+
+    # Provider bindings (Platega, Lava, Cashera) charge a fixed amount; one that
+    # no longer matches the renewal price is cancelled, as after a device purchase.
+    from app.services.recurrent_amount import sync_recurrent_bindings_after_price_change
+
+    await sync_recurrent_bindings_after_price_change(db, locked_subscription_id)
 
     # Get connected devices and remove excess (last connected ones)
     connected_devices_count = 0

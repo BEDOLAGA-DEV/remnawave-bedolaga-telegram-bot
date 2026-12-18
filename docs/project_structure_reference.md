@@ -4161,7 +4161,7 @@
   Функции: `test_trial_cannot_be_paid_through_resume`, `test_expired_daily_resume_and_retry`, `test_restricted_account_cannot_resume_but_can_pause`, `test_failure_does_not_take_money`, `test_concurrent_resume_charges_once`, `test_daily_resume_balance_cases`, `test_promo_group_member_can_pause_and_resume` — The group discount is read after the accounting lock reloads the account., `test_resume_after_pause_outlived_paid_day_clears_pause`
 - `tests/database/test_cabinet_reduce_devices_postgres.py` — Python-модуль
   Классы: нет
-  Функции: `test_managed_reduction_commits_before_panel_delivery`, `test_excess_devices_are_removed_after_limit_is_saved`
+  Функции: `test_managed_reduction_commits_before_panel_delivery`, `test_excess_devices_are_removed_after_limit_is_saved`, `test_reduction_cancels_recurring_payments_bound_to_the_old_price`
 - `tests/database/test_cabinet_renewal_operation_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_committed_renewal_replay_is_free`, `test_parallel_tabs_charge_once`, `test_legacy_cabinet_cart_cannot_charge_without_identity`, `test_renewal_receipt_migration_preserves_wallet`
