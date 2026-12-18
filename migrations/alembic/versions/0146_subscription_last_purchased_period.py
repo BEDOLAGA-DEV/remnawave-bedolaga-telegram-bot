@@ -5,16 +5,16 @@ extensions write ``last_purchased_period_days``; autopay reads it only when
 AUTOPAY_USE_LAST_PURCHASED_PERIOD is on. No backfill: the period of earlier
 purchases is unknown.
 
-Revision ID: 0147
-Revises: 0143
+Revision ID: 0146
+Revises: 0145
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 
-revision = '0147'
-down_revision = '0143'
+revision = '0146'
+down_revision = '0145'
 branch_labels = None
 depends_on = None
 
