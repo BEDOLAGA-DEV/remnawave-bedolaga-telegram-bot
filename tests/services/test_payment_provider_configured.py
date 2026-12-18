@@ -142,3 +142,28 @@ def test_missing_credential_disables_the_provider(monkeypatch, provider: str) ->
 def test_tribute_has_a_configured_predicate() -> None:
     """У Tribute нет is_*_enabled, но маршруту нужен тот же признак."""
     assert hasattr(settings, 'is_tribute_configured')
+
+
+@pytest.mark.parametrize('blank', ['', '   '], ids=['empty', 'spaces'])
+@pytest.mark.parametrize('provider', PROVIDERS)
+def test_blank_credential_disables_the_provider(monkeypatch, provider: str, blank: str) -> None:
+    """Пустая строка в креде — это «не настроен», а не «настроен».
+
+    `.env.example` поставляет ключи провайдеров пустыми (`KEY=`), pydantic
+    оставляет их пустой строкой, а не None. Если предикат считает '' кредой,
+    маршрут вебхука монтируется у выключенной и ненастроенной платёжки, а
+    проверка подписи с пустым секретом либо пропускается, либо подделывается.
+    """
+    credentials = _credential_names(provider)
+    for name in credentials:
+        monkeypatch.setattr(settings, name, 'x', raising=False)
+    _skip_if_unfakeable(provider)
+
+    for name in credentials:
+        monkeypatch.setattr(settings, name, blank, raising=False)
+        monkeypatch.setattr(settings, _flag_name(provider), True, raising=False)
+
+        assert getattr(settings, f'is_{provider}_configured')() is False, name
+        assert getattr(settings, f'is_{provider}_enabled')() is False, name
+
+        monkeypatch.setattr(settings, name, 'x', raising=False)
