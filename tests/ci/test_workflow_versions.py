@@ -23,9 +23,14 @@ WORKFLOWS_DIR = Path(__file__).resolve().parents[2] / '.github' / 'workflows'
 # uses: owner/repo@версия  (с необязательным путём внутри репозитория)
 USES_RE = re.compile(r'uses:\s*(?P<action>[\w.-]+/[\w./-]+)@(?P<version>[^\s#]+)')
 
-# Действия, закреплённые на конкретный коммит ради воспроизводимости сборки:
-# для них разнобой версий проверять нечего.
+# Сторонние действия закрепляются на коммит: тег можно перевесить (так прошёл
+# инцидент tj-actions), а задания с DOCKER_PASSWORD и packages: write исполнили
+# бы подменённый код. Рядом — комментарий с версией, по нему Dependabot обновляет SHA.
 SHA_PINNED = re.compile(r'^[0-9a-f]{40}$')
+USES_LINE_RE = re.compile(
+    r'uses:\s*(?P<action>[\w.-]+/[\w./-]+)@(?P<version>[^\s#]+)(?:\s+#\s*(?P<comment>\S+))?'
+)
+VERSION_COMMENT_RE = re.compile(r'^v\d+(?:\.\d+){0,2}$')
 
 PYTHON_VERSION_RE = re.compile(r'python-version:\s*(?P<quote>["\']?)(?P<version>[^"\'\s]+)(?P=quote)')
 
@@ -55,10 +60,7 @@ def test_every_action_is_pinned_to_a_single_version() -> None:
 
     for path in _workflow_files():
         for match in USES_RE.finditer(path.read_text(encoding='utf-8')):
-            version = match.group('version')
-            if SHA_PINNED.match(version):
-                continue
-            versions[match.group('action')][version].add(path.name)
+            versions[match.group('action')][match.group('version')].add(path.name)
 
     conflicts = {
         action: {version: sorted(files) for version, files in by_version.items()}
@@ -80,6 +82,48 @@ def test_all_actions_are_pinned() -> None:
                 floating[f'{match.group("action")}@{version}'].add(path.name)
 
     assert not floating, f'действие без закреплённой версии: {dict(floating)}'
+
+
+def test_actions_are_pinned_to_commit_sha_with_version_comment() -> None:
+    """Каждое действие — полный SHA коммита и комментарий вида ``# v7.0.1``."""
+    problems: dict[str, set[str]] = defaultdict(set)
+
+    for path in _workflow_files():
+        for match in USES_LINE_RE.finditer(path.read_text(encoding='utf-8')):
+            ref = f'{match.group("action")}@{match.group("version")}'
+            if not SHA_PINNED.match(match.group('version')):
+                problems[f'{ref} (не SHA)'].add(path.name)
+            elif not VERSION_COMMENT_RE.match(match.group('comment') or ''):
+                problems[f'{ref} (нет комментария с версией)'].add(path.name)
+
+    assert not problems, f'действия без закрепления на коммит: { {k: sorted(v) for k, v in problems.items()} }'
+
+
+def test_same_sha_carries_the_same_version_comment() -> None:
+    """Комментарий — единственное, что читает человек; он не должен врать."""
+    comments: dict[str, set[str]] = defaultdict(set)
+
+    for path in _workflow_files():
+        for match in USES_LINE_RE.finditer(path.read_text(encoding='utf-8')):
+            comments[f'{match.group("action")}@{match.group("version")}'].add(match.group('comment') or '')
+
+    mismatched = {ref: sorted(found) for ref, found in comments.items() if len(found) > 1}
+    assert not mismatched, f'один SHA подписан разными версиями: {mismatched}'
+
+
+def test_every_workflow_limits_the_token() -> None:
+    """Без блока permissions GITHUB_TOKEN получает права по умолчанию репозитория."""
+    missing = []
+    for path in _workflow_files():
+        workflow = yaml.safe_load(path.read_text(encoding='utf-8'))
+        jobs = (workflow.get('jobs') or {}).values()
+        if 'permissions' in workflow:
+            continue
+        if jobs and all('permissions' in job for job in jobs):
+            continue
+        missing.append(path.name)
+
+    assert not missing, f'workflow без permissions: {missing}'
 
 
 def test_python_version_is_the_same_everywhere() -> None:
