@@ -646,6 +646,7 @@ async def fulfill_purchase(
                 db,
                 existing_subscription,
                 purchase.period_days,
+                remember_purchase_period=True,
                 tariff_id=tariff.id,
                 traffic_limit_gb=tariff.traffic_limit_gb,
                 device_limit=tariff.device_limit,
@@ -671,6 +672,7 @@ async def fulfill_purchase(
         else:
             # No subscription at all — create new
             subscription = await create_paid_subscription(
+                remember_purchase_period=True,
                 db=db,
                 user_id=user.id,
                 duration_days=purchase.period_days,
@@ -1708,6 +1710,7 @@ async def activate_purchase(
                 db,
                 existing_subscription,
                 purchase.period_days,
+                remember_purchase_period=True,
                 tariff_id=tariff.id if is_tariff_renewal or not settings.is_multi_tariff_enabled() else None,
                 traffic_limit_gb=tariff.traffic_limit_gb,
                 device_limit=tariff.device_limit,
@@ -1731,6 +1734,7 @@ async def activate_purchase(
             )
         else:
             subscription = await create_paid_subscription(
+                remember_purchase_period=True,
                 db=db,
                 user_id=user.id,
                 duration_days=purchase.period_days,

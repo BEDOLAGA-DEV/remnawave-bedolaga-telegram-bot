@@ -2873,6 +2873,9 @@ class Subscription(Base):
     autopay_days_before = Column(Integer, default=3)
     # NULL → fall back to settings.DEFAULT_AUTOPAY_PERIOD_DAYS, then tariff shortest period
     autopay_period_days = Column(Integer, nullable=True)
+    # Last paid period (purchase or manual extension). Autopay uses it only when
+    # AUTOPAY_USE_LAST_PURCHASED_PERIOD is on and autopay_period_days is NULL.
+    last_purchased_period_days = Column(Integer, nullable=True)
 
     created_at = Column(AwareDateTime(), default=func.now())
     updated_at = Column(AwareDateTime(), default=func.now(), onupdate=func.now())

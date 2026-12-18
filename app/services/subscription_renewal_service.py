@@ -443,6 +443,7 @@ class SubscriptionRenewalService:
                 db,
                 subscription_before,
                 period_days,
+                remember_purchase_period=True,
                 paid_trial_conversion=was_trial,
                 paid_traffic_reset=settings.RESET_TRAFFIC_ON_PAYMENT or was_trial,
                 commit=False,

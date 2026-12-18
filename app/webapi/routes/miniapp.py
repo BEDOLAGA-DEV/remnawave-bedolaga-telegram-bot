@@ -7012,6 +7012,7 @@ async def purchase_tariff_endpoint(
             effective_device_limit = tariff.device_limit
         # Смена/продление тарифа
         subscription = await extend_subscription(
+            remember_purchase_period=True,
             db=db,
             subscription=subscription,
             days=payload.period_days,
@@ -7028,6 +7029,7 @@ async def purchase_tariff_endpoint(
         from app.database.crud.subscription import create_paid_subscription, new_tariff_copy_key
 
         subscription = await create_paid_subscription(
+            remember_purchase_period=True,
             db=db,
             user_id=user.id,
             duration_days=payload.period_days,
@@ -7506,6 +7508,7 @@ async def switch_tariff_endpoint(
         subscription.last_daily_charge_at = None
         # Устанавливаем дату окончания для периодного тарифа
         if new_period_days > 0:
+            subscription.last_purchased_period_days = new_period_days
             subscription.end_date = datetime.now(UTC) + timedelta(days=new_period_days)
             subscription.pending_panel_expire_at = subscription.end_date
             logger.info(
