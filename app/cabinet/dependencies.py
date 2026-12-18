@@ -236,9 +236,7 @@ async def get_current_cabinet_user(
 
     # Check maintenance mode (allow admins to pass)
     if maintenance_service.is_maintenance_active():
-        # Проверяем админа по telegram_id ИЛИ email
-        is_admin = settings.is_admin(telegram_id=user.telegram_id, email=user.email if user.email_verified else None)
-        if not is_admin:
+        if not is_user_admin_by_env(user).is_admin:
             status_info = maintenance_service.get_status_info()
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -255,10 +253,7 @@ async def get_current_cabinet_user(
         # Skip for email-only users (no telegram_id)
         if user.telegram_id is not None:
             # Skip admin check
-            is_admin = settings.is_admin(
-                telegram_id=user.telegram_id, email=user.email if user.email_verified else None
-            )
-            if not is_admin:
+            if not is_user_admin_by_env(user).is_admin:
                 from app.services.channel_subscription_service import channel_subscription_service
 
                 channels_with_status = await channel_subscription_service.get_channels_with_status(user.telegram_id)
