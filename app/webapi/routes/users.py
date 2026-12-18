@@ -517,7 +517,7 @@ async def _resolve_deposit_user(db: AsyncSession, user_id: int, id_type: Deposit
             if by_internal_id is not None and by_internal_id.id != user.id:
                 raise HTTPException(
                     status.HTTP_409_CONFLICT,
-                    f'{user_id} is both a Telegram ID and another user\'s internal ID; '
+                    f"{user_id} is both a Telegram ID and another user's internal ID; "
                     'pass id_type=id or id_type=telegram_id',
                 )
     if not user:

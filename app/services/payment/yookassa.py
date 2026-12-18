@@ -1602,9 +1602,7 @@ class YooKassaPaymentMixin:
         await db.commit()
 
         await emit_provider_refund_side_effects(db, result, PaymentMethod.YOOKASSA)
-        alert_provider_refund(
-            'yookassa', result, yookassa_payment_id=payment.yookassa_payment_id, refund_id=refund_id
-        )
+        alert_provider_refund('yookassa', result, yookassa_payment_id=payment.yookassa_payment_id, refund_id=refund_id)
         return True
 
     async def _restore_missing_yookassa_payment(

@@ -84,11 +84,7 @@ async def _balance_and_refunds(db, uid: int) -> tuple[int, list[int]]:
     await db.rollback()
     balance = (await db.execute(select(User.balance_kopeks).where(User.id == uid))).scalar_one()
     refunds = (
-        (
-            await db.execute(
-                select(Transaction.amount_kopeks).where(Transaction.type == TransactionType.REFUND.value)
-            )
-        )
+        (await db.execute(select(Transaction.amount_kopeks).where(Transaction.type == TransactionType.REFUND.value)))
         .scalars()
         .all()
     )

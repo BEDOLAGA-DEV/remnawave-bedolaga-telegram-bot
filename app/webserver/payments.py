@@ -662,7 +662,9 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 success = await _process_payment_service_callback(
                     payment_service,
                     webhook_data,
-                    'process_yookassa_refund_webhook' if event_type == 'refund.succeeded' else 'process_yookassa_webhook',
+                    'process_yookassa_refund_webhook'
+                    if event_type == 'refund.succeeded'
+                    else 'process_yookassa_webhook',
                 )
                 if success:
                     return JSONResponse({'status': 'ok'})
@@ -1176,9 +1178,8 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 # Pay notification имеет Reason="Approved" или AuthCode
                 # Check notification НЕ имеет этих полей
                 is_pay_notification = bool(reason or auth_code)
-                is_refund_notification = (
-                    str(webhook_data.get('operation_type') or '').lower() == 'refund'
-                    or bool(webhook_data.get('payment_transaction_id'))
+                is_refund_notification = str(webhook_data.get('operation_type') or '').lower() == 'refund' or bool(
+                    webhook_data.get('payment_transaction_id')
                 )
 
                 if is_refund_notification:
@@ -1188,7 +1189,7 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                         'process_cloudpayments_refund_webhook',
                     )
                     return JSONResponse({'code': 0 if processed else 13})
-                elif status_value in ('Declined', 'Cancelled'):
+                if status_value in ('Declined', 'Cancelled'):
                     # Неуспешная оплата (Fail notification)
                     await _process_payment_service_callback(
                         payment_service,

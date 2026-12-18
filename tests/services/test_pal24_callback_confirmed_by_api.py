@@ -47,8 +47,8 @@ class _Pal24Api:
     BILL_SUCCESS_STATES = Pal24Service.BILL_SUCCESS_STATES
 
     def __init__(self, result):
-        self.get_bill_status = AsyncMock(side_effect=result) if isinstance(result, Exception) else AsyncMock(
-            return_value=result
+        self.get_bill_status = (
+            AsyncMock(side_effect=result) if isinstance(result, Exception) else AsyncMock(return_value=result)
         )
 
 
