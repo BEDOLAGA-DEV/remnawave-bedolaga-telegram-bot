@@ -7500,7 +7500,7 @@ async def switch_tariff_endpoint(
         subscription.last_daily_charge_at = None
         # Устанавливаем дату окончания для периодного тарифа
         if new_period_days > 0:
-            subscription.autopay_period_days = new_period_days
+            subscription.last_purchased_period_days = new_period_days
             subscription.end_date = datetime.now(UTC) + timedelta(days=new_period_days)
             subscription.pending_panel_expire_at = subscription.end_date
             logger.info(

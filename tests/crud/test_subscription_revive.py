@@ -97,6 +97,7 @@ async def test_revive_alive_extends_from_end_date(monkeypatch):
         connected_squads=['sq'],
         device_limit=2,
         traffic_limit_gb=100,
+        autopay_period_days=30,
     )
 
     await sub_crud._revive_paid_subscription(
@@ -111,7 +112,9 @@ async def test_revive_alive_extends_from_end_date(monkeypatch):
         commit=True,
     )
 
-    assert s.autopay_period_days == 90
+    # Оплаченный срок пишется в отдельную колонку: явный выбор периода автоплатежа не трогаем.
+    assert s.last_purchased_period_days == 90
+    assert s.autopay_period_days == 30
     assert s.end_date == future + timedelta(days=90)  # продлено от end_date, не от now
     assert s.traffic_used_gb == 20.0  # живой трафик не трогаем
 

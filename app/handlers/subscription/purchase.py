@@ -2769,7 +2769,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
             else:
                 existing_subscription.start_date = current_time
 
-            existing_subscription.autopay_period_days = period_days
+            existing_subscription.last_purchased_period_days = period_days
             existing_subscription.end_date = extension_base_date + timedelta(days=period_days) + bonus_period
             existing_subscription.pending_panel_expire_at = existing_subscription.end_date
             existing_subscription.updated_at = current_time

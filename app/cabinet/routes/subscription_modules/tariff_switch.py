@@ -549,7 +549,7 @@ async def switch_tariff(
         subscription.last_daily_charge_at = datetime.now(UTC)
         subscription.is_daily_paused = False
     elif switching_from_daily:
-        subscription.autopay_period_days = new_period_days
+        subscription.last_purchased_period_days = new_period_days
         subscription.end_date = datetime.now(UTC) + timedelta(days=new_period_days)
         subscription.pending_panel_expire_at = subscription.end_date
         subscription.is_daily_paused = False

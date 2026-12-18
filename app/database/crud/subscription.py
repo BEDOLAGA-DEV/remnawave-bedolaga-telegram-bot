@@ -410,7 +410,7 @@ async def _revive_paid_subscription(
         subscription._converted_from_trial = True
 
     if remember_purchase_period:
-        subscription.autopay_period_days = duration_days
+        subscription.last_purchased_period_days = duration_days
     subscription.is_trial = False
     subscription.status = SubscriptionStatus.ACTIVE.value
     subscription.traffic_limit_gb = traffic_limit_gb
@@ -718,7 +718,7 @@ async def create_paid_subscription(
         user_id=user_id,
         status=SubscriptionStatus.ACTIVE.value,
         is_trial=is_trial,
-        autopay_period_days=duration_days if remember_purchase_period and not is_trial else None,
+        last_purchased_period_days=duration_days if remember_purchase_period and not is_trial else None,
         start_date=datetime.now(UTC),
         end_date=end_date,
         traffic_limit_gb=traffic_limit_gb,
@@ -1345,7 +1345,7 @@ async def extend_subscription(
         if await has_live_cispay(db, subscription.id):
             raise ValueError('Сначала отключите автоплатёж CisPay и дождитесь подтверждения отключения.')
     if remember_purchase_period and days > 0:
-        subscription.autopay_period_days = days
+        subscription.last_purchased_period_days = days
     original_base_gb = max(0, (subscription.traffic_limit_gb or 0) - (subscription.purchased_traffic_gb or 0))
 
     if days > 0:
@@ -3010,7 +3010,7 @@ async def activate_pending_subscription(
         effective_start = max(effective_start, current_time)
         pending_subscription.end_date = effective_start + timedelta(days=period_days)
         if period_days > 0 and not pending_subscription.is_trial:
-            pending_subscription.autopay_period_days = period_days
+            pending_subscription.last_purchased_period_days = period_days
 
     # Обновляем дату начала, если она не установлена или в прошлом
     if not pending_subscription.start_date or pending_subscription.start_date < current_time:

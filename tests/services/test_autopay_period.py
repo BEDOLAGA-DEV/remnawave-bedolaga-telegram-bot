@@ -348,8 +348,28 @@ async def test_set_autopay_period_invalid_int_alerts_without_writing(monkeypatch
 
 
 @pytest.mark.parametrize('period', [30, 90, 180])
-def test_prepaid_period_drives_next_charge(monkeypatch, period):
+def test_explicit_period_drives_next_charge(monkeypatch, period):
     tariff = SimpleNamespace(get_available_periods=lambda: [30, 90, 180], get_shortest_period=lambda: 30)
-    sub = SimpleNamespace(tariff=tariff, autopay_period_days=period)
+    sub = SimpleNamespace(tariff=tariff, autopay_period_days=period, last_purchased_period_days=180)
     monkeypatch.setattr(autopay_period.settings, 'DEFAULT_AUTOPAY_PERIOD_DAYS', 30)
+    monkeypatch.setattr(autopay_period.settings, 'AUTOPAY_USE_LAST_PURCHASED_PERIOD', True)
     assert autopay_period.resolve_subscription_autopay_period(sub) == period
+
+
+@pytest.mark.parametrize(
+    ('enabled', 'last', 'default', 'expected'),
+    [
+        (False, 90, 0, 30),  # выключено: последний оплаченный срок не влияет
+        (False, 90, 180, 180),
+        (True, 90, 0, 90),
+        (True, 90, 180, 90),  # включено: оплаченный срок важнее глобального дефолта
+        (True, 60, 180, 180),  # срока нет в тарифе — дальше по цепочке
+        (True, None, 0, 30),
+    ],
+)
+def test_last_purchased_period_only_when_opted_in(monkeypatch, enabled, last, default, expected):
+    tariff = SimpleNamespace(get_available_periods=lambda: [30, 90, 180], get_shortest_period=lambda: 30)
+    sub = SimpleNamespace(tariff=tariff, autopay_period_days=None, last_purchased_period_days=last)
+    monkeypatch.setattr(autopay_period.settings, 'DEFAULT_AUTOPAY_PERIOD_DAYS', default)
+    monkeypatch.setattr(autopay_period.settings, 'AUTOPAY_USE_LAST_PURCHASED_PERIOD', enabled)
+    assert autopay_period.resolve_subscription_autopay_period(sub) == expected

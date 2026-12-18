@@ -1127,7 +1127,7 @@ class MiniAppSubscriptionPurchaseService:
                 else:
                     subscription.start_date = now
 
-                subscription.autopay_period_days = pricing.selection.period.days
+                subscription.last_purchased_period_days = pricing.selection.period.days
                 subscription.end_date = (
                     extension_base_date + timedelta(days=pricing.selection.period.days) + bonus_period
                 )

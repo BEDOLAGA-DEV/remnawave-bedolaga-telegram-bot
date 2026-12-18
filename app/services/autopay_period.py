@@ -49,9 +49,21 @@ def resolve_autopay_period_candidate(candidate, tariff) -> int | None:
 
 
 def resolve_subscription_autopay_period(subscription) -> int:
+    """Period for the next autopay charge.
+
+    Order: the explicit choice (``autopay_period_days``), then the last purchased
+    period when ``AUTOPAY_USE_LAST_PURCHASED_PERIOD`` is on, then
+    ``DEFAULT_AUTOPAY_PERIOD_DAYS``, then the tariff's shortest period, then 30.
+    """
     tariff = getattr(subscription, 'tariff', None)
+    last_purchased = (
+        resolve_autopay_period_candidate(getattr(subscription, 'last_purchased_period_days', None), tariff)
+        if settings.AUTOPAY_USE_LAST_PURCHASED_PERIOD
+        else None
+    )
     return (
         resolve_autopay_period_candidate(getattr(subscription, 'autopay_period_days', None), tariff)
+        or last_purchased
         or resolve_autopay_period_candidate(settings.DEFAULT_AUTOPAY_PERIOD_DAYS, tariff)
         or (tariff.get_shortest_period() if tariff else None)
         or 30
