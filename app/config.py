@@ -4322,9 +4322,10 @@ class Settings(BaseSettings):
         return bool(self.WEB_API_ENABLED)
 
     def get_web_api_allowed_origins(self) -> list[str]:
+        # Пустое значение — «дополнительных доменов нет», а не «все»: раньше оно
+        # превращалось в '*' и открывало CORS всего сервера. Все домены — явная '*'.
         raw = (self.WEB_API_ALLOWED_ORIGINS or '').split(',')
-        origins = [origin.strip() for origin in raw if origin.strip()]
-        return origins or ['*']
+        return [origin.strip() for origin in raw if origin.strip()]
 
     def get_web_api_docs_config(self) -> dict[str, str | None]:
         if self.WEB_API_DOCS_ENABLED:
