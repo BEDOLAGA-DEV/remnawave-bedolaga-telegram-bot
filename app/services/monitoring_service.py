@@ -2975,8 +2975,20 @@ class MonitoringService:
                 if stale_id not in live_active_ids:
                     checked_at.pop(stale_id, None)
             now_mono = time.monotonic()
+            now_utc = datetime.now(UTC)
+
+            def _reconcile_priority(rec) -> tuple[int, float]:
+                # Под лимитом вызовов на тик первыми идут записи, где потерянный
+                # коллбек бьёт по доступу: PENDING и наступивший next_charge_at
+                # (при потерянном CONFIRMED поле остаётся старым).
+                next_charge = rec.next_charge_at
+                if next_charge is not None and next_charge.tzinfo is None:
+                    next_charge = next_charge.replace(tzinfo=UTC)
+                urgent = rec.status == 'PENDING' or (next_charge is not None and next_charge <= now_utc)
+                return (0 if urgent else 1, checked_at.get(rec.id, 0.0))
+
             due_ids: list[int] = []
-            for rec in sorted(records, key=lambda r: checked_at.get(r.id, 0.0)):
+            for rec in sorted(records, key=_reconcile_priority):
                 if not rec.platega_subscription_id:
                     due_ids.append(rec.id)
                     continue
@@ -3097,18 +3109,22 @@ class MonitoringService:
                     if record is None or record.status != 'CANCELLED':
                         continue
                     platega_id = record.platega_subscription_id
+                    remote = None
+                    http_status: int | None = None
                     if platega_id:
                         if http_calls > 0:
                             await asyncio.sleep(inter_request_delay_sec)
                         http_calls += 1
                         cancelled_http_done += 1
-                        remote = await service.get_subscription(platega_id)
-                        if remote is None:
+                        remote, http_status = await service.get_subscription_status(platega_id)
+                        # Таймаут — только транспортный сбой; 4xx (например, 404 по
+                        # неоплаченной привязке) — ответ провайдера, свип не прерывает.
+                        if http_status is None:
                             consecutive_timeouts += 1
                         else:
                             consecutive_timeouts = 0
-                    else:
-                        remote = None
+                        if http_status is None or http_status >= 400:
+                            remote = None
                     remote_status = (
                         str(remote.get('status')).strip().lower()
                         if remote and remote.get('status') is not None
@@ -3132,8 +3148,11 @@ class MonitoringService:
                         from app.services.payment.platega import replay_missed_platega_charges
 
                         await replay_missed_platega_charges(db, record, remote)
-                        if cancel_ok:
-                            cancelled_checked_at[record_id] = time.monotonic()
+                    # Любой ответ провайдера (и 4xx тоже) штампует запись: она уходит
+                    # на перепроверку через cancelled_recheck_sec и не стоит первой в
+                    # очереди каждый тик, вытесняя остальные отмены.
+                    if http_status is not None and cancel_ok:
+                        cancelled_checked_at[record_id] = time.monotonic()
                 except Exception as record_error:
                     await db.rollback()
                     logger.warning(
