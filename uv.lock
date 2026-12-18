@@ -1506,7 +1506,7 @@ requires-dist = [
     { name = "fastapi", extras = ["standard"], specifier = "==0.141.1" },
     { name = "greenlet", specifier = "==3.5.6" },
     { name = "httpx", extras = ["socks"], specifier = "==0.28.1" },
-    { name = "idna", specifier = ">=3.19" },
+    { name = "idna", specifier = "==3.19" },
     { name = "nh3", specifier = "==0.3.7" },
     { name = "packaging", specifier = "==26.3" },
     { name = "pillow", specifier = "==13.0.0" },
