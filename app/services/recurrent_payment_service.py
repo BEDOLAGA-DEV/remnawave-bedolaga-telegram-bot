@@ -23,7 +23,9 @@ from app.database.models import (
     SubscriptionStatus,
     User,
     UserPromoGroup,
+    YooKassaPayment,
 )
+from app.services.autopay_period import resolve_subscription_autopay_period
 from app.utils.miniapp_buttons import build_subscription_extend_button
 
 
@@ -134,6 +136,7 @@ async def process_recurrent_payments(db: AsyncSession, bot: Bot | None = None) -
                     payment_service,
                     subscription_service,
                 )
+                await db.commit()
                 if result == 'created':
                     stats['payments_created'] += 1
                     _daily_guard.mark_processed(guard_key)
@@ -146,11 +149,11 @@ async def process_recurrent_payments(db: AsyncSession, bot: Bot | None = None) -
                 elif result == 'skipped':
                     stats['already_processed'] += 1
             except Exception as e:
+                await db.rollback()
                 stats['errors'] += 1
                 logger.error(
                     'Ошибка обработки рекуррентного платежа',
-                    subscription_id=subscription.id,
-                    user_id=user.id,
+                    subscription_id=sub_id,
                     error=e,
                     exc_info=True,
                 )
@@ -241,28 +244,21 @@ async def _process_single_subscription(
         'skipped' — баланс достаточен или другая причина пропуска
     """
     from app.database.crud.saved_payment_method import get_active_payment_methods_by_user
-    from app.services.cispay_recurrent_guard import require_no_cispay
+    from app.services.autopay_guard import lock_autopay_target
+    from app.services.pricing_engine import pricing_engine
 
-    try:
-        await require_no_cispay(db, user_id=user.id, subscription_id=subscription.id)
-    except ValueError:
-        await db.rollback()
+    target = await lock_autopay_target(
+        db,
+        user.id,
+        subscription.id,
+        expected_end_date=subscription.end_date,
+        expired_only=subscription.status == SubscriptionStatus.EXPIRED.value,
+    )
+    if target is None:
         return 'skipped'
-
-    # Рассчитываем стоимость продления
-    tariff = getattr(subscription, 'tariff', None)
-    if tariff:
-        autopay_period = tariff.get_shortest_period() or 30
-    else:
-        autopay_period = 30
-
+    user, subscription = target
+    autopay_period = resolve_subscription_autopay_period(subscription)
     try:
-        from app.database.crud.user import lock_user_for_pricing
-        from app.services.pricing_engine import pricing_engine
-
-        # TOCTOU: lock user row before pricing to prevent concurrent promo/balance races
-        user = await lock_user_for_pricing(db, user.id)
-
         pricing = await pricing_engine.calculate_renewal_price(
             db,
             subscription,
@@ -294,6 +290,22 @@ async def _process_single_subscription(
     if days_until_expiry > days_before and subscription.status != SubscriptionStatus.EXPIRED.value:
         return 'skipped'
 
+    # A pending charge can cross midnight. Only a terminal failure allows a retry for this expiry.
+    cycle = str(int(subscription.end_date.timestamp()))
+    existing = await db.scalar(
+        select(YooKassaPayment.id)
+        .where(
+            YooKassaPayment.user_id == user.id,
+            YooKassaPayment.metadata_json['purpose'].as_string() == 'recurrent_topup',
+            YooKassaPayment.metadata_json['subscription_id'].as_string() == str(subscription.id),
+            YooKassaPayment.metadata_json['renewal_cycle'].as_string() == cycle,
+            YooKassaPayment.status.not_in(('canceled', 'failed')),
+        )
+        .limit(1)
+    )
+    if existing is not None:
+        return 'skipped'
+
     # Нужно пополнить баланс — ищем сохранённую карту
     saved_methods = await get_active_payment_methods_by_user(db, user.id)
     if not saved_methods:
@@ -319,13 +331,15 @@ async def _process_single_subscription(
         'purpose': 'recurrent_topup',
         'subscription_id': str(subscription.id),
         'source': 'recurrent_payment_service',
+        'renewal_cycle': cycle,
+        'period_days': str(autopay_period),
     }
 
     # Перебираем все сохранённые карты пока не найдём рабочую
     today = datetime.now(UTC).strftime('%Y-%m-%d')
     for saved_method in saved_methods:
         # Детерминированный ключ: при рестарте/повторе YooKassa вернёт тот же платёж
-        idem_key = f'recurrent_{subscription.id}_{saved_method.id}_{today}'
+        idem_key = f'recurrent_{subscription.id}_{cycle}_{saved_method.id}_{today}'
         result = await yookassa_service.create_autopayment(
             amount=topup_amount_rubles,
             currency='RUB',

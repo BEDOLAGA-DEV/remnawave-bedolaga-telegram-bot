@@ -2535,6 +2535,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
             else:
                 existing_subscription.start_date = current_time
 
+            existing_subscription.last_purchased_period_days = period_days
             existing_subscription.end_date = extension_base_date + timedelta(days=period_days) + bonus_period
             existing_subscription.pending_panel_expire_at = existing_subscription.end_date
             existing_subscription.updated_at = current_time
@@ -2907,6 +2908,7 @@ async def create_paid_subscription_with_traffic_mode(
         traffic_limit_gb = traffic_gb
 
     create_kwargs = dict(
+        remember_purchase_period=True,
         db=db,
         user_id=user_id,
         duration_days=duration_days,
@@ -4865,6 +4867,7 @@ async def _extend_existing_subscription(
             db,
             current_subscription,
             period_days,
+            remember_purchase_period=True,
             paid_trial_conversion=was_trial,
             traffic_limit_gb=traffic_limit_gb if was_trial or traffic_limit_gb != 0 else None,
             device_limit=device_limit if was_trial else max(current_subscription.device_limit or 0, device_limit),

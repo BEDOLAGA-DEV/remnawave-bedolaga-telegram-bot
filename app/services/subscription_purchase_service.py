@@ -1091,6 +1091,7 @@ class MiniAppSubscriptionPurchaseService:
                 else:
                     subscription.start_date = now
 
+                subscription.last_purchased_period_days = pricing.selection.period.days
                 subscription.end_date = (
                     extension_base_date + timedelta(days=pricing.selection.period.days) + bonus_period
                 )
@@ -1101,6 +1102,7 @@ class MiniAppSubscriptionPurchaseService:
                 await db.flush()
             else:
                 subscription = await create_paid_subscription(
+                    remember_purchase_period=True,
                     db=db,
                     user_id=user.id,
                     duration_days=pricing.selection.period.days,
