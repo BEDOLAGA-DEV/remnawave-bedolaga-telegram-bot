@@ -230,6 +230,9 @@ class Settings(BaseSettings):
     DATABASE_POOL_TIMEOUT: int = 30
 
     REDIS_URL: str = 'redis://localhost:6379/0'
+    # Пароль Redis (AUTH), если в REDIS_URL его нет. docker-compose поднимает Redis
+    # с паролем из этой же переменной, поэтому REDIS_URL переписывать не нужно.
+    REDIS_PASSWORD: str = ''
     # Размер пула соединений КАЖДОГО клиента Redis (FSM aiogram, кэш, корзины…).
     # redis-py 8 по умолчанию даёт 100, и всплеск параллельных апдейтов его выбирал:
     # «MaxConnectionsError: Too many connections». Держите ниже maxclients Redis.

@@ -28,6 +28,7 @@ many connections» — так терялись апдейты при вспле�
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 import redis.asyncio as redis
 
@@ -57,8 +58,14 @@ def create_redis(url: str | None = None, **kwargs: Any) -> redis.Redis:
     kwargs.setdefault('retry', _CONNECT_RETRY)
     kwargs.setdefault('max_connections', settings.REDIS_MAX_CONNECTIONS)
     kwargs.setdefault('timeout', settings.REDIS_POOL_TIMEOUT)
+    target_url = url or settings.REDIS_URL
+    # Пароль отдельным аргументом, а не в URL: спецсимволы не нужно экранировать.
+    # Пароль, указанный в самом URL, главнее.
+    password = (settings.REDIS_PASSWORD or '').strip()
+    if password and not urlsplit(target_url).password:
+        kwargs.setdefault('password', password)
     # redis.from_url всегда строит обычный ConnectionPool — ожидающий собираем сами.
-    pool = redis.BlockingConnectionPool.from_url(url or settings.REDIS_URL, **kwargs)
+    pool = redis.BlockingConnectionPool.from_url(target_url, **kwargs)
     client = redis.Redis(connection_pool=pool)
     # Как у from_url: aclose() клиента закрывает и его собственный пул.
     client.auto_close_connection_pool = True

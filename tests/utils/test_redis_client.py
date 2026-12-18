@@ -105,3 +105,35 @@ def test_every_redis_client_in_app_goes_through_factory() -> None:
             if CLIENT_CALL.search(line):
                 offenders.append(f'{path.relative_to(APP_ROOT.parent)}:{number}: {stripped}')
     assert offenders == []
+
+
+def test_factory_passes_redis_password_when_url_has_none(from_url, monkeypatch) -> None:
+    """REDIS_PASSWORD из .env включает AUTH, не требуя переписывать REDIS_URL.
+
+    docker-compose задаёт боту REDIS_URL без пароля, а Redis с паролем поднимается
+    тем же REDIS_PASSWORD — так обновление не ломает старые установки.
+    """
+    monkeypatch.setattr(redis_client.settings, 'REDIS_PASSWORD', 's3cr:et@/x', raising=False)
+
+    redis_client.create_redis('redis://redis:6379/0')
+
+    ((_url, kwargs),) = from_url
+    assert kwargs['password'] == 's3cr:et@/x'
+
+
+def test_factory_keeps_password_from_url(from_url, monkeypatch) -> None:
+    monkeypatch.setattr(redis_client.settings, 'REDIS_PASSWORD', 'from-env', raising=False)
+
+    redis_client.create_redis('redis://:from-url@redis:6379/0')
+
+    ((_url, kwargs),) = from_url
+    assert 'password' not in kwargs
+
+
+def test_factory_without_password_sends_no_auth(from_url, monkeypatch) -> None:
+    monkeypatch.setattr(redis_client.settings, 'REDIS_PASSWORD', '', raising=False)
+
+    redis_client.create_redis('redis://redis:6379/0')
+
+    ((_url, kwargs),) = from_url
+    assert 'password' not in kwargs
