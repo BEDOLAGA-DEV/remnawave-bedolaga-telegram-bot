@@ -2384,6 +2384,8 @@
   "WEB_AUTH_CANCELLED": "❌ 已取消登录。",
   "WEB_AUTH_INVALID_TOKEN": "❌ 登录令牌无效。",
   "WEB_AUTH_INACTIVE": "❌ 此账户未启用。",
+  "WEB_AUTH_REQUEST_DETAILS": "此登录请求来自：\n🌐 IP：{ip}\n💻 浏览器：{device}\n🕒 时间：{time}\n确认后将在该浏览器中打开个人面板。如果不是您本人，请点击“否”。",
+  "WEB_AUTH_ADMIN_FORBIDDEN": "❌ 管理员不能通过机器人链接登录个人面板。请通过 Telegram 打开个人面板。",
   "PROMOCODE_INVALID_SELECTION": "无法选择订阅。请重新打开列表。",
   "PROMOCODE_SUBSCRIPTION_OPTION": "{name}（{days} 天）",
   "USER_RESTRICTION_DEFAULT_REASON": "此操作已被管理员限制",

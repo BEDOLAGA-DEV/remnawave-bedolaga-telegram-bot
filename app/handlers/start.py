@@ -81,7 +81,13 @@ from app.services.registration_access_service import (
 from app.services.registration_invite_service import RegistrationInviteConflict, RegistrationInviteService
 from app.services.subscription_service import SubscriptionService
 from app.services.support_settings_service import SupportSettingsService
-from app.services.web_auth_service import WEB_AUTH_TOKEN_MIN_LENGTH, link_web_auth_token
+from app.services.web_auth_service import (
+    WEB_AUTH_TOKEN_MIN_LENGTH,
+    format_web_auth_request,
+    get_pending_web_auth_request,
+    is_administrator_account,
+    link_web_auth_token,
+)
 from app.states import RegistrationStates
 from app.utils.gift_links import InvalidGiftTokenError, parse_gift_claim_input
 from app.utils.long_messages import answer_long_text, edit_long_text, send_long_text
@@ -1351,6 +1357,13 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             user = db_user or await get_user_by_telegram_id(db, message.from_user.id)
             if user and user.status != UserStatus.DELETED.value:
                 texts = get_texts(user.language)
+                if await is_administrator_account(db, user):
+                    await message.answer(texts.t('WEB_AUTH_ADMIN_FORBIDDEN'))
+                    return
+                auth_request = await get_pending_web_auth_request(web_auth_token)
+                if auth_request is None:
+                    await message.answer(texts.t('WEB_AUTH_EXPIRED', '❌ Ссылка для входа истекла. Попробуйте снова.'))
+                    return
                 keyboard = types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
@@ -1369,7 +1382,9 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
                     texts.t(
                         'WEB_AUTH_CONFIRM_PROMPT',
                         '🔐 Подтвердите вход в личный кабинет. Если вы не запрашивали вход — нажмите «Нет».',
-                    ),
+                    )
+                    + '\n\n'
+                    + format_web_auth_request(texts, auth_request),
                     reply_markup=keyboard,
                 )
             else:
@@ -3379,6 +3394,10 @@ async def process_webauth_confirm(
     user = await get_user_by_telegram_id(db, callback.from_user.id)
     if not user or user.status != UserStatus.ACTIVE.value:
         await callback.message.edit_text(texts.t('WEB_AUTH_INACTIVE'))
+        return
+
+    if await is_administrator_account(db, user):
+        await callback.message.edit_text(texts.t('WEB_AUTH_ADMIN_FORBIDDEN'))
         return
 
     linked = await link_web_auth_token(token, callback.from_user.id, user.id)

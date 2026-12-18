@@ -62,6 +62,8 @@ from app.services.web_auth_service import (
     WEB_AUTH_TOKEN_TTL,
     consume_web_auth_token,
     create_web_auth_token,
+    is_administrator_account,
+    poll_secret_matches,
     poll_web_auth_token,
 )
 from app.utils.cache import RateLimitCache, TokenReplayCache
@@ -2578,7 +2580,10 @@ async def request_deep_link_token(
         )
 
     try:
-        token = await create_web_auth_token()
+        token, poll_secret = await create_web_auth_token(
+            requester_ip=client_ip,
+            requester_user_agent=raw_request.headers.get('user-agent'),
+        )
     except RuntimeError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2594,6 +2599,7 @@ async def request_deep_link_token(
 
     return DeepLinkTokenResponse(
         token=token,
+        poll_secret=poll_secret,
         bot_username=bot_username,
         expires_in=WEB_AUTH_TOKEN_TTL,
     )
@@ -2619,7 +2625,8 @@ async def poll_deep_link_token(
 
     data = await poll_web_auth_token(request.token)
 
-    if data is None:
+    # Only the browser that requested the link may collect the session.
+    if data is None or not poll_secret_matches(data, request.poll_secret):
         raise HTTPException(
             status_code=status.HTTP_410_GONE,
             detail='Token expired or not found',
@@ -2663,6 +2670,15 @@ async def poll_deep_link_token(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail='Account is deactivated',
+        )
+
+    # Same rule as auto-login: a confirmation pressed in the bot must not hand an
+    # administrator session to whoever opened the link.
+    if await is_administrator_account(db, user):
+        logger.warning('Deep link auth refused for administrator account', user_id=user.id, client_ip=client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='Administrator accounts cannot sign in via a bot link. Please sign in via Telegram.',
         )
 
     user.cabinet_last_login = datetime.now(UTC)
