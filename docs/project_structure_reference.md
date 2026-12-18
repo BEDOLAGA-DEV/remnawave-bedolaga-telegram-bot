@@ -945,7 +945,7 @@
   Классы: `TelegramStarsService` (6 методов)
   Функции: нет
 - `app/external/tribute.py` — Python-модуль
-  Классы: `TributeService` (6 методов)
+  Классы: `TributeService` (7 методов)
   Функции: нет
 - `app/external/wata_webhook.py` — Python-модуль
   Классы: `WataPublicKeyProvider` (3 методов), `WataWebhookHandler` (5 методов)
@@ -2040,7 +2040,7 @@
   Классы: нет
   Функции: `spawn_bg` — Spawn a background Yandex conversion task with proper reference tracking., `fire_registration_bg` — Fire registration event in background with its own DB session., `fire_trial_bg` — Fire trial event in background with its own DB session., `fire_purchase_bg` — Fire purchase event in background with its own DB session., `store_cid` — Store Yandex ClientID (and optional yclid) for a user. Returns True if stored., `store_cid_and_fire_registration` — Store Yandex CID and fire registration conversion in background (best-effort)., `store_cid_and_fire_purchase` — Persist a freshly-provided CID, then fire a purchase event in background., `store_cid_only` — Persist a freshly-provided CID WITHOUT firing a purchase event., `store_cid_and_fire_trial` — Same as `store_cid_and_fire_purchase` but for trial activation (#558449)., `on_registration` — Fire registration event (once per user)., `on_trial` — Fire trial-add event (once per user)., `on_purchase` — Fire ecommerce purchase event (every payment)., `parse_cid_from_start_param` — Extract Yandex CID from bot start parameter.
 - `app/services/yookassa_service.py` — Python-модуль
-  Классы: `YooKassaService` (5 методов)
+  Классы: `YooKassaService` (6 методов)
   Функции: нет
 
 #### app/services/contests
@@ -2175,8 +2175,8 @@
   Классы: `CisPayValidationError`, `CisPayPaymentMixin` (6 методов)
   Функции: `resolve_cispay_method`
 - `app/services/payment/cloudpayments.py` — Python-модуль
-  Классы: `CloudPaymentsPaymentMixin` (6 методов)
-  Функции: нет
+  Классы: `CloudPaymentsPaymentMixin` (8 методов)
+  Функции: `cloudpayments_currency_matches` — Валюта уведомления совпадает с валютой, в которой выставляются счета., `cloudpayments_account_matches` — AccountId уведомления — тот пользователь, на которого выставлен счёт.
 - `app/services/payment/common.py` — Python-модуль
   Классы: `PaymentCommonMixin` (4 методов)
   Функции: `notify_email_user_topup` — «Пополнение успешно» для юзеров без Telegram (#2952)., `send_cart_notification_after_topup` — Run post-topup side-effects: resume daily / auto-purchase saved cart / auto-extend., `try_fulfill_guest_purchase` — Attempt to fulfill a guest purchase detected in payment metadata.
@@ -2193,7 +2193,7 @@
   Классы: `FreekassaPaymentMixin` (5 методов)
   Функции: нет
 - `app/services/payment/heleket.py` — Python-модуль
-  Классы: `HeleketPaymentMixin` (5 методов)
+  Классы: `HeleketPaymentMixin` (6 методов)
   Функции: нет
 - `app/services/payment/jupiter.py` — Python-модуль
   Классы: `JupiterPaymentMixin` (5 методов)
@@ -2211,7 +2211,7 @@
   Классы: `OverpayPaymentMixin` (4 методов)
   Функции: нет
 - `app/services/payment/pal24.py` — Python-модуль
-  Классы: `Pal24PaymentMixin` (11 методов)
+  Классы: `Pal24PaymentMixin` (12 методов)
   Функции: нет
 - `app/services/payment/paritypay.py` — Python-модуль
   Классы: `ParityPayPaymentMixin` (5 методов)
@@ -2228,6 +2228,9 @@
 - `app/services/payment/platega.py` — Python-модуль
   Классы: `PlategaPaymentMixin` (9 методов)
   Функции: `enable_platega_sbp_recurring` — Создать СБП-автопродление. Возвращает {local_id, platega_subscription_id, redirect_url, status}., `purchase_tariff_with_sbp_recurring` — Оформление подписки на тариф с оплатой через СБП-автопродление Platega., `replay_missed_platega_charges` — Доначисляет списания, чьи CONFIRMED-коллбеки потерялись., `cancel_platega_recurring_for_subscription_safe` — Точка входа для путей удаления/отзыва подписки: отменяет активную
+- `app/services/payment/provider_refunds.py` — Python-модуль
+  Классы: `ProviderRefundResult`
+  Функции: `apply_provider_refund` — Списывает возвращённую сумму с баланса без commit., `emit_provider_refund_side_effects` — События транзакции возврата — только после commit., `alert_provider_refund` — Тревога админам о возврате (после commit). Повтор уже учтённого возврата не тревожит.
 - `app/services/payment/riopay.py` — Python-модуль
   Классы: `RioPayPaymentMixin` (4 методов)
   Функции: нет
@@ -2250,7 +2253,7 @@
   Классы: `WataPaymentMixin` (4 методов)
   Функции: нет
 - `app/services/payment/yookassa.py` — Python-модуль
-  Классы: `YooKassaPaymentMixin` (15 методов)
+  Классы: `YooKassaPaymentMixin` (16 методов)
   Функции: нет
 
 #### app/services/reachability
@@ -3381,6 +3384,9 @@
 - `tests/test_device_limit_resolution.py` — Python-модуль
   Классы: `DummySubscription` (1 методов), `StubSettings` (4 методов)
   Функции: `test_resolve_hwid_device_limit_disabled_mode`, `test_resolve_hwid_device_limit_enabled_mode`, `test_resolve_hwid_device_limit_enabled_ignores_non_positive`, `test_resolve_hwid_device_limit_for_payload_returns_subscription_limit`, `test_resolve_hwid_device_limit_for_payload_explicitly_removes_limit`, `test_resolve_hwid_device_limit_for_payload_prefers_forced_limit`, `test_resolve_hwid_device_limit_for_payload_handles_zero`, `test_resolve_simple_subscription_device_limit`, `test_coerce_panel_device_limit_preserves_zero_and_rejects_invalid`, `test_coerce_panel_device_limit_honors_default`, `test_device_limit_needs_heal_preserves_zero`, `test_zero_device_limit_is_not_a_warning` — Ноль = «без ограничения» (HWID выключен) — штатное состояние, не повод для warning.
+- `tests/test_env_example_placeholder_credentials.py` — Python-модуль
+  Классы: нет
+  Функции: `test_placeholder_is_not_a_credential`, `test_real_values_are_credentials`, `test_example_cryptobot_token_does_not_mount_the_webhook`, `test_env_example_ships_no_active_credential_placeholders`
 - `tests/test_expired_sub_tariff_button.py` — Python-модуль
   Классы: нет
   Функции: `test_expired_sub_offers_buy_not_switch`, `test_disabled_sub_offers_buy_not_switch`, `test_active_sub_keeps_change_tariff`, `test_limited_sub_keeps_change_tariff` — 'limited' = traffic exhausted but time remaining (end_date>now) — switch still valid.
@@ -4588,6 +4594,9 @@
 - `tests/external/test_dpichecker_api.py` — Python-модуль
   Классы: нет
   Функции: `test_error_codes_come_from_body`, `test_rejected_inputs_are_kept`, `test_429_carries_retry_after`, `test_5xx_without_json_is_gateway`, `test_success_body_returned_as_is`, `test_idempotency_key_only_on_paid_post`, `test_key_sent_in_x_api_key_header`, `test_unknown_check_type_refused_before_network`, `test_methods_hit_expected_paths`, `test_wait_timeout_clamped_to_service_limit`, `test_cheremsha_joins_resources`, `test_long_poll_gets_its_own_longer_timeout`, `test_default_session_timeout_is_short`, `test_account_list_passes_only_given_filters`, `test_report_json_asks_json_format`, `test_deliveries_paged`
+- `tests/external/test_heleket_mismatch_log_redacted.py` — Python-модуль
+  Классы: нет
+  Функции: `heleket`, `test_signature_mismatch_logs_no_signature_at_warning`, `test_valid_signature_still_passes`, `test_signature_and_payload_keys_are_redacted_at_output`
 - `tests/external/test_remnawave_3_0_0.py` — Python-модуль
   Классы: нет
   Функции: `test_coerce_panel_user_id_accepts_ints_and_digit_strings`, `test_coerce_panel_user_id_rejects_everything_else` — Мусорный идентификатор обязан падать на границе клиента, а не уходить в панель:, `test_invalid_user_id_error_is_a_remnawave_api_error` — Вызывающий код ловит RemnaWaveAPIError — новый тип не должен пролетать мимо., `test_is_user_not_found_error_recognises_only_real_absence`, `test_is_user_not_found_error_never_true_for_invalid_local_id` — Битая ссылка в БД бота — это баг данных, а не «в панели нет пользователя»., `test_parsed_user_has_numeric_id_and_no_uuid_field` — 3.0.0 удалил ``uuid`` из UsersSchema — датакласс не должен его воскрешать., `test_get_user_by_id_uses_numeric_path`, `test_get_user_by_id_rejects_uuid_before_any_request`, `test_update_user_body_is_keyed_on_id_not_uuid` — UpdateUserCommand.RequestBodySchema в 3.0.0 не имеет поля ``uuid``: zod срежет, `test_update_user_coerces_digit_string_id_to_number`, `test_update_user_rejects_uuid_before_any_request`, `test_user_actions_are_addressed_by_numeric_id`, `test_resolve_user_sends_exactly_one_identifier`, `test_resolve_user_rejects_zero_or_multiple_identifiers` — Панель требует ровно одно поле — отсекаем локально, не тратя запрос на 400., `test_resolve_user_returns_none_when_panel_has_no_such_user`, `test_resolve_user_propagates_non_not_found_errors` — 400 — это отказ панели обработать запрос, а не «пользователя нет»:, `test_resolve_user_returns_none_on_empty_response_envelope`, `test_extend_user_expiration_sends_days_body`, `test_extend_user_expiration_requires_at_least_one_day` — days < 1 панель отвергнет валидацией — запрос не отправляем вовсе., `test_extend_user_expiration_rejects_uuid_before_any_request`, `test_remove_device_body_uses_numeric_user_id_not_user_uuid` — 2.8.0 переименовал ``userUuid`` -> ``userId`` в HWID-командах, 3.0.0 сделал его, `test_remove_device_coerces_digit_string_user_id`, `test_remove_device_with_uuid_fails_without_touching_panel` — Протухший uuid в БД бота: сообщаем о неудаче, но не шлём заведомо битый запрос., `test_reset_user_devices_uses_single_delete_all_call` — Раньше это был цикл из N удалений с эвристикой «успех, если упало меньше, `test_reset_user_devices_with_uuid_fails_without_touching_panel`, `test_get_user_devices_is_addressed_by_numeric_id`, `test_delete_user_returns_true_on_empty_body` — 3.0.0: DELETE отвечает 204 (синхронно) либо 202 (в очередь) — тела нет,, `test_empty_body_actions_return_true_without_reading_response` — Bulk-операции сквадов, удаление сквада и рестарт ноды выполняются в фоне:, `test_add_many_users_sends_numeric_ids`, `test_add_many_users_rejects_invalid_ids_before_request`, `test_bulk_squad_actions_skip_request_for_empty_id_list`, `test_restart_node_sends_force_restart_body_default_false`, `test_restart_node_forwards_force_restart_true`, `test_restart_all_nodes_sends_force_restart_body`, `test_users_page_stream_omits_cursor_on_first_page`, `test_users_page_stream_passes_cursor_when_given`, `test_users_page_stream_keeps_cursor_as_string` — Запрос коерсит курсор в число (z.coerce.number), а ответ отдаёт его строкой —, `test_users_page_stream_clamps_size_to_panel_contract` — Контракт панели (zod): size строго 1..1000, иначе 400 «Validation failed», `test_users_stream_follows_cursor_until_exhausted`, `test_users_stream_stops_when_next_cursor_is_null_even_if_has_more_true` — Defensive: a null nextCursor terminates the scan regardless of hasMore., `test_find_users_by_telegram_id_filters_in_query_string` — ``GET /api/users/by-telegram-id/{id}`` удалён — поиск живёт в query-фильтре, `test_find_users_by_email_filters_in_query_string` — ``GET /api/users/by-email/{email}`` удалён — тот же query-фильтр стрима., `test_find_users_passes_all_supported_filters`, `test_find_users_sends_no_filters_when_none_given`, `test_find_users_follows_cursor_and_honours_max_results`, `test_find_users_stops_early_once_max_results_reached`, `test_happ_encrypt_404_disables_panel_endpoint_and_falls_back` — 2.8.0 removed POST /api/system/tools/happ/encrypt → 404 must disable further, `test_happ_encrypt_non_404_error_keeps_endpoint_enabled` — A transient 5xx must NOT permanently disable happ-encrypt (only a 404 = removed)., `test_happ_api_fallback_caches_by_subscription_url` — The client is recreated per request — the crypt5 cache must live on the class, `test_happ_api_fallback_cooldown_after_failure` — A Happ API outage must not stall hot paths — one failure pauses further calls., `test_happ_api_fallback_rejects_unexpected_payload_per_url` — A non-happ:// body is a per-URL problem: never cached as a link, never retried,, `test_happ_api_fallback_4xx_does_not_poison_global_cooldown` — A 4xx rejection of one URL must not disable the fallback for everyone., `test_happ_api_fallback_429_arms_cooldown_not_per_url_ban` — 429 is service throttling: pause globally, but the URL must stay retryable., `test_enrich_uses_external_fallback_only_in_cryptolink_mode` — enrich runs on every get_user_by_*: subscription URLs must not go to the, `test_happ_api_fallback_disabled_by_setting` — HAPP_CRYPTOLINK_API_FALLBACK_ENABLED=false must skip the external service., `test_happ_local_encryption_roundtrip` — Локальное шифрование должно давать happ://crypt4/<base64>, расшифровываемый, `test_happ_local_encryption_real_key_single_rsa4096_block` — Со вшитым ключом Happ v4 (RSA-4096) шифртекст — один блок в 512 байт,, `test_happ_local_encryption_rejects_oversized_payload` — PKCS#1 v1.5 вмещает size_in_bytes()-11: слишком длинная ссылка -> None,, `test_happ_local_encryption_disabled_by_setting` — HAPP_CRYPTOLINK_LOCAL_ENCRYPTION_ENABLED=false должен пропустить локальный, `test_happ_local_encryption_stable_for_same_url` — Паддинг PKCS#1 v1.5 случайный, поэтому без кэша каждый вызов давал бы новую, `test_enrich_uses_local_encryption_without_network` — С локальным шифрованием enrich заполняет crypt-ссылку в любом режиме бота,, `test_delete_all_devices_reports_failure_when_devices_remain` — Панель может ответить 200, оставив устройства — это не успех., `test_delete_all_devices_reports_success_when_panel_is_empty`, `test_update_user_sends_null_tag_to_clear_it` — В контракте панели ``tag`` в PATCH — optional + nullable: не прислать = не, `test_update_user_leaves_tag_alone_when_not_given`
@@ -5654,6 +5663,9 @@
 - `tests/services/test_paid_daily_reset_worker_budget.py` — Python-модуль
   Классы: нет
   Функции: `test_reset_recovery_wall_budget_preserves_expiry_queue_progress`
+- `tests/services/test_pal24_callback_confirmed_by_api.py` — Python-модуль
+  Классы: нет
+  Функции: `quiet_side_effects`, `test_success_postback_not_confirmed_by_api_is_not_credited`, `test_unsigned_bill_id_cannot_redirect_to_another_payment` — Подписанный InvId одного счёта и BillId другого — отказ, а не оплата второго., `test_confirmed_payment_is_credited_once`
 - `tests/services/test_pal24_service_adapter.py` — Python-модуль
   Классы: `StubPal24Client` (5 методов)
   Функции: `anyio_backend`, `test_create_bill_success`, `test_create_bill_requires_configuration`, `test_get_bill_payments`, `test_parse_callback_success`, `test_parse_callback_missing_fields`, `test_convert_to_kopeks_and_expiration`
@@ -5804,6 +5816,9 @@
 - `tests/services/test_promocode_service.py` — Python-модуль
   Классы: нет
   Функции: `test_activate_promo_group_promocode_success` — Test successful activation of PROMO_GROUP type promocode, `test_activate_promo_group_user_already_has_group` — Test activation when user already has the promo group, `test_activate_promo_group_group_not_found` — Test activation when promo group doesn't exist (deleted/invalid), `test_activate_promo_group_assignment_error` — Test activation when promo group assignment fails, `test_activate_promo_group_assigned_by_value` — Test that assigned_by parameter is correctly set to 'promocode', `test_activate_promo_group_description_includes_group_name` — Test that result description includes promo group name, `test_promocode_data_includes_promo_group_id` — Test that returned promocode data includes promo_group_id, `test_activate_trial_promocode_uses_all_available_squads_when_tariff_has_no_restrictions`, `test_subscription_days_promo_keeps_trial_a_trial` — Bug #629889 (class): a days-promocode on a TRIAL must NOT flip is_trial., `test_subscription_days_promo_revives_expired_sub_in_multi_tariff` — A days-promo must revive an EXPIRED subscription in multi-tariff mode too., `test_activation_aborts_when_usage_slot_cannot_be_claimed` — F18/F17: the atomic conditional increment is the authoritative gate., `test_trial_promo_refunds_instead_of_fake_success_when_subscription_exists` — F15: a trial promo that can't create/extend must raise (refund), not fake success.
+- `tests/services/test_provider_refund_reversal.py` — Python-модуль
+  Классы: нет
+  Функции: `alert`, `test_cloudpayments_refund_debits_once_and_alerts`, `test_yookassa_refund_is_confirmed_by_api_and_spent_balance_is_a_shortfall`, `test_heleket_refund_paid_debits_once`, `test_routes_dispatch_refund_notifications`
 - `tests/services/test_purchase_register_handlers_lint.py` — Python-модуль
   Классы: нет
   Функции: `test_register_handlers_does_not_shadow_module_imports` — No name imported at module-level may also be bound inside register_handlers., `test_subscription_states_is_module_level_only` — Explicit narrow guard for the exact 2026-05-16 incident.
@@ -5909,6 +5924,9 @@
 - `tests/services/test_retired_payment_provider.py` — Python-модуль
   Классы: нет
   Функции: `test_removed_provider_is_not_offered_even_with_old_settings`, `test_removed_provider_has_no_webhook_but_neighbor_still_does`, `test_old_backup_config_is_hidden_without_hiding_other_providers`, `test_retired_payments_still_count_as_revenue`, `test_old_telegram_selection_cannot_create_payment`, `test_old_landing_selection_cannot_create_payment`
+- `tests/services/test_rollypay_webhook_timestamp_window.py` — Python-модуль
+  Классы: нет
+  Функции: `service`, `test_fresh_signed_webhook_is_accepted`, `test_millisecond_timestamp_is_accepted`, `test_replayed_or_future_webhook_is_rejected`, `test_non_numeric_timestamp_is_rejected`
 - `tests/services/test_runtime_settings_restart.py` — Python-модуль
   Классы: нет
   Функции: `test_cabinet_switches_remain_effective_after_loading_committed_db`, `test_disabling_smtp_closes_existing_queue_without_delivery`
@@ -6083,12 +6101,15 @@
 - `tests/services/test_trial_warning_hours.py` — Python-модуль
   Классы: нет
   Функции: `test_trial_query_uses_configured_warning_window`, `test_trial_warning_keeps_legacy_deduplication_and_retries_failed_delivery`, `test_trial_notice_does_not_claim_two_hours_when_twelve_remain`, `test_followup_query_includes_entire_configured_third_wave_day`, `test_trial_warning_uses_runtime_override_unless_env_pins_it`
+- `tests/services/test_tribute_currency_and_replay.py` — Python-модуль
+  Классы: нет
+  Функции: `service_on`, `test_non_rub_donation_is_not_credited`, `test_event_without_id_is_not_credited_again_after_a_day`
 - `tests/services/test_tribute_notification_localization.py` — Python-модуль
   Классы: нет
   Функции: `service`, `test_actual_notification_senders_keep_recipient_language_and_amount`, `test_existing_optional_sender_calls_and_disabled_notifications`, `test_handlers_capture_recipient_language_before_commit`
 - `tests/services/test_tribute_payment_not_lost.py` — Python-модуль
   Классы: нет
-  Функции: `service_on` — TributeService над тестовой сессией; уведомления и рефералка заглушены., `test_failure_before_commit_leaves_nothing_and_retry_credits_once`, `test_unknown_user_raises_alert_and_writes_nothing`, `test_alert_logger_is_not_silenced_as_payment_logger` — Логгеры tribute_service отрезаны от админ-чата, журнала ошибок и файлов — тревога идёт мимо этих фильтров., `test_failure_after_commit_answers_ok_and_is_not_credited_twice` — Деньги уже на балансе — 5xx тут опасен: повтор Tribute с синтетическим ключом, пришедший, `test_event_without_money_does_not_raise_payment_alert`
+  Функции: `service_on` — TributeService над тестовой сессией; уведомления и рефералка заглушены., `test_failure_before_commit_leaves_nothing_and_retry_credits_once`, `test_unknown_user_raises_alert_and_writes_nothing`, `test_alert_logger_is_not_silenced_as_payment_logger` — Логгеры tribute_service отрезаны от админ-чата, журнала ошибок и файлов — тревога идёт мимо этих фильтров., `test_failure_after_commit_answers_ok_and_is_not_credited_twice` — Деньги уже на балансе — повтор не нужен. Поэтому 200 и тревога, а не 5xx., `test_event_without_money_does_not_raise_payment_alert`
 - `tests/services/test_update_links_panel_identity.py` — Python-модуль
   Классы: нет
   Функции: `test_update_links_fresh_row_to_the_account_it_updated`, `test_update_leaves_row_unlinked_when_sibling_row_holds_the_account`, `test_link_is_noop_for_already_linked_row`
@@ -6110,6 +6131,9 @@
 - `tests/services/test_user_revival_service.py` — Python-модуль
   Классы: нет
   Функции: `db`, `test_revive_flips_status_to_active`, `test_revive_preserves_balance_and_referral_state` — The cabinet revival path is NOT a wipe — value-bearing fields stay., `test_revive_never_commits_caller_owns_transaction` — Architect's call: revive_deleted_user must NEVER commit., `test_revive_raises_when_already_active` — Misuse-guard: revive must NEVER silently no-op on ACTIVE rows., `test_revive_raises_on_blocked_user` — A BLOCKED admin-action row is a separate domain — revival is wrong here.
+- `tests/services/test_wata_paid_notification_binding.py` — Python-модуль
+  Классы: нет
+  Функции: `quiet_side_effects`, `test_foreign_paid_notification_is_not_credited`, `test_matching_paid_notification_is_credited_once`
 - `tests/services/test_webhook_bandwidth_threshold.py` — Python-модуль
   Классы: нет
   Функции: `test_percent_comes_from_last_triggered_threshold`, `test_legacy_threshold_percent_field_still_accepted`, `test_zero_last_triggered_threshold_is_not_a_percent` — 0 — «порог ещё не срабатывал»; показывать «0%» нельзя, берём запасное значение.
@@ -6483,9 +6507,15 @@
 - `tests/webapi/test_broadcast_list_nullable_text.py` — Python-модуль
   Классы: нет
   Функции: `test_row_without_text_serializes` — Email-рассылка без текста отдаётся как есть, а не ломает сериализацию., `test_one_empty_row_does_not_break_the_whole_list` — Соседние рассылки обязаны доехать до ответа вместе с пустой., `test_list_endpoint_returns_rows_with_null_text` — Сам маршрут отвечает 200, а не 500, когда в выборку попала пустая строка.
+- `tests/webapi/test_deposit_user_id_type.py` — Python-модуль
+  Классы: нет
+  Функции: `credit`, `test_ambiguous_number_is_refused_in_auto_mode`, `test_explicit_id_type_picks_that_user`, `test_unambiguous_auto_lookup_still_works`
 - `tests/webapi/test_list_total_counts_rows.py` — Python-модуль
   Классы: нет
   Функции: `test_users_total_counts_everyone_without_filters`, `test_users_total_matches_the_filter`, `test_paging_by_total_reaches_the_oldest_account` — Клиент листает `while offset < total` — он обязан дойти до самых старых записей., `test_transactions_total_counts_everyone_without_filters`, `test_subscription_events_total_counts_everyone_without_filters`, `test_referrers_total_counts_everyone_without_search`, `test_no_counter_loses_its_table` — Сторож на весь `app/`: счётчик страницы обязан считать по колонке.
+- `tests/webapi/test_miniapp_payment_status_ownership_first.py` — Python-модуль
+  Классы: нет
+  Функции: `test_foreign_payment_is_not_synced_with_provider`, `test_foreign_wata_link_id_is_not_synced`, `test_own_payment_is_synced`, `test_request_is_capped`, `test_duplicate_entries_are_resolved_once`
 - `tests/webapi/test_miniapp_zero_price_traffic_package.py` — Python-модуль
   Классы: нет
   Функции: `tariffs_mode`, `test_zero_price_package_is_not_offered` — Список докупки в Mini App не показывает пакет без цены., `test_zero_price_package_cannot_be_bought` — Купить пакет без цены нельзя — иначе это бесплатный трафик.
@@ -6519,6 +6549,9 @@
 - `tests/webserver/test_cispay_current_webhook.py` — Python-модуль
   Классы: нет
   Функции: `test_current_webhook_envelope`
+- `tests/webserver/test_cloudpayments_currency_and_check.py` — Python-модуль
+  Классы: нет
+  Функции: `cloudpayments_on`, `test_foreign_currency_is_refused_at_check_and_not_credited_at_pay` — Порт repro_cloudpayments_currency.py: UZS по рублёвому счёту., `test_pay_from_another_account_is_not_credited`, `test_check_refuses_unknown_invoice_and_wrong_amount`, `test_rub_payment_by_owner_is_checked_and_credited_once`
 - `tests/webserver/test_cloudpayments_webhook_auth.py` — Python-модуль
   Классы: нет
   Функции: `cloudpayments_configured`, `process_mock`, `test_blank_credentials_mount_no_endpoint` — Ровно конфиг из `.env.example`: ключи есть, но пустые, платёжка выключена., `test_unsigned_pay_notification_is_rejected`, `test_wrong_signature_is_rejected`, `test_secret_cleared_at_runtime_fails_closed` — Маршрут смонтирован при старте, потом секрет стёрли из админки., `test_signed_pay_notification_is_processed`, `test_pay_for_unknown_invoice_credits_nothing` — Уведомление о счёте, которого мы не выставляли, не создаёт платёж.
@@ -6555,6 +6588,9 @@
 - `tests/webserver/test_remnawave_webhook.py` — Python-модуль
   Классы: нет
   Функции: `reset_remnawave_webhook_settings`, `test_remnawave_webhook_accepts_event_without_scope`, `test_remnawave_webhook_rejects_payload_without_event`, `test_intentional_panel_deletion_guard_marks_and_detects` — Verify that mark + is_intentional round-trip works correctly., `test_intentional_panel_deletion_guard_respects_hard_cap` — Verify that the guard stops accepting entries after hitting the cap.
+- `tests/webserver/test_remnawave_webhook_replay.py` — Python-модуль
+  Классы: нет
+  Функции: `redis`, `test_replayed_event_is_applied_once`, `test_event_older_than_window_is_skipped`, `test_distinct_events_are_both_applied`, `test_without_redis_events_are_still_processed`
 - `tests/webserver/test_riopay_webhook_blank_secret.py` — Python-модуль
   Классы: нет
   Функции: `riopay_as_in_env_example`, `test_riopay_rejects_signature_made_with_empty_key`, `test_control_configured_riopay_checks_signature`
