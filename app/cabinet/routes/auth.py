@@ -71,11 +71,9 @@ from ..auth import (
     create_access_token,
     create_refresh_token,
     get_token_payload,
-    hash_password,
     validate_telegram_init_data,
     validate_telegram_login_widget,
     validate_telegram_oidc_token,
-    verify_password,
 )
 from ..auth.email_verification import (
     generate_email_change_code,
@@ -87,12 +85,14 @@ from ..auth.email_verification import (
     is_token_expired,
 )
 from ..auth.jwt_handler import get_refresh_token_expires_at
+from ..auth.login_throttle import clear_email_login_failures, ensure_email_login_not_locked, reject_email_login
 from ..auth.merge_service import (
     clear_email_merge_otp,
     create_merge_token,
     get_email_merge_otp,
     store_email_merge_otp,
 )
+from ..auth.password_utils import hash_password_async, verify_password_async
 from ..dependencies import get_cabinet_db, get_current_cabinet_user
 from ..ip_utils import get_client_ip
 from ..schemas.auth import (
@@ -1372,7 +1372,7 @@ async def register_email(
 
     # Update user
     user.email = request.email
-    user.password_hash = hash_password(request.password)
+    user.password_hash = await hash_password_async(request.password)
 
     if not settings.is_cabinet_email_verification_enabled():
         # Верификация отключена — сразу помечаем email как verified
@@ -1590,7 +1590,7 @@ async def register_email_standalone(
         )
 
     # Хешировать пароль
-    password_hash = hash_password(request.password)
+    password_hash = await hash_password_async(request.password)
 
     # Найти реферера по коду (если указан)
     referrer = None
@@ -1833,6 +1833,7 @@ async def login_email(
 
     # Find user by email (case-insensitive)
     email_lower = (request.email or '').strip().lower()
+    await ensure_email_login_not_locked(email_lower)
     result = await db.execute(select(User).where(func.lower(User.email) == email_lower))
     user = result.scalar_one_or_none()
 
@@ -1853,7 +1854,7 @@ async def login_email(
                     detail='Invalid email or password',
                 )
             logger.info('Test email login creating new user', email=request.email)
-            password_hash = hash_password(request.password)
+            password_hash = await hash_password_async(request.password)
             user = await create_user_by_email(
                 db=db,
                 email=request.email,
@@ -1865,22 +1866,11 @@ async def login_email(
             user.email_verified_at = datetime.now(UTC)
             await db.commit()
         else:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail='Invalid email or password',
-            )
+            raise await reject_email_login(email_lower, request.password)
 
-    if not user.password_hash:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Password login not configured for this account',
-        )
-
-    if not verify_password(request.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Invalid email or password',
-        )
+    # No password_hash (OAuth/Telegram-only account) is answered like a wrong password.
+    if not await verify_password_async(request.password, user.password_hash):
+        raise await reject_email_login(email_lower)
 
     # Status check BEFORE email-verification gate:
     # 1. Security: emitting `account_deleted` here after correct
@@ -1907,6 +1897,7 @@ async def login_email(
             detail='Please verify your email first',
         )
 
+    await clear_email_login_failures(email_lower)
     user.cabinet_last_login = datetime.now(UTC)
     await db.commit()
 
@@ -2190,7 +2181,7 @@ async def reset_password(
         )
 
     # Update password
-    user.password_hash = hash_password(request.password)
+    user.password_hash = await hash_password_async(request.password)
     user.password_reset_token = None
     user.password_reset_expires = None
 

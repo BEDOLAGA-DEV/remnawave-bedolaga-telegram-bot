@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.cabinet.auth.jwt_handler import create_auto_login_token
-from app.cabinet.auth.password_utils import hash_password
+from app.cabinet.auth.password_utils import hash_password_async
 from app.config import settings
 from app.database.crud.landing import create_guest_purchase
 from app.database.crud.subscription import (
@@ -935,7 +935,7 @@ async def _find_or_create_user(
             if not user.password_hash:
                 # User without cabinet access — generate credentials
                 plain_password = secrets.token_urlsafe(12)
-                user.password_hash = hash_password(plain_password)
+                user.password_hash = await hash_password_async(plain_password)
                 if purchase:
                     purchase.cabinet_password = plain_password
                 is_new_account = True
@@ -967,7 +967,7 @@ async def _find_or_create_user(
             email=contact_value,
             email_verified=True,
             email_verified_at=datetime.now(UTC),
-            password_hash=hash_password(plain_password),
+            password_hash=await hash_password_async(plain_password),
             promo_group_id=resolved_group.id,
             referral_code=referral_code,
         )
@@ -987,7 +987,7 @@ async def _find_or_create_user(
                 is_new_account = False
                 if not user.password_hash:
                     regen_password = secrets.token_urlsafe(12)
-                    user.password_hash = hash_password(regen_password)
+                    user.password_hash = await hash_password_async(regen_password)
                     if purchase:
                         purchase.cabinet_password = regen_password
                     is_new_account = True
@@ -1550,7 +1550,7 @@ async def activate_purchase(db: AsyncSession, purchase_token: str, *, skip_notif
     is_new_account = False
     if user.auth_type == 'email' and not user.password_hash:
         plain_password = secrets.token_urlsafe(12)
-        user.password_hash = hash_password(plain_password)
+        user.password_hash = await hash_password_async(plain_password)
         purchase.cabinet_password = plain_password
         is_new_account = True
     if user.auth_type == 'email' and not user.email_verified:
