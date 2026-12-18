@@ -18,6 +18,7 @@ from app.services.payment_service import PaymentService
 from app.webapi.docs import add_redoc_endpoint
 
 from . import payments, telegram
+from .security_headers import SecurityHeadersMiddleware
 
 
 logger = structlog.get_logger(__name__)
@@ -169,6 +170,8 @@ def create_unified_app(
                     )
 
     app = _create_base_app(lifespan=lifespan)
+    # Добавлен после CORS, поэтому оборачивает его: заголовки получают все ответы, включая статику.
+    app.add_middleware(SecurityHeadersMiddleware)
 
     app.state.bot = bot
     app.state.dispatcher = dispatcher
