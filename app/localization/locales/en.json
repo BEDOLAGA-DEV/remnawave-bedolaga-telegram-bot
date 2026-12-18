@@ -7056,6 +7056,8 @@
   "SETTINGS_HINT_SUBSCRIPTION_MIRROR_LINKS_WARNING": "Only your HTTPS domains serving the same subscription paths. No path, query or credentials. A third-party domain would receive the subscription link. Empty disables selection.",
   "SETTINGS_HINT_SUBSCRIPTION_MIRROR_LINKS_DEPENDENCIES": "Available in guide, link and miniapp_subscription. Unavailable for hidden links, Happ CryptoLink and miniapp_custom.",
   "SETTINGS_HINT_SUBSCRIPTION_MIRROR_LINKS_EXAMPLE": "Backup|https://mirror.example",
+  "SETTINGS_HINT_NALOGO_SEND_RECEIPT_TO_USER_DESCRIPTION": "Send the NaloGO receipt to the buyer via Telegram or email.",
+  "SETTINGS_HINT_NALOGO_SEND_RECEIPT_TO_USER_WARNING": "If you turn this off, deliver the receipt to the buyer another way.",
   "SETTINGS_SUBSCRIPTION_MIRROR_LINKS_INVALID": "Label|https://domain; separate addresses with semicolons or newlines. Up to 100 addresses, labels up to 64 characters. Only your HTTPS domains serving the same subscription paths. No path, query or credentials. A third-party domain would receive the subscription link. Empty disables selection.",
   "SUBSCRIPTION_MIRROR_MAIN": "Primary",
   "SUBSCRIPTION_MIRROR_SELECTOR": "Link: {label} ▾",
