@@ -98,6 +98,7 @@ from app.services.trial_activation_service import (
     TrialPaymentChargeFailed,
     TrialPaymentInsufficientFunds,
     charge_trial_activation_if_required,
+    claim_trial_for_user,
     preview_trial_activation_charge,
     revert_trial_activation,
     rollback_trial_subscription_activation,
@@ -3230,7 +3231,9 @@ def _is_trial_available_for_user(user: User) -> bool:
     if settings.is_trial_disabled_for_user(getattr(user, 'auth_type', 'telegram')):
         return False
 
-    if getattr(user, 'has_had_paid_subscription', False):
+    # Единый гейт бота и кабинета: учитывает отметку о полученном триале и
+    # админский сброс (trial_reset_at).
+    if user.is_trial_already_used():
         return False
 
     subs = getattr(user, 'subscriptions', None) or []
@@ -4056,6 +4059,17 @@ async def activate_subscription_trial_endpoint(
         await validate_checkout_squads(trial_squads)
     except CheckoutSquadsUnavailableError as error:
         raise HTTPException(status_code=409, detail={'code': error.code, 'message': error.message}) from error
+
+    # Повторная проверка под блокировкой пользователя: параллельный запрос
+    # второй триал (и второе списание) не получит.
+    if await claim_trial_for_user(db, user.id) is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail={
+                'code': 'trial_unavailable',
+                'message': 'Trial is not available for this user',
+            },
+        )
 
     try:
         subscription = await create_trial_subscription(

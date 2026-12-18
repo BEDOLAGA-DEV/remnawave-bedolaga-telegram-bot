@@ -55,6 +55,8 @@ from app.services.trial_activation_service import (
     TrialPaymentChargeFailed,
     TrialPaymentInsufficientFunds,
     charge_trial_activation_if_required,
+    claim_trial_for_user,
+    release_trial_claim,
     revert_trial_activation,
     rollback_trial_subscription_activation,
 )
@@ -876,6 +878,7 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
     charged_amount = 0
     subscription: Subscription | None = None
     remnawave_user = None
+    trial_claimed = False
 
     try:
         forced_devices = None
@@ -937,6 +940,14 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
             await callback.message.edit_text(texts.t('TARIFF_SERVERS_UNAVAILABLE'))
             await callback.answer()
             return
+
+        # Повторная проверка под блокировкой пользователя: параллельное нажатие
+        # (или активация из кабинета в ту же секунду) второй триал не выдаст.
+        if await claim_trial_for_user(db, db_user.id) is None:
+            await callback.message.edit_text(texts.TRIAL_ALREADY_USED, reply_markup=get_back_keyboard(db_user.language))
+            await callback.answer()
+            return
+        trial_claimed = True
 
         subscription = await create_trial_subscription(
             db,
@@ -1230,6 +1241,10 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
     except Exception as e:
         logger.error('Ошибка активации триала', error=e)
         failure_text = texts.ERROR
+
+        if trial_claimed and subscription is None:
+            # Подписка не создана — триал не выдан, отметку о нём снимаем.
+            await release_trial_claim(db, db_user.id)
 
         if subscription and remnawave_user is None:
             revert_result = await revert_trial_activation(
@@ -3343,6 +3358,14 @@ async def handle_trial_pay_with_balance(callback: types.CallbackQuery, db_user: 
             await callback.answer(texts.t('TARIFF_SERVERS_UNAVAILABLE'), show_alert=True)
             return
 
+    # Повторная проверка под блокировкой пользователя — до списания: параллельное
+    # нажатие не должно ни списать деньги дважды, ни выдать второй триал. Отметка
+    # «триал получен» сохраняется тем же коммитом, что и списание.
+    if await claim_trial_for_user(db, db_user.id) is None:
+        await callback.message.edit_text(texts.TRIAL_ALREADY_USED, reply_markup=get_back_keyboard(db_user.language))
+        await callback.answer()
+        return
+
     # Списываем с баланса
     success = await subtract_user_balance(
         db,
@@ -3353,6 +3376,8 @@ async def handle_trial_pay_with_balance(callback: types.CallbackQuery, db_user: 
     )
 
     if not success:
+        # Списание не прошло — триал не выдан, отметку о нём не сохраняем.
+        await release_trial_claim(db, db_user.id)
         await callback.answer(texts.t('PAYMENT_FAILED'), show_alert=True)
         return
 
@@ -3565,6 +3590,11 @@ async def handle_trial_pay_with_balance(callback: types.CallbackQuery, db_user: 
             await db.rollback()
         except Exception:
             pass
+
+        if subscription is None:
+            # Подписка не создана — триал не выдан: отметка о нём (сохранённая
+            # вместе со списанием) снимается тем же коммитом, что и возврат денег.
+            await release_trial_claim(db, user_id_snapshot)
 
         # Пытаемся вернуть деньги
         try:
