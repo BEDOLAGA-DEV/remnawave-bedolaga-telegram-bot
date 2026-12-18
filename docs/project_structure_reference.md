@@ -1789,7 +1789,7 @@
   Классы: нет
   Функции: `build_start_keyboard`, `send_poll_to_users`, `reward_user_for_poll`, `get_next_question`, `get_question_option`
 - `app/services/pricing_engine.py` — Python-модуль
-  Классы: `TariffSwitchPricingUnavailableError`, `TariffBreakdown`, `ClassicBreakdown`, `RenewalPricing` (1 методов), `TariffSwitchResult` (2 методов), `PricingEngine` (23 методов)
+  Классы: `TariffSwitchPricingUnavailableError`, `ServerSelectionError` (1 методов), `TariffBreakdown`, `ClassicBreakdown`, `RenewalPricing` (1 методов), `TariffSwitchResult` (2 методов), `PricingEngine` (23 методов)
   Функции: нет
 - `app/services/privacy_policy_service.py` — Python-модуль
   Классы: `PrivacyPolicyService` (9 методов)
@@ -1936,6 +1936,9 @@
 - `app/services/tariff_custom_traffic.py` — Python-модуль
   Классы: нет
   Функции: `parse_positive_rubles_to_kopeks` — Parse a positive ruble amount without floating-point rounding., `parse_positive_gb` — Parse a positive whole-number traffic amount in gigabytes., `validate_custom_traffic_configuration` — Return user-facing validation errors for enabling custom traffic.
+- `app/services/tariff_period_validation.py` — Python-модуль
+  Классы: `TariffPeriodError` (1 методов)
+  Функции: `is_tariff_period_offered` — Whether ``period_days`` is a sellable period of ``tariff``., `resolve_tariff_purchase_period` — Return the period to charge for a tariff purchase or raise., `get_subscription_renewal_periods` — Periods a subscription may be renewed for, sorted ascending., `validate_subscription_renewal_period` — Return ``period_days`` if the subscription may be renewed for it, else raise., `ensure_tariff_total_payable` — Reject a zero total unless the period is explicitly configured.
 - `app/services/tariff_purchase_devices.py` — Python-модуль
   Классы: `DeviceSelectionError` (1 методов), `PurchaseDeviceSelection`
   Функции: `resolve_purchase_device_selection` — Preserve legacy defaults; never reinterpret renewal as device purchase.
@@ -3994,6 +3997,9 @@
 - `tests/contracts/test_public_registration_gate.py` — Python-модуль
   Классы: нет
   Функции: `test_every_public_user_mutation_is_gated_or_narrowly_trusted`, `test_gated_helpers_are_called_only_after_the_gate`, `test_legacy_guest_find_or_create_wrapper_cannot_reappear_in_public_routes`, `test_registration_twins_bind_the_locked_gift_symmetrically`, `test_no_admission_branch_binds_the_locked_gift_twice`, `test_registration_twins_never_bind_the_gift_unguarded` — A raw bind_locked_gift in a twin would surface a lost race as a 500, not a denial.
+- `tests/contracts/test_purchase_entry_points_validate_period.py` — Python-модуль
+  Классы: нет
+  Функции: `test_purchase_entry_point_calls_period_validator`, `test_pricing_engine_refuses_unknown_tariff_periods` — Последний рубеж: сам PricingEngine не превращает неизвестный период в 0.
 - `tests/contracts/test_reachability_route_reads_real_panel_fields.py` — Python-модуль
   Классы: нет
   Функции: `test_route_reads_only_fields_that_exist_on_panel_dataclasses`
@@ -4644,6 +4650,9 @@
 - `tests/fixtures/local_day.py` — Python-модуль
   Классы: нет
   Функции: `use_timezone` — Переключить settings.TIMEZONE на ``name`` и вернуть саму зону., `zone_where_local_date_differs_from_utc` — Зона, в которой прямо сейчас другая календарная дата, чем в UTC., `reset_local_timezone_cache` — Сбросить кэш зоны после теста, чтобы подмена не утекла в соседей.
+- `tests/fixtures/miniapp_seed.py` — Python-модуль
+  Классы: нет
+  Функции: `paid_tariff`, `daily_tariff`, `subscriber`, `subscription`, `load_user`, `transaction_count`, `miniapp_session` — SQLite с переданными строками; ``_authorize_miniapp_user`` отдаёт этого пользователя.
 - `tests/fixtures/paid_reset_panel.py` — Python-модуль
   Классы: `PaidResetPanelMixin` (5 методов)
   Функции: нет
@@ -5786,6 +5795,9 @@
 - `tests/services/test_platega_subscription_service.py` — Python-модуль
   Классы: нет
   Функции: `test_create_subscription_posts_method_6`, `test_create_subscription_uses_v2_endpoint_when_configured`, `test_create_subscription_omits_description_when_not_provided`, `test_create_subscription_truncates_long_cyrillic_description`, `test_get_subscription_is_unversioned`, `test_list_subscriptions_builds_query_params`, `test_list_subscriptions_omits_none_params`, `test_cancel_subscription_posts_cancel`, `test_format_amount_integer_and_decimal`, `test_recurrent_gate`, `test_reconcile_unconfigured_platega_is_noop` — Неконфигурированный Platega (нет мерчанта/секрета) — no-op до БД., `test_reconcile_cancelled_sweep_runs_with_recurrent_flag_off` — Cancelled-свип (ретрай недошедших отмен) обязан работать и при, `test_reconcile_marks_stuck_pending_as_failed` — Safety net: a PENDING record that never got a platega_subscription_id back, `test_reconcile_recancels_remotely_active_cancelled_record` — Контрольный свип отменённых: локальный CANCELLED, но remote-статус, `test_reconcile_skips_cancelled_record_confirmed_remotely` — CANCELLED-запись, у которой remote-статус тоже cancelled, — свип не, `test_create_subscription_raises_actionable_error_on_val0001` — VAL_0001 с key=paymentMethod (формат запроса совпадает с доками) =, `test_create_subscription_transport_failure_returns_none` — Транспортный сбой (status=None) — прежний контракт: None, без исключения., `test_create_subscription_sends_payer_metadata` — СБП-подписка — тот же POST /transaction/process: metadata обязательна и здесь.
+- `tests/services/test_pricing_engine_unknown_period.py` — Python-модуль
+  Классы: нет
+  Функции: `test_pricing_rejects_period_missing_from_tariff`, `test_pricing_rejects_multi_day_period_of_daily_tariff`, `test_pricing_keeps_configured_periods_daily_day_and_custom_days`, `test_pricing_keeps_explicitly_free_period`
 - `tests/services/test_promo_group_assignment_lock_release.py` — Python-модуль
   Классы: нет
   Функции: `session`, `test_lock_released_when_nothing_spent`, `test_lock_released_when_no_group_matches`, `anyio_backend`
@@ -5807,6 +5819,9 @@
 - `tests/services/test_purchase_register_handlers_lint.py` — Python-модуль
   Классы: нет
   Функции: `test_register_handlers_does_not_shadow_module_imports` — No name imported at module-level may also be bound inside register_handlers., `test_subscription_states_is_module_level_only` — Explicit narrow guard for the exact 2026-05-16 incident.
+- `tests/services/test_purchase_selection_servers.py` — Python-модуль
+  Классы: нет
+  Функции: `test_selection_rejects_server_outside_catalog`, `test_selection_rejects_unavailable_server_unless_already_connected`, `test_selection_rejects_more_servers_than_allowed_instead_of_truncating`, `test_new_classic_purchase_pricing_refuses_unsellable_server`
 - `tests/services/test_quick_amounts_disable.py` — Python-модуль
   Классы: нет
   Функции: `test_normalize_keeps_explicit_empty_list_as_disabled`, `test_normalize_none_means_defaults`, `test_normalize_dedup_and_sort_unchanged`, `test_effective_empty_list_disables_buttons`, `test_effective_none_falls_back_to_defaults`, `test_effective_custom_list_still_filtered_by_bounds`
@@ -6486,6 +6501,21 @@
 - `tests/webapi/test_list_total_counts_rows.py` — Python-модуль
   Классы: нет
   Функции: `test_users_total_counts_everyone_without_filters`, `test_users_total_matches_the_filter`, `test_paging_by_total_reaches_the_oldest_account` — Клиент листает `while offset < total` — он обязан дойти до самых старых записей., `test_transactions_total_counts_everyone_without_filters`, `test_subscription_events_total_counts_everyone_without_filters`, `test_referrers_total_counts_everyone_without_search`, `test_no_counter_loses_its_table` — Сторож на весь `app/`: счётчик страницы обязан считать по колонке.
+- `tests/webapi/test_miniapp_blocked_user_gates.py` — Python-модуль
+  Классы: нет
+  Функции: `tariffs_mode`, `test_miniapp_blocked_user_cannot_use_self_parsed_routes`, `test_miniapp_blacklisted_user_is_refused`, `test_miniapp_maintenance_admits_only_admins`, `test_miniapp_maintenance_status_stays_reachable`, `test_miniapp_required_channel_is_enforced`, `test_miniapp_purchase_restriction_applies_to_paid_changes`
+- `tests/webapi/test_miniapp_classic_blocked_in_tariffs_mode.py` — Python-модуль
+  Классы: нет
+  Функции: `tariffs_mode`, `test_miniapp_classic_purchase_is_closed_in_tariffs_mode`
+- `tests/webapi/test_miniapp_renewal_daily_tariff.py` — Python-модуль
+  Классы: нет
+  Функции: `tariffs_mode`, `test_miniapp_daily_tariff_is_not_renewed_by_period`, `test_miniapp_daily_tariff_renewal_options_are_empty`, `test_miniapp_renewal_period_must_belong_to_tariff`, `test_miniapp_unpriced_trial_tariff_is_not_renewed` — Активный триальный тариф без цен не превращается в платную подписку даром., `test_miniapp_renewal_options_list_tariff_periods`
+- `tests/webapi/test_miniapp_servers_tariff_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `tariffs_mode`, `test_miniapp_servers_rejects_tariff_subscription`, `test_miniapp_servers_rejects_trial_subscription`, `test_miniapp_traffic_rejects_tariff_subscription`, `test_miniapp_devices_rejects_trial_subscription`, `test_miniapp_devices_charge_above_tariff_limit_and_queue_panel_retry`
+- `tests/webapi/test_miniapp_tariff_period_validation.py` — Python-модуль
+  Классы: нет
+  Функции: `tariffs_mode`, `test_miniapp_tariff_period_must_be_offered`, `test_miniapp_tariff_offered_period_is_priced` — Предложенный период доходит до цены: без денег — 402, а не бесплатная выдача., `test_miniapp_tariff_custom_days_within_range_are_offered`
 - `tests/webapi/test_miniapp_zero_price_traffic_package.py` — Python-модуль
   Классы: нет
   Функции: `tariffs_mode`, `test_zero_price_package_is_not_offered` — Список докупки в Mini App не показывает пакет без цены., `test_zero_price_package_cannot_be_bought` — Купить пакет без цены нельзя — иначе это бесплатный трафик.
