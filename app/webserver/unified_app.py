@@ -10,6 +10,7 @@ from aiogram import Bot, Dispatcher
 from fastapi import FastAPI, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware import Middleware
 
 from app.cabinet.apple_iap import apple_iap_only_router
 from app.config import settings
@@ -18,6 +19,7 @@ from app.services.payment_service import PaymentService
 from app.webapi.docs import add_redoc_endpoint
 
 from . import payments, telegram
+from .body_limit import RequestBodyLimitMiddleware
 
 
 logger = structlog.get_logger(__name__)
@@ -95,8 +97,19 @@ def _create_base_app(lifespan: Any = None) -> FastAPI:
             else:
                 app.include_router(apple_iap_only_router)
 
+    _install_body_limit(app)
     _attach_docs_alias(app, app.docs_url)
     return app
+
+
+def _install_body_limit(app: FastAPI) -> None:
+    """Cap request bodies per path before any route (and its auth) runs.
+
+    Appended as the innermost user middleware rather than via add_middleware
+    (which puts it outermost): CORS then still decorates the 413, so a cabinet on
+    another origin sees "too large" instead of an opaque network error.
+    """
+    app.user_middleware.append(Middleware(RequestBodyLimitMiddleware))
 
 
 def _mount_uploads_static(app: FastAPI) -> None:

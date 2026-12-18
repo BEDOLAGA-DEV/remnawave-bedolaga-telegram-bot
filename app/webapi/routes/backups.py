@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, HTTPException, Query, Security, UploadFile,
 from fastapi.responses import FileResponse
 
 from app.services.backup_service import backup_service
+from app.webserver.body_limit import MAX_BACKUP_UPLOAD_BYTES
 
 from ..background.backup_tasks import backup_task_manager
 from ..dependencies import require_api_token
@@ -255,7 +256,12 @@ async def upload_and_restore_backup(
         raise HTTPException(status.HTTP_403_FORBIDDEN, 'Invalid file path')
 
     try:
-        content = await file.read()
+        content = await file.read(MAX_BACKUP_UPLOAD_BYTES + 1)
+        if len(content) > MAX_BACKUP_UPLOAD_BYTES:
+            raise HTTPException(
+                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                f'Backup file too large. Maximum size: {MAX_BACKUP_UPLOAD_BYTES // (1024 * 1024)} MB',
+            )
         with open(temp_path, 'wb') as f:
             f.write(content)
 
