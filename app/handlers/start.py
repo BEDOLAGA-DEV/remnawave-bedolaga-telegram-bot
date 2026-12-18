@@ -573,6 +573,8 @@ async def _activate_pending_trial(
     rich-меню для него ведёт на оплату в миниапп. Must be called BEFORE
     state.clear().
     """
+    subscription = None
+    trial_claimed = False
     try:
         fresh_state = await state.get_data()
         if not fresh_state.get('pending_trial'):
@@ -615,6 +617,13 @@ async def _activate_pending_trial(
         if not trial_squads:
             trial_squad_uuid = await get_random_trial_squad_uuid(db)
             trial_squads = [trial_squad_uuid] if trial_squad_uuid else []
+
+        # Повторная проверка под блокировкой пользователя (параллельная активация).
+        from app.services.trial_activation_service import claim_trial_for_user
+
+        if await claim_trial_for_user(db, user.id) is None:
+            return
+        trial_claimed = True
 
         subscription = await create_trial_subscription(
             db=db,
@@ -662,6 +671,11 @@ async def _activate_pending_trial(
                 )
     except Exception:
         logger.exception('Не удалось активировать триал по диплинку', user_id=getattr(user, 'id', None))
+        if trial_claimed and subscription is None:
+            # Подписка не создана — триал не выдан, отметку о нём снимаем.
+            from app.services.trial_activation_service import release_trial_claim
+
+            await release_trial_claim(db, user.id)
         return
 
     try:

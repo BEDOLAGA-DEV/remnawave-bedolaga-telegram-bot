@@ -2537,6 +2537,7 @@
   "SUBSCRIPTION_UI_MANAGE_DEVICES": "📱 Управление устройствами",
   "SUBSCRIPTION_UI_BUY_DEVICES": "➕ Докупить устройства",
   "SUBSCRIPTION_UI_DELETE_EXPIRED_ONLY": "Можно удалить только истекшую или отключённую подписку",
+  "SUBSCRIPTION_UI_DELETE_TRIAL_FORBIDDEN": "Пробную подписку удалить нельзя",
   "SUBSCRIPTION_UI_CONFIRM_DELETE": "🗑 Да, удалить",
   "SUBSCRIPTION_UI_CANCEL": "◀️ Отмена",
   "SUBSCRIPTION_UI_DELETED": "Подписка удалена",

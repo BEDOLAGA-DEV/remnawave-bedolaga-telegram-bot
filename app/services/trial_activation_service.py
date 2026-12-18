@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import structlog
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database.crud.subscription import decrement_subscription_server_counts
 from app.database.crud.transaction import create_transaction
-from app.database.crud.user import add_user_balance, subtract_user_balance
+from app.database.crud.user import add_user_balance, lock_user_for_pricing, subtract_user_balance
 from app.database.models import PaymentMethod, Subscription, TransactionType, User
 
 
@@ -37,6 +39,43 @@ class TrialPaymentChargeFailed(TrialPaymentError):
 class TrialActivationReversionResult:
     refunded: bool = True
     subscription_rolled_back: bool = True
+
+
+async def claim_trial_for_user(db: AsyncSession, user_id: int) -> User | None:
+    """Locks the user row and marks the trial as taken, or returns ``None``.
+
+    Two activations of the same person (double tap, bot + cabinet at once) must
+    not both pass the trial gate. The row lock (``lock_user_for_pricing``)
+    serialises them, and the gate is checked again on the freshly loaded row:
+    the second request sees the first one's ``trial_used_at`` and gets ``None``.
+
+    Nothing is committed here. The mark is flushed so that the caller's next
+    commit (the balance charge or ``create_trial_subscription``) stores it
+    together with the activation; until then the lock stays held. On refusal
+    the lock is kept until the request's session ends: rolling back here would
+    expire objects the caller still reads.
+    """
+    # populate_existing inside the lock would overwrite unsaved changes.
+    await db.flush()
+    user = await lock_user_for_pricing(db, user_id)
+    if user.is_trial_already_used():
+        return None
+    user.trial_used_at = datetime.now(UTC)
+    await db.flush()
+    return user
+
+
+async def release_trial_claim(db: AsyncSession, user_id: int) -> None:
+    """Gives the trial back when activation failed before a subscription existed.
+
+    The caller only uses it for a user who passed the trial gate, so an older
+    mark (one an admin reset already overrode) is equivalent to none. Errors
+    are logged, not raised: this runs inside failure handling.
+    """
+    try:
+        await db.execute(update(User).where(User.id == user_id).values(trial_used_at=None))
+    except Exception as error:  # pragma: no cover - defensive logging
+        logger.warning('Failed to release trial claim after failed activation', user_id=user_id, error=error)
 
 
 def get_trial_activation_charge_amount() -> int:
@@ -162,6 +201,10 @@ async def rollback_trial_subscription_activation(
         )
 
     try:
+        # The trial never reached the user: give the right to a trial back.
+        owner = await db.get(User, subscription.user_id)
+        if owner is not None:
+            owner.trial_used_at = None
         await db.delete(subscription)
         await db.commit()
     except Exception as error:  # pragma: no cover - defensive logging

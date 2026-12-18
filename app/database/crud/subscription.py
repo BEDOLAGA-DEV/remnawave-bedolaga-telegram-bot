@@ -207,6 +207,40 @@ def apply_trial_conversion_defaults(subscription: Subscription) -> None:
     subscription.autopay_enabled = settings.is_autopay_enabled_by_default()
 
 
+async def _mark_trial_used(db: AsyncSession, user_id: int) -> None:
+    """Записывает человеку факт получения триала — в том же коммите, что и подписку.
+
+    Отметка живёт отдельно от строк подписок: удаление подписки право на
+    триал не возвращает (см. User.is_trial_already_used).
+    """
+    user = await db.get(User, user_id)
+    if user is not None:
+        user.trial_used_at = datetime.now(UTC)
+
+
+async def _lock_and_mark_paid_trial(db: AsyncSession, user_id: int, subscription_id: int) -> None:
+    """Отмечает триал, оплаченный внешним платежом, под блокировкой пользователя.
+
+    Порядок блокировок User → Subscription: строка пользователя берётся до
+    смены статуса подписки, так что параллельная активация триала (бот, кабинет,
+    Mini App, второй платёж) видит эту отметку после коммита. Деньги к этому
+    моменту уже получены провайдером, поэтому повторный триал не отклоняется, а
+    только пишется в лог: отказ оставил бы оплату без подписки.
+    """
+    from app.database.crud.user import lock_user_for_pricing
+
+    # populate_existing внутри блокировки перезаписал бы несохранённые правки.
+    await db.flush()
+    user = await lock_user_for_pricing(db, user_id)
+    if user.is_trial_already_used():
+        logger.warning(
+            'Оплаченный триал активируется повторно: триал уже был получен',
+            user_id=user_id,
+            subscription_id=subscription_id,
+        )
+    user.trial_used_at = datetime.now(UTC)
+
+
 async def create_trial_subscription(
     db: AsyncSession,
     user_id: int,
@@ -268,6 +302,7 @@ async def create_trial_subscription(
         existing = await get_subscription_by_user_id(db, user_id)
 
     if existing and existing.is_trial and existing.status == SubscriptionStatus.PENDING.value:
+        await _mark_trial_used(db, user_id)
         existing.status = SubscriptionStatus.ACTIVE.value
         existing.start_date = datetime.now(UTC)
         existing.end_date = end_date
@@ -322,6 +357,7 @@ async def create_trial_subscription(
         remnawave_short_id=short_id,
     )
 
+    await _mark_trial_used(db, user_id)
     db.add(subscription)
     try:
         await db.commit()
@@ -2511,6 +2547,10 @@ async def wipe_trial_subscriptions(db: AsyncSession, subscriptions) -> int:
 
     await db.execute(delete(Subscription).where(Subscription.id.in_(subscription_ids)))
 
+    # Это сброс триала: отметку «триал получен» снимаем вместе со строкой, иначе
+    # кнопка «Сбросить триалы» перестала бы открывать триал заново.
+    await db.execute(update(User).where(User.id.in_(list(set(subscription_users.values())))).values(trial_used_at=None))
+
     # single-tariff: панель-юзер на уровне пользователя — чистим устаревшую панельную
     # идентичность, чтобы синк по ней ничего не восстанавливал. Историческую колонку
     # remnawave_uuid обнуляем заодно: панель-юзера больше нет, и её единственный
@@ -3117,6 +3157,9 @@ async def activate_pending_subscription(
         status=pending_subscription.status,
     )
 
+    if pending_subscription.is_trial:
+        await _lock_and_mark_paid_trial(db, user_id, pending_subscription.id)
+
     # Обновляем статус подписки на ACTIVE
     current_time = datetime.now(UTC)
     pending_subscription.status = SubscriptionStatus.ACTIVE.value
@@ -3180,6 +3223,14 @@ async def activate_pending_trial_subscription(
         pending_subscription_id=pending_subscription.id,
         status=pending_subscription.status,
     )
+
+    await _lock_and_mark_paid_trial(db, user_id, pending_subscription.id)
+    if pending_subscription.status != SubscriptionStatus.PENDING.value:
+        # Пока ждали блокировку, ту же подписку активировал параллельный вебхук.
+        logger.warning(
+            'Триальная подписка уже активирована параллельно', subscription_id=subscription_id, user_id=user_id
+        )
+        return None
 
     # Обновляем статус подписки на ACTIVE
     current_time = datetime.now(UTC)

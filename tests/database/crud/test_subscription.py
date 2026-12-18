@@ -11,6 +11,8 @@ async def test_create_trial_subscription_uses_all_available_squads_by_default(mo
     db.add = Mock()
     db.commit = AsyncMock()
     db.refresh = AsyncMock()
+    owner = SimpleNamespace(trial_used_at=None)
+    db.get = AsyncMock(return_value=owner)
 
     monkeypatch.setattr('app.database.crud.subscription.get_subscription_by_user_id', AsyncMock(return_value=None))
     monkeypatch.setattr('app.database.crud.subscription.generate_unique_short_id', AsyncMock(return_value='abc123'))
@@ -37,6 +39,7 @@ async def test_create_trial_subscription_uses_all_available_squads_by_default(mo
     )
 
     assert subscription.connected_squads == ['fi-uuid', 'ru-uuid']
+    assert owner.trial_used_at is not None
     db.add.assert_called_once_with(subscription)
     db.commit.assert_awaited_once()
     db.refresh.assert_awaited_once_with(subscription)
@@ -242,7 +245,8 @@ async def test_reset_trials_disable_mode_keeps_panel_account(monkeypatch):
     from sqlalchemy.sql.dml import Update
 
     updates = [call.args[0] for call in db.execute.await_args_list if isinstance(call.args[0], Update)]
-    assert updates == []
+    # Единственное обновление User — снятие отметки «триал получен» (это сброс триала).
+    assert [{column.name for column in update._values} for update in updates] == [{'trial_used_at'}]
 
 
 async def test_reset_trials_panel_not_configured_db_only(monkeypatch):
@@ -261,8 +265,10 @@ async def test_reset_trials_panel_not_configured_db_only(monkeypatch):
     from sqlalchemy.sql.dml import Update
 
     updates = [call.args[0] for call in db.execute.await_args_list if isinstance(call.args[0], Update)]
-    assert len(updates) == 1
-    assert {column.name for column in updates[0]._values} == {'remnawave_id', 'remnawave_uuid'}
+    assert [{column.name for column in update._values} for update in updates] == [
+        {'trial_used_at'},
+        {'remnawave_id', 'remnawave_uuid'},
+    ]
 
 
 def test_is_trial_already_used_gate():

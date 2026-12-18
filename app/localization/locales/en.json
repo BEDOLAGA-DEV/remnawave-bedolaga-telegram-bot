@@ -2537,6 +2537,7 @@
   "SUBSCRIPTION_UI_MANAGE_DEVICES": "📱 Manage devices",
   "SUBSCRIPTION_UI_BUY_DEVICES": "➕ Buy extra devices",
   "SUBSCRIPTION_UI_DELETE_EXPIRED_ONLY": "Only expired or disabled subscriptions can be deleted",
+  "SUBSCRIPTION_UI_DELETE_TRIAL_FORBIDDEN": "A trial subscription cannot be deleted",
   "SUBSCRIPTION_UI_CONFIRM_DELETE": "🗑 Yes, delete",
   "SUBSCRIPTION_UI_CANCEL": "◀️ Cancel",
   "SUBSCRIPTION_UI_DELETED": "Subscription deleted",

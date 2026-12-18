@@ -133,6 +133,11 @@ async def test_activate_free_trial_insufficient_funds_redirects_to_topup(
             'app.database.crud.server_squad.get_random_trial_squad_uuid',
             new=AsyncMock(return_value='squad-uuid'),
         ),
+        # Re-check under the user lock passes: the trial is still available.
+        patch(
+            'app.handlers.subscription.purchase.claim_trial_for_user',
+            new=AsyncMock(return_value=trial_user),
+        ),
         patch(
             'app.handlers.subscription.purchase.create_trial_subscription',
             new=AsyncMock(return_value=MagicMock()),

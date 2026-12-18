@@ -2584,6 +2584,10 @@ class User(Base):
     # перекрывает её ровно до того момента, пока у человека снова не появится
     # подписка: взял новый триал — и он снова закрыт обычным правилом.
     trial_reset_at = Column(AwareDateTime(), nullable=True)
+    # Когда человек последний раз получил триал. Живёт отдельно от строк подписок:
+    # удалённая подписка не должна возвращать право на триал. Админский сброс
+    # (`trial_reset_at` позже этой даты) открывает триал заново.
+    trial_used_at = Column(AwareDateTime(), nullable=True)
     referred_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
     referral_code = Column(String(20), unique=True, nullable=True)
     created_at = Column(AwareDateTime(), default=func.now())
@@ -2661,11 +2665,18 @@ class User(Base):
         оплаты того же триала). Проверяются ВСЕ подписки (multi-tariff-safe). Требует
         загруженного `subscriptions`.
 
+        Факт получения триала хранится и отдельно от подписок (`trial_used_at`):
+        удаление строки подписки право на триал не возвращает.
+
         Исключение — админский сброс (`trial_reset_at`): он открывает триал заново
-        тому, кто когда-то платил, и «сгорает» сам, как только у человека снова
-        появляется подписка.
+        тому, кто когда-то платил или уже брал триал, и «сгорает» сам, как только
+        у человека снова появляется подписка или новый триал.
         """
-        if self.has_had_paid_subscription and self.trial_reset_at is None:
+        reset_at = _aware(self.trial_reset_at)
+        used_at = _aware(self.trial_used_at)
+        if used_at is not None and (reset_at is None or used_at > reset_at):
+            return True
+        if self.has_had_paid_subscription and reset_at is None:
             return True
         return any(not sub.is_pending_trial for sub in (self.subscriptions or []))
 

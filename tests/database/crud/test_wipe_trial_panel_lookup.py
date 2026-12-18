@@ -155,9 +155,14 @@ async def test_existing_numeric_id_is_used_directly(monkeypatch, patched_service
 
 
 def _executed_updates(db) -> list:
+    """UPDATE панельной идентичности; снятие отметки о триале (сброс) не в счёт."""
     from sqlalchemy.sql.dml import Update
 
-    return [call.args[0] for call in db.execute.await_args_list if isinstance(call.args[0], Update)]
+    return [
+        call.args[0]
+        for call in db.execute.await_args_list
+        if isinstance(call.args[0], Update) and {column.name for column in call.args[0]._values} != {'trial_used_at'}
+    ]
 
 
 @pytest.mark.asyncio

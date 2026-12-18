@@ -934,6 +934,14 @@ async def execute_merge(
         primary.has_had_paid_subscription = True
     if secondary.has_made_first_topup and not primary.has_made_first_topup:
         primary.has_made_first_topup = True
+    # Полученный триал тоже переносится (позднейшая отметка): объединение
+    # аккаунтов не должно открывать триал заново.
+    secondary_trial_used_at = getattr(secondary, 'trial_used_at', None)
+    primary_trial_used_at = getattr(primary, 'trial_used_at', None)
+    if secondary_trial_used_at is not None and (
+        primary_trial_used_at is None or secondary_trial_used_at > primary_trial_used_at
+    ):
+        primary.trial_used_at = secondary_trial_used_at
 
     # 4b. Объединение ограничений (берём наиболее строгое)
     if secondary.restriction_topup and not primary.restriction_topup:

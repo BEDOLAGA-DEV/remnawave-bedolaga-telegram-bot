@@ -1868,6 +1868,18 @@ async def activate_trial(
     except CheckoutSquadsUnavailableError as error:
         raise HTTPException(status_code=409, detail={'code': error.code, 'message': error.message}) from error
 
+    # Re-check under the user row lock, before any charge: a parallel request
+    # (double click, bot at the same moment) must not get a second trial or a
+    # second charge. The trial mark is committed together with the charge or
+    # with the new subscription.
+    from app.services.trial_activation_service import claim_trial_for_user
+
+    if await claim_trial_for_user(db, user.id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Trial already used',
+        )
+
     # Check if trial requires payment
     requires_payment = bool(settings.TRIAL_PAYMENT_ENABLED)
     if requires_payment:

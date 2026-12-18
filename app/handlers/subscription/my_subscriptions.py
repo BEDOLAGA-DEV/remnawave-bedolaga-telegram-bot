@@ -173,7 +173,8 @@ def _build_subscription_detail_keyboard(
             [types.InlineKeyboardButton(text=texts.t('SUBSCRIPTION_UI_DEVICES_BUTTON'), callback_data=f'sd:{sub_id}')]
         )
 
-    if is_inactive:
+    # Триал удалить нельзя: его строка — история полученного триала.
+    if is_inactive and not getattr(sub, 'is_trial', False):
         buttons.append(
             [
                 types.InlineKeyboardButton(
@@ -533,6 +534,13 @@ async def handle_subscription_delete_confirm(
         )
         return
 
+    if getattr(subscription, 'is_trial', False):
+        await callback.answer(
+            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_DELETE_TRIAL_FORBIDDEN'),
+            show_alert=True,
+        )
+        return
+
     texts = get_texts(db_user.language)
     tariff_name = subscription.tariff.name if subscription.tariff else texts.t('SUBSCRIPTION_UI_NAME')
 
@@ -588,6 +596,15 @@ async def handle_subscription_delete_execute(
     if getattr(subscription, 'actual_status', subscription.status) not in deletable_statuses:
         await callback.answer(
             texts.t('SUBSCRIPTION_UI_DELETE_EXPIRED_ONLY'),
+            show_alert=True,
+        )
+        return
+
+    # Триал не удаляется самим человеком: строка подписки — история полученного
+    # триала, и удаление не должно открывать дорогу к новому.
+    if getattr(subscription, 'is_trial', False):
+        await callback.answer(
+            texts.t('SUBSCRIPTION_UI_DELETE_TRIAL_FORBIDDEN'),
             show_alert=True,
         )
         return
