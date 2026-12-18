@@ -494,7 +494,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                     if not should_disable:
                         continue
 
-                    await deactivate_subscription(db, subscription)
+                    await deactivate_subscription(db, subscription, channel_pause=True)
                     deactivated_subs.append(subscription)
                     sub_type = 'trial' if subscription.is_trial else 'paid'
                     logger.info(
@@ -569,10 +569,13 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                     logger.info('Skipping reactivation for blocked user', telegram_id=telegram_id)
                     return
 
+                # Только пауза за выход из канала: DISABLED от админа, панели
+                # (лимитер, webhook user.disabled) и других политик не трогаем.
                 disabled_subs = [
                     s
                     for s in subs
                     if s.status == SubscriptionStatus.DISABLED.value
+                    and s.channel_paused_at is not None
                     and (not s.end_date or s.end_date > datetime.now(UTC))
                 ]
                 if not disabled_subs:

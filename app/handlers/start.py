@@ -2958,6 +2958,26 @@ async def get_main_menu_text_simple(user_name, texts, db: AsyncSession):
     return base_text
 
 
+def _lift_channel_paused_trials(subscriptions) -> bool:
+    """Снять паузу за выход из канала с пробных подписок; True — если какую-то включили.
+
+    Только пауза за выход из канала: DISABLED от админа, панели (лимитер,
+    webhook user.disabled) и других политик не трогаем.
+    """
+    restored = False
+    for subscription in subscriptions:
+        if (
+            subscription.is_trial
+            and subscription.status == SubscriptionStatus.DISABLED.value
+            and subscription.channel_paused_at is not None
+        ):
+            subscription.status = SubscriptionStatus.ACTIVE.value
+            subscription.updated_at = datetime.now(UTC)
+            # Отключённую ещё и из панели модель держит в DISABLED.
+            restored = restored or subscription.status == SubscriptionStatus.ACTIVE.value
+    return restored
+
+
 async def required_sub_channel_check(
     query: types.CallbackQuery, bot: Bot, state: FSMContext, db: AsyncSession, db_user=None
 ):
@@ -3073,12 +3093,7 @@ async def required_sub_channel_check(
             await state.set_data(state_data)
 
         _subs = getattr(user, 'subscriptions', None) or [] if user else []
-        _restored = False
-        for subscription in _subs:
-            if subscription.is_trial and subscription.status == SubscriptionStatus.DISABLED.value:
-                subscription.status = SubscriptionStatus.ACTIVE.value
-                subscription.updated_at = datetime.now(UTC)
-                _restored = True
+        _restored = _lift_channel_paused_trials(_subs)
         if _restored:
             await db.commit()
             logger.info(

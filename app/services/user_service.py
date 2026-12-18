@@ -750,6 +750,8 @@ class UserService:
             now = datetime.now(UTC)
             for sub in getattr(user, 'subscriptions', None) or []:
                 if sub.end_date and sub.end_date > now and sub.status != SubscriptionStatus.ACTIVE.value:
+                    # Разблокировка — явное решение админа: снимает и отключение из панели.
+                    sub.panel_disabled_at = None
                     sub.status = SubscriptionStatus.ACTIVE.value
                     try:
                         from app.services.subscription_service import SubscriptionService

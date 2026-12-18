@@ -68,10 +68,14 @@ async def on_user_joined_channel(event: ChatMemberUpdated, bot: Bot) -> None:
                 return
 
             subs = getattr(db_user, 'subscriptions', None) or []
+            # Только пауза за выход из канала: DISABLED от админа, панели
+            # (лимитер, webhook user.disabled) и других политик не трогаем.
             disabled_subs = [
                 s
                 for s in subs
-                if s.status == SubscriptionStatus.DISABLED.value and (not s.end_date or s.end_date > datetime.now(UTC))
+                if s.status == SubscriptionStatus.DISABLED.value
+                and s.channel_paused_at is not None
+                and (not s.end_date or s.end_date > datetime.now(UTC))
             ]
             if not disabled_subs:
                 return
@@ -174,7 +178,7 @@ async def on_user_left_channel(event: ChatMemberUpdated, bot: Bot) -> None:
                 return
 
             for subscription in active_subs:
-                await deactivate_subscription(db, subscription)
+                await deactivate_subscription(db, subscription, channel_pause=True)
             logger.info(
                 'Subscriptions deactivated via channel event',
                 telegram_id=user.id,

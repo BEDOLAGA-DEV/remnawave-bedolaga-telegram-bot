@@ -2860,6 +2860,7 @@ async def try_resume_disabled_daily_after_topup(
             and getattr(s, 'is_daily_tariff', False)
             and not s.is_trial
             and not getattr(s, 'is_daily_paused', False)
+            and getattr(s, 'panel_disabled_at', None) is None
         ]
         if not disabled_daily:
             subscription = None
@@ -2884,6 +2885,9 @@ async def try_resume_disabled_daily_after_topup(
         return False
     # Skip user-paused subscriptions — they chose to pause, don't auto-resume
     if getattr(subscription, 'is_daily_paused', False):
+        return False
+    # Отключённую из панели пополнение не включит — и списывать за неё нельзя.
+    if getattr(subscription, 'panel_disabled_at', None) is not None:
         return False
 
     tariff = getattr(subscription, 'tariff', None)
