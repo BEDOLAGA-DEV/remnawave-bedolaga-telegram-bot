@@ -1674,9 +1674,7 @@ async def activate_purchase(
             try:
                 await ensure_tariff_copy_allowed(db, user.id)
             except TariffCopyLimitError as limit_error:
-                raise GuestPurchaseError(
-                    f'Maximum number of subscriptions reached ({limit_error.max_subscriptions})', status_code=409
-                ) from limit_error
+                raise GuestPurchaseError(limit_error.message, status_code=409) from limit_error
             existing_subscription = None
             copy_key = new_tariff_copy_key()
         elif settings.is_multi_tariff_enabled() and target_subscription_id is not None:

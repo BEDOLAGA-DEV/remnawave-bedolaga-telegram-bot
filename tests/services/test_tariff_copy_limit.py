@@ -75,7 +75,11 @@ async def test_copy_at_the_limit_is_refused_before_insert(monkeypatch, multi_tar
                 db, user_id=20, duration_days=30, tariff_id=1, copy_key=sub_crud.new_tariff_copy_key(), commit=False
             )
 
-        assert refused.value.as_detail() == {'code': 'max_subscriptions_reached', 'max': 2}
+        assert refused.value.as_detail() == {
+            'code': 'max_subscriptions_reached',
+            'message': 'Maximum number of subscriptions reached',
+            'max': 2,
+        }
         await db.rollback()
         assert await _count(db) == 2
 
@@ -151,7 +155,8 @@ async def test_cabinet_copy_preview_answers_max_subscriptions(monkeypatch, multi
             )
 
         assert refused.value.status_code == 409
-        assert refused.value.detail == {'code': 'max_subscriptions_reached', 'max': 2}
+        assert refused.value.detail['code'] == 'max_subscriptions_reached'
+        assert refused.value.detail['max'] == 2
 
 
 async def test_gift_activation_as_copy_respects_the_limit(monkeypatch, multi_tariff):
@@ -180,5 +185,6 @@ async def test_gift_activation_as_copy_respects_the_limit(monkeypatch, multi_tar
                 await claim_gift_for_user(db, claimant_user_id=20, claim_input=token, as_copy=True)
 
         assert refused.value.status_code == 409
+        assert refused.value.message == 'Maximum number of subscriptions reached'
         await db.rollback()
         assert await _count(db) == 2

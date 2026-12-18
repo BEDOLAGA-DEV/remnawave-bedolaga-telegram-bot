@@ -100,6 +100,7 @@ class TariffCopyLimitError(ValueError):
     """
 
     code = 'max_subscriptions_reached'
+    message = 'Maximum number of subscriptions reached'
 
     def __init__(self, user_id: int, max_subscriptions: int):
         self.user_id = user_id
@@ -107,7 +108,7 @@ class TariffCopyLimitError(ValueError):
         super().__init__(self.code)
 
     def as_detail(self) -> dict:
-        return {'code': self.code, 'max': self.max_subscriptions}
+        return {'code': self.code, 'message': self.message, 'max': self.max_subscriptions}
 
 
 async def count_paid_live_subscriptions(db: AsyncSession, user_id: int) -> int:
