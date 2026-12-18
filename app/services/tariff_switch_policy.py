@@ -121,7 +121,8 @@ def paid_to_free_switch_blocked(subscription, source_tariff, target_tariff, now:
 
     Не запрещается: без ``TARIFF_SWITCH_RESET_FREE_DAYS`` (остаток переносится и
     обратно), с истёкшей подписки (оплаченных дней нет), с пробной (её дни не
-    оплачены), с бесплатного тарифа и продление того же тарифа. ``source_tariff`` —
+    оплачены), с бесплатного тарифа, с суточного (оплачены только текущие сутки)
+    и продление того же тарифа. ``source_tariff`` —
     тариф подписки; ``None`` у подписки без тарифа (куплена до режима тарифов)
     считается платным.
     """
@@ -133,7 +134,8 @@ def paid_to_free_switch_blocked(subscription, source_tariff, target_tariff, now:
         return False
     if subscription.tariff_id == target_tariff.id:
         return False
-    if source_tariff is not None and source_tariff.is_free:
+    # Суточный тариф оплачен максимум на текущие сутки — переносить нечего.
+    if source_tariff is not None and (source_tariff.is_free or source_tariff.is_daily):
         return False
 
     end_date = subscription.end_date

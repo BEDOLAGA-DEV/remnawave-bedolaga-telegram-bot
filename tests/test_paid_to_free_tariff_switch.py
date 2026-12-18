@@ -121,6 +121,12 @@ def test_naive_end_date_is_read_as_utc():
         pytest.param(_sub(tariff_id=FREE.id), FREE, FREE, id='free-renewal'),
         pytest.param(None, None, FREE, id='no-subscription'),
         pytest.param(_sub(), PAID, None, id='no-target'),
+        pytest.param(
+            _sub(tariff_id=7, end_date=datetime.now(UTC) + timedelta(hours=20)),
+            Tariff(id=7, name='Сутки', is_daily=True, daily_price_kopeks=1000, period_prices={}),
+            FREE,
+            id='daily-paid-source',
+        ),
     ],
 )
 def test_other_transitions_stay_allowed(subscription, source, target):
