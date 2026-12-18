@@ -7134,5 +7134,7 @@
   "REFERRAL_WITHDRAWAL_REVOKE_YES": "✅ Да, отменить",
   "REFERRAL_WITHDRAWAL_REVOKED": "✅ Заявка #{id} отменена.",
   "REFERRAL_WITHDRAWAL_REVOKE_NOT_FOUND": "Заявка не найдена",
-  "REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING": "Отменить можно только заявку в ожидании"
+  "REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING": "Отменить можно только заявку в ожидании",
+  "ADMIN_CRITICAL_SETTING_CHANGED": "⚠️ <b>Критичная настройка изменена</b>\n\nКлюч: <code>{key}</code>\nКем: {actor}",
+  "ADMIN_CRITICAL_SETTING_RESET": "⚠️ <b>Критичная настройка сброшена</b>\n\nКлюч: <code>{key}</code>\nКем: {actor}"
 }

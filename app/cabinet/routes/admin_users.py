@@ -2282,6 +2282,53 @@ async def get_user_available_tariffs(
 # === Status Management ===
 
 
+async def _ensure_can_manage_target(db: AsyncSession, admin: User, target: User) -> None:
+    """Status, block and delete actions need a target strictly below the actor.
+
+    Owners from ADMIN_IDS/ADMIN_EMAILS are never a target, and Superadmins are a target
+    only for those owners. Users without staff roles stay manageable by any role that
+    holds the permission.
+    """
+    from app.database.crud.rbac import SUPERADMIN_LEVEL, UserRoleCRUD
+    from app.services.rbac_bootstrap_service import is_user_admin_by_env
+
+    if is_user_admin_by_env(target).is_admin:
+        logger.warning('Refused staff action on an env owner account', admin_id=admin.id, user_id=target.id)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='This account is listed in ADMIN_IDS/ADMIN_EMAILS and cannot be changed here',
+        )
+
+    _perms, target_roles, target_level = await UserRoleCRUD.get_user_permissions(db, target.id)
+    if not target_roles:
+        return
+
+    actor_is_owner = is_user_admin_by_env(admin).is_admin
+    actor_level = await PermissionService.get_management_level(db, admin)
+    if (target_level >= SUPERADMIN_LEVEL and not actor_is_owner) or target_level >= actor_level:
+        logger.warning(
+            'Refused staff action on a user at or above own level',
+            admin_id=admin.id,
+            user_id=target.id,
+            target_level=target_level,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='Cannot change a user whose role level is at or above your own',
+        )
+
+
+async def _get_manageable_user(db: AsyncSession, admin: User, user_id: int) -> User:
+    user = await get_user_by_id(db, user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail='User not found',
+        )
+    await _ensure_can_manage_target(db, admin, user)
+    return user
+
+
 @router.post('/{user_id}/status', response_model=UpdateUserStatusResponse)
 async def update_user_status(
     user_id: int,
@@ -2290,12 +2337,7 @@ async def update_user_status(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Update user status (active, blocked, deleted)."""
-    user = await get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail='User not found',
-        )
+    user = await _get_manageable_user(db, admin, user_id)
 
     old_status = user.status
     new_status = request.status.value
@@ -2337,6 +2379,8 @@ async def block_user(
     """Block a user — sets DB status AND disables panel user in RemnaWave."""
     from app.services.user_service import UserService
 
+    await _get_manageable_user(db, admin, user_id)
+
     user_service = UserService()
     success = await user_service.block_user(
         db,
@@ -2363,6 +2407,8 @@ async def unblock_user(
 ):
     """Unblock a user — sets DB status AND re-enables panel user in RemnaWave."""
     from app.services.user_service import UserService
+
+    await _get_manageable_user(db, admin, user_id)
 
     user_service = UserService()
     success = await user_service.unblock_user(db, user_id, admin.id)
@@ -3094,12 +3140,7 @@ async def delete_user(
     - **soft_delete=True**: Mark user as deleted (default)
     - **soft_delete=False**: Permanently delete from database
     """
-    user = await get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail='User not found',
-        )
+    user = await _get_manageable_user(db, admin, user_id)
 
     if request.soft_delete:
         await soft_delete_user(db, user)
@@ -3148,12 +3189,7 @@ async def full_delete_user(
     """
     from app.services.user_service import UserService
 
-    user = await get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail='User not found',
-        )
+    await _get_manageable_user(db, admin, user_id)
 
     # Pre-fetch admin.id to avoid MissingGreenlet after transaction rollback
     admin_id_val = admin.id
@@ -3419,12 +3455,7 @@ async def disable_user(
     - Deactivate in Remnawave panel
     - Block user account
     """
-    user = await get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail='User not found',
-        )
+    user = await _get_manageable_user(db, admin, user_id)
 
     from app.services.rbac_bootstrap_service import is_protected_from_blocking
 

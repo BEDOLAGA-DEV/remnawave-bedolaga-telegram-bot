@@ -673,6 +673,52 @@ async def get_maskable_app_icon(
     return await _app_icon_response(size, maskable=True, db=db)
 
 
+_BOT_LOGO_MAX_BYTES = 10 * 1024 * 1024
+
+
+def _detect_image_type(head: bytes) -> str | None:
+    """Media type by signature: only PNG, JPEG and WebP are served as the bot logo."""
+    if head.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'image/png'
+    if head.startswith(b'\xff\xd8\xff'):
+        return 'image/jpeg'
+    if len(head) >= 12 and head[:4] == b'RIFF' and head[8:12] == b'WEBP':
+        return 'image/webp'
+    return None
+
+
+def _resolve_bot_logo() -> tuple[Path, str] | None:
+    """The logo file and its detected media type, or ``None`` if it must not be served.
+
+    A LOGO_FILE written through the admin settings (a DB override) must stay inside the
+    application directory and must not be a hidden file. A path from the environment is
+    the operator's own choice and is taken as is. Either way only a real image is served.
+    """
+    from app.services.settings_access_policy import confine_path
+    from app.services.system_settings_service import bot_configuration_service
+
+    raw = settings.LOGO_FILE
+    if not raw:
+        return None
+    if bot_configuration_service.has_override('LOGO_FILE'):
+        logo_path = confine_path(raw)
+        if logo_path is None:
+            return None
+    else:
+        logo_path = Path(raw)
+    try:
+        if not logo_path.is_file() or logo_path.stat().st_size > _BOT_LOGO_MAX_BYTES:
+            return None
+        with logo_path.open('rb') as handle:
+            head = handle.read(16)
+    except OSError:
+        return None
+    media_type = _detect_image_type(head)
+    if media_type is None:
+        return None
+    return logo_path, media_type
+
+
 @router.get('/bot-logo')
 async def get_bot_logo():
     """
@@ -683,19 +729,10 @@ async def get_bot_logo():
     the rich main menu can embed it by public URL (rich media accepts only
     HTTP(S) URLs). Public like /logo. 404 if the file is missing.
     """
-    logo_path = Path(settings.LOGO_FILE)
-
-    if not settings.LOGO_FILE or not await asyncio.to_thread(logo_path.is_file):
+    resolved = await asyncio.to_thread(_resolve_bot_logo)
+    if resolved is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Bot logo is not configured')
-
-    suffix = logo_path.suffix.lower()
-    media_types = {
-        '.png': 'image/png',
-        '.jpg': 'image/jpeg',
-        '.jpeg': 'image/jpeg',
-        '.webp': 'image/webp',
-    }
-    media_type = media_types.get(suffix, 'image/png')
+    logo_path, media_type = resolved
 
     return FileResponse(
         logo_path,

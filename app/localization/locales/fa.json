@@ -7134,5 +7134,7 @@
   "REFERRAL_WITHDRAWAL_REVOKE_YES": "✅ بله، لغو شود",
   "REFERRAL_WITHDRAWAL_REVOKED": "✅ درخواست #{id} لغو شد.",
   "REFERRAL_WITHDRAWAL_REVOKE_NOT_FOUND": "درخواست یافت نشد",
-  "REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING": "فقط درخواست در انتظار قابل لغو است"
+  "REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING": "فقط درخواست در انتظار قابل لغو است",
+  "ADMIN_CRITICAL_SETTING_CHANGED": "⚠️ <b>تنظیم حیاتی تغییر کرد</b>\n\nکلید: <code>{key}</code>\nتوسط: {actor}",
+  "ADMIN_CRITICAL_SETTING_RESET": "⚠️ <b>تنظیم حیاتی بازنشانی شد</b>\n\nکلید: <code>{key}</code>\nتوسط: {actor}"
 }

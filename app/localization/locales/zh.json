@@ -7134,5 +7134,7 @@
   "REFERRAL_WITHDRAWAL_REVOKE_YES": "✅ 是，取消",
   "REFERRAL_WITHDRAWAL_REVOKED": "✅ 申请 #{id} 已取消。",
   "REFERRAL_WITHDRAWAL_REVOKE_NOT_FOUND": "未找到申请",
-  "REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING": "只能取消等待处理的申请"
+  "REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING": "只能取消等待处理的申请",
+  "ADMIN_CRITICAL_SETTING_CHANGED": "⚠️ <b>关键设置已更改</b>\n\n键：<code>{key}</code>\n操作者：{actor}",
+  "ADMIN_CRITICAL_SETTING_RESET": "⚠️ <b>关键设置已重置</b>\n\n键：<code>{key}</code>\n操作者：{actor}"
 }

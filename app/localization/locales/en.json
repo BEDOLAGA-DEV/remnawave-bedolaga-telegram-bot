@@ -7134,5 +7134,7 @@
   "REFERRAL_WITHDRAWAL_REVOKE_YES": "✅ Yes, cancel",
   "REFERRAL_WITHDRAWAL_REVOKED": "✅ Request #{id} cancelled.",
   "REFERRAL_WITHDRAWAL_REVOKE_NOT_FOUND": "Request not found",
-  "REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING": "Only a pending request can be cancelled"
+  "REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING": "Only a pending request can be cancelled",
+  "ADMIN_CRITICAL_SETTING_CHANGED": "⚠️ <b>Critical setting changed</b>\n\nKey: <code>{key}</code>\nBy: {actor}",
+  "ADMIN_CRITICAL_SETTING_RESET": "⚠️ <b>Critical setting reset</b>\n\nKey: <code>{key}</code>\nBy: {actor}"
 }

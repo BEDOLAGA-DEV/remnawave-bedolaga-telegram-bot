@@ -7134,5 +7134,7 @@
   "REFERRAL_WITHDRAWAL_REVOKE_YES": "✅ Так, скасувати",
   "REFERRAL_WITHDRAWAL_REVOKED": "✅ Заявку #{id} скасовано.",
   "REFERRAL_WITHDRAWAL_REVOKE_NOT_FOUND": "Заявку не знайдено",
-  "REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING": "Скасувати можна лише заявку, що очікує рішення"
+  "REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING": "Скасувати можна лише заявку, що очікує рішення",
+  "ADMIN_CRITICAL_SETTING_CHANGED": "⚠️ <b>Критичне налаштування змінено</b>\n\nКлюч: <code>{key}</code>\nКим: {actor}",
+  "ADMIN_CRITICAL_SETTING_RESET": "⚠️ <b>Критичне налаштування скинуто</b>\n\nКлюч: <code>{key}</code>\nКим: {actor}"
 }

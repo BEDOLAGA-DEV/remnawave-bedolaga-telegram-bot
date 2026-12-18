@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.crud.rbac import AccessPolicyCRUD, AdminRoleCRUD
 from app.database.models import User
+from app.services.permission_service import PermissionService, validate_policy_conditions
+from app.services.settings_access_policy import is_env_admin
 
 from ..dependencies import get_cabinet_db, require_permission
 
@@ -97,6 +99,41 @@ async def _policy_to_response(db: AsyncSession, policy) -> PolicyResponse:
     )
 
 
+def _validate_conditions(conditions: dict[str, Any] | None) -> None:
+    try:
+        validate_policy_conditions(conditions)
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
+
+
+async def _ensure_can_manage_policy_target(db: AsyncSession, admin: User, role_id: int | None) -> None:
+    """Policies may target only roles strictly below the actor; global ones are for env owners.
+
+    Without this a delegated admin with roles:edit could switch off a deny policy the
+    owner put on their own role, or lock out higher staff with a global deny.
+    """
+    if role_id is None:
+        if not is_env_admin(admin):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail='Only owners listed in ADMIN_IDS/ADMIN_EMAILS can manage global policies',
+            )
+        return
+
+    role = await AdminRoleCRUD.get_by_id(db, role_id)
+    if not role:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail='Referenced role not found',
+        )
+    admin_level = await PermissionService.get_management_level(db, admin)
+    if role.level >= admin_level:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='Cannot manage policies of a role at or above your own level',
+        )
+
+
 # ============ Routes ============
 
 
@@ -118,14 +155,8 @@ async def create_policy(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Create a new access policy (ABAC rule)."""
-    # Validate role_id if provided
-    if payload.role_id is not None:
-        role = await AdminRoleCRUD.get_by_id(db, payload.role_id)
-        if not role:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail='Referenced role not found',
-            )
+    _validate_conditions(payload.conditions)
+    await _ensure_can_manage_policy_target(db, admin, payload.role_id)
 
     policy = await AccessPolicyCRUD.create(
         db,
@@ -168,14 +199,13 @@ async def update_policy(
 
     update_data = payload.model_dump(exclude_unset=True)
 
-    # Validate role_id if changing
-    if 'role_id' in update_data and update_data['role_id'] is not None:
-        role = await AdminRoleCRUD.get_by_id(db, update_data['role_id'])
-        if not role:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail='Referenced role not found',
-            )
+    if 'conditions' in update_data:
+        _validate_conditions(update_data['conditions'])
+
+    # The actor must outrank both the policy's current target and the new one.
+    await _ensure_can_manage_policy_target(db, admin, existing.role_id)
+    if 'role_id' in update_data and update_data['role_id'] != existing.role_id:
+        await _ensure_can_manage_policy_target(db, admin, update_data['role_id'])
 
     updated = await AccessPolicyCRUD.update(db, policy_id, **update_data)
     if not updated:
@@ -208,6 +238,8 @@ async def delete_policy(
             status_code=status.HTTP_404_NOT_FOUND,
             detail='Policy not found',
         )
+
+    await _ensure_can_manage_policy_target(db, admin, existing.role_id)
 
     deleted = await AccessPolicyCRUD.delete(db, policy_id)
     if not deleted:

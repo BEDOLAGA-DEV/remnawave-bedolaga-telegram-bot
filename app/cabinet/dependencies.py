@@ -466,21 +466,26 @@ def require_permission(*permissions: str):
                     detail=f'Permission denied: {reason}',
                 )
 
-        # Capture request details
+        # Capture request details. Bodies and query strings are redacted before they
+        # reach the audit log: audit_log:read holders must not see secrets (settings
+        # values, provider keys, passwords) that the APIs themselves mask.
+        from app.services.audit_log_redaction import redact_query_params, redact_request_body
+
+        request_path = str(request.url.path)
         details: dict = {
             'method': request.method,
-            'path': str(request.url.path),
+            'path': request_path,
         }
         query_params = dict(request.query_params)
         if query_params:
-            details['query_params'] = query_params
+            details['query_params'] = redact_query_params(query_params)
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             try:
                 body = await request.body()
                 if body:
                     import json
 
-                    details['request_body'] = json.loads(body)
+                    details['request_body'] = redact_request_body(request_path, json.loads(body))
             except Exception:
                 pass
 

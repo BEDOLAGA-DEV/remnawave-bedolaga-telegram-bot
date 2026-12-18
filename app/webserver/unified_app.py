@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import structlog
@@ -113,16 +114,37 @@ def _install_body_limit(app: FastAPI) -> None:
     app.user_middleware.append(Middleware(RequestBodyLimitMiddleware))
 
 
+# Only these subdirectories of MEDIA_UPLOAD_DIR are public (news media). Mounting the
+# whole directory would publish anything under it, .env and backups included, if the
+# setting ever pointed at the application root.
+_PUBLIC_UPLOAD_SUBDIRS: tuple[str, ...] = ('images', 'videos', 'thumbnails')
+
+
+class _PublicMediaFiles(StaticFiles):
+    """StaticFiles that never serves hidden files or anything inside hidden directories."""
+
+    def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:
+        if any(part.startswith('.') for part in PurePosixPath(path).parts):
+            return '', None
+        return super().lookup_path(path)
+
+
 def _mount_uploads_static(app: FastAPI) -> None:
-    """Mount the media uploads directory as a static file server at /uploads."""
+    """Mount the public media subdirectories of the uploads directory at /uploads."""
     uploads_path = settings.get_media_upload_path()
-    uploads_path.mkdir(parents=True, exist_ok=True)
     try:
-        app.mount('/uploads', StaticFiles(directory=uploads_path), name='media-uploads')
-        # The cabinet's standard reverse proxy only forwards /api/* to this app.
-        app.mount('/cabinet/uploads', StaticFiles(directory=uploads_path), name='cabinet-media-uploads')
+        for subdir in _PUBLIC_UPLOAD_SUBDIRS:
+            directory = uploads_path / subdir
+            directory.mkdir(parents=True, exist_ok=True)
+            app.mount(f'/uploads/{subdir}', _PublicMediaFiles(directory=directory), name=f'media-uploads-{subdir}')
+            # The cabinet's standard reverse proxy only forwards /api/* to this app.
+            app.mount(
+                f'/cabinet/uploads/{subdir}',
+                _PublicMediaFiles(directory=directory),
+                name=f'cabinet-media-uploads-{subdir}',
+            )
         logger.info('Media uploads static files mounted at /uploads', uploads_path=str(uploads_path))
-    except RuntimeError as error:  # pragma: no cover - defensive guard
+    except (RuntimeError, OSError) as error:  # pragma: no cover - defensive guard
         logger.warning('Failed to mount media uploads static files', error=error)
 
 
