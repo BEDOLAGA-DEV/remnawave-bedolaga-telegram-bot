@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import and_, case, delete, func, select, update
+from sqlalchemy import and_, case, delete, func, inspect as sa_inspect, select, update
 from sqlalchemy.exc import IntegrityError, InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -918,12 +918,19 @@ async def _lock_subscription_row(db: AsyncSession, subscription: Subscription) -
 
     Идемпотентно: повторный lock в той же транзакции — noop (Postgres держит
     лок до конца транзакции).
+
+    Срок, статус и триальный флаг тоже подтягиваются: пока ждали lock, их мог
+    закоммитить параллельный продлевающий. Значения, которые вызывающий уже
+    поменял в этой транзакции (например, обнулил срок триала перед продлением),
+    не трогаем — refresh их бы стёр.
     """
     await db.execute(select(Subscription.id).where(Subscription.id == subscription.id).with_for_update())
     # Подтягиваем поля, которые могут быть обновлены конкурентным add_subscription_traffic
-    await db.refresh(
-        subscription, ['traffic_limit_gb', 'purchased_traffic_gb', 'traffic_reset_at', 'traffic_accounting_mode']
-    )
+    fresh = ['traffic_limit_gb', 'purchased_traffic_gb', 'traffic_reset_at', 'traffic_accounting_mode']
+    state = sa_inspect(subscription, raiseerr=False)
+    if state is not None:
+        fresh += [name for name in ('end_date', 'status', 'is_trial') if not state.attrs[name].history.has_changes()]
+    await db.refresh(subscription, fresh)
 
 
 async def _housekeep_expired_purchases(
