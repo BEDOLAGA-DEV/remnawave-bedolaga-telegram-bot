@@ -404,6 +404,23 @@ class CloudPaymentsPaymentMixin:
         payment = await payment_module.get_cloudpayments_payment_by_invoice_id(db, invoice_id)
 
         if payment:
+            from app.database.crud.cloudpayments import get_cloudpayments_payment_by_id_for_update
+
+            # Под блокировкой строки, как в Pay: иначе Fail, пришедший рядом с Pay,
+            # перезапишет уже зачисленный платёж.
+            locked = await get_cloudpayments_payment_by_id_for_update(db, payment.id)
+            if locked is not None:
+                payment = locked
+            if payment.is_paid or payment.transaction_id or payment.status == 'completed':
+                # Оплаченный счёт не становится неуспешным: деньги уже зачислены,
+                # а уведомление «оплата не прошла» только сбило бы пользователя.
+                logger.warning(
+                    'CloudPayments: уведомление Fail по оплаченному счёту проигнорировано',
+                    invoice_id=invoice_id,
+                    payment_id=payment.id,
+                    reason_code=reason_code,
+                )
+                return True
             payment.status = 'failed'
             payment.callback_payload = webhook_data
             await db.commit()
