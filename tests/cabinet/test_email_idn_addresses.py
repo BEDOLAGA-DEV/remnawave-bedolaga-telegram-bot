@@ -175,6 +175,33 @@ def test_smtputf8_message_keeps_long_unsubscribe_header_verbatim(smtp_server, mo
     assert '=?' not in headers.partition('List-Unsubscribe:')[2]
 
 
+def test_idn_unsubscribe_mailto_is_sent_in_ascii(smtp_server, monkeypatch):
+    """mailto с доменом IDN уходит в punycode, заголовок не перекодируется в RFC 2047."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, 'EMAIL_UNSUBSCRIBE_MAILTO', 'unsubscribe@пример.рф')
+    unsubscribe_url = 'https://cab.example.com/api/cabinet/public/unsubscribe?token=7.all.sig'
+
+    assert (
+        EmailService().send_email(
+            'user@example.com',
+            'Тема',
+            '<p>Текст</p>',
+            queue_on_failure=False,
+            unsubscribe_url=unsubscribe_url,
+        )
+        is True
+    )
+
+    assert 'SMTPUTF8' not in _command(smtp_server, 'MAIL')
+    headers = smtp_server.messages[0].split(b'\r\n\r\n', 1)[0].decode('ascii')
+    unsubscribe_header = headers.partition('List-Unsubscribe:')[2].split('\r\n')[0]
+    assert '=?' not in unsubscribe_header
+    assert unsubscribe_header.strip() == (
+        f'<{unsubscribe_url}>, <mailto:unsubscribe@xn--e1afmkfd.xn--p1ai?subject=unsubscribe>'
+    )
+
+
 def test_non_ascii_local_part_is_refused_without_smtputf8_and_without_cooldown(smtp_server):
     service = EmailService()
 
