@@ -7060,5 +7060,9 @@
   "SUBSCRIPTION_MIRROR_MAIN": "主链接",
   "SUBSCRIPTION_MIRROR_SELECTOR": "链接：{label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "选择连接链接：",
-  "SUBSCRIPTION_MIRROR_SELECTED": "此次连接的链接：{label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "此次连接的链接：{label}",
+  "LANDING_OWNER_PURCHASE_CREDITED": "🎉 <b>一笔购买已计入您的账户</b>\n\n有人在网站上使用您的联系方式支付了「{tariff}」套餐（{days} 天），已添加到您的订阅。详情请在用户中心查看。",
+  "LANDING_OWNER_PURCHASE_PENDING": "🎁 <b>您的账户收到一笔购买</b>\n\n有人在网站上使用您的联系方式支付了「{tariff}」套餐（{days} 天）。您已有有效订阅，因此该购买正在等待激活：请打开用户中心进行激活。",
+  "LANDING_OWNER_PURCHASE_OPEN_CABINET": "打开用户中心",
+  "LANDING_OWNER_PURCHASE_EMAIL_SUBJECT": "一笔购买已计入您的账户"
 }

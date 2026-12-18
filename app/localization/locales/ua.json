@@ -7060,5 +7060,9 @@
   "SUBSCRIPTION_MIRROR_MAIN": "Основне",
   "SUBSCRIPTION_MIRROR_SELECTOR": "Посилання: {label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "Виберіть посилання для підключення:",
-  "SUBSCRIPTION_MIRROR_SELECTED": "Посилання для цього підключення: {label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "Посилання для цього підключення: {label}",
+  "LANDING_OWNER_PURCHASE_CREDITED": "🎉 <b>На ваш акаунт зараховано покупку</b>\n\nТариф «{tariff}» на {days} дн. оплачено на сайті із зазначенням вашого контакту й підключено до вашої підписки. Подробиці — в особистому кабінеті.",
+  "LANDING_OWNER_PURCHASE_PENDING": "🎁 <b>На ваш акаунт надійшла покупка</b>\n\nТариф «{tariff}» на {days} дн. оплачено на сайті із зазначенням вашого контакту. У вас уже є активна підписка, тому покупка чекає на активацію: відкрийте особистий кабінет, щоб її активувати.",
+  "LANDING_OWNER_PURCHASE_OPEN_CABINET": "Відкрити кабінет",
+  "LANDING_OWNER_PURCHASE_EMAIL_SUBJECT": "На ваш акаунт зараховано покупку"
 }

@@ -7060,5 +7060,9 @@
   "SUBSCRIPTION_MIRROR_MAIN": "Primary",
   "SUBSCRIPTION_MIRROR_SELECTOR": "Link: {label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "Choose a connection link:",
-  "SUBSCRIPTION_MIRROR_SELECTED": "Link for this connection: {label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "Link for this connection: {label}",
+  "LANDING_OWNER_PURCHASE_CREDITED": "🎉 <b>A purchase has been credited to your account</b>\n\nThe \"{tariff}\" plan for {days} days was paid on the website with your contact details and added to your subscription. See the details in your account portal.",
+  "LANDING_OWNER_PURCHASE_PENDING": "🎁 <b>A purchase has arrived on your account</b>\n\nThe \"{tariff}\" plan for {days} days was paid on the website with your contact details. You already have an active subscription, so the purchase is waiting: open your account portal to activate it.",
+  "LANDING_OWNER_PURCHASE_OPEN_CABINET": "Open account portal",
+  "LANDING_OWNER_PURCHASE_EMAIL_SUBJECT": "A purchase has been credited to your account"
 }

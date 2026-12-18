@@ -215,6 +215,14 @@ class EmailNotificationTemplates:
 
         return f'<p style="text-align: center;"><a href="{self.cabinet_url}" class="button">{text}</a></p>'
 
+    def render_cabinet_notice(self, content_html: str, language: str) -> str:
+        """Готовый фрагмент письма в общем макете, с кнопкой «Открыть личный кабинет».
+
+        Для служебных писем без своего типа в редакторе: кнопка ведёт на главную
+        страницу кабинета и никакого входа сама по себе не даёт.
+        """
+        return self._get_base_template(f'{content_html}{self._get_cabinet_button(language)}', language)
+
     def _link_button(self, url: str, language: str, texts: dict[str, str]) -> str:
         """Кнопка с произвольной ссылкой в том же стиле, что кнопка кабинета."""
         if not url:
