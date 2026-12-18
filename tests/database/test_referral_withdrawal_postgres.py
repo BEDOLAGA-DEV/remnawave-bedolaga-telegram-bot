@@ -277,7 +277,7 @@ async def test_ledger_timeline_on_postgres(postgres_database):
         assert (stats['available_referral'], stats['referral_spent']) == (0, 100_000)
 
 
-# --- миграция 0144 ----------------------------------------------------------------------
+# --- миграция 0148 ----------------------------------------------------------------------
 
 _TABLES_UNDER_TEST = ('withdrawal_requests', 'referral_earnings', 'transactions')
 
@@ -315,7 +315,7 @@ _DUPLICATE = 'Дубль заявки (автоматически при обн�
 
 
 async def test_migration_matches_fresh_schema_and_rejects_newer_duplicates(postgres_database):
-    migration = _load('0144_referral_withdrawal_integrity.py')
+    migration = _load('0148_referral_withdrawal_integrity.py')
     async with postgres_engine(postgres_database, TABLES) as engine:
         async with engine.begin() as conn:
 
@@ -373,7 +373,7 @@ async def test_migration_matches_fresh_schema_and_rejects_newer_duplicates(postg
                         and log.get('released_request_ids') == []
                         for log in logs
                     ), logs
-                    # У заявок до 0144 удержания нет: деньги не двигаются.
+                    # У заявок до 0148 удержания нет: деньги не двигаются.
                     assert sync.scalar(sa.text('SELECT count(*) FROM transactions')) == 0
                     assert sync.scalar(sa.text('SELECT sum(balance_kopeks) FROM users')) == 0
 

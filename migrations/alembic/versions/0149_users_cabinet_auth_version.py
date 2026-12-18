@@ -5,16 +5,16 @@ carries the version it was issued with and stays valid only while it equals
 this column. A password reset and handing the account to the confirmed mailbox
 owner increase it, so every token issued earlier stops working at once.
 
-Revision ID: 0146
-Revises: 0145
+Revision ID: 0149
+Revises: 0148
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 
-revision = '0146'
-down_revision = '0145'
+revision = '0149'
+down_revision = '0148'
 branch_labels = None
 depends_on = None
 

@@ -1,4 +1,4 @@
-"""0146 и 0147 на SQLite: счётчик входов и снятие отметки с адресов, отмеченных без письма."""
+"""0149 и 0150 на SQLite: счётчик входов и снятие отметки с адресов, отмеченных без письма."""
 
 import importlib
 from datetime import UTC, datetime, timedelta
@@ -24,7 +24,7 @@ def test_auth_version_column_is_added_once_with_zero_for_existing_rows():
     with engine.begin() as connection:
         connection.execute(text('CREATE TABLE users (id INTEGER PRIMARY KEY)'))
         connection.execute(text('INSERT INTO users (id) VALUES (1)'))
-        migration = _migration('0146_users_cabinet_auth_version')
+        migration = _migration('0149_users_cabinet_auth_version')
         with Operations.context(MigrationContext.configure(connection)):
             migration.upgrade()
             migration.upgrade()
@@ -37,7 +37,7 @@ def test_auth_version_column_is_added_once_with_zero_for_existing_rows():
 
 
 USERS = [
-    # id, auth_type, source, created_at, email_verified_at, expected source after 0147
+    # id, auth_type, source, created_at, email_verified_at, expected source after 0150
     (1, 'email', 'cabinet', T0 + timedelta(minutes=1), T0 + timedelta(minutes=1), None),
     (2, 'email', 'cabinet', T0 - timedelta(days=90), T0 - timedelta(days=89), 'cabinet'),
     (3, 'email', 'cabinet', T0 - timedelta(days=90), T0 + timedelta(minutes=3), None),
@@ -106,7 +106,7 @@ def test_marks_set_without_a_letter_are_cleared_and_others_kept():
     engine = create_engine('sqlite:///:memory:')
     with engine.begin() as connection:
         _seed(connection)
-        migration = _migration('0147_unproven_legacy_email_marks')
+        migration = _migration('0150_unproven_legacy_email_marks')
         with Operations.context(MigrationContext.configure(connection)):
             migration.upgrade()
             migration.upgrade()
@@ -128,7 +128,7 @@ def test_runs_without_purchases_table():
             )
         )
         connection.execute(text("INSERT INTO users VALUES (1, 'telegram', 'cabinet'), (2, 'email', 'cabinet')"))
-        migration = _migration('0147_unproven_legacy_email_marks')
+        migration = _migration('0150_unproven_legacy_email_marks')
         with Operations.context(MigrationContext.configure(connection)):
             migration.upgrade()
         sources = dict(connection.execute(text('SELECT id, email_verification_source FROM users')).fetchall())

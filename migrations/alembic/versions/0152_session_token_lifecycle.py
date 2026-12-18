@@ -7,16 +7,16 @@ again is detected as reuse.
 web_api_token_tombstones: hashes of deleted Web API tokens. The bootstrap
 token from WEB_API_DEFAULT_TOKEN is never re-created once its row is deleted.
 
-Revision ID: 0147
-Revises: 0143
+Revision ID: 0152
+Revises: 0151
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 
-revision = '0147'
-down_revision = '0143'
+revision = '0152'
+down_revision = '0151'
 branch_labels = None
 depends_on = None
 

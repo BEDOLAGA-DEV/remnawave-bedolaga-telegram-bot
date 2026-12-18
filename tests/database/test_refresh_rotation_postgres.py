@@ -53,7 +53,7 @@ async def test_concurrent_refresh_rotates_once(postgres_database, monkeypatch):
         assert row.rotated_at is not None and row.rotated_at.tzinfo is not None
 
 
-async def test_migration_0147_matches_the_models_on_postgres(postgres_database):
+async def test_migration_0152_matches_the_models_on_postgres(postgres_database):
     import importlib
 
     from alembic.migration import MigrationContext
@@ -63,7 +63,7 @@ async def test_migration_0147_matches_the_models_on_postgres(postgres_database):
     from app.database.models import WebApiTokenTombstone
     from tests.fixtures.postgres_db import postgres_engine
 
-    migration = importlib.import_module('migrations.alembic.versions.0147_session_token_lifecycle')
+    migration = importlib.import_module('migrations.alembic.versions.0152_session_token_lifecycle')
 
     def _run(connection):
         with Operations.context(MigrationContext.configure(connection)):

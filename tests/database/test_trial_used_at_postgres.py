@@ -2,7 +2,7 @@
 
 SQLite не держит ``FOR UPDATE`` и иначе хранит время, поэтому здесь:
 две одновременные активации триала одного человека выдают ровно один триал,
-а миграция 0146 даёт ту же колонку, что и свежая установка (``create_all`` +
+а миграция 0151 даёт ту же колонку, что и свежая установка (``create_all`` +
 ``stamp head``), и заполняет её по существующим триалам.
 """
 
@@ -123,7 +123,7 @@ async def test_parallel_payment_activations_activate_paid_trial_once(postgres_da
 
 
 async def test_migration_matches_fresh_schema_and_backfills(postgres_database):
-    migration = _load('0146_users_trial_used_at.py')
+    migration = _load('0151_users_trial_used_at.py')
     async with postgres_engine(postgres_database, TABLES) as engine:
         async with engine.connect() as connection:
 

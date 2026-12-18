@@ -1,15 +1,15 @@
 """Record trial consumption on the user, independently of subscription rows.
 
-Revision ID: 0146
-Revises: 0145
+Revision ID: 0151
+Revises: 0150
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 
-revision = '0146'
-down_revision = '0145'
+revision = '0151'
+down_revision = '0150'
 branch_labels = None
 depends_on = None
 

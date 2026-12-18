@@ -6,10 +6,10 @@ from sqlalchemy import create_engine, inspect, text
 
 
 def _migration():
-    return importlib.import_module('migrations.alembic.versions.0147_session_token_lifecycle')
+    return importlib.import_module('migrations.alembic.versions.0152_session_token_lifecycle')
 
 
-def test_0147_sqlite_upgrade_is_idempotent_and_reversible():
+def test_0152_sqlite_upgrade_is_idempotent_and_reversible():
     engine = create_engine('sqlite:///:memory:')
     with engine.begin() as connection:
         connection.execute(
@@ -44,6 +44,6 @@ def test_0147_sqlite_upgrade_is_idempotent_and_reversible():
     engine.dispose()
 
 
-def test_0147_chains_after_0143():
+def test_0152_chains_after_0151():
     migration = _migration()
-    assert (migration.revision, migration.down_revision) == ('0147', '0143')
+    assert (migration.revision, migration.down_revision) == ('0152', '0151')

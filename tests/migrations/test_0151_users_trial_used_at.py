@@ -1,4 +1,4 @@
-"""Миграция 0146: `users.trial_used_at` и её заполнение по существующим триалам.
+"""Миграция 0151: `users.trial_used_at` и её заполнение по существующим триалам.
 
 Свежая база ставится через ``create_all`` + ``stamp head``, обновлённая —
 этой миграцией; колонка у обеих должна совпадать. Заполнение отмечает всех, у
@@ -18,11 +18,11 @@ from alembic.operations import Operations
 from app.database.models import Base, Subscription, User
 
 
-MIGRATION = Path('migrations/alembic/versions/0146_users_trial_used_at.py')
+MIGRATION = Path('migrations/alembic/versions/0151_users_trial_used_at.py')
 
 
 def _migration():
-    spec = importlib.util.spec_from_file_location('m0146', MIGRATION)
+    spec = importlib.util.spec_from_file_location('m0151', MIGRATION)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -69,8 +69,8 @@ def _marks(connection) -> dict[int, object]:
 
 def test_revision_chain() -> None:
     module = _migration()
-    assert module.revision == '0146'
-    assert module.down_revision == '0145'
+    assert module.revision == '0151'
+    assert module.down_revision == '0150'
 
 
 def test_model_declares_the_column() -> None:

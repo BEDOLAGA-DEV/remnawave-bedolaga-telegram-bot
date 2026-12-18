@@ -1,7 +1,7 @@
-"""Миграция 0144 на SQLite: обновлённая установка приходит к схеме свежей.
+"""Миграция 0148 на SQLite: обновлённая установка приходит к схеме свежей.
 
 Свежая база создаётся по модели (``create_all``), обновлённая — миграцией поверх
-рукописного DDL «до 0144». Сверяются только колонки и индексы, которые заводит
+рукописного DDL «до 0148». Сверяются только колонки и индексы, которые заводит
 сама ревизия: прежние колонки описаны фикстурой и о миграции не говорят.
 Внешние ключи на SQLite миграция не создаёт (нет ALTER TABLE ADD CONSTRAINT) —
 их сверка идёт на PostgreSQL (test_referral_withdrawal_postgres.py).
@@ -60,7 +60,7 @@ _BEFORE_DDL = (
 
 
 def _run(engine, step: str) -> None:
-    migration = _load('0144_referral_withdrawal_integrity.py')
+    migration = _load('0148_referral_withdrawal_integrity.py')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
         getattr(migration, step)()
 
@@ -169,7 +169,7 @@ def test_newer_duplicate_pending_requests_are_rejected_and_index_created(before)
         5: ('approved', None, 0, None),
     }
     with before.connect() as conn:
-        # У заявок до 0144 удержания нет: деньги не двигаются.
+        # У заявок до 0148 удержания нет: деньги не двигаются.
         assert conn.scalar(sa.text('SELECT count(*) FROM transactions')) == 0
         assert conn.scalar(sa.text('SELECT sum(balance_kopeks) FROM users')) == 0
     assert _indexes(sa.inspect(before), 'withdrawal_requests')['uq_withdrawal_requests_user_pending'] is True
