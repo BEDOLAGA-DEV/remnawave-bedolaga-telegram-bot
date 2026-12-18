@@ -1149,11 +1149,14 @@ class AdminNotificationService:
         *,
         new_end_date: datetime | None = None,
         balance_after: int | None = None,
+        amount_kopeks: int | None = None,
     ) -> bool:
         texts = await self._notification_texts(db)
         try:
             current_end_date = new_end_date or subscription.end_date
             current_balance = balance_after if balance_after is not None else user.balance_kopeks
+            # Сумма продления целиком: при доплате с баланса строка провайдера — только её часть.
+            paid_kopeks = abs(transaction.amount_kopeks) if amount_kopeks is None else amount_kopeks
 
             await self._record_subscription_event(
                 db,
@@ -1161,7 +1164,7 @@ class AdminNotificationService:
                 user=user,
                 subscription=subscription,
                 transaction=transaction,
-                amount_kopeks=abs(transaction.amount_kopeks),
+                amount_kopeks=paid_kopeks,
                 message='Subscription renewed',
                 occurred_at=transaction.completed_at or transaction.created_at,
                 extra={
@@ -1193,7 +1196,7 @@ class AdminNotificationService:
                 v2=user_id_display,
                 v3=format_username_link(getattr(user, 'username', None), texts.t('ADMIN_NOTIFY_088', 'отсутствует')),
                 v4=promo_block,
-                v5=settings.format_price(abs(transaction.amount_kopeks)),
+                v5=settings.format_price(paid_kopeks),
                 v6=payment_method,
                 v7=transaction.id,
                 v8=extended_days,

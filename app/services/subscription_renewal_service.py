@@ -19,7 +19,7 @@ from app.database.crud.subscription import (
     add_subscription_servers,
     extend_subscription,
 )
-from app.database.crud.transaction import create_transaction
+from app.database.crud.transaction import REAL_PAYMENT_METHODS, create_transaction
 from app.database.crud.user import subtract_user_balance
 from app.database.models import (
     PaymentMethod,
@@ -448,15 +448,36 @@ class SubscriptionRenewalService:
                 commit=False,
                 **conversion_terms,
             )
-            transaction = await create_transaction(
-                db=db,
-                user_id=user.id,
-                type=TransactionType.SUBSCRIPTION_PAYMENT,
-                amount_kopeks=final_total,
-                description=description_text,
-                payment_method=payment_method,
-                commit=False,
-            )
+            # Оплата у провайдера с доплатой с баланса (продление через CryptoBot):
+            # доплата пишется своей строкой с методом «баланс», строка провайдера —
+            # только на внешнюю часть. Одна строка провайдера на всю сумму прятала
+            # списание с кошелька и завышала доход провайдера на деньги, уже
+            # учтённые при пополнении баланса. Оплата с баланса — одна строка, как раньше.
+            paid_at_provider = payment_method is not None and payment_method.value in REAL_PAYMENT_METHODS
+            balance_part = charge_from_balance if paid_at_provider else 0
+            provider_part = final_total - balance_part
+            transaction = None
+            if balance_part > 0:
+                transaction = await create_transaction(
+                    db=db,
+                    user_id=user.id,
+                    type=TransactionType.SUBSCRIPTION_PAYMENT,
+                    amount_kopeks=balance_part,
+                    description=f'{description_text} (с баланса)' if provider_part > 0 else description_text,
+                    payment_method=PaymentMethod.BALANCE,
+                    commit=False,
+                )
+            if transaction is None or provider_part > 0:
+                # Основная строка продления: с ней связывается платёж провайдера.
+                transaction = await create_transaction(
+                    db=db,
+                    user_id=user.id,
+                    type=TransactionType.SUBSCRIPTION_PAYMENT,
+                    amount_kopeks=provider_part,
+                    description=description_text,
+                    payment_method=payment_method,
+                    commit=False,
+                )
             if renewal_operation is not None:
                 renewal_operation.response = {
                     **renewal_operation.response,
@@ -468,6 +489,8 @@ class SubscriptionRenewalService:
             await db.rollback()
             raise
 
+        # Одно событие на всё продление (сумма целиком), даже если строк две:
+        # конкурс, конверсия и вебхуки учитывают покупку один раз, как раньше.
         await emit_transaction_side_effects(
             db,
             transaction,
@@ -608,6 +631,7 @@ class SubscriptionRenewalService:
                     old_end_date,
                     new_end_date=subscription_after.end_date,
                     balance_after=user.balance_kopeks,
+                    amount_kopeks=final_total,
                 )
             )
 
