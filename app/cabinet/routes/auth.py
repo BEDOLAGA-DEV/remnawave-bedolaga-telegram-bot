@@ -563,6 +563,11 @@ async def _process_referral_code(
         logger.error('Failed to process referral code', error=e, referral_code=referral_code)
 
 
+#: bcrypt-хеш случайной строки, которая нигде не сохранена: подходящего пароля к нему
+#: нет. Проверка по нему тратит то же время, что и настоящая, — у неизвестного адреса
+#: и у аккаунта без пароля.
+_UNUSABLE_PASSWORD_HASH = '$2b$12$QMTNiy/cFB2K9Mjjl2MkbeiGFPlEVKQ6DLB5N/5Kz6fLiSad7jNfO'
+
 #: Писем подтверждения в час на один аккаунт (кнопка «Отправить ещё раз» в кабинете).
 _ACCOUNT_RESEND_PER_HOUR = 5
 
@@ -2114,18 +2119,16 @@ async def login_email(
             user.email_verified_at = datetime.now(UTC)
             await db.commit()
         else:
+            # Неизвестный адрес отвечает как неверный пароль и с той же проверкой bcrypt:
+            # ни текст, ни время ответа не говорят, есть ли аккаунт с этим адресом.
+            verify_password(request.password, _UNUSABLE_PASSWORD_HASH)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail='Invalid email or password',
             )
 
-    if not user.password_hash:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Password login not configured for this account',
-        )
-
-    if not verify_password(request.password, user.password_hash):
+    # Аккаунт без пароля (вход через Telegram или соцсеть) отвечает так же.
+    if not verify_password(request.password, user.password_hash or _UNUSABLE_PASSWORD_HASH):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail='Invalid email or password',

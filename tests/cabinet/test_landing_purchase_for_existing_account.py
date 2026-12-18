@@ -435,6 +435,7 @@ async def _claim(gift, email: str, **patches):
     defaults.update(patches)
     with (
         patch.object(landing.RateLimitCache, 'is_ip_rate_limited', AsyncMock(return_value=False)),
+        patch.object(landing.RateLimitCache, 'is_subject_rate_limited', AsyncMock(return_value=False)),
         patch.multiple(landing, **defaults),
     ):
         return await landing.claim_gift(gift.token, landing.GiftClaimRequest(email=email), MagicMock(), db)
@@ -461,21 +462,20 @@ async def test_gift_for_an_existing_address_waits_for_its_owner(monkeypatch) -> 
 
 
 @pytest.mark.asyncio
-async def test_gift_for_an_unconfirmed_address_is_refused(monkeypatch) -> None:
+async def test_gift_for_an_unconfirmed_address_waits_like_any_existing_account(monkeypatch) -> None:
     monkeypatch.setattr(settings, 'ADMIN_EMAILS', '', raising=False)
     gift = _gift()
 
-    with pytest.raises(HTTPException) as refused:
-        await _claim(
-            gift,
-            'owner@example.com',
-            get_user_by_email=AsyncMock(return_value=_unconfirmed_owner(42)),
-            claim_gift_for_user=AsyncMock(side_effect=AssertionError('must not claim')),
-            _find_or_create_user=AsyncMock(side_effect=AssertionError('no account work')),
-        )
+    response = await _claim(
+        gift,
+        'owner@example.com',
+        get_user_by_email=AsyncMock(return_value=_unconfirmed_owner(42)),
+        claim_gift_for_user=AsyncMock(side_effect=AssertionError('must not claim')),
+        _find_or_create_user=AsyncMock(side_effect=AssertionError('no account work')),
+    )
 
-    assert refused.value.status_code == 409
-    assert refused.value.detail['code'] == 'email_registered_unproven'
+    assert response.account_login_required is True
+    assert response.subscription_url is None and response.auto_login_token is None
     assert gift.user_id is None and gift.status == GuestPurchaseStatus.PAID.value
 
 
@@ -518,20 +518,19 @@ async def test_gift_address_taken_at_the_same_moment_is_not_claimed(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_gift_address_taken_at_the_same_moment_by_an_unconfirmed_account_is_refused(monkeypatch) -> None:
+async def test_gift_address_taken_at_the_same_moment_by_an_unconfirmed_account_is_not_claimed(monkeypatch) -> None:
     monkeypatch.setattr(settings, 'ADMIN_EMAILS', '', raising=False)
 
-    with pytest.raises(HTTPException) as refused:
-        await _claim(
-            _gift(),
-            'race@example.com',
-            get_user_by_email=AsyncMock(return_value=None),
-            _find_or_create_user=AsyncMock(return_value=(_unconfirmed_owner(56), False)),
-            claim_gift_for_user=AsyncMock(side_effect=AssertionError('must not claim')),
-        )
+    response = await _claim(
+        _gift(),
+        'race@example.com',
+        get_user_by_email=AsyncMock(return_value=None),
+        _find_or_create_user=AsyncMock(return_value=(_unconfirmed_owner(56), False)),
+        claim_gift_for_user=AsyncMock(side_effect=AssertionError('must not claim')),
+    )
 
-    assert refused.value.status_code == 409
-    assert refused.value.detail['code'] == 'email_registered_unproven'
+    assert response.account_login_required is True
+    assert response.auto_login_token is None
 
 
 @pytest.mark.asyncio

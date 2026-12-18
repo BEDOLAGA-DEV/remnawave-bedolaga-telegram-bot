@@ -1,7 +1,8 @@
 """Покупка с лендинга на адрес, записанный на аккаунт без подтверждённой почты.
 
-* Оформление такой покупки отказывает до оплаты: 409 ``email_registered_unproven``.
-* Если адрес ушёл на такой аккаунт уже после оплаты, покупатель получает подписку
+* Оформление такой покупки идёт так же, как на любой адрес (отказ до оплаты выдавал
+  бы, что адрес зарегистрирован; см. ``test_replies_do_not_reveal_registered_emails``).
+* При доставке покупатель получает подписку
   на отдельном аккаунте без почты и вход в него автовходом; аккаунт с
   неподтверждённым адресом покупку не получает. Повторная доставка берёт тот же
   отдельный аккаунт.
@@ -20,7 +21,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
 
 from app.cabinet.auth.jwt_handler import get_token_payload
 from app.cabinet.routes import landing
@@ -92,17 +92,10 @@ async def _create(recipient):
 
 
 @pytest.mark.asyncio
-async def test_purchase_for_an_address_without_confirmation_is_refused_before_payment(open_gate) -> None:
-    with pytest.raises(HTTPException) as refused:
-        await _create(_unconfirmed())
-
-    assert refused.value.status_code == 409
-    assert refused.value.detail['code'] == 'email_registered_unproven'
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('recipient', [None, _confirmed()], ids=['new-address', 'confirmed-account'])
-async def test_purchase_for_a_new_or_confirmed_address_goes_to_payment(open_gate, recipient) -> None:
+@pytest.mark.parametrize(
+    'recipient', [None, _confirmed(), _unconfirmed()], ids=['new-address', 'confirmed-account', 'unconfirmed-account']
+)
+async def test_purchase_goes_to_payment_for_any_address(open_gate, recipient) -> None:
     create = await _create(recipient)
 
     create.assert_awaited_once()

@@ -1,5 +1,6 @@
 """Public landing page routes for guest quick-purchase flow."""
 
+import hashlib
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -36,7 +37,6 @@ from app.services.guest_purchase_service import (
     _find_or_create_user,
     activate_purchase as activate_guest_purchase,
     create_purchase,
-    email_belongs_to_unconfirmed_account,
     evaluate_guest_purchase_registration,
     is_admin_contact_email,
     is_delivered_to_existing_account,
@@ -295,12 +295,10 @@ _ACCOUNT_LOGIN_REQUIRED_DETAIL = {
     'message': 'This purchase is credited to an existing account. Sign in to the cabinet to activate it.',
 }
 
-_EMAIL_REGISTERED_UNPROVEN_DETAIL = {
-    'code': 'email_registered_unproven',
-    'message': (
-        'This email is registered but not confirmed. Sign in to the account or confirm the email, then try again.'
-    ),
-}
+#: Сколько раз на одну ссылку подарка можно ввести адрес за сутки. Ответ для адреса
+#: существующего аккаунта отличается от ответа для нового, и ссылка подарка не должна
+#: служить перебором зарегистрированных адресов.
+_GIFT_CLAIM_ADDRESSES_PER_DAY = 5
 
 
 # ============ Helpers ============
@@ -759,6 +757,15 @@ async def claim_gift(
     ):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='This gift cannot be activated')
 
+    if await RateLimitCache.is_subject_rate_limited(
+        hashlib.sha256(token.encode()).hexdigest(),
+        'gift_claim_email',
+        limit=_GIFT_CLAIM_ADDRESSES_PER_DAY,
+        window=86400,
+        fail_closed=True,
+    ):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='Too many requests')
+
     if is_admin_contact_email(body.email):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -778,15 +785,11 @@ async def claim_gift(
     if purchase.user_id is not None and (existing_user is None or purchase.user_id != existing_user.id):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='This gift has already been claimed')
 
-    if email_belongs_to_unconfirmed_account(existing_user):
-        # Адрес записан на аккаунт, где он не подтверждён: подарок по нему не
-        # принимается, пока владелец не войдёт в аккаунт или не подтвердит почту.
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_EMAIL_REGISTERED_UNPROVEN_DETAIL)
-
     if existing_user is not None:
         # Введённая почта принадлежит существующему аккаунту. Подарок на него
         # принимает только владелец, войдя в кабинет или бот: здесь ничего не
-        # привязывается и не активируется.
+        # привязывается и не активируется. Ответ одинаков при подтверждённой и
+        # неподтверждённой почте: он не говорит, как устроен чужой аккаунт.
         tariff = await get_tariff_by_id(db, purchase.tariff_id)
         return GiftClaimResponse(
             status=purchase.status,
@@ -814,10 +817,8 @@ async def claim_gift(
     # Guards passed — now create the account the gift binds to.
     user, created = await _find_or_create_user(db, 'email', body.email, purchase=purchase, tariff_id=purchase.tariff_id)
     if not created:
-        # Аккаунт с этой почтой появился одновременно с запросом — это уже чужой аккаунт.
-        if email_belongs_to_unconfirmed_account(user):
-            await db.rollback()
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_EMAIL_REGISTERED_UNPROVEN_DETAIL)
+        # Аккаунт с этой почтой появился одновременно с запросом — это уже чужой
+        # аккаунт: ответ тот же, что для любого существующего.
         purchase.cabinet_password = None
         tariff = await get_tariff_by_id(db, purchase.tariff_id)
         await db.commit()
@@ -1058,17 +1059,16 @@ async def create_landing_purchase(
     # payment. Enforce the current policy before creating any payment record;
     # fulfillment repeats the check immediately before mutating User.
     if not body.is_gift:
-        existing_recipient, decision = await evaluate_guest_purchase_registration(
+        _, decision = await evaluate_guest_purchase_registration(
             db,
             channel=RegistrationChannel.LANDING_PURCHASE,
             contact_type=body.contact_type,
             contact_value=body.contact_value,
         )
         raise_for_registration_decision(decision)
-        # Адрес записан на аккаунт, где он не подтверждён: такая покупка не
-        # оформляется, пока владелец не войдёт в аккаунт или не подтвердит почту.
-        if body.contact_type == 'email' and email_belongs_to_unconfirmed_account(existing_recipient):
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_EMAIL_REGISTERED_UNPROVEN_DETAIL)
+        # Покупка на адрес аккаунта с неподтверждённой почтой оформляется так же, как
+        # на любой другой: отказ до оплаты выдавал бы, что адрес зарегистрирован. При
+        # доставке такой аккаунт покупку не получает — её получает отдельный аккаунт.
 
     # Create purchase record (no commit yet — wait for payment creation)
     purchase = await create_purchase(
