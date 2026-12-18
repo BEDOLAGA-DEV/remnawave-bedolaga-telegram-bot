@@ -3083,10 +3083,7 @@ async def handle_toggle_daily_subscription_pause(callback: types.CallbackQuery, 
         # Отключённую из панели подписку бот не включит (Subscription.panel_disabled_at):
         # отказываем до списания, иначе деньги ушли бы, а доступ не вернулся.
         await callback.answer(
-            texts.t(
-                'DAILY_RESUME_PANEL_DISABLED',
-                '❌ Подписка отключена администратором. Возобновить её сейчас нельзя — обратитесь в поддержку.',
-            ),
+            texts.t('DAILY_RESUME_PANEL_DISABLED'),
             show_alert=True,
         )
         return
