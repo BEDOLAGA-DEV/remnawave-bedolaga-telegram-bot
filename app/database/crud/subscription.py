@@ -907,9 +907,31 @@ async def replace_subscription(
     return subscription
 
 
-async def _lock_subscription_row(db: AsyncSession, subscription: Subscription) -> None:
-    """Берёт `SELECT ... FOR UPDATE` lock на строку Subscription и обновляет
-    атрибуты, чувствительные к гонке с `add_subscription_traffic`.
+class SubscriptionChangedUnderLock(RuntimeError):
+    """Пока ждали lock, подписку изменили так, что решение вызывающего устарело.
+
+    Например, её отключили (DISABLED), а продление подняло бы её обратно в
+    ACTIVE, или сменили тариф, а вызывающий считал условия по прежнему. Вызывающий
+    откатывает транзакцию и сообщает о неудаче; повтор увидит свежее состояние.
+    """
+
+    def __init__(self, subscription_id: int, fields: Iterable[str]) -> None:
+        self.subscription_id = subscription_id
+        self.fields = tuple(sorted(fields))
+        super().__init__(f'subscription {subscription_id} changed while waiting for its lock: {", ".join(self.fields)}')
+
+
+# Поля, которые перечитываются под lock'ом. Трафик меняет параллельный
+# add_subscription_traffic, срок/статус/тариф — параллельные продления, смена
+# тарифа, отключение.
+_LOCK_TRAFFIC_FIELDS = ('traffic_limit_gb', 'purchased_traffic_gb', 'traffic_reset_at', 'traffic_accounting_mode')
+_LOCK_STATE_FIELDS = ('end_date', 'status', 'is_trial', 'tariff_id')
+_NOT_LOADED = object()
+
+
+async def _lock_subscription_row(db: AsyncSession, subscription: Subscription) -> frozenset[str]:
+    """Берёт `SELECT ... FOR UPDATE` lock на строку Subscription и перечитывает
+    атрибуты, которые могли поменяться, пока ждали lock.
 
     Без refresh()'а после lock'а мы продолжили бы читать stale значения из
     ORM identity map (они были загружены ДО lock'а): TOCTOU был бы закрыт
@@ -919,18 +941,38 @@ async def _lock_subscription_row(db: AsyncSession, subscription: Subscription) -
     Идемпотентно: повторный lock в той же транзакции — noop (Postgres держит
     лок до конца транзакции).
 
-    Срок, статус и триальный флаг тоже подтягиваются: пока ждали lock, их мог
-    закоммитить параллельный продлевающий. Значения, которые вызывающий уже
-    поменял в этой транзакции (например, обнулил срок триала перед продлением),
-    не трогаем — refresh их бы стёр.
+    Значения, которые вызывающий уже поменял в этой транзакции (обнулил срок
+    триала, вернул лимит из оверлея грейса), не трогаем — refresh их бы стёр.
+    Если вызывающий поменял лимит трафика, а докупки под lock'ом изменились,
+    сохраняем его базу: лимит сдвигается на разницу докупок.
+
+    Возвращает имена перечитанных полей, значение которых под lock'ом оказалось
+    другим, чем видел вызывающий. При смене тарифа загруженная связь ``tariff``
+    перечитывается вместе с ``tariff_id``.
     """
     await db.execute(select(Subscription.id).where(Subscription.id == subscription.id).with_for_update())
-    # Подтягиваем поля, которые могут быть обновлены конкурентным add_subscription_traffic
-    fresh = ['traffic_limit_gb', 'purchased_traffic_gb', 'traffic_reset_at', 'traffic_accounting_mode']
     state = sa_inspect(subscription, raiseerr=False)
-    if state is not None:
-        fresh += [name for name in ('end_date', 'status', 'is_trial') if not state.attrs[name].history.has_changes()]
-    await db.refresh(subscription, fresh)
+    if state is None:
+        await db.refresh(subscription, list(_LOCK_TRAFFIC_FIELDS))
+        return frozenset()
+
+    names = (*_LOCK_TRAFFIC_FIELDS, *_LOCK_STATE_FIELDS)
+    pending = {name for name in names if state.attrs[name].history.has_changes()}
+    fresh = [name for name in names if name not in pending]
+    before = {name: state.dict.get(name, _NOT_LOADED) for name in fresh}
+    if fresh:
+        # Пустой список refresh() понял бы как «все атрибуты» и стёр бы изменения вызывающего.
+        await db.refresh(subscription, fresh)
+
+    changed = frozenset(
+        name for name in fresh if before[name] is not _NOT_LOADED and state.dict.get(name) != before[name]
+    )
+    if 'traffic_limit_gb' in pending and 'purchased_traffic_gb' in changed and subscription.traffic_limit_gb:
+        delta = (subscription.purchased_traffic_gb or 0) - (before['purchased_traffic_gb'] or 0)
+        subscription.traffic_limit_gb = max(subscription.traffic_limit_gb + delta, 0)
+    if 'tariff_id' in changed and 'tariff' in state.dict:
+        await db.refresh(subscription, ['tariff'])
+    return changed
 
 
 async def _housekeep_expired_purchases(
@@ -1332,7 +1374,20 @@ async def extend_subscription(
     # Защищает от гонки с параллельным add_subscription_traffic (тот тоже берёт lock).
     # Повторный lock в той же транзакции — noop (SubscriptionRenewalService уже мог
     # взять lock через with_for_update).
-    await _lock_subscription_row(db, subscription)
+    changed_under_lock = await _lock_subscription_row(db, subscription)
+    if days > 0 and 'status' in changed_under_lock and subscription.status == SubscriptionStatus.DISABLED.value:
+        # Вызывающий видел подписку живой, а её отключили, пока он ждал lock.
+        # Продление подняло бы её в ACTIVE и отменило чужое решение. Тот, кто
+        # продлевает отключённую подписку намеренно, видит DISABLED до lock'а.
+        raise SubscriptionChangedUnderLock(subscription.id, ['status'])
+    if 'tariff_id' in changed_under_lock and (
+        tariff_id is not None
+        or traffic_limit_gb is not None
+        or device_limit is not None
+        or connected_squads is not None
+    ):
+        # Условия (и цену) вызывающий считал по тарифу, которого у подписки уже нет.
+        raise SubscriptionChangedUnderLock(subscription.id, ['tariff_id'])
     if not provider_charge:
         from app.services.cispay_recurrent_guard import has_live_cispay
         from app.services.payhot_recurrent_guard import CONFLICT_MESSAGE, has_live_payhot
@@ -1698,7 +1753,14 @@ async def extend_subscription(
     # refund guard would otherwise roll back (a no-op for the committed extension) and
     # refund a subscription that was actually delivered.
     try:
-        await clear_notifications(db, subscription.id, commit=commit)
+        if commit:
+            await clear_notifications(db, subscription.id, commit=True)
+        else:
+            # Транзакция вызывающего ещё открыта: ошибка запроса прервала бы её
+            # целиком (PostgreSQL), и его commit молча стал бы откатом. SAVEPOINT
+            # откатывает только эту уборку.
+            async with db.begin_nested():
+                await clear_notifications(db, subscription.id, commit=False)
     except Exception as clear_err:
         logger.warning('Failed to clear notifications on extend', error=clear_err)
         if commit:
@@ -1728,9 +1790,15 @@ async def extend_subscription(
     # Kill other trial subscriptions if this extension converts trial to paid
     if not subscription.is_trial and days > 0:
         try:
-            killed = await deactivate_user_trial_subscriptions(
-                db, subscription.user_id, exclude_subscription_id=subscription.id
-            )
+            if commit:
+                killed = await deactivate_user_trial_subscriptions(
+                    db, subscription.user_id, exclude_subscription_id=subscription.id
+                )
+            else:
+                async with db.begin_nested():
+                    killed = await deactivate_user_trial_subscriptions(
+                        db, subscription.user_id, exclude_subscription_id=subscription.id
+                    )
             if killed:
                 logger.info(
                     'Deactivated trial subscriptions on extend',

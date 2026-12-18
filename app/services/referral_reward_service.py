@@ -893,7 +893,7 @@ async def grant_reward_days(db: AsyncSession, user: User, days: int, tariff_id: 
     с ним он снял бы триальный флаг и превратил триал в фантомную платную подписку
     (баг #629889), а сама подписка уже и так нужного тарифа — мы её по нему нашли.
     """
-    from app.database.crud.subscription import extend_subscription
+    from app.database.crud.subscription import _lock_subscription_row, extend_subscription
     from app.services.subscription_service import SubscriptionService
 
     if days <= 0:
@@ -916,6 +916,20 @@ async def grant_reward_days(db: AsyncSession, user: User, days: int, tariff_id: 
             return DaysGrant(failure='no_subscription')
 
     if not created:
+        # Цель выбрана до lock'а: пока ждали строку, подписку могли отключить или
+        # перевести в черновик. Проверяем то же правило на перечитанной строке,
+        # иначе продление подняло бы отключённую подписку в ACTIVE.
+        await _lock_subscription_row(db, subscription)
+        blocked = _DAYS_TARGET_BLOCKED_STATUSES.get((subscription.status or '').lower())
+        if blocked:
+            logger.info(
+                'Дни не выданы: подписку изменили, пока выбирали её для награды',
+                user_id=user.id,
+                subscription_id=subscription.id,
+                status=subscription.status,
+                reason=blocked,
+            )
+            return DaysGrant(failure=blocked)
         await extend_subscription(db, subscription, days)
 
     # Всё, что нужно после похода в панель, снимаем ДО него: при ошибке панельный
