@@ -135,9 +135,11 @@ async def fulfill_payhot_payment(db, service, payment_id):
             await _notify_once(db, service, payment_id)
         return
     if state.get('kind') == 'guest':
+        from app.database.models import GuestPurchaseStatus
         from app.services.guest_purchase_service import (
             _create_nalogo_receipt_for_purchase,
             fulfill_purchase,
+            is_delivered_to_existing_account,
             notify_gift_claim_available,
         )
 
@@ -171,7 +173,14 @@ async def fulfill_payhot_payment(db, service, payment_id):
         else:
             # Shared guest fulfillment is keyed by its durable purchase token.
             result = await fulfill_purchase(db, purchase.token)
-            if result is None or result.status != 'delivered':
+            # Покупка на существующий аккаунт с активной подпиской ждёт его владельца:
+            # оплата зачислена, ждать дальше здесь нечего.
+            waits_for_owner = (
+                result is not None
+                and result.status == GuestPurchaseStatus.PENDING_ACTIVATION.value
+                and is_delivered_to_existing_account(result)
+            )
+            if not waits_for_owner and (result is None or result.status != GuestPurchaseStatus.DELIVERED.value):
                 raise RuntimeError('PayHot guest fulfillment pending')
             await _complete(db, payment_id, 'guest')
         return

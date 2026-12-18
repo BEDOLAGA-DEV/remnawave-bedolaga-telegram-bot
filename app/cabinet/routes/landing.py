@@ -1,5 +1,6 @@
 """Public landing page routes for guest quick-purchase flow."""
 
+import hashlib
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -9,18 +10,19 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cabinet.auth.jwt_handler import create_auto_login_token, current_auth_version
 from app.cabinet.auth.registration_access import (
     evaluate_public_registration,
     raise_for_registration_decision,
 )
-from app.cabinet.dependencies import get_cabinet_db
+from app.cabinet.dependencies import get_cabinet_db, get_current_cabinet_user
 from app.cabinet.ip_utils import get_client_ip
 from app.cabinet.utils.locale import DEFAULT_LOCALE, resolve_locale_text
 from app.config import settings
 from app.database.crud.landing import get_active_landing_by_slug, get_purchase_by_token
 from app.database.crud.tariff import get_tariff_by_id
 from app.database.crud.user import get_user_by_email
-from app.database.models import GuestPurchase, GuestPurchaseStatus, LandingPage, Tariff
+from app.database.models import GuestPurchase, GuestPurchaseStatus, LandingPage, Tariff, User
 from app.services.gift_claim_service import (
     GiftClaimAlreadyOwnedError,
     GiftClaimNotActivatableError,
@@ -29,11 +31,15 @@ from app.services.gift_claim_service import (
     claim_gift_for_user,
 )
 from app.services.guest_purchase_service import (
+    SEPARATE_ACCOUNT_WARNING,
     GuestPurchaseError,
+    GuestPurchaseLoginRequiredError,
     _find_or_create_user,
     activate_purchase as activate_guest_purchase,
     create_purchase,
     evaluate_guest_purchase_registration,
+    is_admin_contact_email,
+    is_delivered_to_existing_account,
     validate_and_calculate,
 )
 from app.services.payment_method_config_service import _get_method_defaults
@@ -238,6 +244,22 @@ class PurchaseStatusResponse(BaseModel):
     gift_code: str | None = None
     bot_claim_url: str | None = None
     cabinet_claim_url: str | None = None
+    # Оплата зачислена на аккаунт, существовавший до покупки. Ссылки подписки, входа и
+    # пароля в ответе нет: владелец видит покупку, войдя в кабинет или бот, а ожидающую
+    # активации активирует оттуда же.
+    account_login_required: bool = False
+    # Покупке заведён отдельный аккаунт без почты: адрес из заказа записан на
+    # аккаунт, где он не подтверждён. Вход — только автовходом с этой страницы.
+    separate_account: bool = False
+
+
+class PendingLandingPurchaseResponse(BaseModel):
+    """Покупка с лендинга на аккаунт пользователя, ждущая его активации."""
+
+    token: str
+    tariff_name: str | None = None
+    period_days: int
+    paid_at: datetime | None = None
 
 
 class GiftClaimRequest(BaseModel):
@@ -263,6 +285,20 @@ class GiftClaimResponse(BaseModel):
     subscription_url: str | None = None
     subscription_crypto_link: str | None = None
     auto_login_token: str | None = None
+    # Почта принадлежит существующему аккаунту: подарок не принят, его владелец
+    # принимает его сам, войдя в кабинет (код подарка) или в бот (ссылка подарка).
+    account_login_required: bool = False
+
+
+_ACCOUNT_LOGIN_REQUIRED_DETAIL = {
+    'code': 'account_login_required',
+    'message': 'This purchase is credited to an existing account. Sign in to the cabinet to activate it.',
+}
+
+#: Сколько раз на одну ссылку подарка можно ввести адрес за сутки. Ответ для адреса
+#: существующего аккаунта отличается от ответа для нового, и ссылка подарка не должна
+#: служить перебором зарегистрированных адресов.
+_GIFT_CLAIM_ADDRESSES_PER_DAY = 5
 
 
 # ============ Helpers ============
@@ -283,14 +319,23 @@ def _mask_contact(value: str) -> str:
 _SUBSCRIPTION_URL_EXPIRY_HOURS = 24
 
 
-def _build_purchase_status_response(purchase: GuestPurchase) -> PurchaseStatusResponse:
-    """Build a PurchaseStatusResponse from a GuestPurchase record."""
+def _build_purchase_status_response(
+    purchase: GuestPurchase, *, viewer_is_owner: bool = False
+) -> PurchaseStatusResponse:
+    """Build a PurchaseStatusResponse from a GuestPurchase record.
+
+    ``viewer_is_owner`` — ответ получает вошедший владелец аккаунта, на который
+    зачислена покупка: ему ссылка подписки положена всегда.
+    """
     tariff_name = purchase.tariff.name if purchase.tariff else None
+    # Покупка на существующий аккаунт: тому, у кого есть только токен покупки, не
+    # отдаются ни ссылка подписки, ни вход в этот аккаунт.
+    account_login_required = is_delivered_to_existing_account(purchase) and not viewer_is_owner
 
     within_ttl = False
     subscription_url = None
     subscription_crypto_link = None
-    if purchase.delivered_at and purchase.subscription_url and not purchase.is_gift:
+    if purchase.delivered_at and purchase.subscription_url and not purchase.is_gift and not account_login_required:
         age = datetime.now(UTC) - purchase.delivered_at
         if age < timedelta(hours=_SUBSCRIPTION_URL_EXPIRY_HOURS):
             within_ttl = True
@@ -319,8 +364,10 @@ def _build_purchase_status_response(purchase: GuestPurchase) -> PurchaseStatusRe
     is_terminal = purchase.status in (GuestPurchaseStatus.DELIVERED.value, GuestPurchaseStatus.PENDING_ACTIVATION.value)
     is_email_self_purchase = effective_contact_type == 'email' and not purchase.is_gift
 
-    if is_terminal and is_email_self_purchase:
-        cabinet_email = purchase.contact_value
+    separate_account = not purchase.is_gift and purchase.recipient_warning == SEPARATE_ACCOUNT_WARNING
+    if is_terminal and is_email_self_purchase and not account_login_required and not viewer_is_owner:
+        # У отдельного аккаунта покупки почты нет: адрес из заказа к нему не относится.
+        cabinet_email = None if separate_account else purchase.contact_value
         # For PENDING_ACTIVATION: cap credential exposure at 72h from paid_at
         pending_within_ttl = (
             purchase.status == GuestPurchaseStatus.PENDING_ACTIVATION.value
@@ -388,6 +435,7 @@ def _build_purchase_status_response(purchase: GuestPurchase) -> PurchaseStatusRe
         cabinet_email=cabinet_email,
         cabinet_password=cabinet_password,
         auto_login_token=auto_login_token,
+        separate_account=separate_account,
         recipient_in_bot=recipient_in_bot,
         bot_link=bot_link,
         is_claimable=is_claimable,
@@ -396,6 +444,7 @@ def _build_purchase_status_response(purchase: GuestPurchase) -> PurchaseStatusRe
         gift_code=gift_code,
         bot_claim_url=bot_claim_url,
         cabinet_claim_url=cabinet_claim_url,
+        account_login_required=account_login_required,
     )
 
 
@@ -593,11 +642,58 @@ async def activate_purchase(
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='Too many requests')
 
     try:
-        purchase = await activate_guest_purchase(db, token)
+        purchase = await activate_guest_purchase(db, token, by_link_only=True)
+    except GuestPurchaseLoginRequiredError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_ACCOUNT_LOGIN_REQUIRED_DETAIL) from exc
     except GuestPurchaseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
     return _build_purchase_status_response(purchase)
+
+
+@router.get('/purchases/pending', response_model=list[PendingLandingPurchaseResponse])
+async def list_my_pending_purchases(
+    user: User = Depends(get_current_cabinet_user),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Покупки с лендинга на аккаунт вошедшего пользователя, ждущие активации."""
+    result = await db.execute(
+        select(GuestPurchase)
+        .where(
+            GuestPurchase.user_id == user.id,
+            GuestPurchase.is_gift.is_(False),
+            GuestPurchase.status == GuestPurchaseStatus.PENDING_ACTIVATION.value,
+        )
+        .order_by(GuestPurchase.created_at.desc())
+        .limit(50)
+    )
+    return [
+        PendingLandingPurchaseResponse(
+            token=purchase.token,
+            tariff_name=purchase.tariff.name if purchase.tariff else None,
+            period_days=purchase.period_days,
+            paid_at=purchase.paid_at,
+        )
+        for purchase in result.scalars().all()
+    ]
+
+
+@router.post('/purchase/{token}/activate', response_model=PurchaseStatusResponse)
+async def activate_my_purchase(
+    token: str,
+    user: User = Depends(get_current_cabinet_user),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Активировать покупку с лендинга, зачисленную на аккаунт вошедшего пользователя."""
+    if await RateLimitCache.is_rate_limited(user.id, 'landing_owner_activate', limit=10, window=60):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='Too many requests')
+
+    try:
+        purchase = await activate_guest_purchase(db, token, owner_user_id=user.id)
+    except GuestPurchaseError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    return _build_purchase_status_response(purchase, viewer_is_owner=True)
 
 
 @router.get('/gift/{token}', response_model=PurchaseStatusResponse)
@@ -661,6 +757,21 @@ async def claim_gift(
     ):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='This gift cannot be activated')
 
+    if await RateLimitCache.is_subject_rate_limited(
+        hashlib.sha256(token.encode()).hexdigest(),
+        'gift_claim_email',
+        limit=_GIFT_CLAIM_ADDRESSES_PER_DAY,
+        window=86400,
+        fail_closed=True,
+    ):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='Too many requests')
+
+    if is_admin_contact_email(body.email):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='This email address cannot be used to receive a gift',
+        )
+
     # Resolve the activator by email WITHOUT creating an account yet, so a
     # rejected claim (self-gift / already-claimed) never leaves an orphan account.
     existing_user = await get_user_by_email(db, body.email)
@@ -673,6 +784,19 @@ async def claim_gift(
     # Ownership guard — already claimed by a different account.
     if purchase.user_id is not None and (existing_user is None or purchase.user_id != existing_user.id):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='This gift has already been claimed')
+
+    if existing_user is not None:
+        # Введённая почта принадлежит существующему аккаунту. Подарок на него
+        # принимает только владелец, войдя в кабинет или бот: здесь ничего не
+        # привязывается и не активируется. Ответ одинаков при подтверждённой и
+        # неподтверждённой почте: он не говорит, как устроен чужой аккаунт.
+        tariff = await get_tariff_by_id(db, purchase.tariff_id)
+        return GiftClaimResponse(
+            status=purchase.status,
+            tariff_name=tariff.name if tariff else None,
+            period_days=purchase.period_days,
+            account_login_required=True,
+        )
 
     # Public web claim cannot create or revive an account while invite-only is
     # enabled — the typed email is not proof of an administrative identity. The
@@ -690,8 +814,20 @@ async def claim_gift(
     )
     raise_for_registration_decision(decision)
 
-    # Guards passed — now create/finalize the account the gift binds to.
-    user, _is_new = await _find_or_create_user(db, 'email', body.email, purchase=purchase, tariff_id=purchase.tariff_id)
+    # Guards passed — now create the account the gift binds to.
+    user, created = await _find_or_create_user(db, 'email', body.email, purchase=purchase, tariff_id=purchase.tariff_id)
+    if not created:
+        # Аккаунт с этой почтой появился одновременно с запросом — это уже чужой
+        # аккаунт: ответ тот же, что для любого существующего.
+        purchase.cabinet_password = None
+        tariff = await get_tariff_by_id(db, purchase.tariff_id)
+        await db.commit()
+        return GiftClaimResponse(
+            status=purchase.status,
+            tariff_name=tariff.name if tariff else None,
+            period_days=purchase.period_days,
+            account_login_required=True,
+        )
 
     try:
         purchase = await claim_gift_for_user(
@@ -711,6 +847,8 @@ async def claim_gift(
     except GuestPurchaseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
+    # Аккаунт заведён этим запросом — вход в него получает тот, кто принял подарок.
+    auto_login_token = create_auto_login_token(user.id, auth_version=current_auth_version(user))
     tariff = await get_tariff_by_id(db, purchase.tariff_id)
     return GiftClaimResponse(
         status=purchase.status,
@@ -718,7 +856,7 @@ async def claim_gift(
         period_days=purchase.period_days,
         subscription_url=purchase.subscription_url,
         subscription_crypto_link=purchase.subscription_crypto_link,
-        auto_login_token=purchase.auto_login_token,
+        auto_login_token=auto_login_token,
     )
 
 
@@ -908,6 +1046,15 @@ async def create_landing_purchase(
             detail=f'Amount exceeds the maximum ({settings.format_price(max_amount)}) for this payment method',
         )
 
+    # На адрес из ADMIN_EMAILS покупка и подарок не оформляются.
+    recipient_type = body.gift_recipient_type if body.is_gift else body.contact_type
+    recipient_value = body.gift_recipient_value if body.is_gift else body.contact_value
+    if recipient_type == 'email' and is_admin_contact_email(recipient_value):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='This email address cannot be used for a purchase',
+        )
+
     # A non-gift landing purchase would create or revive the recipient after
     # payment. Enforce the current policy before creating any payment record;
     # fulfillment repeats the check immediately before mutating User.
@@ -919,6 +1066,9 @@ async def create_landing_purchase(
             contact_value=body.contact_value,
         )
         raise_for_registration_decision(decision)
+        # Покупка на адрес аккаунта с неподтверждённой почтой оформляется так же, как
+        # на любой другой: отказ до оплаты выдавал бы, что адрес зарегистрирован. При
+        # доставке такой аккаунт покупку не получает — её получает отдельный аккаунт.
 
     # Create purchase record (no commit yet — wait for payment creation)
     purchase = await create_purchase(

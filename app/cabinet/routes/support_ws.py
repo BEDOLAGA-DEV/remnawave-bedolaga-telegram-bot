@@ -23,7 +23,7 @@ from sqlalchemy.orm import selectinload
 from starlette.websockets import WebSocketState
 
 from app.bot_factory import create_bot
-from app.cabinet.auth.jwt_handler import get_token_payload
+from app.cabinet.auth.jwt_handler import get_token_payload, token_matches_auth_version
 from app.cabinet.auth.registration_access import evaluate_public_registration
 from app.cabinet.auth.telegram_auth import validate_telegram_init_data
 from app.cabinet.routes.media import (
@@ -498,6 +498,8 @@ async def _authenticate_ws(
     user = await get_user_by_id(db, user_id)
     if not user:
         return None, _shared_error('AUTH_REQUIRED', 'User was not found', resource_type='auth')
+    if not token_matches_auth_version(payload, user):
+        return None, _shared_error('AUTH_EXPIRED', 'Access token is invalid or expired', resource_type='auth')
 
     init_data_raw = websocket.headers.get('x-telegram-init-data')
     init_data_matches_user = False

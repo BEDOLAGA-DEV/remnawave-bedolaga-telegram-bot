@@ -840,13 +840,15 @@ async def execute_merge(
         primary.email_verified_at = transferred_verified_at
         primary.email_verification_source = transferred_source
         primary.password_hash = transferred_password_hash
-        if replaced_email:
-            # Хвосты, привязанные к вытесненному адресу: смена email и сброс пароля.
-            primary.email_change_new = None
-            primary.email_change_code = None
-            primary.email_change_expires = None
-            primary.password_reset_token = None
-            primary.password_reset_expires = None
+        # Хвосты, выданные на прежний адрес primary (или без адреса): ссылка
+        # подтверждения, смена email и сброс пароля к перенесённому адресу не относятся.
+        primary.email_verification_token = None
+        primary.email_verification_expires = None
+        primary.email_change_new = None
+        primary.email_change_code = None
+        primary.email_change_expires = None
+        primary.password_reset_token = None
+        primary.password_reset_expires = None
         logger.info(
             'Перенесены email и пароль',
             primary_id=primary.id,

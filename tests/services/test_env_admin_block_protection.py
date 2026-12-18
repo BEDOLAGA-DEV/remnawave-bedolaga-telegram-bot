@@ -36,12 +36,20 @@ def test_predicate_covers_admin_ids_and_admin_emails(monkeypatch):
         telegram_id=99,
         email='owner@example.com',
         email_verified=True,
+        email_verification_source='cabinet',
+    )
+    # Адрес отмечен без подтверждения: права из ADMIN_EMAILS он не даёт.
+    by_unconfirmed_email = SimpleNamespace(
+        telegram_id=99,
+        email='owner@example.com',
+        email_verified=True,
         email_verification_source=None,
     )
     ordinary = SimpleNamespace(telegram_id=99, email='someone@example.com', email_verified=True)
 
     assert is_protected_from_blocking(by_id) is True
     assert is_protected_from_blocking(by_email) is True
+    assert is_protected_from_blocking(by_unconfirmed_email) is False
     assert is_protected_from_blocking(ordinary) is False
 
 

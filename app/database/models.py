@@ -2598,11 +2598,11 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=True, index=True)
     email_verified = Column(Boolean, default=False, nullable=False)
     email_verified_at = Column(AwareDateTime(), nullable=True)
-    # Источник верификации email — используется как trust signal для admin escalation.
-    # 'cabinet'/'oauth_google'/'oauth_discord' доверяем (real ownership proof);
-    # 'oauth_vk'/'oauth_yandex' — email используется, но НЕ trusted для ADMIN_EMAILS match.
-    # NULL для legacy строк до миграции 0079 (трактуется так же, как 'cabinet' для
-    # bootstrap-compat — см. is_user_admin_by_env).
+    # Источник отметки email — признак того, что владение ящиком подтверждено
+    # (has_proven_email). 'cabinet'/'oauth_google'/'oauth_discord'/'admin_override' —
+    # подтверждено; 'oauth_vk'/'oauth_yandex'/'guest_purchase' и NULL — адрес отмечен
+    # без проверки: входить по нему можно, но ни подписку из панели, ни права из
+    # ADMIN_EMAILS он не даёт.
     email_verification_source = Column(String(32), nullable=True)
     password_hash = Column(String(255), nullable=True)
     email_verification_token = Column(String(255), nullable=True)
@@ -2610,6 +2610,11 @@ class User(Base):
     password_reset_token = Column(String(255), nullable=True)
     password_reset_expires = Column(AwareDateTime(), nullable=True)
     cabinet_last_login = Column(AwareDateTime(), nullable=True)
+    # Версия входов в кабинет. Каждый токен кабинета (access, refresh, автовход,
+    # состояние привязки соцсети) несёт версию, с которой выдан, и годен, пока она
+    # совпадает с этой. Сброс пароля и переход аккаунта к владельцу ящика увеличивают
+    # её — все выданные раньше токены перестают действовать.
+    cabinet_auth_version = Column(Integer, nullable=False, default=0, server_default='0')
     # Campaign slug saved at registration, consumed at email verification
     pending_campaign_slug = Column(String(64), nullable=True)
     # Email change fields
@@ -3724,6 +3729,19 @@ class ReferralEarning(Base):
     )
 
     created_at = Column(AwareDateTime(), default=func.now())
+
+    __table_args__ = (
+        # Реферальная регистрация засчитывается один раз на пару (миграция 0085):
+        # вторая строка-маркер той же пары — IntegrityError, а не второе начисление.
+        Index(
+            'uq_referral_earnings_registration_pending',
+            'user_id',
+            'referral_id',
+            unique=True,
+            postgresql_where=text("reason = 'referral_registration_pending'"),
+            sqlite_where=text("reason = 'referral_registration_pending'"),
+        ),
+    )
 
     user = relationship('User', foreign_keys=[user_id], back_populates='referral_earnings')
     referral = relationship('User', foreign_keys=[referral_id])

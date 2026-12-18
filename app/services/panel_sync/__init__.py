@@ -46,6 +46,7 @@ from app.services.panel_sync.writer import (
     patch_panel_account,
     patch_panel_squads,
     push_subscription,
+    rotate_subscription_link,
 )
 
 
@@ -83,6 +84,7 @@ __all__ = [
     'push_subscription',
     'read_panel_user',
     'resolve_panel_identity',
+    'rotate_subscription_link',
     'should_create_panel_account',
     'stale_panel_expire_at',
     'user_panel_id_is_free_for',

@@ -7079,5 +7079,9 @@
   "SUBSCRIPTION_MIRROR_MAIN": "Основная",
   "SUBSCRIPTION_MIRROR_SELECTOR": "Ссылка: {label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "Выберите ссылку для подключения:",
-  "SUBSCRIPTION_MIRROR_SELECTED": "Ссылка для этого подключения: {label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "Ссылка для этого подключения: {label}",
+  "LANDING_OWNER_PURCHASE_CREDITED": "🎉 <b>На ваш аккаунт зачислена покупка</b>\n\nТариф «{tariff}» на {days} дн. оплачен на сайте с указанием вашего контакта и подключён к вашей подписке. Подробности — в кабинете.",
+  "LANDING_OWNER_PURCHASE_PENDING": "🎁 <b>На ваш аккаунт поступила покупка</b>\n\nТариф «{tariff}» на {days} дн. оплачен на сайте с указанием вашего контакта. У вас уже есть активная подписка, поэтому покупка ждёт активации: откройте кабинет, чтобы её активировать.",
+  "LANDING_OWNER_PURCHASE_OPEN_CABINET": "Открыть кабинет",
+  "LANDING_OWNER_PURCHASE_EMAIL_SUBJECT": "На ваш аккаунт зачислена покупка"
 }

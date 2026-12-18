@@ -7079,5 +7079,9 @@
   "SUBSCRIPTION_MIRROR_MAIN": "اصلی",
   "SUBSCRIPTION_MIRROR_SELECTOR": "پیوند: {label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "پیوند اتصال را انتخاب کنید:",
-  "SUBSCRIPTION_MIRROR_SELECTED": "پیوند این اتصال: {label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "پیوند این اتصال: {label}",
+  "LANDING_OWNER_PURCHASE_CREDITED": "🎉 <b>یک خرید به حساب شما افزوده شد</b>\n\nطرح «{tariff}» برای {days} روز در وب‌سایت با اطلاعات تماس شما پرداخت شد و به اشتراک شما اضافه شد. جزئیات در پنل کاربری است.",
+  "LANDING_OWNER_PURCHASE_PENDING": "🎁 <b>یک خرید برای حساب شما رسیده است</b>\n\nطرح «{tariff}» برای {days} روز در وب‌سایت با اطلاعات تماس شما پرداخت شد. شما از قبل اشتراک فعال دارید، بنابراین خرید در انتظار فعال‌سازی است: برای فعال‌سازی، پنل کاربری را باز کنید.",
+  "LANDING_OWNER_PURCHASE_OPEN_CABINET": "باز کردن پنل کاربری",
+  "LANDING_OWNER_PURCHASE_EMAIL_SUBJECT": "یک خرید به حساب شما افزوده شد"
 }

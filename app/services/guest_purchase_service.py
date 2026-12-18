@@ -1,8 +1,10 @@
 """Service for guest (unauthenticated) purchases via landing pages."""
 
 import asyncio
+import html as html_lib
 import re
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
@@ -20,7 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.cabinet.auth.jwt_handler import create_auto_login_token
+from app.cabinet.auth.jwt_handler import create_auto_login_token, current_auth_version
 from app.cabinet.auth.password_utils import hash_password
 from app.config import settings
 from app.database.crud.landing import create_guest_purchase
@@ -44,6 +46,7 @@ from app.database.models import (
     User,
     _aware,
 )
+from app.services.rbac_bootstrap_service import has_proven_email, is_admin_contact_email
 from app.services.registration_access_service import (
     RegistrationAccessContext,
     RegistrationAccessDecision,
@@ -61,6 +64,49 @@ logger = structlog.get_logger(__name__)
 _guest_registration_access_service = RegistrationAccessService()
 
 _TELEGRAM_USERNAME_RE = re.compile(r'^[a-zA-Z][a-zA-Z0-9_]{4,31}$')
+
+#: Источник отметки email у аккаунта, заведённого покупкой на лендинге. Адрес ввёл
+#: покупатель, а владение ящиком он не подтверждал: по такому адресу аккаунт не
+#: получает ни подписку из панели, ни права администратора.
+GUEST_PURCHASE_EMAIL_SOURCE = 'guest_purchase'
+
+#: ``GuestPurchase.recipient_warning`` покупки, зачисленной на аккаунт, который
+#: существовал до неё. Покупатель видит только «оплачено, войдите»: ссылка
+#: подписки и вход в аккаунт достаются лишь его владельцу.
+EXISTING_ACCOUNT_WARNING = 'existing_account'
+
+#: ``GuestPurchase.recipient_warning`` покупки, для которой заведён отдельный
+#: аккаунт без контакта: адрес из заказа к моменту оплаты оказался записан на
+#: аккаунт с неподтверждённой почтой. Покупатель получает ссылку подписки и вход
+#: в этот отдельный аккаунт, а чужой аккаунт с тем же адресом покупку не получает.
+SEPARATE_ACCOUNT_WARNING = 'separate_account'
+
+
+def is_delivered_to_existing_account(purchase: GuestPurchase) -> bool:
+    """Покупка (не подарок) зачислена на аккаунт, существовавший до неё."""
+    return not purchase.is_gift and getattr(purchase, 'recipient_warning', None) == EXISTING_ACCOUNT_WARNING
+
+
+def email_belongs_to_unconfirmed_account(user: User | None) -> bool:
+    """Адрес записан на аккаунт, владелец которого ящик не подтверждал.
+
+    Такой аккаунт покупку и подарок по этому адресу не получает: оплата по
+    одному лишь введённому адресу досталась бы тому, кто этот адрес себе записал.
+    """
+    return user is not None and not has_proven_email(user)
+
+
+def _is_foreign_unconfirmed_account(purchase: GuestPurchase, user: User | None) -> bool:
+    """Аккаунт с неподтверждённой почтой, заведённый не этой покупкой."""
+    if user is None:
+        return False
+    if purchase.user_id == user.id and purchase.recipient_warning != EXISTING_ACCOUNT_WARNING:
+        return False
+    return email_belongs_to_unconfirmed_account(user)
+
+
+class GuestPurchaseLoginRequiredError(Exception):
+    """Действие с покупкой на существующий аккаунт доступно только его владельцу после входа."""
 
 
 async def _attribute_purchase_campaign(
@@ -470,15 +516,63 @@ async def fulfill_purchase(
         )
         _raise_guest_registration_denial(access_decision)
 
+        if recipient_type == 'email' and is_admin_contact_email(recipient_value):
+            raise GuestPurchaseError('This email address cannot be used for a purchase', status_code=403)
+
         # Find or create user for the recipient (no commit — stays within our transaction)
-        user, is_new_account = await _find_or_create_user(
-            db,
-            recipient_type,
-            recipient_value,
-            purchase=purchase,
-            pre_resolved_telegram_id=pre_resolved_telegram_id,
-            tariff_id=purchase.tariff_id,
+        separate_account = purchase.recipient_warning == SEPARATE_ACCOUNT_WARNING and purchase.user_id is not None
+        if separate_account:
+            # Прошлая попытка доставки уже завела этой покупке отдельный аккаунт.
+            user = (await db.execute(select(User).where(User.id == purchase.user_id))).scalars().first()
+            if user is None:
+                raise GuestPurchaseError('User not found', status_code=500)
+            created = False
+        else:
+            # Оформление покупку на адрес аккаунта с неподтверждённой почтой не
+            # пропускает, но адрес мог уйти на такой аккаунт уже после оплаты. Деньги
+            # уплачены, поэтому покупатель, как и раньше, получает подписку — на
+            # отдельном аккаунте, а аккаунт с неподтверждённым адресом её не получает.
+            if recipient_type == 'email':
+                email_owner = await find_guest_purchase_user(db, 'email', recipient_value)
+                separate_account = _is_foreign_unconfirmed_account(purchase, email_owner)
+            if not separate_account:
+                user, created = await _find_or_create_user(
+                    db,
+                    recipient_type,
+                    recipient_value,
+                    purchase=purchase,
+                    pre_resolved_telegram_id=pre_resolved_telegram_id,
+                    tariff_id=purchase.tariff_id,
+                )
+                # Аккаунт с этим адресом мог появиться одновременно с доставкой.
+                separate_account = (
+                    recipient_type == 'email' and not created and _is_foreign_unconfirmed_account(purchase, user)
+                )
+            if separate_account:
+                logger.warning(
+                    'Landing purchase address belongs to an account without a confirmed email; '
+                    'the purchase gets a separate account',
+                    purchase_id=purchase.id,
+                )
+                user = await _create_separate_purchase_account(db, tariff_id=purchase.tariff_id)
+                created = True
+                purchase.recipient_warning = SEPARATE_ACCOUNT_WARNING
+        # Аккаунт «этой покупки» — заведённый ею, в том числе прошлой попыткой доставки,
+        # которая успела его записать. На аккаунт, существовавший до покупки, оплата
+        # зачисляется, но покупатель не получает ни входа в него, ни ссылки подписки.
+        account_from_this_purchase = (
+            created
+            or separate_account
+            or (purchase.user_id == user.id and purchase.recipient_warning != EXISTING_ACCOUNT_WARNING)
         )
+        if account_from_this_purchase:
+            purchase.user_id = user.id
+        else:
+            purchase.recipient_warning = EXISTING_ACCOUNT_WARNING
+        # Вход в новый аккаунт (пароль и автовход) — только у email-получателя.
+        is_new_account = account_from_this_purchase and recipient_type == 'email'
+        # Владельцу аккаунта, на который зачислена покупка, — уведомление после commit.
+        owner_notice = None if account_from_this_purchase else _OwnerNotice.of(user)
 
         # Load tariff early — needed for both PENDING_ACTIVATION and DELIVERED paths
         tariff = await get_tariff_by_id(db, purchase.tariff_id)
@@ -523,20 +617,28 @@ async def fulfill_purchase(
             purchase.status = GuestPurchaseStatus.PENDING_ACTIVATION.value
             purchase.user_id = user.id
             if recipient_type == 'email' and not purchase.is_gift and is_new_account:
-                purchase.auto_login_token = create_auto_login_token(user.id)
+                purchase.auto_login_token = create_auto_login_token(user.id, auth_version=current_auth_version(user))
             await db.commit()
             await db.refresh(purchase, attribute_names=['landing', 'user', 'buyer'])
 
-            try:
-                await send_guest_notification(
-                    purchase,
-                    is_pending_activation=True,
+            if owner_notice is not None:
+                await notify_owner_about_credited_purchase(
+                    owner_notice,
                     tariff_name=notification_tariff_name,
-                    language=notification_language,
-                    is_new_account=is_new_account,
+                    period_days=purchase.period_days,
+                    is_pending_activation=True,
                 )
-            except Exception:
-                logger.exception('Failed to send pending_activation notification', purchase_id=purchase.id)
+            else:
+                try:
+                    await send_guest_notification(
+                        purchase,
+                        is_pending_activation=True,
+                        tariff_name=notification_tariff_name,
+                        language=notification_language,
+                        is_new_account=is_new_account,
+                    )
+                except Exception:
+                    logger.exception('Failed to send pending_activation notification', purchase_id=purchase.id)
 
             await _send_admin_notification(purchase, notification_tariff_name, is_pending_activation=True)
 
@@ -549,7 +651,8 @@ async def fulfill_purchase(
                 purchase.cabinet_password = None
                 await db.commit()
 
-            await _attribute_purchase_campaign(db, purchase, user)
+            if account_from_this_purchase:
+                await _attribute_purchase_campaign(db, purchase, user)
 
             logger.info(
                 'Guest purchase held for activation (existing subscription)',
@@ -633,14 +736,17 @@ async def fulfill_purchase(
             _cached_subid = await cache.get(f'subid:purchase:{purchase.token}')
             if _cached_subid:
                 purchase.subid = _cached_subid if isinstance(_cached_subid, str) else _cached_subid.decode()
-                from app.database.crud.yandex_client_id import upsert_subid
+                # Метку источника получает только аккаунт, заведённый этой покупкой:
+                # у существующего аккаунта она своя.
+                if account_from_this_purchase:
+                    from app.database.crud.yandex_client_id import upsert_subid
 
-                await upsert_subid(db, user.id, purchase.subid, source='landing')
+                    await upsert_subid(db, user.id, purchase.subid, source='landing')
         except Exception:
             pass
 
         if recipient_type == 'email' and not purchase.is_gift and is_new_account:
-            purchase.auto_login_token = create_auto_login_token(user.id)
+            purchase.auto_login_token = create_auto_login_token(user.id, auth_version=current_auth_version(user))
 
         await db.commit()
         await db.refresh(purchase, attribute_names=['landing', 'user', 'buyer'])
@@ -655,7 +761,7 @@ async def fulfill_purchase(
 
             _cached_cid = await cache.get(f'yacid:purchase:{purchase.token}')
             _cached_yclid = await cache.get(f'yclid:purchase:{purchase.token}')
-            if _cached_cid:
+            if _cached_cid and account_from_this_purchase:
                 await yandex_conv.store_cid(db, user.id, _cached_cid, source='landing', yclid=_cached_yclid)
                 await db.commit()
         except Exception:
@@ -720,16 +826,24 @@ async def fulfill_purchase(
         except Exception:
             logger.debug('S2S postback purchase hook error')
 
-        try:
-            await send_guest_notification(
-                purchase,
-                is_pending_activation=False,
+        if owner_notice is not None:
+            await notify_owner_about_credited_purchase(
+                owner_notice,
                 tariff_name=notification_tariff_name,
-                language=notification_language,
-                is_new_account=is_new_account,
+                period_days=purchase.period_days,
+                is_pending_activation=False,
             )
-        except Exception:
-            logger.exception('Failed to send delivery notification', purchase_id=purchase.id)
+        else:
+            try:
+                await send_guest_notification(
+                    purchase,
+                    is_pending_activation=False,
+                    tariff_name=notification_tariff_name,
+                    language=notification_language,
+                    is_new_account=is_new_account,
+                )
+            except Exception:
+                logger.exception('Failed to send delivery notification', purchase_id=purchase.id)
 
         await _send_admin_notification(purchase, notification_tariff_name, is_pending_activation=False)
 
@@ -744,7 +858,10 @@ async def fulfill_purchase(
             purchase.cabinet_password = None
             await db.commit()
 
-        await _attribute_purchase_campaign(db, purchase, user)
+        # Кампания закрепляется только за аккаунтом, заведённым этой покупкой: адрес
+        # или @username чужого аккаунта не повод менять его пригласившего и кампанию.
+        if account_from_this_purchase:
+            await _attribute_purchase_campaign(db, purchase, user)
 
         logger.info(
             'Guest purchase fulfilled',
@@ -829,7 +946,7 @@ async def find_guest_purchase_user(
 ) -> User | None:
     """Find a guest-purchase user without mutating the account or session state."""
     if contact_type == 'email':
-        result = await db.execute(select(User).where(User.email == contact_value))
+        result = await db.execute(select(User).where(func.lower(User.email) == contact_value.strip().lower()))
         return result.scalars().first()
 
     if contact_type != 'telegram':
@@ -917,10 +1034,14 @@ async def _find_or_create_user(
 ) -> tuple[User, bool]:
     """Find user by email/telegram username or create a new one.
 
-    For email contacts: creates a verified cabinet account with generated password.
+    For email contacts: creates a cabinet account with generated password; the
+    address is marked with the untrusted ``guest_purchase`` source.
     For telegram contacts: creates user without password (QR flow only).
 
-    Returns (user, is_new_account) where is_new_account means a new password was generated.
+    Returns (user, created) where created means this call inserted the User row.
+    An existing account is returned as is: it gets no password and its email is
+    not marked verified — only missing defaults (promo group, referral code) are
+    filled in.
 
     Args:
         pre_resolved_telegram_id: If caller already resolved the telegram_id via Bot API,
@@ -930,30 +1051,14 @@ async def _find_or_create_user(
     This preserves FOR UPDATE locks held by the caller.
     """
     if contact_type == 'email':
-        result = await db.execute(select(User).where(User.email == contact_value))
+        email = contact_value.strip().lower()
+        result = await db.execute(select(User).where(func.lower(User.email) == email))
         user = result.scalars().first()
         if user:
-            is_new_account = False
-            if not user.password_hash:
-                # User without cabinet access — generate credentials
-                plain_password = secrets.token_urlsafe(12)
-                user.password_hash = hash_password(plain_password)
-                if purchase:
-                    purchase.cabinet_password = plain_password
-                is_new_account = True
-            # Fix email_verified for all existing guest users
-            if not user.email_verified:
-                user.email_verified = True
-                user.email_verified_at = datetime.now(UTC)
-            # Ensure default promo group
-            if not user.promo_group_id:
-                default_group = await _get_or_create_default_promo_group(db)
-                user.promo_group_id = default_group.id
-            if not user.referral_code:
-                user.referral_code = await create_unique_referral_code(db)
-            return user, is_new_account
+            await _fill_guest_user_defaults(db, user)
+            return user, False
 
-        # Create new email user with verified cabinet account
+        # Create new email user with a cabinet account
         plain_password = secrets.token_urlsafe(12)
         # Resolve promo group: prefer tariff's allowed group, fallback to default
         resolved_group = None
@@ -966,9 +1071,12 @@ async def _find_or_create_user(
         referral_code = await create_unique_referral_code(db)
         user = User(
             auth_type='email',
-            email=contact_value,
+            email=email,
+            # Вход по почте и паролю открыт сразу, но адрес ввёл покупатель, а не
+            # подтвердил владелец ящика: has_proven_email() для такого источника ложно.
             email_verified=True,
             email_verified_at=datetime.now(UTC),
+            email_verification_source=GUEST_PURCHASE_EMAIL_SOURCE,
             password_hash=hash_password(plain_password),
             promo_group_id=resolved_group.id,
             referral_code=referral_code,
@@ -980,33 +1088,19 @@ async def _find_or_create_user(
                 db.add(user)
                 await db.flush()
         except IntegrityError:
-            result = await db.execute(select(User).where(User.email == contact_value))
+            if purchase:
+                purchase.cabinet_password = None
+            result = await db.execute(select(User).where(func.lower(User.email) == email))
             user = result.scalars().first()
             if user:
-                # Race condition — user was created concurrently
-                if purchase:
-                    purchase.cabinet_password = None
-                is_new_account = False
-                if not user.password_hash:
-                    regen_password = secrets.token_urlsafe(12)
-                    user.password_hash = hash_password(regen_password)
-                    if purchase:
-                        purchase.cabinet_password = regen_password
-                    is_new_account = True
-                if not user.email_verified:
-                    user.email_verified = True
-                    user.email_verified_at = datetime.now(UTC)
-                if not user.promo_group_id:
-                    default_group = await _get_or_create_default_promo_group(db)
-                    user.promo_group_id = default_group.id
-                if not user.referral_code:
-                    user.referral_code = await create_unique_referral_code(db)
-                return user, is_new_account
+                # Аккаунт с этим адресом появился одновременно с нами — он чужой этой покупке.
+                await _fill_guest_user_defaults(db, user)
+                return user, False
             raise
         logger.info(
             'Created new email user with cabinet account for guest purchase',
             user_id=user.id,
-            email_masked=_mask_email(contact_value),
+            email_masked=_mask_email(email),
         )
         return user, True
 
@@ -1065,12 +1159,7 @@ async def _find_or_create_user(
                     resolved_telegram_id=resolved_telegram_id,
                 )
                 await db.refresh(user)
-        # Ensure default promo group
-        if not user.promo_group_id:
-            default_group = await _get_or_create_default_promo_group(db)
-            user.promo_group_id = default_group.id
-        if not user.referral_code:
-            user.referral_code = await create_unique_referral_code(db)
+        await _fill_guest_user_defaults(db, user)
         return user, False
 
     # Create new telegram user
@@ -1092,20 +1181,12 @@ async def _find_or_create_user(
             result = await db.execute(select(User).where(User.telegram_id == resolved_telegram_id))
             user = result.scalars().first()
             if user:
-                if not user.promo_group_id:
-                    default_group = await _get_or_create_default_promo_group(db)
-                    user.promo_group_id = default_group.id
-                if not user.referral_code:
-                    user.referral_code = await create_unique_referral_code(db)
+                await _fill_guest_user_defaults(db, user)
                 return user, False
         result = await db.execute(select(User).where(func.lower(User.username) == normalized))
         user = result.scalars().first()
         if user:
-            if not user.promo_group_id:
-                default_group = await _get_or_create_default_promo_group(db)
-                user.promo_group_id = default_group.id
-            if not user.referral_code:
-                user.referral_code = await create_unique_referral_code(db)
+            await _fill_guest_user_defaults(db, user)
             return user, False
         raise
     logger.info(
@@ -1114,7 +1195,160 @@ async def _find_or_create_user(
         username=username,
         has_telegram_id=resolved_telegram_id is not None,
     )
-    return user, False
+    return user, True
+
+
+async def _fill_guest_user_defaults(db: AsyncSession, user: User) -> None:
+    """Заполнить у найденного аккаунта недостающие промогруппу и реферальный код."""
+    if not user.promo_group_id:
+        default_group = await _get_or_create_default_promo_group(db)
+        user.promo_group_id = default_group.id
+    if not user.referral_code:
+        user.referral_code = await create_unique_referral_code(db)
+
+
+async def _create_separate_purchase_account(db: AsyncSession, *, tariff_id: int | None) -> User:
+    """Завести покупке отдельный аккаунт без контакта.
+
+    Вход в него — только автовходом со страницы покупки: ни почты, ни пароля у
+    такого аккаунта нет. NOTE: не коммитит.
+    """
+    resolved_group = None
+    if tariff_id:
+        tariff_obj = await get_tariff_by_id(db, tariff_id)
+        if tariff_obj and tariff_obj.allowed_promo_groups:
+            resolved_group = tariff_obj.allowed_promo_groups[0]
+    if not resolved_group:
+        resolved_group = await _get_or_create_default_promo_group(db)
+    user = User(
+        auth_type='email',
+        promo_group_id=resolved_group.id,
+        referral_code=await create_unique_referral_code(db),
+    )
+    db.add(user)
+    await db.flush()
+    return user
+
+
+@dataclass(frozen=True, slots=True)
+class _OwnerNotice:
+    """Куда сообщить владельцу аккаунта о зачисленной на него покупке.
+
+    Снимается до commit, чтобы после него не трогать ленивые атрибуты аккаунта.
+    Письмо — только на подтверждённый адрес.
+    """
+
+    user_id: int
+    telegram_id: int | None
+    email: str | None
+    language: str
+
+    @classmethod
+    def of(cls, user: User) -> '_OwnerNotice':
+        return cls(
+            user_id=user.id,
+            telegram_id=user.telegram_id,
+            email=user.email if has_proven_email(user) else None,
+            language=user.language or 'ru',
+        )
+
+
+def _owner_purchase_texts(language: str, *, tariff_name: str, period_days: int, is_pending_activation: bool):
+    from app.localization.texts import get_texts
+
+    texts = get_texts(language)
+    if is_pending_activation:
+        body = texts.t('LANDING_OWNER_PURCHASE_PENDING')
+    else:
+        body = texts.t('LANDING_OWNER_PURCHASE_CREDITED')
+    body = body.format(tariff=html_lib.escape(tariff_name or ''), days=period_days)
+    button = texts.t('LANDING_OWNER_PURCHASE_OPEN_CABINET')
+    subject = texts.t('LANDING_OWNER_PURCHASE_EMAIL_SUBJECT')
+    return body, button, subject
+
+
+def _owner_cabinet_button(text: str):
+    """Кнопка, открывающая кабинет: без токенов и ссылок, дающих вход или подписку."""
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+
+    from app.utils.miniapp_buttons import build_cabinet_url
+
+    miniapp_url = build_cabinet_url('/')
+    if miniapp_url:
+        button = InlineKeyboardButton(text=text, web_app=WebAppInfo(url=miniapp_url))
+    else:
+        cabinet_url = (settings.CABINET_URL or '').strip()
+        if not cabinet_url:
+            return None
+        button = InlineKeyboardButton(text=text, url=cabinet_url)
+    return InlineKeyboardMarkup(inline_keyboard=[[button]])
+
+
+async def notify_owner_about_credited_purchase(
+    notice: _OwnerNotice,
+    *,
+    tariff_name: str,
+    period_days: int,
+    is_pending_activation: bool,
+) -> None:
+    """Сообщить владельцу, что на его аккаунт зачислена покупка с лендинга.
+
+    Вызывается после commit. В Telegram — сообщение с кнопкой кабинета, на почту —
+    только если адрес подтверждён. Ни ссылки подписки, ни входа в аккаунт в
+    сообщениях нет. Ошибки отправки не мешают доставке покупки.
+    """
+    body, button_text, subject = _owner_purchase_texts(
+        notice.language,
+        tariff_name=tariff_name,
+        period_days=period_days,
+        is_pending_activation=is_pending_activation,
+    )
+
+    if notice.telegram_id and settings.BOT_TOKEN:
+        try:
+            from app.bot_factory import create_bot
+
+            async with create_bot() as bot:
+                await bot.send_message(
+                    chat_id=notice.telegram_id,
+                    text=body,
+                    reply_markup=_owner_cabinet_button(button_text),
+                )
+        except Exception as error:
+            logger.warning(
+                'Failed to notify account owner about credited landing purchase in Telegram',
+                user_id=notice.user_id,
+                error=str(error),
+            )
+
+    if notice.email:
+        try:
+            from app.cabinet.services.email_service import email_service
+            from app.cabinet.services.email_templates import EmailNotificationTemplates
+
+            if not email_service.is_configured():
+                return
+            content_html = ''.join(
+                f'<p>{paragraph.replace(chr(10), "<br>")}</p>' for paragraph in body.split('\n\n') if paragraph
+            )
+            body_html = EmailNotificationTemplates().render_cabinet_notice(content_html, notice.language)
+            sent = await asyncio.to_thread(
+                email_service.send_email,
+                to_email=notice.email,
+                subject=subject,
+                body_html=body_html,
+            )
+            if not sent:
+                logger.warning(
+                    'Failed to email account owner about credited landing purchase',
+                    user_id=notice.user_id,
+                )
+        except Exception as error:
+            logger.warning(
+                'Failed to email account owner about credited landing purchase',
+                user_id=notice.user_id,
+                error=str(error),
+            )
 
 
 def _get_recipient_contact(purchase: GuestPurchase) -> tuple[str, str]:
@@ -1509,18 +1743,38 @@ async def notify_gift_claim_available(
             logger.warning('Failed to send gift link to buyer', purchase_id=purchase.id, exc_info=True)
 
 
-async def activate_purchase(db: AsyncSession, purchase_token: str, *, skip_notification: bool = False) -> GuestPurchase:
+async def activate_purchase(
+    db: AsyncSession,
+    purchase_token: str,
+    *,
+    skip_notification: bool = False,
+    by_link_only: bool = False,
+    owner_user_id: int | None = None,
+) -> GuestPurchase:
     """Activate a PENDING_ACTIVATION purchase by replacing or creating a subscription.
 
     Uses SELECT ... FOR UPDATE to prevent concurrent activation.
     Raises GuestPurchaseError on validation failures.
     Returns the updated purchase (status=DELIVERED).
+
+    Args:
+        by_link_only: the caller has only the purchase token (public success page).
+            A purchase delivered to an existing account is then refused with
+            ``GuestPurchaseLoginRequiredError``: it is activated by the account owner.
+        owner_user_id: the signed-in user activating their own purchase; any other
+            purchase is reported as not found.
     """
     result = await db.execute(select(GuestPurchase).where(GuestPurchase.token == purchase_token).with_for_update())
     purchase = result.scalars().first()
 
     if purchase is None:
         raise GuestPurchaseError('Purchase not found', status_code=404)
+
+    if owner_user_id is not None and (purchase.is_gift or purchase.user_id != owner_user_id):
+        raise GuestPurchaseError('Purchase not found', status_code=404)
+
+    if by_link_only and is_delivered_to_existing_account(purchase):
+        raise GuestPurchaseLoginRequiredError
 
     # Idempotent: already delivered
     if purchase.status == GuestPurchaseStatus.DELIVERED.value:
@@ -1541,16 +1795,8 @@ async def activate_purchase(db: AsyncSession, purchase_token: str, *, skip_notif
     if user is None:
         raise GuestPurchaseError('User not found', status_code=500)
 
-    # Ensure email users have cabinet access
-    is_new_account = False
-    if user.auth_type == 'email' and not user.password_hash:
-        plain_password = secrets.token_urlsafe(12)
-        user.password_hash = hash_password(plain_password)
-        purchase.cabinet_password = plain_password
-        is_new_account = True
-    if user.auth_type == 'email' and not user.email_verified:
-        user.email_verified = True
-        user.email_verified_at = datetime.now(UTC)
+    # Активация только применяет оплату: пароль, отметку email и вход аккаунту получателя
+    # она не выдаёт. Вход в новый аккаунт выдаётся там, где он создан.
 
     # Resolve notification params before any commit (avoids lazy-loading after commit)
     notification_tariff_name = tariff.name
@@ -1635,14 +1881,6 @@ async def activate_purchase(db: AsyncSession, purchase_token: str, *, skip_notif
         purchase.subscription_crypto_link = subscription.subscription_crypto_link
         purchase.status = GuestPurchaseStatus.DELIVERED.value
         purchase.delivered_at = datetime.now(UTC)
-        # Issue a one-click cabinet login token for any email recipient who just
-        # got a fresh account — INCLUDING gift recipients claiming via the web
-        # arm. Without this, an email gift recipient who never sees the emailed
-        # password is locked out of the account holding their subscription.
-        # The token is surfaced only to the claimer (claim endpoint), never on
-        # the buyer's success page (_build_purchase_status_response gates that).
-        if user.auth_type == 'email' and is_new_account:
-            purchase.auto_login_token = create_auto_login_token(user.id)
 
         # Single atomic commit: subscription + purchase status + user changes
         await db.commit()
@@ -1680,7 +1918,7 @@ async def activate_purchase(db: AsyncSession, purchase_token: str, *, skip_notif
                     is_pending_activation=False,
                     tariff_name=notification_tariff_name,
                     language=notification_language,
-                    is_new_account=is_new_account,
+                    is_new_account=False,
                 )
             except Exception:
                 logger.exception('Failed to send delivery notification after activation', purchase_id=purchase.id)
@@ -1799,6 +2037,12 @@ async def retry_stuck_pending_activation(
             or_(GuestPurchase.paid_at < cutoff, GuestPurchase.paid_at.is_(None)),
             or_(GuestPurchase.paid_at > max_age, GuestPurchase.paid_at.is_(None)),
             GuestPurchase.user_id.isnot(None),
+            # Покупку на существующий аккаунт активирует его владелец после входа:
+            # она ждёт его, а не повтор по таймеру.
+            or_(
+                GuestPurchase.recipient_warning.is_(None),
+                GuestPurchase.recipient_warning != EXISTING_ACCOUNT_WARNING,
+            ),
         )
         .order_by(GuestPurchase.paid_at.asc().nulls_first())
         .limit(limit)

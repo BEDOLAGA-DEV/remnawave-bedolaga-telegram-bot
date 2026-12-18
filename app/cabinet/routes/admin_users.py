@@ -65,6 +65,7 @@ from app.services.panel_sync import (
 )
 from app.services.panel_sync.fields import narrow_push_fields
 from app.services.permission_service import PermissionService
+from app.services.rbac_bootstrap_service import has_proven_email
 from app.services.user_activity_service import UnknownActivityTypes, UserActivityResponse, collect_user_activity
 from app.utils.subscription_time import local_days_until
 from app.utils.subscription_utils import coerce_panel_device_limit
@@ -904,6 +905,7 @@ async def get_user_detail(
         balance_rubles=user.balance_rubles,
         email=user.email,
         email_verified=user.email_verified,
+        email_proven=has_proven_email(user),
         created_at=user.created_at,
         updated_at=user.updated_at,
         last_activity=user.last_activity,
@@ -3703,6 +3705,7 @@ async def get_user_sync_status(
     # смогли прочитать» обязательно: первое зовёт оператора заводить учётку,
     # второе значит лишь обрыв связи, и заводить нечего.
     panel_read_ok = False
+    matched_by_unconfirmed_email = False
 
     try:
         from app.services.remnawave_service import RemnaWaveService
@@ -3727,6 +3730,7 @@ async def get_user_sync_status(
                     panel_users_by_email = await api.find_users_by_email(user.email)
                     if panel_users_by_email:
                         panel_user = panel_users_by_email[0]
+                        matched_by_unconfirmed_email = not has_proven_email(user)
 
                 if panel_user:
                     panel_found = True
@@ -3833,8 +3837,21 @@ async def get_user_sync_status(
         panel_squads=panel_squads,
         grace_open=grace_open,
         grace_until=grace_until,
+        matched_by_unconfirmed_email=matched_by_unconfirmed_email,
         has_differences=len(differences) > 0,
         differences=differences,
+    )
+
+
+def _unconfirmed_email_match_response() -> SyncFromPanelResponse:
+    return SyncFromPanelResponse(
+        success=False,
+        message=(
+            'Аккаунт в панели найден только по почте, которую пользователь не подтвердил: он может '
+            'принадлежать другому человеку. Привяжите его, только если уверены, что он этого пользователя.'
+        ),
+        errors=['Panel account matched only by an unconfirmed email'],
+        matched_by_unconfirmed_email=True,
     )
 
 
@@ -3907,6 +3924,14 @@ async def sync_user_from_panel(
                         candidates = list(await api.find_users_by_telegram_id(user.telegram_id) or [])
                     if not candidates and user.email:
                         candidates = list(await api.find_users_by_email(user.email) or [])
+                        if candidates and not has_proven_email(user):
+                            if not request.allow_unconfirmed_email:
+                                return _unconfirmed_email_match_response()
+                            logger.warning(
+                                'Admin binds a panel account found by an unconfirmed email',
+                                admin_id=admin.id,
+                                user_id=user.id,
+                            )
                     orphans = [pu for pu in candidates if pu.id not in linked_ids]
                     if len(orphans) == 1:
                         panel_user = orphans[0]
@@ -3943,6 +3968,17 @@ async def sync_user_from_panel(
             if not panel_user and user.email:
                 panel_users_by_email = await api.find_users_by_email(user.email)
                 if panel_users_by_email:
+                    if not has_proven_email(user):
+                        # Адрес не подтверждён: аккаунт панели с ним может быть чужим.
+                        # Привязать его можно только явным решением администратора.
+                        if not request.allow_unconfirmed_email:
+                            return _unconfirmed_email_match_response()
+                        logger.warning(
+                            'Admin binds a panel account found by an unconfirmed email',
+                            admin_id=admin.id,
+                            user_id=user.id,
+                            panel_user_id=panel_users_by_email[0].id,
+                        )
                     panel_user = panel_users_by_email[0]
 
             if not panel_user:

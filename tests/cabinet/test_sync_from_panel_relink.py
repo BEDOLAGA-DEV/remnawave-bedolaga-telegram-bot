@@ -82,15 +82,19 @@ def _service(api):
     return svc
 
 
-async def _call(user, sub_id, api):
+async def _call(user, sub_id, api, request: SyncFromPanelRequest | None = None, *, multi_tariff: bool = True):
     db = AsyncMock()
     with (
-        patch.object(type(au.settings), 'is_multi_tariff_enabled', MagicMock(return_value=True)),
+        patch.object(type(au.settings), 'is_multi_tariff_enabled', MagicMock(return_value=multi_tariff)),
         patch.object(au, 'get_user_by_id', AsyncMock(return_value=user)),
         patch('app.services.remnawave_service.RemnaWaveService', return_value=_service(api)),
     ):
         return await au.sync_user_from_panel(
-            user_id=user.id, subscription_id=sub_id, request=SyncFromPanelRequest(), admin=MagicMock(), db=db
+            user_id=user.id,
+            subscription_id=sub_id,
+            request=request or SyncFromPanelRequest(),
+            admin=MagicMock(id=1),
+            db=db,
         )
 
 
@@ -127,6 +131,8 @@ async def test_relinks_by_email_when_the_account_has_no_telegram_id():
         id=7,
         telegram_id=None,
         email='oauth@example.com',
+        email_verified=True,
+        email_verification_source='oauth_google',
         remnawave_id=None,
         subscriptions=[sub],
         last_remnawave_sync=None,
@@ -138,6 +144,58 @@ async def test_relinks_by_email_when_the_account_has_no_telegram_id():
 
     assert resp.success is True
     api.find_users_by_email.assert_awaited_once_with('oauth@example.com')  # замена удалённому by-email
+    assert sub.remnawave_id == 55
+
+
+def _email_account(sub, source):
+    return SimpleNamespace(
+        id=7,
+        telegram_id=None,
+        email='owner@example.com',
+        email_verified=True,
+        email_verification_source=source,
+        remnawave_id=None,
+        subscriptions=[sub],
+        last_remnawave_sync=None,
+        updated_at=None,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('source', [None, 'guest_purchase', 'oauth_vk'])
+async def test_account_found_only_by_an_unconfirmed_email_waits_for_the_admin(source):
+    """Аккаунт панели с неподтверждённой почтой может быть чужим: без явного решения он не привязывается."""
+    sub = _wiped_sub(84)
+    api = _api(by_email=[_panel_user(55)])
+
+    resp = await _call(_email_account(sub, source), 84, api)
+
+    assert resp.success is False
+    assert resp.matched_by_unconfirmed_email is True
+    assert sub.remnawave_id is None
+
+
+@pytest.mark.asyncio
+async def test_single_tariff_account_found_only_by_an_unconfirmed_email_waits_for_the_admin():
+    user = _email_account(_wiped_sub(84), None)
+    user.subscriptions = []
+    api = _api(by_email=[_panel_user(55)])
+
+    resp = await _call(user, None, api, multi_tariff=False)
+
+    assert resp.success is False
+    assert resp.matched_by_unconfirmed_email is True
+    assert user.remnawave_id is None
+
+
+@pytest.mark.asyncio
+async def test_admin_can_bind_an_account_found_by_an_unconfirmed_email_explicitly():
+    sub = _wiped_sub(84)
+    api = _api(by_email=[_panel_user(55)])
+
+    resp = await _call(_email_account(sub, None), 84, api, request=SyncFromPanelRequest(allow_unconfirmed_email=True))
+
+    assert resp.success is True
     assert sub.remnawave_id == 55
 
 
