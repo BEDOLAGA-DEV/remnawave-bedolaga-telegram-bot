@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cabinet.auth.auto_login import hand_out_auto_login_token
 from app.cabinet.auth.registration_access import (
     evaluate_public_registration,
     raise_for_registration_decision,
@@ -533,6 +534,14 @@ async def _load_landing_tariffs(
 # (FastAPI checks routes in definition order; "purchase" would match {slug})
 
 
+async def _hand_out_auto_login_once(
+    db: AsyncSession, purchase: GuestPurchase, response: PurchaseStatusResponse
+) -> None:
+    """The page gets a short single-use auto-login token once; the stored one is cleared."""
+    if response.auto_login_token:
+        response.auto_login_token = await hand_out_auto_login_token(db, purchase)
+
+
 @router.get('/purchase/{token}', response_model=PurchaseStatusResponse)
 async def get_purchase_status(
     token: str,
@@ -555,6 +564,7 @@ async def get_purchase_status(
         )
 
     response = _build_purchase_status_response(purchase)
+    await _hand_out_auto_login_once(db, purchase, response)
 
     # Cleanup: null expired credentials from DB
     needs_cleanup = False
@@ -597,7 +607,9 @@ async def activate_purchase(
     except GuestPurchaseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    return _build_purchase_status_response(purchase)
+    response = _build_purchase_status_response(purchase)
+    await _hand_out_auto_login_once(db, purchase, response)
+    return response
 
 
 @router.get('/gift/{token}', response_model=PurchaseStatusResponse)
@@ -718,7 +730,7 @@ async def claim_gift(
         period_days=purchase.period_days,
         subscription_url=purchase.subscription_url,
         subscription_crypto_link=purchase.subscription_crypto_link,
-        auto_login_token=purchase.auto_login_token,
+        auto_login_token=await hand_out_auto_login_token(db, purchase),
     )
 
 

@@ -77,6 +77,7 @@ from ..auth import (
     validate_telegram_oidc_token,
     verify_password,
 )
+from ..auth.auto_login import consume_auto_login_token
 from ..auth.email_verification import (
     generate_email_change_code,
     generate_password_reset_token,
@@ -2042,7 +2043,9 @@ async def auto_login(
         )
 
     payload = get_token_payload(request.token, expected_type='auto_login')
-    if not payload:
+    # Single use: the jti is recorded on first use, and only the short-lived tokens
+    # handed out by the purchase page are accepted.
+    if not payload or not await consume_auto_login_token(payload):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail='Invalid or expired auto-login token',
