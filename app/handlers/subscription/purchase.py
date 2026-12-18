@@ -3372,6 +3372,17 @@ async def handle_toggle_daily_subscription_pause(callback: types.CallbackQuery, 
     if needs_resume and db_user.restriction_subscription:
         await callback.answer('Subscription renewal is unavailable', show_alert=True)
         return
+    if needs_resume and subscription.panel_disabled_at is not None:
+        # Отключённую из панели подписку бот не включит (Subscription.panel_disabled_at):
+        # отказываем до списания, иначе деньги ушли бы, а доступ не вернулся.
+        await callback.answer(
+            texts.t(
+                'DAILY_RESUME_PANEL_DISABLED',
+                '❌ Подписка отключена администратором. Возобновить её сейчас нельзя — обратитесь в поддержку.',
+            ),
+            show_alert=True,
+        )
+        return
 
     # При возобновлении проверяем баланс
     if needs_resume:

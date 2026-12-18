@@ -1920,6 +1920,7 @@
   "RESUME_DAILY_BUTTON": "▶️ ازسرگیری اشتراک",
   "DAILY_SWITCH_WARNING": "⚠️ <b>توجه!</b> {days} روز اشتراک باقی مانده.\nبا تغییر به تعرفه روزانه از دست می‌روند!",
   "DAILY_SUBSCRIPTION_PAUSED": "⏸️ اشتراک متوقف شد",
+  "DAILY_RESUME_PANEL_DISABLED": "❌ اشتراک توسط مدیر غیرفعال شده است و اکنون قابل ازسرگیری نیست. لطفاً با پشتیبانی تماس بگیرید.",
   "DAILY_SUBSCRIPTION_RESUMED": "▶️ اشتراک از سر گرفته شد!",
   "DAILY_SUBSCRIPTION_RESUMED_AFTER_TOPUP": "✅ <b>اشتراک از سر گرفته شد!</b>\n\nتعرفه روزانه «{tariff_name}» پس از شارژ موجودی از سر گرفته شد.\n\n💳 کسر شده: {amount}\n💰 باقی‌مانده: {balance}",
   "WEBHOOK_SUB_EXPIRED": "❌ <b>اشتراک{tariff_label} منقضی شد</b>\n\nاشتراک شما به پایان رسیده است. برای بازیابی دسترسی VPN تمدید کنید.",

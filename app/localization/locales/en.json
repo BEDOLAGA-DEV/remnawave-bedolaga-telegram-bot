@@ -1793,6 +1793,7 @@
   "RESUME_DAILY_BUTTON": "▶️ Resume subscription",
   "DAILY_SWITCH_WARNING": "⚠️ <b>Warning!</b> You have {days} days left.\nThey will be lost when switching to daily tariff!",
   "DAILY_SUBSCRIPTION_PAUSED": "⏸️ Subscription paused",
+  "DAILY_RESUME_PANEL_DISABLED": "❌ The subscription was disabled by an administrator and cannot be resumed now. Please contact support.",
   "DAILY_SUBSCRIPTION_RESUMED": "▶️ Subscription resumed!",
   "DAILY_SUBSCRIPTION_RESUMED_AFTER_TOPUP": "✅ <b>Subscription resumed!</b>\n\nYour daily plan «{tariff_name}» has been resumed after balance top-up.\n\n💳 Charged: {amount}\n💰 Remaining: {balance}",
   "WEBHOOK_SUB_EXPIRED": "❌ <b>Subscription{tariff_label} expired</b>\n\nYour subscription has ended. Renew to restore VPN access.",

@@ -1684,6 +1684,7 @@
   "MODEM_PRICE_NO_DISCOUNT": "Вартість: {price} (за {months} міс)",
   "MODEM_CONFIRM_ENABLE_BASE": "📡 <b>Підтвердження підключення модема</b>\n\n{price_text}\n\nПри підключенні модема:\n• До підписки додасться додатковий пристрій\n• Щомісячна плата збільшиться на {monthly_price}\n\nПідтвердити підключення?",
   "DAILY_SUBSCRIPTION_PAUSED": "⏸️ Підписка призупинена",
+  "DAILY_RESUME_PANEL_DISABLED": "❌ Підписку вимкнув адміністратор. Відновити її зараз не можна — зверніться до підтримки.",
   "DAILY_SUBSCRIPTION_RESUMED": "▶️ Підписка відновлена!",
   "DAILY_SUBSCRIPTION_RESUMED_AFTER_TOPUP": "✅ <b>Підписка відновлена!</b>\n\nВаш добовий тариф «{tariff_name}» відновлено після поповнення балансу.\n\n💳 Списано: {amount}\n💰 Залишок: {balance}",
   "WEBHOOK_SUB_EXPIRED": "❌ <b>Підписка{tariff_label} закінчилась</b>\n\nВаша підписка завершена. Продовжте підписку, щоб відновити доступ до VPN.",

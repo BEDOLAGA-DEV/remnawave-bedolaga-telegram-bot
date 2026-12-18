@@ -1681,6 +1681,7 @@
   "MODEM_PRICE_NO_DISCOUNT": "费用：{price}（{months}个月）",
   "MODEM_CONFIRM_ENABLE_BASE": "📡 <b>确认连接调制解调器</b>\n\n{price_text}\n\n连接调制解调器时：\n• 将向您的订阅添加额外设备\n• 月费将增加{monthly_price}\n\n确认连接？",
   "DAILY_SUBSCRIPTION_PAUSED": "⏸️ 订阅已暂停",
+  "DAILY_RESUME_PANEL_DISABLED": "❌ 订阅已被管理员停用，目前无法恢复。请联系客服。",
   "DAILY_SUBSCRIPTION_RESUMED": "▶️ 订阅已恢复！",
   "DAILY_SUBSCRIPTION_RESUMED_AFTER_TOPUP": "✅ <b>订阅已恢复！</b>\n\n您的日套餐「{tariff_name}」已在充值后恢复。\n\n💳 扣费：{amount}\n💰 余额：{balance}",
   "WEBHOOK_SUB_EXPIRED": "❌ <b>订阅{tariff_label}已过期</b>\n\n您的订阅已结束。请续订以恢复VPN访问。",
