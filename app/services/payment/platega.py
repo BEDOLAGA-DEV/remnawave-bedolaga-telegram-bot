@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from typing import Any
 
+import structlog
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,11 @@ from app.services.payment.payer_identity import PayerIdentity, resolve_user_paye
 from app.services.platega_service import PlategaService
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
+
+
+# Логгеры платёжных модулей (app.payments) не доходят до админ-чата — споры и
+# чарджбэки по зачисленным платежам сообщаем отдельным логгером вне этих фильтров.
+alert_logger = structlog.get_logger('app.platega_alert')
 
 
 def _parse_next_charge(raw: Any) -> datetime | None:
@@ -41,6 +47,33 @@ class PlategaPaymentMixin:
 
     _SUCCESS_STATUSES = {'CONFIRMED'}
     _FAILED_STATUSES = {'FAILED', 'CANCELED', 'EXPIRED'}
+    # Статусы после зачисления: средства уже на балансе, нужен разбор человеком.
+    _POST_PAYMENT_STATUSES = {'DISPUTED', 'CHARGEBACKED', 'PARTIALLY_REFUNDED'}
+
+    @staticmethod
+    def _alert_platega_post_payment_status(
+        payment: Any,
+        *,
+        previous_status: str | None,
+        new_status: str,
+        source: str,
+    ) -> None:
+        """Тревога админам о споре/чарджбэке/возврате по зачисленному платежу.
+
+        Вызывается после commit и только при смене статуса — ретрай того же
+        коллбека повторно не тревожит. Баланс автоматически не списывается.
+        """
+        alert_logger.error(
+            'Platega: спор или возврат по зачисленному платежу — разобрать вручную',
+            payment_id=payment.id,
+            user_id=payment.user_id,
+            amount_kopeks=payment.amount_kopeks,
+            platega_transaction_id=payment.platega_transaction_id,
+            previous_status=previous_status,
+            new_status=new_status,
+            source=source,
+        )
+
     _PENDING_STATUSES = {'PENDING', 'INPROGRESS'}
 
     async def create_platega_payment(
@@ -537,6 +570,15 @@ class PlategaPaymentMixin:
                 )
                 return
 
+            # Лок строки подписки: продление — read-modify-write ``end_date``, и
+            # конкурентное продление без него теряло бы одно из двух. Порядок локов —
+            # запись Platega, затем Subscription (как в Lava). end_date/status
+            # перечитываем под локом: identity map долгой сессии (свип мониторинга,
+            # expire_on_commit=False) может держать устаревшие значения.
+            from app.database.crud.subscription import _lock_subscription_row, reconcile_tariff_traffic_limit
+
+            await _lock_subscription_row(db, subscription)
+            await db.refresh(subscription, ['end_date', 'status'])
             # Оверлей грейса, осевший в подписке, — не её срок: иначе новый период
             # отсчитывался бы от конца грейса.
             from app.services.grace_access_echo import undo_grace_overlay_echo
@@ -544,8 +586,6 @@ class PlategaPaymentMixin:
             await undo_grace_overlay_echo(db, subscription)
             subscription.extend_subscription(record.charge_days)
             # Условия тарифа на новый период: база тарифа + активные докупки.
-            from app.database.crud.subscription import reconcile_tariff_traffic_limit
-
             await reconcile_tariff_traffic_limit(db, subscription)
 
             # Списание по локально ОТМЕНЁННОЙ записи = удалённая отмена не
@@ -777,7 +817,10 @@ class PlategaPaymentMixin:
                 logger.info('Platega платеж уже помечен как оплачен', correlation_id=payment.correlation_id)
                 # Update callback payload without releasing the lock prematurely
                 payment.callback_payload = payload
-                payment.status = status_raw
+                # Статус меняем, только когда is_paid восстанавливается по transaction_id:
+                # ретрай CONFIRMED не должен стирать спор/возврат по зачисленному платежу.
+                if not payment.is_paid:
+                    payment.status = status_raw
                 payment.is_paid = True
                 if transaction_id and not payment.platega_transaction_id:
                     payment.platega_transaction_id = transaction_id
@@ -812,13 +855,21 @@ class PlategaPaymentMixin:
             logger.info('Platega платеж перешёл в статус', correlation_id=payment.correlation_id, status_raw=status_raw)
             return True
 
+        previous_status = payment.status
+        was_paid = bool(payment.is_paid or payment.transaction_id)
         await payment_module.update_platega_payment(
             db,
             payment=payment,
             status=status_raw,
             callback_payload=payload,
             platega_transaction_id=transaction_id or None,
+            # Факт зачисления липкий: спор/возврат его не отменяет.
+            is_paid=True if was_paid else None,
         )
+        if was_paid and status_raw in self._POST_PAYMENT_STATUSES and previous_status != status_raw:
+            self._alert_platega_post_payment_status(
+                payment, previous_status=previous_status, new_status=status_raw, source='webhook'
+            )
         return True
 
     async def get_platega_payment_status(
@@ -878,6 +929,7 @@ class PlategaPaymentMixin:
                         payment = result
             elif status_changed:
                 # Non-success status change — safe to persist without lock
+                previous_status = payment.status
                 payment.status = remote_status
                 payment.metadata_json = {
                     **(getattr(payment, 'metadata_json', {}) or {}),
@@ -885,6 +937,10 @@ class PlategaPaymentMixin:
                 }
                 payment.updated_at = datetime.now(UTC)
                 await db.commit()
+                if payment.is_paid and remote_status in self._POST_PAYMENT_STATUSES:
+                    self._alert_platega_post_payment_status(
+                        payment, previous_status=previous_status, new_status=remote_status, source='status_check'
+                    )
 
         return {
             'payment': payment,
