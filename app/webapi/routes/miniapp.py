@@ -7867,6 +7867,9 @@ async def toggle_daily_subscription_pause_endpoint(
         subscription = await lock_daily_accounting_subscription(db, subscription, user.id)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    # The accounting lock reloads the account without its promo groups; reload
+    # them (the row is already locked) before pricing, as the bot handler does.
+    user = await lock_user_for_pricing(db, user.id)
     tariff = await get_tariff_by_id(db, subscription.tariff_id)
     if not tariff or not tariff.is_daily or subscription.is_trial:
         raise HTTPException(status_code=400, detail='Daily paid subscription required')

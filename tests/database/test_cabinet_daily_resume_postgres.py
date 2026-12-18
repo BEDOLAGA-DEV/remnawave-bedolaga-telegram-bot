@@ -181,3 +181,75 @@ async def test_daily_resume_balance_cases(postgres_database, monkeypatch, case):
             assert sub.actual_status == 'active'
         assert (await db.get(User, 1, populate_existing=True)).balance_kopeks == 0
         assert not (await db.scalars(select(Transaction))).all()
+
+
+@pytest.mark.parametrize('entrypoint', ['cabinet', 'miniapp'])
+@pytest.mark.parametrize('paused', [False, True])
+async def test_promo_group_member_can_pause_and_resume(postgres_database, monkeypatch, entrypoint, paused):
+    """The group discount is read after the accounting lock reloads the account."""
+    import app.services.subscription_service as subscription_service_module
+    from app.database.models import PromoGroup, UserPromoGroup
+    from app.webapi.routes import miniapp
+    from app.webapi.schemas.miniapp import MiniAppDailySubscriptionToggleRequest
+
+    monkeypatch.setattr(settings, 'MULTI_TARIFF_ENABLED', False)
+    monkeypatch.setattr(daily, 'SubscriptionService', lambda: _FakePanelSync())
+    monkeypatch.setattr(subscription_service_module, 'SubscriptionService', lambda: _FakePanelSync())
+    monkeypatch.setattr('app.database.crud.transaction.emit_transaction_side_effects', AsyncMock())
+    async with postgres_session(postgres_database, list(Base.metadata.sorted_tables)) as db:
+        db.add(PromoGroup(id=1, name='Daily group', period_discounts={'1': 20}))
+        await db.flush()
+        rows = _rows('NO_RESET', status='active' if paused else 'expired')
+        if paused:
+            rows[2].end_date = datetime.now(UTC) + timedelta(hours=12)
+        rows[0].promo_group_id = 1
+        db.add_all(rows)
+        await db.flush()
+        db.add(UserPromoGroup(user_id=1, promo_group_id=1, assigned_by='admin'))
+        await db.commit()
+        db.expunge_all()
+
+        if entrypoint == 'cabinet':
+            user = await db.get(User, 1)
+            result = await daily.toggle_subscription_pause(user=user, db=db, subscription_id=None, paused=paused)
+            assert result['is_paused'] is paused
+        else:
+            from sqlalchemy.orm import selectinload
+
+            user = (
+                await db.execute(select(User).options(selectinload(User.subscriptions)).where(User.id == 1))
+            ).scalar_one()
+
+            async def _authorized(init_data, session):
+                return user
+
+            monkeypatch.setattr(miniapp, '_authorize_miniapp_user', _authorized)
+            payload = MiniAppDailySubscriptionToggleRequest(init_data='stub', subscriptionId=10)
+            await miniapp.toggle_daily_subscription_pause_endpoint(payload=payload, db=db)
+
+        sub = await db.get(Subscription, 10, populate_existing=True)
+        assert sub.is_daily_paused is paused
+        expected_balance = 100_000 if paused else 100_000 - 800
+        assert (await db.get(User, 1, populate_existing=True)).balance_kopeks == expected_balance
+
+
+@pytest.mark.parametrize('raw_status', ['expired', 'disabled'])
+async def test_resume_after_pause_outlived_paid_day_clears_pause(postgres_database, monkeypatch, raw_status):
+    monkeypatch.setattr(settings, 'MULTI_TARIFF_ENABLED', True)
+    monkeypatch.setattr(daily, 'SubscriptionService', lambda: _FakePanelSync())
+    monkeypatch.setattr('app.database.crud.transaction.emit_transaction_side_effects', AsyncMock())
+    async with postgres_session(postgres_database, list(Base.metadata.sorted_tables)) as db:
+        rows = _rows('NO_RESET', status=raw_status)
+        rows[2].is_daily_paused = True
+        db.add_all(rows)
+        await db.commit()
+        user = await db.get(User, 1)
+
+        result = await daily.toggle_subscription_pause(user=user, db=db, subscription_id=10, paused=False)
+
+        assert result['is_paused'] is False
+        sub = await db.get(Subscription, 10, populate_existing=True)
+        assert sub.is_daily_paused is False
+        assert sub.actual_status == 'active'
+        assert (await db.get(User, 1, populate_existing=True)).balance_kopeks == 100_000 - 1000
+        assert len((await db.scalars(select(Transaction))).all()) == 1
