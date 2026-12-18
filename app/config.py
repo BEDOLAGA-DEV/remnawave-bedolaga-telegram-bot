@@ -4484,7 +4484,9 @@ class Settings(BaseSettings):
                 'CABINET_TRUSTED_PROXIES is empty while running in Docker. Behind a reverse proxy in another '
                 'container every client shares the proxy address, so one client can exhaust the per-IP login '
                 'limits for everyone. Set CABINET_TRUSTED_PROXIES to the proxy address or subnet '
-                '(e.g. 172.16.0.0/12) and make the proxy set X-Forwarded-For.'
+                '(e.g. 172.16.0.0/12) and make the proxy set X-Forwarded-For. Cloudflare edges in front of '
+                'that proxy are recognised automatically; list the Cloudflare ranges only if Cloudflare '
+                'connects to the bot directly.'
             )
 
         return messages
