@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import html
 import os
 import re
@@ -4398,6 +4400,23 @@ class Settings(BaseSettings):
         except (TypeError, ValueError):
             timeout = 30.0
         return max(1.0, timeout)
+
+    def get_telegram_webhook_secret(self) -> str:
+        """Секрет заголовка X-Telegram-Bot-Api-Secret-Token. Никогда не пустой.
+
+        Без секрета эндпоинт вебхука принимает любой POST как апдейт от Telegram,
+        включая поддельный successful_payment. Если WEBHOOK_SECRET_TOKEN не задан,
+        секрет выводится из BOT_TOKEN: одинаков между рестартами (setWebhook и
+        проверка совпадают), а без токена бота снаружи его не вычислить.
+        """
+        configured = self.WEBHOOK_SECRET_TOKEN or ''
+        if configured.strip():
+            return configured
+        return hmac.new(
+            (self.BOT_TOKEN or '').encode('utf-8'),
+            b'bedolaga-telegram-webhook-secret',
+            hashlib.sha256,
+        ).hexdigest()
 
     def get_telegram_webhook_url(self) -> str | None:
         base_url = (self.WEBHOOK_URL or '').strip()
