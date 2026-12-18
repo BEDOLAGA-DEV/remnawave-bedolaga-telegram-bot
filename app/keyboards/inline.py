@@ -1746,7 +1746,7 @@ def _apply_payment_name_overrides(
 
 def _apply_payment_method_order(keyboard: list[list[InlineKeyboardButton]]) -> None:
     """Use saved provider order, preserving sub-option order and non-payment controls."""
-    from app.services.payment_method_config_service import get_display_sort_order
+    from app.keyboards.topup_amounts import payment_method_display_order
 
     rows = [
         (index, row)
@@ -1755,8 +1755,7 @@ def _apply_payment_method_order(keyboard: list[list[InlineKeyboardButton]]) -> N
     ]
 
     def key(row):
-        order = get_display_sort_order(_payment_callback_method(row[0].callback_data or ''))
-        return order is None, order if order is not None else 0
+        return payment_method_display_order(_payment_callback_method(row[0].callback_data or ''))
 
     ordered = sorted((row for _, row in rows), key=key)
     for (index, _), row in zip(rows, ordered, strict=True):
