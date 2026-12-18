@@ -322,7 +322,7 @@ class BlitzReactionStrategy(BaseGameStrategy):
         is_correct = user_answer == 'blitz'
         return AnswerCheckResult(
             is_correct=is_correct,
-            response_text='' if is_correct else self._get_texts(language).t('CONTEST_BLITZ_MISS', 'Время вышло'),
+            response_text='' if is_correct else self._get_texts(language).t('CONTEST_BLITZ_MISS'),
         )
 
 
@@ -367,9 +367,7 @@ class LetterCipherStrategy(BaseGameStrategy):
 
         return AnswerCheckResult(
             is_correct=is_correct,
-            response_text=''
-            if is_correct
-            else self._get_texts(language).t('CONTEST_LOSE', 'Не верно, попробуй снова в следующем раунде.'),
+            response_text='' if is_correct else self._get_texts(language).t('CONTEST_LOSE'),
         )
 
 
@@ -414,9 +412,7 @@ class EmojiGuessStrategy(BaseGameStrategy):
 
         return AnswerCheckResult(
             is_correct=is_correct,
-            response_text=''
-            if is_correct
-            else self._get_texts(language).t('CONTEST_LOSE', 'Не верно, попробуй снова в следующем раунде.'),
+            response_text='' if is_correct else self._get_texts(language).t('CONTEST_LOSE'),
         )
 
 
@@ -461,9 +457,7 @@ class AnagramStrategy(BaseGameStrategy):
 
         return AnswerCheckResult(
             is_correct=is_correct,
-            response_text=''
-            if is_correct
-            else self._get_texts(language).t('CONTEST_LOSE', 'Не верно, попробуй снова в следующем раунде.'),
+            response_text='' if is_correct else self._get_texts(language).t('CONTEST_LOSE'),
         )
 
 

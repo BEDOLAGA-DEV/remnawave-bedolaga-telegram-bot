@@ -361,7 +361,7 @@ async def handle_text_answer(message: types.Message, state: FSMContext, db_user,
 
     if message.text is None:
         # A photo, sticker or voice message is not an answer: the attempt stays open.
-        await message.answer(texts.t('CONTEST_SEND_TEXT_ANSWER', 'Пришлите ответ текстом.'))
+        await message.answer(texts.t('CONTEST_SEND_TEXT_ANSWER'))
         return
 
     async with AsyncSessionLocal() as db2:

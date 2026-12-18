@@ -258,12 +258,12 @@ class ContestAttemptService:
             strategy = get_game_strategy(template.slug)
             if not strategy:
                 await db.rollback()
-                return self._failure(texts.t('CONTEST_UNKNOWN', 'Тип конкурса не поддерживается.'), unsupported=True)
+                return self._failure(texts.t('CONTEST_UNKNOWN'), unsupported=True)
 
             attempt = await self._find_attempt(db, round_id, user_id)
             if pending and attempt is None:
                 await db.rollback()
-                return self._failure(texts.t('CONTEST_NOT_STARTED', 'Сначала начните игру.'))
+                return self._failure(texts.t('CONTEST_NOT_STARTED'))
             if (attempt is not None and not pending) or (pending and attempt.answer is not None):
                 await db.rollback()
                 return self._already_played(texts)
@@ -310,7 +310,7 @@ class ContestAttemptService:
                     error=str(error),
                 )
                 return self._failure(
-                    texts.t('ERROR_TRY_AGAIN', '❌ Произошла ошибка. Попробуйте еще раз.'),
+                    texts.t('ERROR_TRY_AGAIN'),
                     retryable=True,
                 )
             if prize_stage and grant_prize:
@@ -363,7 +363,7 @@ class ContestAttemptService:
         )
 
         if is_winner:
-            win_text = texts.t('CONTEST_WIN', '🎉 Победа! ').strip()
+            win_text = texts.t('CONTEST_WIN').strip()
             return AttemptResult(
                 success=True,
                 is_winner=True,
@@ -374,12 +374,9 @@ class ContestAttemptService:
         if answer_correct:
             lose_text = texts.t(
                 'CONTEST_ROUND_FULL',
-                'Все призы раунда уже разобраны — попробуйте в следующем раунде.',
             )
         else:
-            lose_text = check_result.response_text or texts.t(
-                'CONTEST_LOSE', 'Не верно, попробуй снова в следующем раунде.'
-            )
+            lose_text = check_result.response_text or texts.t('CONTEST_LOSE')
         return AttemptResult(success=True, is_winner=False, message=lose_text, answer_correct=answer_correct)
 
     async def _lock_round(
@@ -437,11 +434,11 @@ class ContestAttemptService:
             or round_obj.ends_at < now
         ):
             return self._failure(
-                texts.t('CONTEST_ROUND_FINISHED', 'Раунд завершён или недоступен.'),
+                texts.t('CONTEST_ROUND_FINISHED'),
                 round_finished=True,
             )
         if template is None or not template.is_enabled:
-            return self._failure(texts.t('CONTEST_DISABLED', 'Игра отключена.'), disabled=True)
+            return self._failure(texts.t('CONTEST_DISABLED'), disabled=True)
         return None
 
     @staticmethod
@@ -450,7 +447,7 @@ class ContestAttemptService:
 
     def _already_played(self, texts) -> AttemptResult:
         return self._failure(
-            texts.t('CONTEST_ALREADY_PLAYED', 'У вас уже была попытка в этом раунде.'),
+            texts.t('CONTEST_ALREADY_PLAYED'),
             already_played=True,
         )
 
@@ -504,10 +501,9 @@ class ContestAttemptService:
         if error == PRIZE_ERROR_AUTOPAY_BLOCKED:
             message = texts.t(
                 'CONTEST_PRIZE_AUTOPAY_BLOCKED',
-                'Приз не начислен: на подписке включён автоплатёж. Напишите в поддержку.',
             )
         else:
-            message = texts.t('CONTEST_PRIZE_NOT_CREDITED', 'Приз не начислен. Напишите в поддержку.')
+            message = texts.t('CONTEST_PRIZE_NOT_CREDITED')
         return PrizeAward(prize_type=prize_type or '', message=message, error=error)
 
     async def _award_prize(
@@ -552,11 +548,9 @@ class ContestAttemptService:
             tariff_name = subscription.tariff.name if subscription.tariff else None
             subscription_id = subscription.id
             await extend_subscription(db, subscription, value, commit=False)
-            prize_text = texts.t('CONTEST_PRIZE_GRANTED', 'Бонус {days} дней зачислен!').format(days=value)
+            prize_text = texts.t('CONTEST_PRIZE_GRANTED').format(days=value)
             if tariff_name:
-                suffix = texts.t('CONTEST_PRIZE_SUBSCRIPTION_SUFFIX', '(подписка «{tariff}»)').format(
-                    tariff=tariff_name
-                )
+                suffix = texts.t('CONTEST_PRIZE_SUBSCRIPTION_SUFFIX').format(tariff=tariff_name)
                 prize_text = f'{prize_text} {suffix}'
 
             async def shift_lava_schedule() -> None:
@@ -599,9 +593,7 @@ class ContestAttemptService:
                 description=description,
             )
 
-        message = texts.t('CONTEST_BALANCE_GRANTED', 'Бонус {amount} зачислен!').format(
-            amount=settings.format_price(value)
-        )
+        message = texts.t('CONTEST_BALANCE_GRANTED').format(amount=settings.format_price(value))
         return PrizeAward(prize_type=prize_type, kopeks=value, message=message), emit_side_effects
 
     async def _lock_prize_subscription(
