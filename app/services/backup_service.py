@@ -139,6 +139,7 @@ from app.database.models import (
     server_squad_promo_groups,
     tariff_promo_groups,
 )
+from app.services.backup_restore_safety import resolve_archive_member, validate_psql_script
 from app.utils.timezone import format_local_datetime
 
 
@@ -970,14 +971,14 @@ class BackupService:
             if database_info.get('type') == 'postgresql':
                 db_format = database_info.get('format', 'sql')
                 default_name = 'database.json' if db_format == 'json' else 'database.sql'
-                dump_file = temp_path / database_info.get('path', default_name)
+                dump_file = resolve_archive_member(temp_path, database_info.get('path', default_name))
 
                 if db_format == 'json':
                     await self._restore_postgres_json(dump_file, clear_existing)
                 else:
                     await self._restore_postgres(dump_file, clear_existing)
             else:
-                dump_file = temp_path / database_info.get('path', 'database.sqlite')
+                dump_file = resolve_archive_member(temp_path, database_info.get('path', 'database.sqlite'))
                 await self._restore_sqlite(dump_file, clear_existing)
 
             data_dir = temp_path / 'data'
@@ -1009,6 +1010,13 @@ class BackupService:
                 'psql не найден в PATH. Установите клиент PostgreSQL или выполните восстановление из JSON дампа'
             )
 
+        # До очистки схемы: дамп с мета-командами psql отвергается, пока база цела.
+        await asyncio.to_thread(validate_psql_script, dump_path)
+
+        # -X: без ~/.psqlrc; ON_ERROR_STOP: первая ошибка останавливает psql, а не
+        # продолжает выполнять остаток файла (в том числе отвергнутый сервером COPY).
+        psql_base = [psql_path, '-X', '-v', 'ON_ERROR_STOP=1']
+
         env = os.environ.copy()
         env.update(
             {
@@ -1022,7 +1030,7 @@ class BackupService:
         if clear_existing:
             logger.info('🗑️ Полная очистка схемы PostgreSQL перед восстановлением')
             drop_command = [
-                psql_path,
+                *psql_base,
                 settings.POSTGRES_DB,
                 '-c',
                 'DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO public;',
@@ -1039,7 +1047,7 @@ class BackupService:
 
         logger.info('📥 Восстановление PostgreSQL через psql ...', psql_path=psql_path)
         restore_command = [
-            psql_path,
+            *psql_base,
             settings.POSTGRES_DB,
             '-f',
             str(dump_path),
