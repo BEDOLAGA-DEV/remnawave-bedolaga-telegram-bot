@@ -5015,6 +5015,9 @@
 - `tests/handlers/test_quick_amounts_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_quick_amount_modes_and_callback_contract`, `test_edit_prompt_uses_account_language`, `test_invalid_amount_preserves_limits_and_localizes_error`
+- `tests/handlers/test_referral_info_first_topup_line.py` — Python-модуль
+  Классы: нет
+  Функции: `screen`, `test_bonus_and_commission_use_combined_key`, `test_zero_bonus_does_not_show_zero_amount`, `test_zero_commission_does_not_show_zero_percent`, `test_no_bonus_and_no_commission_shows_no_first_topup_line`, `test_distinct_first_payment_rate_without_bonus`, `test_locale_placeholders` — ``REFERRAL_REWARD_INVITER`` остаётся с одним ``{bonus}``: старые копии локалей не ломаются.
 - `tests/handlers/test_referral_invite.py` — Python-модуль
   Классы: нет
   Функции: `test_create_invite_message_wraps_links_in_code`, `test_referral_qr_cache_tracks_link_and_owner`
@@ -5825,6 +5828,9 @@
 - `tests/services/test_recurrent_device_checkout.py` — Python-модуль
   Классы: нет
   Функции: `test_provider_terms_use_selected_devices_and_actual_cadence`, `test_lava_product_cannot_undercharge_selected_devices`, `test_provider_setup_rejects_changed_consent`, `test_cabinet_forwards_device_consent`, `test_lava_rejects_invoice_amount_changed_after_consent`, `no_cispay_binding_in_legacy_unit_scenarios` — These scenarios have no CisPay consent; live-agreement guards use real PostgreSQL tests., `no_hotpay_consent_in_legacy_scenarios` — HOT Pay obligations are independent of these legacy scenarios; covered on PostgreSQL.
+- `tests/services/test_referral_commission_notifications.py` — Python-модуль
+  Классы: нет
+  Функции: `wired`, `test_registration_notice_uses_first_and_recurring_rates`, `test_registration_notice_uses_recurring_tier_rate`, `test_first_topup_notice_promises_recurring_rate`
 - `tests/services/test_referral_days_target_choice.py` — Python-модуль
   Классы: нет
   Функции: `choice_on`, `test_chosen_subscription_wins_over_the_automatic_pick` — Автоподбор взял бы подписку с самым поздним сроком — выбор важнее., `test_without_the_setting_the_choice_is_ignored` — Выключенная настройка возвращает прежний автоподбор — целиком., `test_a_foreign_subscription_is_never_used` — Ссылка живёт в строке пользователя и переживает что угодно., `test_a_stale_choice_falls_back_instead_of_refusing` — Удалённая подписка не должна отменять награду., `test_the_rule_tariff_still_wins_over_the_choice` — Тариф в правиле — указание админа, куда дни обязаны лечь., `test_days_actually_land_in_the_chosen_subscription` — Сквозная проверка: не только выбор цели, но и само продление.

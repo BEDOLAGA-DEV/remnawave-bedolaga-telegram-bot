@@ -18,12 +18,12 @@ from app.keyboards.withdrawal import get_withdrawal_request_keyboard
 from app.localization.texts import get_texts
 from app.services.admin_notification_service import AdminNotificationService, NotificationCategory
 from app.services.referral_reward_service import format_reward_total
+from app.services.referral_service import calculate_referral_commission_percent
 from app.services.referral_withdrawal_service import referral_withdrawal_service
 from app.states import ReferralWithdrawalStates
 from app.utils.photo_message import edit_or_answer_photo
 from app.utils.user_utils import (
     get_detailed_referral_list,
-    get_effective_referral_commission_percent,
     get_referral_analytics,
     get_user_referral_summary,
 )
@@ -165,26 +165,32 @@ async def show_referral_info(callback: types.CallbackQuery, db_user: User, db: A
         )
 
     if not levels_scheme:
-        from app.services.referral_service import calculate_referral_commission_percent
-
         first_payment_commission_percent = await calculate_referral_commission_percent(
-            db,
-            db_user,
-            is_first_payment=True,
+            db, db_user, is_first_payment=True
         )
-        recurring_commission_percent = await calculate_referral_commission_percent(
-            db,
-            db_user,
-            is_first_payment=False,
-        )
+        recurring_commission_percent = await calculate_referral_commission_percent(db, db_user, is_first_payment=False)
 
-        referral_text += '\n' + texts.t(
-            'REFERRAL_REWARD_INVITER',
-            '• Вы получаете при первом пополнении реферала: <b>{bonus} + {percent}%</b> от суммы пополнения',
-        ).format(
-            bonus=texts.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS),
-            percent=first_payment_commission_percent,
-        )
+        # Нулевые части награды не выводятся: «0 ₽ + 25%» и «100 ₽ + 0%» обещают
+        # то, чего нет. Комбинированная строка — под отдельным ключом: у установок
+        # с копией локалей в LOCALES_PATH REFERRAL_REWARD_INVITER остаётся старым.
+        inviter_bonus = settings.REFERRAL_INVITER_BONUS_KOPEKS
+        if inviter_bonus > 0 and first_payment_commission_percent > 0:
+            referral_text += '\n' + texts.t(
+                'REFERRAL_REWARD_INVITER_WITH_COMMISSION',
+                '• Вы получаете при первом пополнении реферала: <b>{bonus} + {percent}%</b> от суммы пополнения',
+            ).format(bonus=texts.format_price(inviter_bonus), percent=first_payment_commission_percent)
+        elif inviter_bonus > 0:
+            referral_text += '\n' + texts.t(
+                'REFERRAL_REWARD_INVITER',
+                '• Вы получаете при первом пополнении реферала: <b>{bonus}</b>',
+            ).format(bonus=texts.format_price(inviter_bonus))
+        elif first_payment_commission_percent != recurring_commission_percent:
+            # Без фиксированного бонуса отдельная строка нужна, только если ставка
+            # первого платежа отличается от регулярной: иначе её покрывает строка ниже.
+            referral_text += '\n' + texts.t(
+                'REFERRAL_REWARD_FIRST_COMMISSION',
+                '• Комиссия с первого пополнения реферала: <b>{percent}%</b>',
+            ).format(percent=first_payment_commission_percent)
 
     if not levels_scheme:
         if settings.REFERRAL_MAX_COMMISSION_PAYMENTS > 0:
