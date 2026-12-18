@@ -258,9 +258,9 @@ class WebhookServer:
             logger.info('Получен Freekassa webhook', method=request.method, path=request.path)
 
             # Получаем IP клиента
-            client_ip = request.headers.get('X-Forwarded-For', '').split(',')[0].strip()
-            if not client_ip:
-                client_ip = request.remote or 'unknown'
+            from app.external.yookassa_webhook import resolve_webhook_sender_ip
+
+            client_ip = resolve_webhook_sender_ip(request.remote, request.headers)
             logger.info('Freekassa webhook IP', client_ip=client_ip)
 
             # Freekassa отправляет form-data

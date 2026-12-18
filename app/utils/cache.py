@@ -7,6 +7,7 @@ import redis.asyncio as redis
 import structlog
 from redis.exceptions import NoScriptError
 
+from app.utils.client_ip import rate_limit_ip_key
 from app.utils.redis_client import create_redis
 
 
@@ -418,8 +419,12 @@ return c
 
     @staticmethod
     async def is_ip_rate_limited(ip: str, action: str, limit: int, window: int, *, fail_closed: bool = False) -> bool:
-        """IP-based rate limiting for unauthenticated endpoints."""
-        key = cache_key('rate_limit', 'ip', ip, action)
+        """IP-based rate limiting for unauthenticated endpoints.
+
+        IPv6 clients are keyed by their /64: a single subscriber can rotate
+        addresses inside it at no cost.
+        """
+        key = cache_key('rate_limit', 'ip', rate_limit_ip_key(ip), action)
         return await RateLimitCache._atomic_rate_check(key, limit, window, fail_closed=fail_closed)
 
     @staticmethod

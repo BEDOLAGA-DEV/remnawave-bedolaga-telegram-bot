@@ -26,6 +26,7 @@ from app.bot_factory import create_bot
 from app.cabinet.auth.jwt_handler import get_token_payload
 from app.cabinet.auth.registration_access import evaluate_public_registration
 from app.cabinet.auth.telegram_auth import validate_telegram_init_data
+from app.cabinet.ip_utils import resolve_client_ip
 from app.cabinet.routes.media import (
     _BLOCKED_UPLOAD_CONTENT_TYPES,
     _BLOCKED_UPLOAD_EXTENSIONS,
@@ -524,11 +525,14 @@ async def _has_permission(db: AsyncSession, context: WsUserContext, permission: 
 
 
 def _ws_client_ip(websocket: WebSocket) -> str | None:
-    forwarded_for = websocket.headers.get('x-forwarded-for') if hasattr(websocket, 'headers') else None
-    if forwarded_for:
-        return forwarded_for.split(',', maxsplit=1)[0].strip()
     client = getattr(websocket, 'client', None)
-    return getattr(client, 'host', None)
+    peer_ip = getattr(client, 'host', None)
+    if not peer_ip:
+        return None
+    headers = getattr(websocket, 'headers', None)
+    if headers is None:
+        return peer_ip
+    return resolve_client_ip(peer_ip, headers)
 
 
 async def _log_ws_permission_audit(

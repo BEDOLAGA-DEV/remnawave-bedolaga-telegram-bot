@@ -1,10 +1,30 @@
 """Shared IP extraction utilities for cabinet module."""
 
-from ipaddress import ip_address, ip_network
+from __future__ import annotations
+
+from functools import lru_cache
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
+from typing import Any
 
 from fastapi import HTTPException, Request, status
 
 from app.config import settings
+from app.utils.client_ip import IPAddress, first_untrusted_hop, forwarded_for_hops, parse_ip_candidate
+
+
+@lru_cache(maxsize=16)
+def _trusted_networks(trusted: frozenset[str]) -> tuple[IPv4Network | IPv6Network, ...]:
+    networks: list[IPv4Network | IPv6Network] = []
+    for entry in trusted:
+        try:
+            networks.append(ip_network(entry, strict=False))
+        except ValueError:
+            continue
+    return tuple(networks)
+
+
+def _address_is_trusted(addr: IPAddress, trusted: set[str]) -> bool:
+    return any(addr in network for network in _trusted_networks(frozenset(trusted)))
 
 
 def _is_trusted_proxy(peer_ip: str, trusted: set[str]) -> bool:
@@ -15,16 +35,44 @@ def _is_trusted_proxy(peer_ip: str, trusted: set[str]) -> bool:
         addr = ip_address(peer_ip)
     except ValueError:
         return False
-    for entry in trusted:
-        try:
-            if '/' in entry:
-                if addr in ip_network(entry, strict=False):
-                    return True
-            elif addr == ip_address(entry):
-                return True
-        except ValueError:
-            continue
-    return False
+    return _address_is_trusted(addr, trusted)
+
+
+def _header_values(headers: Any, name: str) -> str:
+    """All values of a header joined in order (several X-Forwarded-For lines form one chain)."""
+    getlist = getattr(headers, 'getlist', None)
+    if callable(getlist):
+        return ','.join(value for value in getlist(name) if value)
+    value = headers.get(name)
+    return value or ''
+
+
+def resolve_client_ip(peer_ip: str, headers: Any) -> str:
+    """Client address for a request that arrived from ``peer_ip`` with ``headers``.
+
+    Proxy headers are read only when the peer is listed in CABINET_TRUSTED_PROXIES.
+    X-Forwarded-For is walked right to left, skipping trusted hops: proxies append
+    the address they saw, so everything to the left of that is client-supplied.
+    X-Real-IP is used only when there is no X-Forwarded-For at all.
+    """
+    trusted = settings.get_cabinet_trusted_proxies()
+    if not trusted or not _is_trusted_proxy(peer_ip, trusted):
+        return peer_ip
+
+    forwarded_raw = _header_values(headers, 'x-forwarded-for')
+    if forwarded_raw.strip():
+        hops = forwarded_for_hops(forwarded_raw)
+        if not hops:
+            return peer_ip
+        client = first_untrusted_hop(hops, lambda addr: _address_is_trusted(addr, trusted))
+        # Every hop is a trusted proxy: the leftmost one is the closest thing to a client.
+        return str(client if client is not None else hops[0])
+
+    real_ip = parse_ip_candidate(headers.get('x-real-ip'))
+    if real_ip is not None:
+        return str(real_ip)
+
+    return peer_ip
 
 
 def get_client_ip(request: Request) -> str:
@@ -38,23 +86,4 @@ def get_client_ip(request: Request) -> str:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='Unable to determine client IP',
         )
-    peer_ip = request.client.host
-    trusted_proxies = settings.get_cabinet_trusted_proxies()
-
-    if trusted_proxies and _is_trusted_proxy(peer_ip, trusted_proxies):
-        forwarded = request.headers.get('X-Forwarded-For', '').split(',')[0].strip()
-        if forwarded:
-            try:
-                ip_address(forwarded)
-                return forwarded
-            except ValueError:
-                pass  # invalid IP in header — fall through to peer_ip
-        real_ip = request.headers.get('X-Real-IP', '').strip()
-        if real_ip:
-            try:
-                ip_address(real_ip)
-                return real_ip
-            except ValueError:
-                pass
-
-    return peer_ip
+    return resolve_client_ip(request.client.host, request.headers)

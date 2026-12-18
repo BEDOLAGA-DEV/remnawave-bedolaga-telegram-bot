@@ -7,7 +7,6 @@ from ipaddress import (
     IPv4Network,
     IPv6Address,
     IPv6Network,
-    ip_address,
     ip_network,
 )
 from typing import TYPE_CHECKING, Union
@@ -17,6 +16,7 @@ from aiohttp import web
 
 from app.config import settings
 from app.database.database import AsyncSessionLocal
+from app.utils.client_ip import first_untrusted_hop, forwarded_for_hops, parse_ip_candidate, split_header_values
 
 
 if TYPE_CHECKING:
@@ -73,37 +73,11 @@ YOOKASSA_ALLOWED_EVENTS: tuple[str, ...] = (
 
 
 def collect_yookassa_ip_candidates(*values: str | None) -> list[str]:
-    candidates: list[str] = []
-    for value in values:
-        if not value:
-            continue
-        for part in value.split(','):
-            normalized = part.strip()
-            if normalized:
-                candidates.append(normalized)
-    return candidates
+    return split_header_values(*values)
 
 
 def _parse_candidate_ip(candidate: str) -> IPAddress | None:
-    value = candidate.strip()
-    if not value:
-        return None
-
-    if value.startswith('[') and ']' in value:
-        value = value[1 : value.index(']')]
-
-    if '%' in value:
-        value = value.split('%', 1)[0]
-
-    if value.count(':') == 1 and '.' in value:
-        host, _, port = value.rpartition(':')
-        if port.isdigit():
-            value = host
-
-    try:
-        return ip_address(value)
-    except ValueError:
-        return None
+    return parse_ip_candidate(candidate)
 
 
 _TRUSTED_PROXY_NETWORKS_CACHE: tuple[str, tuple[IPNetwork, ...]] = ('', ())
@@ -186,14 +160,10 @@ def resolve_webhook_client_ip(
         if cloudflare_client is not None:
             return cloudflare_client
 
-    hops = [
-        ip_object
-        for ip_object in (_parse_candidate_ip(part) for part in collect_yookassa_ip_candidates(forwarded_for))
-        if ip_object is not None
-    ]
-    for hop in reversed(hops):
-        if not _is_trusted_proxy_ip(hop):
-            return hop
+    hops = forwarded_for_hops(forwarded_for)
+    client = first_untrusted_hop(hops, _is_trusted_proxy_ip)
+    if client is not None:
+        return client
 
     if not hops and real_ip:
         real_client = _parse_candidate_ip(real_ip)
@@ -201,6 +171,21 @@ def resolve_webhook_client_ip(
             return real_client
 
     return None
+
+
+def resolve_webhook_sender_ip(remote: str | None, headers) -> str:
+    """Адрес отправителя вебхука строкой для IP-allowlist провайдера; пусто, если не определён.
+
+    Тот же разбор, что у ЮKassa: заголовки читаются только от доверенного прокси,
+    ``X-Forwarded-For`` — справа налево. Пустая строка не проходит ни один allowlist.
+    """
+    sender = resolve_webhook_client_ip(
+        remote,
+        forwarded_for=headers.get('X-Forwarded-For'),
+        real_ip=headers.get('X-Real-IP'),
+        cf_connecting_ip=headers.get('Cf-Connecting-Ip'),
+    )
+    return str(sender) if sender is not None else ''
 
 
 def is_yookassa_ip_allowed(ip_object: IPAddress) -> bool:
