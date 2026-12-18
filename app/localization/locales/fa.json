@@ -7064,6 +7064,8 @@
   "SETTINGS_HINT_SUBSCRIPTION_MIRROR_LINKS_WARNING": "فقط دامنه‌های HTTPS متعلق به خودتان با مسیرهای یکسان اشتراک. بدون مسیر، پارامتر یا رمز عبور. دامنه شخص ثالث لینک اشتراک را دریافت می‌کند. مقدار خالی انتخاب را غیرفعال می‌کند.",
   "SETTINGS_HINT_SUBSCRIPTION_MIRROR_LINKS_DEPENDENCIES": "در حالت‌های guide، link و miniapp_subscription فعال است. برای لینک مخفی، Happ CryptoLink و miniapp_custom در دسترس نیست.",
   "SETTINGS_HINT_SUBSCRIPTION_MIRROR_LINKS_EXAMPLE": "Backup|https://mirror.example",
+  "SETTINGS_HINT_NALOGO_SEND_RECEIPT_TO_USER_DESCRIPTION": "ارسال رسید NaloGO به خریدار از طریق Telegram یا ایمیل.",
+  "SETTINGS_HINT_NALOGO_SEND_RECEIPT_TO_USER_WARNING": "اگر این گزینه را خاموش کنید، رسید را از راه دیگری به خریدار برسانید.",
   "SETTINGS_SUBSCRIPTION_MIRROR_LINKS_INVALID": "نام|https://domain؛ نشانی‌ها را با ; یا خط جدید جدا کنید. حداکثر ۱۰۰ نشانی و نام تا ۶۴ نویسه. فقط دامنه‌های HTTPS متعلق به خودتان با مسیرهای یکسان اشتراک. بدون مسیر، پارامتر یا رمز عبور. دامنه شخص ثالث لینک اشتراک را دریافت می‌کند. مقدار خالی انتخاب را غیرفعال می‌کند.",
   "SUBSCRIPTION_MIRROR_MAIN": "اصلی",
   "SUBSCRIPTION_MIRROR_SELECTOR": "پیوند: {label} ▾",

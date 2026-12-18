@@ -7064,6 +7064,8 @@
   "SETTINGS_HINT_SUBSCRIPTION_MIRROR_LINKS_WARNING": "Только ваши HTTPS-домены с теми же путями подписок. Без пути, параметров и пароля. Чужой домен получит ссылку подписки. Пустое значение отключает выбор.",
   "SETTINGS_HINT_SUBSCRIPTION_MIRROR_LINKS_DEPENDENCIES": "Работает в guide, link и miniapp_subscription. При скрытой ссылке, Happ CryptoLink и miniapp_custom выбор недоступен.",
   "SETTINGS_HINT_SUBSCRIPTION_MIRROR_LINKS_EXAMPLE": "Backup|https://mirror.example",
+  "SETTINGS_HINT_NALOGO_SEND_RECEIPT_TO_USER_DESCRIPTION": "Отправлять чек NaloGO покупателю в Telegram или на почту.",
+  "SETTINGS_HINT_NALOGO_SEND_RECEIPT_TO_USER_WARNING": "При отключении отправки через бота передайте чек покупателю другим способом.",
   "SETTINGS_SUBSCRIPTION_MIRROR_LINKS_INVALID": "Название|https://домен; несколько адресов через ; или новую строку. До 100 адресов, название до 64 символов. Только ваши HTTPS-домены с теми же путями подписок. Без пути, параметров и пароля. Чужой домен получит ссылку подписки. Пустое значение отключает выбор.",
   "SUBSCRIPTION_MIRROR_MAIN": "Основная",
   "SUBSCRIPTION_MIRROR_SELECTOR": "Ссылка: {label} ▾",
