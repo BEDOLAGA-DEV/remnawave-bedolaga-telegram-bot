@@ -911,3 +911,102 @@ async def test_bot_text_result_is_escaped_and_sent_after_leaving_the_state(monke
 
         assert message.answer.await_args.args[0] == '🎉 Победа! 🎁 &lt;VIP&gt; &amp; co'
         assert order == ['clear', 'answer']
+
+
+async def test_single_tariff_days_prize_skips_disabled_subscription(monkeypatch, extended) -> None:
+    _multi_tariff(monkeypatch, False)
+    async with memory_session(monkeypatch, TABLES) as db:
+        (user,) = await _seed(db, slug=GAME_LOCKS, prize_type='days', prize_value='3')
+        tariff, subscription = _subscription(11, days_left=10)
+        subscription.status = SubscriptionStatus.DISABLED.value
+        await _seed_subscriptions(db, [tariff, subscription])
+
+        result = await _answer(db, user, '7')
+
+        assert result.is_winner is True
+        assert result.prize_error == 'no_subscription'
+        assert extended == []
+        status = await db.scalar(select(Subscription.status).where(Subscription.id == 11))
+        assert status == SubscriptionStatus.DISABLED.value
+
+
+async def test_single_tariff_days_prize_revives_expired_subscription(monkeypatch, extended) -> None:
+    _multi_tariff(monkeypatch, False)
+    async with memory_session(monkeypatch, TABLES) as db:
+        (user,) = await _seed(db, slug=GAME_LOCKS, prize_type='days', prize_value='3')
+        tariff, subscription = _subscription(11, days_left=-5)
+        subscription.status = SubscriptionStatus.EXPIRED.value
+        await _seed_subscriptions(db, [tariff, subscription])
+
+        result = await _answer(db, user, '7')
+
+        assert result.prize_error is None
+        assert extended == [(11, 3)]
+
+
+@pytest.mark.parametrize('multi_tariff', [False, True])
+@pytest.mark.parametrize('change', ['deleted', 'disabled'])
+async def test_days_prize_rechecks_the_pick_under_the_lock(
+    monkeypatch, extended, multi_tariff: bool, change: str
+) -> None:
+    """The pick is read before FOR UPDATE; a row deleted or disabled meanwhile is not credited."""
+    _multi_tariff(monkeypatch, multi_tariff)
+    async with memory_session(monkeypatch, TABLES) as db:
+        (user,) = await _seed(db, slug=GAME_LOCKS, prize_type='days', prize_value='3')
+        await _seed_subscriptions(db, _subscription(11, days_left=10))
+        real_pick = attempt_module.ContestAttemptService._prize_subscriptions
+        picks: list[list[int]] = []
+
+        async def pick_then_change(self, session, user_id):
+            ids = await real_pick(self, session, user_id)
+            picks.append(ids)
+            if len(picks) == 1:
+                if change == 'deleted':
+                    await session.execute(Subscription.__table__.delete().where(Subscription.id == 11))
+                else:
+                    await session.execute(
+                        Subscription.__table__.update()
+                        .where(Subscription.id == 11)
+                        .values(status=SubscriptionStatus.DISABLED.value)
+                    )
+            return ids
+
+        monkeypatch.setattr(attempt_module.ContestAttemptService, '_prize_subscriptions', pick_then_change)
+
+        with capture_logs() as records:
+            result = await _answer(db, user, '7')
+
+        assert picks[0] == [11]
+        assert result.is_winner is True
+        assert result.prize_error == 'no_subscription'
+        assert result.message == '🎉 Congratulations! You won! Prize not credited. Please contact support.'
+        assert extended == []
+        assert any(r['log_level'] == 'warning' and r.get('reason') == 'no_subscription' for r in records)
+
+
+async def test_days_prize_moves_to_the_next_subscription_when_the_pick_is_gone(monkeypatch, extended) -> None:
+    _multi_tariff(monkeypatch, True)
+    async with memory_session(monkeypatch, TABLES) as db:
+        (user,) = await _seed(db, slug=GAME_LOCKS, prize_type='days', prize_value='3')
+        await _seed_subscriptions(db, _subscription(11, days_left=40), _subscription(12, days_left=10))
+        real_pick = attempt_module.ContestAttemptService._prize_subscriptions
+        calls = 0
+
+        async def pick_then_disable_first(self, session, user_id):
+            nonlocal calls
+            calls += 1
+            ids = await real_pick(self, session, user_id)
+            if calls == 1:
+                await session.execute(
+                    Subscription.__table__.update()
+                    .where(Subscription.id == 11)
+                    .values(status=SubscriptionStatus.DISABLED.value)
+                )
+            return ids
+
+        monkeypatch.setattr(attempt_module.ContestAttemptService, '_prize_subscriptions', pick_then_disable_first)
+
+        result = await _answer(db, user, '7')
+
+        assert result.prize_error is None
+        assert extended == [(12, 3)]

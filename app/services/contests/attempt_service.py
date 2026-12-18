@@ -548,7 +548,7 @@ class ContestAttemptService:
         if prize_type == PrizeType.DAYS.value:
             subscription, error = await self._lock_prize_subscription(db, user_id)
             if subscription is None:
-                return self._not_credited(texts, prize_type, error), None
+                return self._not_credited(texts, prize_type, error or PRIZE_ERROR_NO_SUBSCRIPTION), None
             tariff_name = subscription.tariff.name if subscription.tariff else None
             subscription_id = subscription.id
             await extend_subscription(db, subscription, value, commit=False)
@@ -608,31 +608,47 @@ class ContestAttemptService:
         self,
         db: AsyncSession,
         user_id: int,
-    ) -> tuple[Subscription | None, str | None]:
+    ) -> tuple[Subscription | None, str]:
         """Pick and lock the subscription for bonus days, reading it fresh under the user lock.
 
         Same choice as before: not daily first, then most days left, and only a
         subscription that ``extend_subscription`` accepts (no live HOT Pay or
-        CisPay billing). Nothing here commits.
+        CisPay billing). The status is checked again on the row read under the
+        lock: a subscription disabled or deleted meanwhile is skipped, and the
+        choice is made once more from what is left. Nothing here commits.
         """
         from app.services.cispay_recurrent_guard import has_live_cispay
         from app.services.payhot_recurrent_guard import has_live_payhot
 
-        candidates = await self._prize_subscriptions(db, user_id)
-        if not candidates:
-            return None, PRIZE_ERROR_NO_SUBSCRIPTION
-        for candidate_id in candidates:
-            await db.execute(select(Subscription.id).where(Subscription.id == candidate_id).with_for_update())
-            if await has_live_payhot(db, candidate_id) or await has_live_cispay(db, candidate_id):
-                continue
-            subscription = await db.scalar(
-                select(Subscription)
-                .options(selectinload(Subscription.tariff))
-                .where(Subscription.id == candidate_id)
-                .execution_options(populate_existing=True)
-            )
-            return subscription, None
-        return None, PRIZE_ERROR_AUTOPAY_BLOCKED
+        tried: set[int] = set()
+        autopay_blocked = False
+        for _ in range(2):
+            candidates = [c for c in await self._prize_subscriptions(db, user_id) if c not in tried]
+            if not candidates:
+                break
+            for candidate_id in candidates:
+                tried.add(candidate_id)
+                await db.execute(select(Subscription.id).where(Subscription.id == candidate_id).with_for_update())
+                subscription = await db.scalar(
+                    select(Subscription)
+                    .options(selectinload(Subscription.tariff))
+                    .where(Subscription.id == candidate_id, Subscription.user_id == user_id)
+                    .execution_options(populate_existing=True)
+                )
+                if subscription is None or not self._can_take_bonus_days(subscription):
+                    continue
+                if await has_live_payhot(db, candidate_id) or await has_live_cispay(db, candidate_id):
+                    autopay_blocked = True
+                    continue
+                return subscription, None
+        return None, PRIZE_ERROR_AUTOPAY_BLOCKED if autopay_blocked else PRIZE_ERROR_NO_SUBSCRIPTION
+
+    @staticmethod
+    def _can_take_bonus_days(subscription: Subscription) -> bool:
+        """A disabled subscription stays disabled; an expired one may be revived, as before."""
+        if settings.is_multi_tariff_enabled():
+            return subscription.status in ALIVE_SUBSCRIPTION_STATUSES
+        return subscription.status != SubscriptionStatus.DISABLED.value
 
     async def _prize_subscriptions(self, db: AsyncSession, user_id: int) -> list[int]:
         """IDs of subscriptions that can take bonus days, best first."""
@@ -643,9 +659,11 @@ class ContestAttemptService:
             .execution_options(populate_existing=True)
         )
         if not settings.is_multi_tariff_enabled():
-            # Same pick as get_subscription_by_user_id, without its status update (it commits).
+            # Same pick as get_subscription_by_user_id, without its status update (it commits)
+            # and without a disabled subscription: a prize must not lift a disable.
             subscription = await db.scalar(
-                query.order_by(
+                query.where(Subscription.status != SubscriptionStatus.DISABLED.value)
+                .order_by(
                     case(
                         (Subscription.status == SubscriptionStatus.ACTIVE.value, 0),
                         (Subscription.status == SubscriptionStatus.TRIAL.value, 1),
@@ -653,7 +671,8 @@ class ContestAttemptService:
                     ),
                     Subscription.end_date.desc().nulls_last(),
                     Subscription.created_at.desc(),
-                ).limit(1)
+                )
+                .limit(1)
             )
             return [subscription.id] if subscription else []
 
