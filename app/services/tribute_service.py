@@ -101,6 +101,19 @@ class TributeService:
         event_type = processed_data.get('event_type', 'payment')
         status = processed_data.get('status')
 
+        currency = processed_data.get('currency')
+        if event_type == 'payment' and status == 'paid' and currency and currency != 'RUB':
+            # amount у Tribute — в минорных единицах валюты доната: 15000 EUR-центов
+            # не 15000 копеек. Курса тут нет, зачислять нельзя — только вручную.
+            alert_logger.error(
+                'Tribute: донат не в рублях, оплата НЕ зачислена — зачислить вручную',
+                currency=currency,
+                amount_minor=processed_data.get('amount_kopeks'),
+                payment_id=processed_data.get('payment_id'),
+                user_telegram_id=processed_data.get('user_id'),
+            )
+            return {'status': 'ignored', 'reason': 'unsupported_currency'}
+
         if event_type == 'payment' and status == 'paid':
             await self._handle_successful_payment(processed_data)
         elif event_type == 'payment' and status == 'failed':
@@ -113,8 +126,7 @@ class TributeService:
     async def _handle_successful_payment(self, payment_data: dict[str, Any]):
         # ошибка не глотается — вебхук отвечает 5xx, Tribute повторяет доставку (5 мин … 8 ч,
         # около суток). Повтор безопасен: транзакция и баланс — один коммит, зачисленный payment_id пропускается.
-        # Но только ДО коммита: после него деньги уже на балансе, и 5xx здесь опасен — у синтетического
-        # ключа tribute_<tg>_<amount> повтор старше 24 ч зачисляется заново (см. create_unique_tribute_transaction).
+        # Но только ДО коммита: после него деньги уже на балансе, повтор не нужен — отвечаем 200.
         credited = False
         try:
             user_telegram_id = payment_data['user_id']
@@ -269,8 +281,7 @@ class TributeService:
 
         except Exception as e:
             if credited:
-                # Баланс уже пополнен — сбой в уведомлениях/побочных эффектах. Отвечаем 200: повтор не нужен
-                # и для синтетического ключа привёл бы к двойному зачислению.
+                # Баланс уже пополнен — сбой в уведомлениях/побочных эффектах. Отвечаем 200: повтор не нужен.
                 alert_logger.error(
                     'Tribute: оплата зачислена, но обработка после зачисления упала', error=e, exc_info=True
                 )
