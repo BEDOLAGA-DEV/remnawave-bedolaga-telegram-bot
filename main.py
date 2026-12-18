@@ -16,6 +16,7 @@ from app.config import settings
 from app.database.database import sync_postgres_sequences
 from app.database.migrations import run_alembic_upgrade
 from app.database.models import PaymentMethod
+from app.external.remnawave_api import RemnaWaveAPI
 from app.localization.loader import ensure_locale_templates
 from app.logging_config import _resolve_log_level, setup_logging
 from app.services.backup_service import backup_service
@@ -1167,6 +1168,12 @@ async def main():
             await riopay_service.close()
         except Exception as e:
             logger.error('Ошибка закрытия сессии RioPay', error=e)
+
+        # После остановки фоновых сервисов и HTTP-обработчиков к панели больше никто не ходит.
+        try:
+            await RemnaWaveAPI.close_shared_sessions()
+        except Exception as error:
+            logger.error('Ошибка закрытия HTTP-сессий Remnawave', error=error)
 
         if 'bot' in locals():
             try:

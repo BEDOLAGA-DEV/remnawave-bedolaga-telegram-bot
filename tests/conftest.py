@@ -210,6 +210,24 @@ if 'yookassa' not in sys.modules:
     sys.modules['yookassa.domain.exceptions.not_found_error'] = not_found_module
 
 
+def _drop_shared_remnawave_sessions() -> None:
+    from app.external.remnawave_api import RemnaWaveAPI
+
+    for session, _loop in RemnaWaveAPI._shared_sessions.values():
+        if not session.closed:
+            # Loop теста уже закрыт — закрыть транспорты нельзя, только отвязать коннектор.
+            session.detach()
+    RemnaWaveAPI._shared_sessions.clear()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_shared_remnawave_sessions():
+    """Общая HTTP-сессия RemnaWaveAPI привязана к loop, а у каждого теста свой loop."""
+    _drop_shared_remnawave_sessions()
+    yield
+    _drop_shared_remnawave_sessions()
+
+
 @pytest.fixture
 def fixed_datetime() -> datetime:
     """Возвращает фиксированную отметку времени для воспроизводимых проверок."""
