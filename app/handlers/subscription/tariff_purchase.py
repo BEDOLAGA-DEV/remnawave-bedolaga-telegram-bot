@@ -32,7 +32,12 @@ from app.localization.texts import Texts, get_texts
 from app.services.admin_notification_service import AdminNotificationService
 from app.services.panel_sync import should_create_panel_account
 from app.services.subscription_service import SubscriptionService
-from app.services.tariff_switch_policy import remaining_days_for_switch, should_reset_used_traffic
+from app.services.tariff_switch_policy import (
+    paid_to_free_switch_blocked_for,
+    paid_to_free_switch_message,
+    remaining_days_for_switch,
+    should_reset_used_traffic,
+)
 from app.services.user_cart_service import user_cart_service
 from app.utils.decorators import error_handler
 from app.utils.formatting import format_period, format_price_kopeks, format_traffic
@@ -179,6 +184,21 @@ async def _reject_unavailable_tariff(callback: types.CallbackQuery, tariff: Tari
     if tariff.is_available_for_promo_group(group.id if group else None):
         return False
     await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+    return True
+
+
+async def _reject_paid_to_free_switch(
+    callback: types.CallbackQuery, db: AsyncSession, user: User, subscription, tariff: Tariff
+) -> bool:
+    """Запретить переход с действующей платной подписки на бесплатный тариф, объяснив причину.
+
+    Смена тарифа, смена с выбором периода и покупка бесплатного тарифа поверх платной
+    подписки одинаково переносят оплаченные дни на бесплатный тариф — см.
+    ``paid_to_free_switch_blocked``.
+    """
+    if not await paid_to_free_switch_blocked_for(db, subscription, tariff):
+        return False
+    await callback.answer(paid_to_free_switch_message(user.language), show_alert=True)
     return True
 
 
@@ -1375,6 +1395,16 @@ async def _proceed_with_selected_tariff(
             )
             return
 
+    # Покупка бесплатного тарифа поверх действующей платной подписки — тот же переход
+    # с платного на бесплатный, что и смена тарифа.
+    if tariff.is_free:
+        try:
+            purchase_source = await _resolve_purchase_subscription(db, db_user, tariff, state)
+        except LookupError:
+            purchase_source = None
+        if await _reject_paid_to_free_switch(callback, db, db_user, purchase_source, tariff):
+            return
+
     # Проверяем, суточный ли это тариф
     is_daily = getattr(tariff, 'is_daily', False)
 
@@ -1831,6 +1861,13 @@ async def _confirm_tariff_checkout(callback, state, db_user, db, tariff, period)
                 return True
     if await _reject_unavailable_checkout_squads(callback, tariff.allowed_squads, texts):
         return True
+    if tariff.is_free:
+        try:
+            purchase_source = await _resolve_purchase_subscription(db, db_user, tariff, state)
+        except LookupError:
+            purchase_source = None
+        if await _reject_paid_to_free_switch(callback, db, db_user, purchase_source, tariff):
+            return True
 
     await callback.answer()
     if cart.get('selected_device_limit') is not None:
@@ -3723,6 +3760,9 @@ async def select_tariff_switch(
                 )
                 return
 
+    if await _reject_paid_to_free_switch(callback, db, db_user, current_subscription_sw, tariff):
+        return
+
     traffic = format_traffic(tariff.traffic_limit_gb, language=texts.language)
 
     # Проверяем, суточный ли это тариф
@@ -3891,6 +3931,8 @@ async def select_tariff_switch_period(
     # Текущая подписка (с которой переходят): у старой подписки тарифа нет,
     # и в подтверждении так и пишем, а не «Неизвестно».
     subscription, _sw_period_sub_id = await _resolve_switch_subscription(callback, db_user, db, state)
+    if await _reject_paid_to_free_switch(callback, db, db_user, subscription, tariff):
+        return
     is_legacy_subscription = _legacy_subscription(subscription)
 
     # Получаем текущий тариф для отображения
@@ -4016,6 +4058,9 @@ async def confirm_tariff_switch(
     )
     if subscription is None:
         await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+        return
+
+    if await _reject_paid_to_free_switch(callback, db, db_user, subscription, tariff):
         return
 
     # Проверяем разрешение на смену в данном направлении
@@ -4971,6 +5016,9 @@ async def preview_instant_switch(
         await show_tariff_switch_list(callback, db_user, db, state)
         return
 
+    if await _reject_paid_to_free_switch(callback, db, db_user, subscription, new_tariff):
+        return
+
     if not remaining_days and subscription.end_date:
         remaining_days = remaining_days_for_switch(subscription.end_date)
 
@@ -5482,6 +5530,9 @@ async def confirm_instant_switch(
     # идёт только через флоу с выбором периода (полная цена, сброс бесплатных дней).
     if settings.TARIFF_SWITCH_RESET_FREE_DAYS and current_tariff.is_free:
         await show_tariff_switch_list(callback, db_user, db, state)
+        return
+
+    if await _reject_paid_to_free_switch(callback, db, db_user, subscription, new_tariff):
         return
 
     # Получаем список серверов из нового тарифа

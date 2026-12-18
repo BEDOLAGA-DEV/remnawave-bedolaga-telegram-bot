@@ -102,6 +102,17 @@ async def test_photo_reply_marked_in_context(sent, last_message) -> None:
     await admin_tickets.notify_user_about_ticket_reply(None, _ticket(_user()), 'Смотрите скриншот', None)
 
     assert sent[0]['context']['has_photo'] is True
+    assert sent[0]['context']['has_attachment'] is True
+
+
+@pytest.mark.parametrize('media_type', ['video', 'audio', 'voice', 'document'])
+async def test_non_photo_reply_marked_as_attachment(sent, last_message, media_type: str) -> None:
+    last_message(SimpleNamespace(has_media=True, media_type=media_type, is_from_admin=True, media_file_id='f1'))
+
+    await admin_tickets.notify_user_about_ticket_reply(None, _ticket(_user()), 'Послушайте запись', None)
+
+    assert sent[0]['context']['has_photo'] is False
+    assert sent[0]['context']['has_attachment'] is True
 
 
 async def test_long_reply_is_previewed(sent, last_message) -> None:
@@ -231,3 +242,28 @@ def test_template_mentions_photo_when_reply_has_one() -> None:
     )
 
     assert 'изображение' in template['body_html']
+
+
+@pytest.mark.parametrize(
+    ('language', 'note'),
+    [('ru', 'приложен файл'), ('en', 'includes an attachment'), ('zh', '附件'), ('fa', 'پیوست'), ('ua', 'додано файл')],
+)
+def test_template_mentions_file_when_reply_has_other_attachment(language: str, note: str) -> None:
+    template = EmailNotificationTemplates().get_template(
+        NotificationType.TICKET_REPLY,
+        language,
+        {'ticket_id': 42, 'reply_preview': 'Послушайте запись', 'has_photo': False, 'has_attachment': True},
+    )
+
+    assert note in template['body_html']
+
+
+def test_template_has_no_attachment_note_without_attachment() -> None:
+    template = EmailNotificationTemplates().get_template(
+        NotificationType.TICKET_REPLY,
+        'ru',
+        {'ticket_id': 42, 'reply_preview': 'Проверьте настройки', 'has_photo': False, 'has_attachment': False},
+    )
+
+    assert 'изображение' not in template['body_html']
+    assert 'приложен файл' not in template['body_html']
