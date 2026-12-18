@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cabinet.utils.links import get_campaign_deep_link, get_campaign_web_link
 from app.database.crud.campaign import (
+    count_campaign_registrations,
     create_campaign,
     delete_campaign,
     get_campaign_by_id,
@@ -576,13 +577,10 @@ async def delete_existing_campaign(
             detail='Campaign not found',
         )
 
-    # Check if campaign has registrations (COUNT query instead of loading all)
-    reg_count_result = await db.execute(
-        select(func.count(AdvertisingCampaignRegistration.id)).where(
-            AdvertisingCampaignRegistration.campaign_id == campaign_id
-        )
-    )
-    reg_count = reg_count_result.scalar() or 0
+    # Registrations go away with the campaign (ON DELETE CASCADE), and they are
+    # what marks a user as already attributed. The bot and the Web API refuse the
+    # same way; the cabinet UI explains this and offers deactivation instead.
+    reg_count = await count_campaign_registrations(db, campaign_id)
     if reg_count > 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

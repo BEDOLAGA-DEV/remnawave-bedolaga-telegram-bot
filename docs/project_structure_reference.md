@@ -3528,6 +3528,9 @@
 - `tests/cabinet/test_admin_add_traffic_preflight_errors.py` — Python-модуль
   Классы: нет
   Функции: `route`, `test_accounting_conflict_is_reported_as_conflict`, `test_panel_failure_is_reported_as_unavailable`, `test_unexpected_preflight_error_is_not_masked`
+- `tests/cabinet/test_admin_campaign_delete_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `test_campaign_with_registrations_is_kept`, `test_campaign_without_registrations_is_deleted`, `test_unknown_campaign_is_not_found`
 - `tests/cabinet/test_admin_check_trust_guard.py` — Python-модуль
   Классы: нет
   Функции: `test_cabinet_never_checks_admin_by_email_through_settings`, `admin_email`, `test_ws_does_not_make_untrusted_email_an_admin`, `test_ws_keeps_trusted_email_admin`
