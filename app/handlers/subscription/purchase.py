@@ -764,7 +764,7 @@ def _get_trial_payment_keyboard(language: str, can_pay_from_balance: bool = Fals
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('SUBSCRIPTION_UI_TRIAL_TOPUP_BALANCE', '💳 Пополнить баланс'),
+                text=texts.t('SUBSCRIPTION_UI_TRIAL_TOPUP_BALANCE'),
                 callback_data='balance_topup',
             )
         ]

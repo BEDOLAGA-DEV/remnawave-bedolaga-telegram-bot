@@ -164,11 +164,7 @@ def format_web_auth_request(texts: Any, data: dict[str, Any]) -> str:
     except (TypeError, ValueError):
         created = '—'
     unknown = '—'
-    return texts.t(
-        'WEB_AUTH_REQUEST_DETAILS',
-        'Запрос входа пришёл отсюда:\n🌐 IP: {ip}\n💻 Браузер: {device}\n🕒 Время: {time}\n'
-        'Подтверждение откроет кабинет в этом браузере. Если это не вы — нажмите «Нет».',
-    ).format(
+    return texts.t('WEB_AUTH_REQUEST_DETAILS').format(
         ip=html.escape(str(data.get('requester_ip') or unknown)),
         device=html.escape(str(data.get('requester_user_agent') or unknown)),
         time=html.escape(created),

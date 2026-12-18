@@ -233,20 +233,14 @@ async def handle_promo_subscription_select(
     if promo_limiter.is_blocked(callback.from_user.id):
         cooldown = promo_limiter.get_block_cooldown(callback.from_user.id)
         await callback.answer(
-            texts.t(
-                'PROMO_RATE_LIMITED',
-                '⏳ Слишком много попыток. Попробуйте через {cooldown} сек.',
-            ).format(cooldown=cooldown),
+            texts.t('PROMO_RATE_LIMITED').format(cooldown=cooldown),
             show_alert=True,
         )
         return
 
     if not promo_limiter.can_activate(callback.from_user.id):
         await callback.answer(
-            texts.t(
-                'PROMO_DAILY_LIMIT',
-                '❌ Достигнут лимит активаций промокодов на сегодня. Попробуйте завтра.',
-            ),
+            texts.t('PROMO_DAILY_LIMIT'),
             show_alert=True,
         )
         return

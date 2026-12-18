@@ -298,9 +298,9 @@ async def reject_withdrawal(
                 if withdrawal.is_hold_released:
                     from app.localization.texts import get_texts
 
-                    tg_message += '\n\n' + get_texts(user.language).t(
-                        'REFERRAL_WITHDRAWAL_HOLD_RELEASED', '↩️ Удержанная сумма {amount} возвращена на баланс.'
-                    ).format(amount=formatted_amount)
+                    tg_message += '\n\n' + get_texts(user.language).t('REFERRAL_WITHDRAWAL_HOLD_RELEASED').format(
+                        amount=formatted_amount
+                    )
                 bot = create_bot()
                 try:
                     await notification_delivery_service.notify_withdrawal_rejected(

@@ -1338,7 +1338,7 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
                     return
                 auth_request = await get_pending_web_auth_request(web_auth_token)
                 if auth_request is None:
-                    await message.answer(texts.t('WEB_AUTH_EXPIRED', '❌ Ссылка для входа истекла. Попробуйте снова.'))
+                    await message.answer(texts.t('WEB_AUTH_EXPIRED'))
                     return
                 keyboard = types.InlineKeyboardMarkup(
                     inline_keyboard=[

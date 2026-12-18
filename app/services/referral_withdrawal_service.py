@@ -1075,16 +1075,9 @@ class ReferralWithdrawalService:
                         continue
                     texts = get_texts(user.language)
                     amount = texts.format_price(request.amount_kopeks)
-                    message = texts.t(
-                        'REFERRAL_WITHDRAWAL_AUTO_REJECTED',
-                        '❌ <b>Заявка на вывод #{id} отклонена автоматически</b>\n\n'
-                        'Сумма: <b>{amount}</b>\n'
-                        'Реферальное начисление сторнировано: платёж приглашённого возвращён или оспорен.',
-                    ).format(id=request.id, amount=amount)
+                    message = texts.t('REFERRAL_WITHDRAWAL_AUTO_REJECTED').format(id=request.id, amount=amount)
                     if request.is_hold_released:
-                        message += '\n\n' + texts.t(
-                            'REFERRAL_WITHDRAWAL_HOLD_RELEASED', '↩️ Удержанная сумма {amount} возвращена на баланс.'
-                        ).format(amount=amount)
+                        message += '\n\n' + texts.t('REFERRAL_WITHDRAWAL_HOLD_RELEASED').format(amount=amount)
                     await notification_delivery_service.notify_withdrawal_rejected(
                         user=user,
                         amount_kopeks=request.amount_kopeks,
@@ -1164,18 +1157,15 @@ class ReferralWithdrawalService:
 
         if stats.get('pending_held', 0) > 0:
             text += (
-                texts.t('REFERRAL_WITHDRAWAL_STATS_HELD', '🔒 Удержано под заявку: <b>{amount}</b>').format(
-                    amount=texts.format_price(stats['pending_held'])
-                )
+                texts.t('REFERRAL_WITHDRAWAL_STATS_HELD').format(amount=texts.format_price(stats['pending_held']))
                 + '\n'
             )
 
         if stats.get('maturing', 0) > 0:
             text += (
-                texts.t(
-                    'REFERRAL_WITHDRAWAL_STATS_MATURING',
-                    '🌱 Созревает: <b>{amount}</b> — станет доступно к выводу через {days} дн. после начисления',
-                ).format(amount=texts.format_price(stats['maturing']), days=stats.get('earning_hold_days', 0))
+                texts.t('REFERRAL_WITHDRAWAL_STATS_MATURING').format(
+                    amount=texts.format_price(stats['maturing']), days=stats.get('earning_hold_days', 0)
+                )
                 + '\n'
             )
 

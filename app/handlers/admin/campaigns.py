@@ -1248,7 +1248,7 @@ async def _refuse_delete_if_registered(
         rows.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_CAMPAIGN_DISABLE', '🔴 Выключить'),
+                    text=texts.t('ADMIN_CAMPAIGN_DISABLE'),
                     callback_data=f'admin_campaign_toggle_{campaign.id}',
                 )
             ]
@@ -1256,21 +1256,13 @@ async def _refuse_delete_if_registered(
     rows.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_CAMPAIGN_UI_095', '⬅️ Назад'),
+                text=texts.t('ADMIN_CAMPAIGN_UI_095'),
                 callback_data=f'admin_campaign_manage_{campaign.id}',
             )
         ]
     )
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_CAMPAIGN_DELETE_HAS_REGISTRATIONS',
-            '🚫 <b>Кампанию нельзя удалить</b>\n\n'
-            'Название: <b>{name}</b>\n'
-            'Регистраций: <b>{count}</b>\n\n'
-            'Вместе с кампанией удалятся её регистрации, и пришедшим по ней пользователям '
-            'снова станет доступен бонус другой кампании.\n\n'
-            'Выключите кампанию: ссылка перестанет выдавать бонусы, статистика сохранится.',
-        ).format(name=html.escape(campaign.name), count=registrations),
+        texts.t('ADMIN_CAMPAIGN_DELETE_HAS_REGISTRATIONS').format(name=html.escape(campaign.name), count=registrations),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await callback.answer()

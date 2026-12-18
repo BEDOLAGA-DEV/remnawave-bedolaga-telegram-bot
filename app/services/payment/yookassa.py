@@ -988,11 +988,7 @@ class YooKassaPaymentMixin:
                                     await self.bot.send_message(
                                         chat_id=user.telegram_id,
                                         text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                                        .t(
-                                            'PAYMENT_TRIAL_NOT_ACTIVATED_CREDITED',
-                                            '⚠️ Пробную подписку активировать не удалось: заказ уже не ожидает '
-                                            'оплаты. Оплата {amount} зачислена на баланс.',
-                                        )
+                                        .t('PAYMENT_TRIAL_NOT_ACTIVATED_CREDITED')
                                         .format(amount=settings.format_price(payment.amount_kopeks)),
                                     )
                                 except Exception as error:
