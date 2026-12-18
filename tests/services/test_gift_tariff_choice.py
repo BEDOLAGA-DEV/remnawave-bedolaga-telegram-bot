@@ -144,3 +144,67 @@ async def test_single_tariff_mode_never_asks(monkeypatch):
             result = await claim_gift_for_user(db, claimant_user_id=20, claim_input=token)
 
         assert result.status == GuestPurchaseStatus.DELIVERED.value
+
+
+def _patch_retry_sessions(monkeypatch, db):
+    """retry_stuck_pending_activation открывает свои сессии — к той же :memory: БД."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    import app.database.database as database_module
+
+    monkeypatch.setattr(
+        database_module,
+        'AsyncSessionLocal',
+        async_sessionmaker(db.bind, expire_on_commit=False, autoflush=False),
+    )
+
+
+async def _stale_bound_purchase(db, purchase):
+    purchase.status = GuestPurchaseStatus.PENDING_ACTIVATION.value
+    purchase.user_id = 20
+    purchase.paid_at = datetime.now(UTC) - timedelta(minutes=30)
+    await db.commit()
+
+
+async def test_retry_job_leaves_a_gift_awaiting_the_choice(monkeypatch, multi_tariff):
+    from app.services.guest_purchase_service import retry_stuck_pending_activation
+
+    async with memory_session(monkeypatch, _TABLES) as db:
+        token, purchase = await _seed(db)
+        with pytest.raises(TariffChoiceRequiredError):
+            await claim_gift_for_user(db, claimant_user_id=20, claim_input=token)
+        await _stale_bound_purchase(db, purchase)
+        _patch_retry_sessions(monkeypatch, db)
+
+        with patch('app.services.subscription_service.SubscriptionService.create_remnawave_user', AsyncMock()) as prov:
+            retried = await retry_stuck_pending_activation(db, stale_minutes=10)
+
+        assert retried == 0
+        prov.assert_not_awaited()
+        await db.refresh(purchase)
+        assert purchase.status == GuestPurchaseStatus.PENDING_ACTIVATION.value
+        assert purchase.retry_count == 0
+
+        with patch('app.services.subscription_service.SubscriptionService.create_remnawave_user', AsyncMock()):
+            result = await claim_bound_gift_for_user(db, claimant_user_id=20, purchase_id=purchase.id, as_copy=True)
+
+        assert result.status == GuestPurchaseStatus.DELIVERED.value
+        rows = await _subscriptions(db)
+        assert len(rows) == 2
+        assert any(row.copy_key is not None for row in rows)
+
+
+async def test_retry_job_still_activates_a_purchase_without_the_tariff(monkeypatch, multi_tariff):
+    from app.services.guest_purchase_service import retry_stuck_pending_activation
+
+    async with memory_session(monkeypatch, _TABLES) as db:
+        _, purchase = await _seed(db, owned=False)
+        await _stale_bound_purchase(db, purchase)
+        _patch_retry_sessions(monkeypatch, db)
+
+        with patch('app.services.subscription_service.SubscriptionService.create_remnawave_user', AsyncMock()):
+            retried = await retry_stuck_pending_activation(db, stale_minutes=10)
+
+        assert retried == 1
+        await db.refresh(purchase)
+        assert purchase.status == GuestPurchaseStatus.DELIVERED.value

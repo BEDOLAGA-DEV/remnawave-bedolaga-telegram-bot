@@ -219,15 +219,23 @@ async def require_tariff_choice(
     ``ask=False`` — клиент выбора не показывает (кабинет до копий тарифа): прежнее
     поведение, дни ложатся в живую подписку тарифа с самой поздней датой.
     """
-    if not ask or not settings.is_multi_tariff_enabled() or as_copy or target_subscription_id is not None:
+    if not ask or as_copy or target_subscription_id is not None:
         return
-    if purchase.tariff_id is None:
-        return
-    from app.database.crud.subscription import get_live_subscriptions_by_user_and_tariff
-
-    owned = await get_live_subscriptions_by_user_and_tariff(db, user_id, purchase.tariff_id)
+    owned = await _live_subscriptions_awaiting_choice(db, purchase, user_id)
     if owned:
         raise TariffChoiceRequiredError(purchase.id, owned)
+
+
+async def _live_subscriptions_awaiting_choice(db: AsyncSession, purchase: GuestPurchase, user_id: int | None) -> list:
+    """Live subscriptions of the purchase tariff that make activation a person's choice.
+
+    Empty outside multi-tariff mode or when the recipient has no live row of the tariff.
+    """
+    if not settings.is_multi_tariff_enabled() or purchase.tariff_id is None or user_id is None:
+        return []
+    from app.database.crud.subscription import get_live_subscriptions_by_user_and_tariff
+
+    return list(await get_live_subscriptions_by_user_and_tariff(db, user_id, purchase.tariff_id))
 
 
 async def validate_and_calculate(
@@ -1912,6 +1920,12 @@ async def retry_stuck_pending_activation(
     for token in tokens:
         try:
             async with AsyncSessionLocal() as retry_db:
+                if await _awaits_tariff_choice(retry_db, token):
+                    # Multi-tariff: the recipient decides between extending and a copy;
+                    # the purchase is waiting for that answer, not stuck. No retry_count
+                    # bump, otherwise it would end up FAILED.
+                    logger.info('Pending activation awaits a tariff choice, skipped', token_length=len(token))
+                    continue
                 await _increment_retry_count(retry_db, token)
                 await activate_purchase(retry_db, token)
                 retried += 1
@@ -1920,6 +1934,17 @@ async def retry_stuck_pending_activation(
             logger.exception('Failed to retry stuck pending_activation', token_length=len(token))
 
     return retried
+
+
+async def _awaits_tariff_choice(db: AsyncSession, purchase_token: str) -> bool:
+    """Whether a pending activation would ask the recipient first (see ``require_tariff_choice``)."""
+    result = await db.execute(select(GuestPurchase).where(GuestPurchase.token == purchase_token))
+    purchase = result.scalars().first()
+    if purchase is None:
+        return False
+    awaiting = bool(await _live_subscriptions_awaiting_choice(db, purchase, purchase.user_id))
+    await db.rollback()
+    return awaiting
 
 
 async def _increment_retry_count(db: AsyncSession, purchase_token: str) -> None:
