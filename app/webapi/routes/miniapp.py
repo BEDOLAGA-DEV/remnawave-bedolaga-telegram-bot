@@ -10,13 +10,14 @@ from typing import Any
 from uuid import uuid4
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.bot_factory import create_bot
+from app.cabinet.ip_utils import resolve_client_ip
 from app.config import settings
 from app.database.crud.discount_offer import (
     get_latest_claimed_offer_for_user,
@@ -64,6 +65,11 @@ from app.services.payment_service import PaymentService, get_wata_payment_by_lin
 from app.services.pricing_engine import PricingEngine
 from app.services.privacy_policy_service import PrivacyPolicyService
 from app.services.promo_offer_service import promo_offer_service
+from app.services.promocode_attempt_guard import (
+    promocode_retry_after,
+    public_promocode_error,
+    record_promocode_result,
+)
 from app.services.promocode_service import PromoCodeService
 from app.services.public_offer_service import PublicOfferService
 from app.services.referral_reward_service import format_reward_total
@@ -4263,6 +4269,7 @@ async def activate_subscription_trial_endpoint(
 )
 async def activate_promo_code(
     payload: MiniAppPromoCodeActivationRequest,
+    http_request: Request,
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppPromoCodeActivationResponse:
     try:
@@ -4302,7 +4309,19 @@ async def activate_promo_code(
             detail={'code': 'invalid', 'message': 'Promo code must not be empty'},
         )
 
+    client_ip = http_request.client.host if http_request.client else None
+    if client_ip:
+        client_ip = resolve_client_ip(client_ip, http_request.headers)
+    retry_after = await promocode_retry_after(user.id, client_ip)
+    if retry_after:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={'code': 'too_many_attempts', 'message': 'Too many promo code attempts, try again later'},
+            headers={'Retry-After': str(retry_after)},
+        )
+
     result = await promo_code_service.activate_promocode(db, user.id, code, subscription_id=payload.subscription_id)
+    await record_promocode_result(user.id, client_ip, None if result.get('success') else result.get('error'))
 
     # Multi-tariff days-promo: user must choose which subscription to extend. Return the
     # eligible list (HTTP 200) so the client can re-submit with subscription_id, instead
@@ -4344,7 +4363,9 @@ async def activate_promo_code(
             promocode=promo_payload,
         )
 
-    error_code = str(result.get('error') or 'generic')
+    # Lookup failures (not found, expired, inactive, not yet valid, used up) share one
+    # code so the reply does not reveal which codes exist.
+    error_code = public_promocode_error(str(result.get('error') or 'generic'))
     status_map = {
         'user_not_found': status.HTTP_404_NOT_FOUND,
         'not_found': status.HTTP_404_NOT_FOUND,
@@ -4363,7 +4384,7 @@ async def activate_promo_code(
     }
     message_map = {
         'invalid': 'Promo code must not be empty',
-        'not_found': 'Promo code not found',
+        'not_found': 'Promo code not found or no longer available',
         'expired': 'Promo code expired',
         'inactive': 'Promo code is deactivated',
         'not_yet_valid': 'Promo code is not yet active',

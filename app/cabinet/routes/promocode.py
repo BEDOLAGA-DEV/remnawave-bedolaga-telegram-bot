@@ -1,15 +1,21 @@
 """Promo code routes for cabinet."""
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database.models import User
+from app.services.promocode_attempt_guard import (
+    promocode_retry_after,
+    public_promocode_error,
+    record_promocode_result,
+)
 from app.services.promocode_service import PromoCodeService
 
 from ..dependencies import get_cabinet_db, get_current_cabinet_user
+from ..ip_utils import get_client_ip
 
 
 logger = structlog.get_logger(__name__)
@@ -46,15 +52,26 @@ class PromocodeDeactivateResponse(BaseModel):
 @router.post('/activate')
 async def activate_promocode(
     request: PromocodeActivateRequest,
+    http_request: Request,
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Activate a promo code for the current user."""
+    client_ip = get_client_ip(http_request)
+    retry_after = await promocode_retry_after(user.id, client_ip)
+    if retry_after:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={'code': 'too_many_attempts', 'message': 'Too many promo code attempts, try again later'},
+            headers={'Retry-After': str(retry_after)},
+        )
+
     promocode_service = PromoCodeService()
 
     result = await promocode_service.activate_promocode(
         db=db, user_id=user.id, code=request.code.strip(), subscription_id=request.subscription_id
     )
+    await record_promocode_result(user.id, client_ip, None if result.get('success') else result.get('error'))
 
     if result.get('error') == 'select_subscription':
         return {
@@ -100,7 +117,7 @@ async def activate_promocode(
 
     # Map error codes to messages
     error_messages = {
-        'not_found': 'Promo code not found',
+        'not_found': 'Promo code not found or no longer available',
         'expired': 'Promo code has expired',
         'inactive': 'Promo code is deactivated',
         'not_yet_valid': 'Promo code is not yet active',
@@ -118,7 +135,9 @@ async def activate_promocode(
         'server_error': 'Server error occurred',
     }
 
-    error_code = result.get('error', 'server_error')
+    # not_found / expired / inactive / not_yet_valid / used are reported as one code,
+    # so the reply does not reveal which codes exist.
+    error_code = public_promocode_error(result.get('error', 'server_error'))
     error_message = error_messages.get(error_code, 'Failed to activate promo code')
 
     # Structured error so the frontend maps a stable machine code to a localized
