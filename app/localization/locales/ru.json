@@ -2498,6 +2498,7 @@
   "SUBSCRIPTION_UI_TRAFFIC_RETRY": "Не удалось обновить трафик. Повторите позже.",
   "SUBSCRIPTION_UI_PAYMENT_SAVED_RETRY": "Оплата сохранена. Обновление доступа будет повторено.",
   "SUBSCRIPTION_UI_PACKAGE_PRICE_MISSING": "⚠️ Цена для этого пакета не настроена",
+  "TRAFFIC_PACKAGE_UNAVAILABLE": "⚠️ Этот пакет трафика сейчас недоступен. Откройте меню заново.",
   "SUBSCRIPTION_UI_TARIFF_TRAFFIC_UNAVAILABLE": "⚠️ На вашем тарифе докупка трафика недоступна",
   "SUBSCRIPTION_UI_ACCOUNTING_UNAVAILABLE": "⚠️ Учёт трафика временно недоступен. Попробуйте позже.",
   "SUBSCRIPTION_UI_DEBIT_WARNING_EMOJI": "⚠️ Ошибка списания средств",

@@ -2498,6 +2498,7 @@
   "SUBSCRIPTION_UI_TRAFFIC_RETRY": "تمدید ترافیک ناموفق بود. بعداً تلاش کنید.",
   "SUBSCRIPTION_UI_PAYMENT_SAVED_RETRY": "پرداخت ثبت شد. به‌روزرسانی دسترسی دوباره انجام می‌شود.",
   "SUBSCRIPTION_UI_PACKAGE_PRICE_MISSING": "⚠️ قیمت این بسته تنظیم نشده است",
+  "TRAFFIC_PACKAGE_UNAVAILABLE": "⚠️ این بسته ترافیک اکنون در دسترس نیست. لطفاً منو را دوباره باز کنید.",
   "SUBSCRIPTION_UI_TARIFF_TRAFFIC_UNAVAILABLE": "⚠️ خرید ترافیک اضافه برای طرح شما در دسترس نیست",
   "SUBSCRIPTION_UI_ACCOUNTING_UNAVAILABLE": "⚠️ محاسبه ترافیک موقتاً در دسترس نیست. بعداً تلاش کنید.",
   "SUBSCRIPTION_UI_DEBIT_WARNING_EMOJI": "⚠️ برداشت وجه ناموفق بود",

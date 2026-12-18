@@ -1981,6 +1981,9 @@
 - `app/services/traffic_monitoring_service.py` — Python-модуль
   Классы: `TrafficViolation`, `TrafficMonitoringServiceV2` (35 методов), `TrafficMonitoringSchedulerV2` (9 методов), `TrafficMonitoringService` (6 методов), `TrafficMonitoringScheduler` (9 методов)
   Функции: нет
+- `app/services/traffic_option_rules.py` — Python-модуль
+  Классы: нет
+  Функции: `uses_tariff_traffic_packages` — Top-up packages come from the tariff, not from the global settings., `traffic_topup_rejection` — Return why traffic cannot be topped up, or None when it can., `offered_traffic_topup_price` — Monthly base price of a top-up package the menu offers, else None., `traffic_switch_rejection` — Return why the traffic limit cannot be switched, or None when it can., `is_offered_traffic_switch_package` — The switch menu lists exactly the enabled traffic packages.
 - `app/services/traffic_package_usage.py` — Python-модуль
   Классы: нет
   Функции: `read_panel_used_gb`
@@ -3645,6 +3648,9 @@
 - `tests/cabinet/test_bulk_delete_subscription_lazy_user.py` — Python-модуль
   Классы: нет
   Функции: `test_known_subscriptions_falls_back_to_target` — Коллекция недоступна → берём целевую подписку, а не падаем., `test_known_subscriptions_uses_loaded_collection` — Коллекция загружена → отдаём её целиком, запасная не нужна., `test_known_subscriptions_keeps_loaded_empty_list_empty` — Загруженный пустой список — это «подписок нет», а не пробел в данных., `test_active_paid_skip_reports_target_without_collection` — Ветка «активная платная» тоже читает подписки — и тоже не должна падать., `test_execute_for_user_survives_unloaded_collection` — Досборка подписок в _execute_for_user не должна ронять действие., `test_delete_subscription_survives_unloaded_collection` — Удаление истёкшего триала доходит до конца, а не падает на подписках., `test_known_subscriptions_falls_back_when_sqlalchemy_21_wraps_missing_greenlet`
+- `tests/cabinet/test_cabinet_countries_tariff_squads.py` — Python-модуль
+  Классы: нет
+  Функции: `env`, `test_tariff_subscription_cannot_manage_countries_in_tariffs_mode`, `test_tariff_subscription_cannot_add_squads_outside_its_tariff`, `test_tariff_subscription_may_pick_its_own_squads_outside_tariffs_mode`, `test_classic_subscription_still_picks_promo_group_squads`
 - `tests/cabinet/test_cashera_recurrent_routes.py` — Python-модуль
   Классы: нет
   Функции: `user`, `test_enable_gated_before_touching_db`, `test_get_gated_before_touching_db`, `test_cancel_works_even_when_gate_off` — Отмена — операция безопасности, флагом не гейтится., `test_enable_rejects_trial_subscription`, `test_enable_surfaces_missing_price_reason` — Нет цены за период — причина доходит до пользователя., `test_enable_returns_payment_url`, `test_get_returns_none_status_without_binding`, `test_get_returns_binding_state`, `test_purchase_gated_and_maps_errors` — Покупка привязкой: гейт фичи, отказы доносятся как 400., `test_purchase_returns_payment_url_and_subscription`
@@ -4838,6 +4844,9 @@
 - `tests/handlers/test_addon_cart_resume.py` — Python-модуль
   Классы: нет
   Функции: `cart_service`, `test_topup_auto_purchases_addon_cart`, `test_topup_without_intent_leaves_addon_cart_alone` — Документирует старую поломку: корзина без флага — «нет свежего намерения»., `test_button_resumes_addon_cart_instead_of_corrupting_it`, `test_button_with_still_insufficient_balance_sends_back_to_topup`, `test_button_reports_failure_without_deleting_cart`, `test_devices_cart_uses_the_same_button_path`, `test_manual_resume_goes_through_dispatcher_as_manual`, `test_manual_success_text_has_no_word_automatically`, `test_every_addon_cart_in_code_carries_topup_intent`
+- `tests/handlers/test_addon_confirm_rechecks.py` — Python-модуль
+  Классы: нет
+  Функции: `classic_settings`, `traffic_env` — Stub everything after validation so a passed check is observable., `test_disabled_unlimited_topup_package_is_not_offered`, `test_traffic_switch_package_must_be_enabled`, `test_traffic_topup_rules_match_the_entry_menu`, `test_add_traffic_refuses_disabled_unlimited_package`, `test_add_traffic_refuses_trial_subscription`, `test_add_traffic_refuses_when_topup_is_disabled`, `test_traffic_switch_execute_refuses_disabled_unlimited_package`, `test_traffic_switch_execute_refuses_trial_subscription`, `test_traffic_switch_execute_refuses_fixed_traffic_mode`, `test_traffic_switch_execute_charges_current_price_not_callback_price`, `test_traffic_switch_confirm_refuses_negative_limit`, `devices_env`, `test_device_change_execute_refuses_count_above_maximum`, `test_device_change_execute_refuses_trial_subscription`, `test_device_change_confirm_refuses_trial_subscription`, `auto_env`, `test_saved_traffic_cart_is_dropped_when_topup_is_disabled`, `test_saved_traffic_cart_is_dropped_in_fixed_traffic_mode`
 - `tests/handlers/test_admin_access_lists_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_channel_buttons_preserve_operator_title_and_callbacks`, `test_blacklist_service_copy_preserves_unknown_payloads`, `test_channel_view_escapes_operator_fields_and_uses_account_language`, `test_blacklist_view_escapes_url_and_does_not_write_settings`, `test_blacklist_known_result_is_localized`, `test_blocked_users_menu_opens_with_localized_description`

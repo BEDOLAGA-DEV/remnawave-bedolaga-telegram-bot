@@ -175,6 +175,66 @@ async def get_current_devices_count(db_user: User, subscription=None) -> str:
         return '—'
 
 
+def _device_change_terms(texts, subscription, tariff, new_devices_count: int) -> tuple[str | None, int]:
+    """Check a requested device limit against the current rules.
+
+    Returns ``(rejection_text, price_per_device)``; ``rejection_text`` is None
+    when the change is allowed. Confirm and execute both call it, so a button
+    older than the current limits cannot bypass them.
+    """
+    if subscription.is_trial:
+        return texts.t('PAID_FEATURE_ONLY', '⚠️ Эта функция доступна только для платных подписок'), 0
+    if is_legacy_subscription(subscription):
+        return (
+            texts.t(
+                'LEGACY_ADDONS_UNAVAILABLE',
+                '⚠️ Сначала перейдите на тариф — докупки для этой подписки недоступны',
+            ),
+            0,
+        )
+    if subscription.device_limit == 0:
+        return texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'), 0
+
+    if tariff:
+        tariff_device_price = getattr(tariff, 'device_price_kopeks', None)
+        if tariff_device_price is None or tariff_device_price <= 0:
+            return texts.t('TARIFF_DEVICES_DISABLED', '⚠️ Изменение устройств недоступно для вашего тарифа'), 0
+        price_per_device = tariff_device_price
+    elif not settings.is_devices_selection_enabled():
+        return texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'), 0
+    else:
+        price_per_device = settings.PRICE_PER_DEVICE
+
+    # Используем max_device_limit из тарифа если есть, иначе глобальную настройку
+    tariff_max_devices = getattr(tariff, 'max_device_limit', None) if tariff else None
+    effective_max = (tariff_max_devices if tariff_max_devices is not None and tariff_max_devices > 0 else None) or (
+        settings.MAX_DEVICES_LIMIT if settings.MAX_DEVICES_LIMIT > 0 else None
+    )
+    if effective_max and new_devices_count > effective_max:
+        return (
+            texts.t(
+                'DEVICES_LIMIT_EXCEEDED',
+                '⚠️ Превышен максимальный лимит устройств ({limit})',
+            ).format(limit=effective_max),
+            price_per_device,
+        )
+
+    # По умолчанию ниже включённого в тариф опускать нельзя
+    # (ALLOW_DEVICES_BELOW_TARIFF_LIMIT=True возвращает прежний минимум 1).
+    from app.utils.subscription_utils import resolve_min_device_limit
+
+    min_devices_count = resolve_min_device_limit(tariff)
+    if new_devices_count < min_devices_count:
+        return (
+            texts.t(
+                'DEVICES_MIN_LIMIT_REACHED',
+                '⚠️ Минимальное количество устройств: {limit}',
+            ).format(limit=min_devices_count),
+            price_per_device,
+        )
+    return None, price_per_device
+
+
 async def handle_change_devices(
     callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None
 ):
@@ -308,31 +368,11 @@ async def confirm_change_devices(
         )
         return
 
-    # Проверяем тариф подписки
     tariff = None
     if subscription.tariff_id:
         from app.database.crud.tariff import get_tariff_by_id
 
         tariff = await get_tariff_by_id(db, subscription.tariff_id)
-
-    # Для тарифов - проверяем разрешено ли изменение устройств
-    tariff_device_price = getattr(tariff, 'device_price_kopeks', None) if tariff else None
-    if tariff:
-        if tariff_device_price is None or tariff_device_price <= 0:
-            await callback.answer(
-                texts.t('TARIFF_DEVICES_DISABLED', '⚠️ Изменение устройств недоступно для вашего тарифа'),
-                show_alert=True,
-            )
-            return
-        price_per_device = tariff_device_price
-    else:
-        if not settings.is_devices_selection_enabled():
-            await callback.answer(
-                texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'),
-                show_alert=True,
-            )
-            return
-        price_per_device = settings.PRICE_PER_DEVICE
 
     current_devices = subscription.device_limit
 
@@ -343,34 +383,9 @@ async def confirm_change_devices(
         )
         return
 
-    # Используем max_device_limit из тарифа если есть, иначе глобальную настройку
-    tariff_max_devices = getattr(tariff, 'max_device_limit', None) if tariff else None
-    effective_max = (tariff_max_devices if tariff_max_devices is not None and tariff_max_devices > 0 else None) or (
-        settings.MAX_DEVICES_LIMIT if settings.MAX_DEVICES_LIMIT > 0 else None
-    )
-    if effective_max and new_devices_count > effective_max:
-        await callback.answer(
-            texts.t(
-                'DEVICES_LIMIT_EXCEEDED',
-                '⚠️ Превышен максимальный лимит устройств ({limit})',
-            ).format(limit=effective_max),
-            show_alert=True,
-        )
-        return
-
-    # По умолчанию ниже включённого в тариф опускать нельзя
-    # (ALLOW_DEVICES_BELOW_TARIFF_LIMIT=True возвращает прежний минимум 1).
-    from app.utils.subscription_utils import resolve_min_device_limit
-
-    min_devices_count = resolve_min_device_limit(tariff)
-    if new_devices_count < min_devices_count:
-        await callback.answer(
-            texts.t(
-                'DEVICES_MIN_LIMIT_REACHED',
-                '⚠️ Минимальное количество устройств: {limit}',
-            ).format(limit=min_devices_count),
-            show_alert=True,
-        )
+    rejection_text, price_per_device = _device_change_terms(texts, subscription, tariff, new_devices_count)
+    if rejection_text is not None:
+        await callback.answer(rejection_text, show_alert=True)
         return
 
     devices_difference = new_devices_count - current_devices
@@ -595,38 +610,11 @@ async def execute_change_devices(
 
         tariff = await get_tariff_by_id(db, subscription.tariff_id)
 
-    # Для тарифов - проверяем разрешено ли изменение устройств
-    if tariff:
-        tariff_device_price = getattr(tariff, 'device_price_kopeks', None)
-        if tariff_device_price is None or tariff_device_price <= 0:
-            await callback.answer(
-                texts.t('TARIFF_DEVICES_DISABLED', '⚠️ Изменение устройств недоступно для вашего тарифа'),
-                show_alert=True,
-            )
-            return
-        price_per_device = tariff_device_price
-    elif not settings.is_devices_selection_enabled():
-        await callback.answer(
-            texts.t('DEVICES_SELECTION_DISABLED', '⚠️ Изменение количества устройств недоступно'),
-            show_alert=True,
-        )
-        return
-    else:
-        price_per_device = settings.PRICE_PER_DEVICE
-
-    # По умолчанию ниже включённого в тариф опускать нельзя
-    # (ALLOW_DEVICES_BELOW_TARIFF_LIMIT=True возвращает прежний минимум 1).
-    from app.utils.subscription_utils import resolve_min_device_limit
-
-    min_devices_count = resolve_min_device_limit(tariff)
-    if new_devices_count < min_devices_count:
-        await callback.answer(
-            texts.t(
-                'DEVICES_MIN_LIMIT_REACHED',
-                '⚠️ Минимальное количество устройств: {limit}',
-            ).format(limit=min_devices_count),
-            show_alert=True,
-        )
+    # confirm_change_devices_<count>_<price>: the price segment is ignored; the
+    # same rules as on the confirm screen are applied to the current settings.
+    rejection_text, price_per_device = _device_change_terms(texts, subscription, tariff, new_devices_count)
+    if rejection_text is not None:
+        await callback.answer(rejection_text, show_alert=True)
         return
 
     # Recompute price under lock (callback-baked value may be stale)

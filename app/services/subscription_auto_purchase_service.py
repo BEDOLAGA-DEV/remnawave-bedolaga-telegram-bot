@@ -2222,24 +2222,26 @@ async def _auto_add_traffic(
 
     user = await lock_user_for_pricing(db, user.id)
 
-    # Recompute base price from tariff/settings (config may have changed since cart was saved)
-    tariff = None
-    if settings.is_tariffs_mode() and subscription.tariff_id:
-        from app.database.crud.tariff import get_tariff_by_id
+    # The cart may be older than the current settings: repeat the menu checks and
+    # take the price of a currently offered package (never the cart's price).
+    from app.database.crud.tariff import get_tariff_by_id
+    from app.services.traffic_option_rules import offered_traffic_topup_price, traffic_topup_rejection
 
-        tariff = await get_tariff_by_id(db, subscription.tariff_id)
-
-    if settings.is_tariffs_mode() and subscription.tariff_id:
-        if tariff is None or not tariff.can_topup_traffic():
-            await _delete_cart_for_subscription(user.id, cart_data)
-            return False
-        base_price = tariff.get_traffic_topup_price(traffic_gb) or 0
-    else:
-        base_price = settings.get_traffic_topup_price(traffic_gb)
-
-    if base_price <= 0 and traffic_gb != 0:
+    tariff = await get_tariff_by_id(db, subscription.tariff_id) if subscription.tariff_id else None
+    rejection = traffic_topup_rejection(subscription, tariff)
+    if rejection is not None:
         logger.warning(
-            '🔁 Автопокупка трафика: цена пакета не настроена, корзина удалена',
+            '🔁 Автопокупка трафика: докупка недоступна, корзина удалена',
+            format_user_id=_format_user_id(user),
+            reason=rejection,
+        )
+        await _delete_cart_for_subscription(user.id, cart_data)
+        return False
+
+    base_price = offered_traffic_topup_price(subscription, tariff, traffic_gb)
+    if base_price is None:
+        logger.warning(
+            '🔁 Автопокупка трафика: пакет больше не предлагается, корзина удалена',
             format_user_id=_format_user_id(user),
             traffic_gb=traffic_gb,
         )

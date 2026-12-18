@@ -20,9 +20,16 @@ from app.keyboards.inline import (
     get_reset_traffic_confirm_keyboard,
 )
 from app.localization.texts import get_texts
+from app.services import traffic_option_rules
 from app.services.pricing_engine import PricingEngine
 from app.services.remnawave_service import RemnaWaveService
 from app.services.subscription_service import SubscriptionService
+from app.services.traffic_option_rules import (
+    is_offered_traffic_switch_package,
+    offered_traffic_topup_price,
+    traffic_switch_rejection,
+    traffic_topup_rejection,
+)
 from app.services.traffic_purchase_service import add_subscription_traffic
 from app.services.user_cart_service import user_cart_service
 from app.states import SubscriptionStates
@@ -45,6 +52,64 @@ from .countries import (
     _should_show_countries_management,
 )
 from .summary import present_subscription_summary
+
+
+_TOPUP_REJECTION_TEXTS = {
+    traffic_option_rules.TOPUP_PAID_ONLY: ('PAID_FEATURE_ONLY', '⚠ Эта функция доступна только для платных подписок'),
+    traffic_option_rules.TOPUP_LEGACY: (
+        'LEGACY_ADDONS_UNAVAILABLE',
+        '⚠️ Сначала перейдите на тариф — докупки для этой подписки недоступны',
+    ),
+    traffic_option_rules.TOPUP_ALREADY_UNLIMITED: ('TRAFFIC_ALREADY_UNLIMITED', '⚠ У вас уже безлимитный трафик'),
+    traffic_option_rules.TOPUP_TARIFF_DISABLED: (
+        'TARIFF_TRAFFIC_TOPUP_DISABLED',
+        '⚠️ На вашем тарифе докупка трафика недоступна',
+    ),
+    traffic_option_rules.TOPUP_DISABLED: ('TRAFFIC_TOPUP_DISABLED', '⚠️ Функция докупки трафика отключена'),
+    traffic_option_rules.TOPUP_FIXED: (
+        'TRAFFIC_FIXED_MODE',
+        '⚠️ В текущем режиме трафик фиксированный и не может быть изменен',
+    ),
+}
+
+_SWITCH_REJECTION_TEXTS = {
+    traffic_option_rules.SWITCH_FIXED: ('SUBSCRIPTION_UI_FIXED_TRAFFIC', '⚠️ В текущем режиме трафик фиксированный'),
+    traffic_option_rules.SWITCH_PAID_ONLY: (
+        'SUBSCRIPTION_UI_PAID_ONLY',
+        '⚠️ Эта функция доступна только для платных подписок',
+    ),
+    traffic_option_rules.SWITCH_LEGACY: (
+        'LEGACY_ADDONS_UNAVAILABLE',
+        '⚠️ Сначала перейдите на тариф — докупки для этой подписки недоступны',
+    ),
+    traffic_option_rules.SWITCH_TARIFF_DISABLED: (
+        'SUBSCRIPTION_UI_TRAFFIC_SWITCH_UNAVAILABLE',
+        '⚠️ Для вашего тарифа переключение трафика недоступно',
+    ),
+}
+
+
+async def _reject_traffic_switch(callback, texts, db, subscription) -> bool:
+    """Answer with the reason and return True when the switch is not allowed."""
+    from app.database.crud.tariff import get_tariff_by_id
+
+    tariff = await get_tariff_by_id(db, subscription.tariff_id) if subscription.tariff_id else None
+    rejection = traffic_switch_rejection(subscription, tariff)
+    if rejection is None:
+        return False
+    key, fallback = _SWITCH_REJECTION_TEXTS[rejection]
+    await callback.answer(texts.t(key, fallback), show_alert=True)
+    return True
+
+
+async def _reject_unoffered_switch_package(callback, texts, traffic_gb: int) -> bool:
+    if is_offered_traffic_switch_package(traffic_gb):
+        return False
+    await callback.answer(
+        texts.t('TRAFFIC_PACKAGE_UNAVAILABLE', '⚠️ Этот пакет трафика сейчас недоступен. Откройте меню заново.'),
+        show_alert=True,
+    )
+    return True
 
 
 async def _resolve_subscription(callback, db_user, db, state=None):
@@ -715,47 +780,30 @@ async def select_traffic(callback: types.CallbackQuery, state: FSMContext, db_us
 async def add_traffic(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None):
     from app.database.crud.tariff import get_tariff_by_id
 
-    traffic_gb = int(callback.data.split('_')[2])
     user_language = db_user.language
     texts = get_texts(user_language)
+    try:
+        traffic_gb = int(callback.data.split('_')[2])
+    except (ValueError, IndexError):
+        await callback.answer(texts.t('SUBSCRIPTION_UI_INVALID_REQUEST', '⚠️ Некорректный запрос'), show_alert=True)
+        return
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
         return
 
-    # Получаем цену: из тарифа или из глобальных настроек
-    base_price = 0
-    tariff = None
+    # The button may be older than the current settings: repeat the entry checks
+    # and take the package price from the configuration, not from the button.
+    tariff = await get_tariff_by_id(db, subscription.tariff_id) if subscription.tariff_id else None
+    rejection = traffic_topup_rejection(subscription, tariff)
+    if rejection is not None:
+        key, fallback = _TOPUP_REJECTION_TEXTS[rejection]
+        await callback.answer(texts.t(key, fallback), show_alert=True)
+        return
 
-    if settings.is_tariffs_mode() and subscription and subscription.tariff_id:
-        # Режим тарифов - берем цену из тарифа
-        tariff = await get_tariff_by_id(db, subscription.tariff_id)
-        if tariff and tariff.can_topup_traffic():
-            base_price = tariff.get_traffic_topup_price(traffic_gb) or 0
-        else:
-            await callback.answer(
-                get_texts(getattr(db_user, 'language', None)).t(
-                    'SUBSCRIPTION_UI_TARIFF_TRAFFIC_UNAVAILABLE', '⚠️ На вашем тарифе докупка трафика недоступна'
-                ),
-                show_alert=True,
-            )
-            return
-    else:
-        # Стандартный режим
-        if settings.is_traffic_topup_blocked():
-            await callback.answer(
-                get_texts(getattr(db_user, 'language', None)).t(
-                    'SUBSCRIPTION_UI_FIXED_TRAFFIC', '⚠️ В текущем режиме трафик фиксированный'
-                ),
-                show_alert=True,
-            )
-            return
-        base_price = settings.get_traffic_topup_price(traffic_gb)
-
-    if base_price == 0 and traffic_gb != 0:
+    base_price = offered_traffic_topup_price(subscription, tariff, traffic_gb)
+    if base_price is None:
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t(
-                'SUBSCRIPTION_UI_PACKAGE_PRICE_MISSING', '⚠️ Цена для этого пакета не настроена'
-            ),
+            texts.t('TRAFFIC_PACKAGE_UNAVAILABLE', '⚠️ Этот пакет трафика сейчас недоступен. Откройте меню заново.'),
             show_alert=True,
         )
         return
@@ -1007,26 +1055,8 @@ async def handle_switch_traffic(
     if subscription is None:
         return
 
-    if not subscription or subscription.is_trial:
-        await callback.answer(
-            texts.t('SUBSCRIPTION_UI_PAID_ONLY', '⚠️ Эта функция доступна только для платных подписок'),
-            show_alert=True,
-        )
+    if await _reject_traffic_switch(callback, texts, db, subscription):
         return
-
-    # Проверяем настройку тарифа
-    if subscription.tariff_id:
-        from app.database.crud.tariff import get_tariff_by_id
-
-        tariff = await get_tariff_by_id(db, subscription.tariff_id)
-        if tariff and not tariff.allow_traffic_topup:
-            await callback.answer(
-                texts.t(
-                    'SUBSCRIPTION_UI_TRAFFIC_SWITCH_UNAVAILABLE', '⚠️ Для вашего тарифа переключение трафика недоступно'
-                ),
-                show_alert=True,
-            )
-            return
 
     current_traffic = subscription.traffic_limit_gb
     # Вычисляем базовый трафик (без докупленного) для корректного расчёта цен
@@ -1068,10 +1098,19 @@ async def handle_switch_traffic(
 async def confirm_switch_traffic(
     callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None
 ):
-    new_traffic_gb = int(callback.data.split('_')[2])
     texts = get_texts(db_user.language)
+    try:
+        new_traffic_gb = int(callback.data.split('_')[2])
+    except (ValueError, IndexError):
+        await callback.answer(texts.t('SUBSCRIPTION_UI_INVALID_REQUEST', '⚠️ Некорректный запрос'), show_alert=True)
+        return
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
+        return
+
+    if await _reject_traffic_switch(callback, texts, db, subscription):
+        return
+    if await _reject_unoffered_switch_package(callback, texts, new_traffic_gb):
         return
 
     current_traffic = subscription.traffic_limit_gb
@@ -1193,8 +1232,14 @@ async def confirm_switch_traffic(
 async def execute_switch_traffic(
     callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None
 ):
-    callback_parts = callback.data.split('_')
-    new_traffic_gb = int(callback_parts[3])
+    # confirm_switch_traffic_<gb>_<price>: the price segment is ignored and
+    # recomputed below from the current packages.
+    texts = get_texts(db_user.language)
+    try:
+        new_traffic_gb = int(callback.data.split('_')[3])
+    except (ValueError, IndexError):
+        await callback.answer(texts.t('SUBSCRIPTION_UI_INVALID_REQUEST', '⚠️ Некорректный запрос'), show_alert=True)
+        return
 
     from app.database.crud.user import lock_user_for_pricing
 
@@ -1205,7 +1250,17 @@ async def execute_switch_traffic(
     subscription, _ = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
         return
+    if await _reject_traffic_switch(callback, texts, db, subscription):
+        return
+    if await _reject_unoffered_switch_package(callback, texts, new_traffic_gb):
+        return
     current_traffic = subscription.traffic_limit_gb
+    if new_traffic_gb == current_traffic:
+        await callback.answer(
+            texts.t('SUBSCRIPTION_UI_TRAFFIC_UNCHANGED', 'ℹ️ Лимит трафика не изменился'),
+            show_alert=True,
+        )
+        return
 
     # Recompute price under lock (callback-baked value may be stale)
     purchased_traffic = getattr(subscription, 'purchased_traffic_gb', 0) or 0
@@ -1227,10 +1282,15 @@ async def execute_switch_traffic(
     else:
         price_difference = 0
 
+    payment_transaction = None
     try:
         if price_difference > 0:
             success = await subtract_user_balance(
-                db, db_user, price_difference, f'Переключение трафика с {current_traffic}GB на {new_traffic_gb}GB'
+                db,
+                db_user,
+                price_difference,
+                f'Переключение трафика с {current_traffic}GB на {new_traffic_gb}GB',
+                commit=False,
             )
 
             if not success:
@@ -1241,12 +1301,13 @@ async def execute_switch_traffic(
                 return
 
             days_remaining = max(1, math.ceil((subscription.end_date - datetime.now(UTC)).total_seconds() / 86400))
-            await create_transaction(
+            payment_transaction = await create_transaction(
                 db=db,
                 user_id=db_user.id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 amount_kopeks=price_difference,
                 description=f'Переключение трафика с {current_traffic}GB на {new_traffic_gb}GB за {days_remaining} дн.',
+                commit=False,
             )
 
         subscription.traffic_limit_gb = new_traffic_gb
@@ -1261,6 +1322,18 @@ async def execute_switch_traffic(
         subscription.updated_at = datetime.now(UTC)
 
         await db.commit()
+
+        if payment_transaction is not None:
+            from app.database.crud.transaction import emit_transaction_side_effects
+
+            await emit_transaction_side_effects(
+                db,
+                payment_transaction,
+                amount_kopeks=price_difference,
+                user_id=db_user.id,
+                type=TransactionType.SUBSCRIPTION_PAYMENT,
+                description=payment_transaction.description,
+            )
 
         # Реактивируем подписку если она была DISABLED/EXPIRED (например, после LIMITED/EXPIRED в RemnaWave)
         await reactivate_subscription(db, subscription)
@@ -1323,6 +1396,7 @@ async def execute_switch_traffic(
         )
 
     except Exception as e:
+        await db.rollback()
         logger.error('Ошибка переключения трафика', error=e)
         await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(db_user.language))
 
