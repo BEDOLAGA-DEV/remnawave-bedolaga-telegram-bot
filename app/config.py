@@ -466,6 +466,9 @@ class Settings(BaseSettings):
     REFERRAL_FIRST_PAYMENT_COMMISSION_PERCENT: int | None = None
     REFERRAL_RECURRING_COMMISSION_TIERS: str = ''  # Формат: "0:10,10:15,50:20,100:25"
     REFERRAL_MAX_COMMISSION_PAYMENTS: int = 0  # Макс. кол-во платежей реферала с комиссией (0 = без лимита)
+    # Сколько рефералов одного реферера за сутки (скользящие 24 ч) получают бонус
+    # за первое пополнение; сверх лимита начисляется только комиссия. 0 = без лимита.
+    REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP: int = 0
 
     REFERRAL_PROGRAM_ENABLED: bool = True
     REFERRAL_NOTIFICATIONS_ENABLED: bool = True
