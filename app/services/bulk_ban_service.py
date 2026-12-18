@@ -84,13 +84,13 @@ class BulkBanService:
                         try:
                             texts = get_texts(language)
                             display_reason = (
-                                texts.t('BULK_BAN_DEFAULT_REASON', '')
+                                texts.t('BULK_BAN_DEFAULT_REASON')
                                 if reason == 'Заблокирован администратором по списку'
                                 else reason
                             )
                             await bot.send_message(
                                 chat_id=telegram_id,
-                                text=texts.t('BULK_BAN_USER_NOTICE', '').format(reason=html.escape(display_reason)),
+                                text=texts.t('BULK_BAN_USER_NOTICE').format(reason=html.escape(display_reason)),
                                 parse_mode='HTML',
                             )
                         except Exception as e:

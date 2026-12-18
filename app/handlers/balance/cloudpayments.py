@@ -61,10 +61,7 @@ async def _create_cloudpayments_payment_and_respond(
     )
 
     if not result:
-        error_text = texts.t(
-            'PAYMENT_CREATE_ERROR',
-            'Не удалось создать платёж. Попробуйте позже.',
-        )
+        error_text = texts.t('PAYMENT_CREATE_ERROR')
         if edit_message:
             await message_or_callback.edit_text(
                 error_text,
@@ -85,29 +82,20 @@ async def _create_cloudpayments_payment_and_respond(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'PAY_BUTTON',
-                        '💳 Оплатить {amount}₽',
-                    ).format(amount=f'{amount_rub:.0f}'),
+                    text=texts.t('PAY_BUTTON').format(amount=f'{amount_rub:.0f}'),
                     url=payment_url,
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('BACK_BUTTON', '◀️ Назад'),
+                    text=texts.t('BACK_BUTTON'),
                     callback_data='menu_balance',
                 )
             ],
         ]
     )
 
-    response_text = texts.t(
-        'CLOUDPAYMENTS_PAYMENT_CREATED',
-        '💳 <b>Оплата банковской картой</b>\n\n'
-        'Сумма: <b>{amount}₽</b>\n\n'
-        'Нажмите кнопку ниже для оплаты.\n'
-        'После успешной оплаты баланс будет пополнен автоматически.',
-    ).format(amount=f'{amount_rub:.2f}')
+    response_text = texts.t('CLOUDPAYMENTS_PAYMENT_CREATED').format(amount=f'{amount_rub:.2f}')
 
     if edit_message:
         await message_or_callback.edit_text(
@@ -142,23 +130,15 @@ async def process_cloudpayments_payment_amount(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
-            keyboard.append(
-                [InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url)]
-            )
+            keyboard.append([InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)])
         keyboard.append([InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await message.answer(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard),
             parse_mode='HTML',
         )
@@ -167,7 +147,7 @@ async def process_cloudpayments_payment_amount(
 
     if not settings.is_cloudpayments_enabled():
         await message.answer(
-            texts.t('CLOUDPAYMENTS_NOT_AVAILABLE', 'CloudPayments временно недоступен'),
+            texts.t('CLOUDPAYMENTS_NOT_AVAILABLE'),
         )
         return
 
@@ -217,23 +197,15 @@ async def start_cloudpayments_payment(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
-            keyboard.append(
-                [InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url)]
-            )
+            keyboard.append([InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)])
         keyboard.append([InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await callback.message.edit_text(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
         await callback.answer()
@@ -241,7 +213,7 @@ async def start_cloudpayments_payment(
 
     if not settings.is_cloudpayments_enabled():
         await callback.answer(
-            texts.t('CLOUDPAYMENTS_NOT_AVAILABLE', 'CloudPayments временно недоступен'),
+            texts.t('CLOUDPAYMENTS_NOT_AVAILABLE'),
             show_alert=True,
         )
         return
@@ -249,11 +221,7 @@ async def start_cloudpayments_payment(
     min_amount_rub = settings.CLOUDPAYMENTS_MIN_AMOUNT_KOPEKS / 100
     max_amount_rub = settings.CLOUDPAYMENTS_MAX_AMOUNT_KOPEKS / 100
 
-    message_text = texts.t(
-        'CLOUDPAYMENTS_ENTER_AMOUNT',
-        '💳 <b>Оплата банковской картой (CloudPayments)</b>\n\n'
-        'Введите сумму для пополнения от {min_amount:.0f} до {max_amount:,.0f} рублей:',
-    ).format(min_amount=min_amount_rub, max_amount=max_amount_rub)
+    message_text = texts.t('CLOUDPAYMENTS_ENTER_AMOUNT').format(min_amount=min_amount_rub, max_amount=max_amount_rub)
 
     keyboard = await get_topup_amount_keyboard('cloudpayments', db_user.language, back_callback='back_to_menu')
 
@@ -302,7 +270,7 @@ async def process_cloudpayments_amount(
         amount_kopeks = int(amount_rub * 100)
     except (ValueError, TypeError, InvalidOperation):
         await message.answer(
-            texts.t('INVALID_AMOUNT', 'Введите корректную сумму числом'),
+            texts.t('INVALID_AMOUNT'),
             parse_mode='HTML',
         )
         return
@@ -354,10 +322,7 @@ async def process_cloudpayments_amount(
 
     if not result:
         await message.answer(
-            texts.t(
-                'PAYMENT_CREATE_ERROR',
-                'Не удалось создать платёж. Попробуйте позже.',
-            ),
+            texts.t('PAYMENT_CREATE_ERROR'),
             parse_mode='HTML',
         )
         return
@@ -369,16 +334,13 @@ async def process_cloudpayments_amount(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'PAY_BUTTON',
-                        '💳 Оплатить {amount}₽',
-                    ).format(amount=f'{amount_rub:.0f}'),
+                    text=texts.t('PAY_BUTTON').format(amount=f'{amount_rub:.0f}'),
                     url=payment_url,
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('BACK_BUTTON', '◀️ Назад'),
+                    text=texts.t('BACK_BUTTON'),
                     callback_data='menu_balance',
                 )
             ],
@@ -386,13 +348,7 @@ async def process_cloudpayments_amount(
     )
 
     await message.answer(
-        texts.t(
-            'CLOUDPAYMENTS_PAYMENT_CREATED',
-            '💳 <b>Оплата банковской картой</b>\n\n'
-            'Сумма: <b>{amount}₽</b>\n\n'
-            'Нажмите кнопку ниже для оплаты.\n'
-            'После успешной оплаты баланс будет пополнен автоматически.',
-        ).format(amount=f'{amount_rub:.2f}'),
+        texts.t('CLOUDPAYMENTS_PAYMENT_CREATED').format(amount=f'{amount_rub:.2f}'),
         reply_markup=keyboard,
         parse_mode='HTML',
     )

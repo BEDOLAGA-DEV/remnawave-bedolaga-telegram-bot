@@ -21,12 +21,19 @@ from app.keyboards.inline import (
     get_ticket_view_keyboard,
 )
 from app.localization.texts import get_texts
+from app.middlewares.ticket_album import TICKET_ALBUM_FLAG
 from app.services.admin_notification_service import AdminNotificationService
 from app.utils.cache import RateLimitCache, cache, cache_key
 from app.utils.formatters import format_username_link
 from app.utils.miniapp_buttons import build_admin_ticket_cabinet_button
 from app.utils.photo_message import edit_or_answer_photo, safe_edit_or_resend
-from app.utils.ticket_media import get_ticket_media, ticket_media_chunks
+from app.utils.ticket_media import (
+    collect_ticket_input,
+    deliver_ticket_attachments,
+    get_ticket_media,
+    primary_ticket_media,
+    ticket_media_label,
+)
 from app.utils.ticket_text import (
     TICKET_MESSAGE_MAX_LENGTH,
     TICKET_PAGE_MAX_LEN,
@@ -57,28 +64,18 @@ async def show_ticket_priority_selection(
     blocked_until = await TicketCRUD.is_user_globally_blocked(db, db_user.id)
     if blocked_until:
         if blocked_until.year > 9999 - 1:
-            await callback.answer(
-                texts.t('USER_BLOCKED_FOREVER', 'Вы заблокированы для обращений в поддержку.'), show_alert=True
-            )
+            await callback.answer(texts.t('USER_BLOCKED_FOREVER'), show_alert=True)
         else:
             await callback.answer(
-                texts.t('USER_BLOCKED_UNTIL', 'Вы заблокированы до {time}').format(
-                    time=format_local_datetime(blocked_until, '%d.%m.%Y %H:%M')
-                ),
+                texts.t('USER_BLOCKED_UNTIL').format(time=format_local_datetime(blocked_until, '%d.%m.%Y %H:%M')),
                 show_alert=True,
             )
         return
     if await TicketCRUD.user_has_active_ticket(db, db_user.id):
-        await callback.answer(
-            texts.t('TICKET_ALREADY_OPEN', 'У вас уже есть незакрытый тикет. Сначала закройте его.'), show_alert=True
-        )
+        await callback.answer(texts.t('TICKET_ALREADY_OPEN'), show_alert=True)
         return
 
-    prompt_text = (
-        texts.t('PAYMENT_SUPPORT_PROMPT')
-        if payment_support
-        else texts.t('TICKET_TITLE_INPUT', 'Введите заголовок тикета:')
-    )
+    prompt_text = texts.t('PAYMENT_SUPPORT_PROMPT') if payment_support else texts.t('TICKET_TITLE_INPUT')
     cancel_kb = get_ticket_cancel_keyboard(db_user.language)
     prompt_msg = callback.message
     try:
@@ -133,17 +130,13 @@ async def handle_ticket_title_input(message: types.Message, state: FSMContext, d
     asyncio.create_task(_try_delete_message_later(message.bot, message.chat.id, message.message_id, 2.0))
     if len(title) < 5:
         texts = get_texts(db_user.language)
-        text_val = texts.t(
-            'TICKET_TITLE_TOO_SHORT', 'Заголовок должен содержать минимум 5 символов. Попробуйте еще раз:'
-        )
+        text_val = texts.t('TICKET_TITLE_TOO_SHORT')
         await _edit_or_send(message, prompt_chat_id, prompt_message_id, text_val, db_user.language)
         return
 
     if len(title) > 255:
         texts = get_texts(db_user.language)
-        text_val = texts.t(
-            'TICKET_TITLE_TOO_LONG', 'Заголовок слишком длинный. Максимум 255 символов. Попробуйте еще раз:'
-        )
+        text_val = texts.t('TICKET_TITLE_TOO_LONG')
         await _edit_or_send(message, prompt_chat_id, prompt_message_id, text_val, db_user.language)
         return
 
@@ -154,12 +147,10 @@ async def handle_ticket_title_input(message: types.Message, state: FSMContext, d
     if blocked_until:
         texts = get_texts(db_user.language)
         if blocked_until.year > 9999 - 1:
-            await message.answer(texts.t('USER_BLOCKED_FOREVER', 'Вы заблокированы для обращений в поддержку.'))
+            await message.answer(texts.t('USER_BLOCKED_FOREVER'))
         else:
             await message.answer(
-                texts.t('USER_BLOCKED_UNTIL', 'Вы заблокированы до {time}').format(
-                    time=format_local_datetime(blocked_until, '%d.%m.%Y %H:%M')
-                )
+                texts.t('USER_BLOCKED_UNTIL').format(time=format_local_datetime(blocked_until, '%d.%m.%Y %H:%M'))
             )
         await state.clear()
         return
@@ -167,15 +158,19 @@ async def handle_ticket_title_input(message: types.Message, state: FSMContext, d
     await state.update_data(title=title)
 
     texts = get_texts(db_user.language)
-    text_val = texts.t(
-        'TICKET_MESSAGE_INPUT', 'Опишите проблему (до {limit} символов) или отправьте фото с подписью:'
-    ).format(limit=TICKET_MESSAGE_MAX_LENGTH)
+    text_val = texts.t('TICKET_MESSAGE_INPUT').format(limit=TICKET_MESSAGE_MAX_LENGTH)
     await _edit_or_send(message, prompt_chat_id, prompt_message_id, text_val, db_user.language)
 
     await state.set_state(TicketStates.waiting_for_message)
 
 
-async def handle_ticket_message_input(message: types.Message, state: FSMContext, db_user: User, db: AsyncSession):
+async def handle_ticket_message_input(
+    message: types.Message,
+    state: FSMContext,
+    db_user: User,
+    db: AsyncSession,
+    album: list[types.Message] | None = None,
+):
     # Проверяем, что пользователь в правильном состоянии
     current_state = await state.get_state()
     if current_state != TicketStates.waiting_for_message:
@@ -226,19 +221,10 @@ async def handle_ticket_message_input(message: types.Message, state: FSMContext,
         pass
 
     """Обработать ввод сообщения тикета и создать тикет"""
-    # Сохраняем вложение отдельно от подписи, в том числе видео без текста.
-    message_text = (message.text or message.caption or '').strip()
-    media_type = None
-    media_file_id = None
-    media_caption = None
-    if message.photo:
-        media_type = 'photo'
-        media_file_id = message.photo[-1].file_id
-        media_caption = message.caption
-    elif message.video:
-        media_type = 'video'
-        media_file_id = message.video.file_id
-        media_caption = message.caption
+    # Файлы — отдельно от подписи, любого типа и без текста; альбом приходит целиком (TicketAlbumMiddleware).
+    message_text, media_items = collect_ticket_input(album or [message])
+    media_type, media_file_id, media_caption = primary_ticket_media(media_items)
+    gallery = media_items if len(media_items) > 1 else None
     # Глобальный блок
     from app.database.crud.ticket import TicketCRUD
 
@@ -249,11 +235,9 @@ async def handle_ticket_message_input(message: types.Message, state: FSMContext,
         prompt_chat_id = data_prompt.get('prompt_chat_id')
         prompt_message_id = data_prompt.get('prompt_message_id')
         text_msg = (
-            texts.t('USER_BLOCKED_FOREVER', 'Вы заблокированы для обращений в поддержку.')
+            texts.t('USER_BLOCKED_FOREVER')
             if blocked_until.year > 9999 - 1
-            else texts.t('USER_BLOCKED_UNTIL', 'Вы заблокированы до {time}').format(
-                time=format_local_datetime(blocked_until, '%d.%m.%Y %H:%M')
-            )
+            else texts.t('USER_BLOCKED_UNTIL').format(time=format_local_datetime(blocked_until, '%d.%m.%Y %H:%M'))
         )
         if prompt_chat_id and prompt_message_id:
             try:
@@ -265,17 +249,16 @@ async def handle_ticket_message_input(message: types.Message, state: FSMContext,
         await state.clear()
         return
 
-    # Удалим сообщение пользователя через 2 секунды
-    asyncio.create_task(_try_delete_message_later(message.bot, message.chat.id, message.message_id, 2.0))
+    # Удалим сообщение пользователя через 2 секунды — у альбома все его части
+    for part in album or [message]:
+        asyncio.create_task(_try_delete_message_later(message.bot, part.chat.id, part.message_id, 2.0))
     # Вложение может описывать проблему без текстовой подписи.
     if len(message_text) < 10 and not media_file_id:
         texts = get_texts(db_user.language)
         data_prompt = await state.get_data()
         prompt_chat_id = data_prompt.get('prompt_chat_id')
         prompt_message_id = data_prompt.get('prompt_message_id')
-        err_text = texts.t(
-            'TICKET_MESSAGE_TOO_SHORT', 'Сообщение слишком короткое. Опишите проблему подробнее или отправьте фото:'
-        )
+        err_text = texts.t('TICKET_MESSAGE_TOO_SHORT')
         await _edit_or_send(message, prompt_chat_id, prompt_message_id, err_text, db_user.language)
         return
 
@@ -286,10 +269,7 @@ async def handle_ticket_message_input(message: types.Message, state: FSMContext,
         data_prompt = await state.get_data()
         prompt_chat_id = data_prompt.get('prompt_chat_id')
         prompt_message_id = data_prompt.get('prompt_message_id')
-        err_text = texts.t(
-            'TICKET_MESSAGE_TOO_LONG',
-            'Сообщение слишком длинное. Максимум {limit} символов. Сократите текст и отправьте еще раз:',
-        ).format(limit=TICKET_MESSAGE_MAX_LENGTH)
+        err_text = texts.t('TICKET_MESSAGE_TOO_LONG').format(limit=TICKET_MESSAGE_MAX_LENGTH)
         await _edit_or_send(message, prompt_chat_id, prompt_message_id, err_text, db_user.language)
         return
 
@@ -307,6 +287,7 @@ async def handle_ticket_message_input(message: types.Message, state: FSMContext,
             media_type=media_type,
             media_file_id=media_file_id,
             media_caption=media_caption,
+            media_items=gallery,
         )
         # Включим временное подавление лишних сообщений пользователя (на случай разбиения длинного текста)
         try:
@@ -321,9 +302,9 @@ async def handle_ticket_message_input(message: types.Message, state: FSMContext,
             f'✅ <b>Тикет #{ticket.id} создан</b>\n\n'
             f'📝 Заголовок: {safe_title}\n'
             f'📊 Статус: {ticket.status_emoji} '
-            f'{texts.t("TICKET_STATUS_OPEN", "Открыт")}\n'
+            f'{texts.t("TICKET_STATUS_OPEN")}\n'
             f'📅 Создан: {format_local_datetime(ticket.created_at, "%d.%m.%Y %H:%M")}\n'
-            + (f'📎 Вложение: {"видео" if media_type == "video" else "фото"}\n' if media_file_id else '')
+            + ''.join(f'📎 Вложение: {ticket_media_label(item["type"])}\n' for item in media_items)
         )
 
         data_prompt = await state.get_data()
@@ -331,16 +312,8 @@ async def handle_ticket_message_input(message: types.Message, state: FSMContext,
         prompt_message_id = data_prompt.get('prompt_message_id')
         keyboard = types.InlineKeyboardMarkup(
             inline_keyboard=[
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('VIEW_TICKET', '👁️ Посмотреть тикет'), callback_data=f'view_ticket_{ticket.id}'
-                    )
-                ],
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('BACK_TO_MENU', '🏠 В главное меню'), callback_data='back_to_menu'
-                    )
-                ],
+                [types.InlineKeyboardButton(text=texts.t('VIEW_TICKET'), callback_data=f'view_ticket_{ticket.id}')],
+                [types.InlineKeyboardButton(text=texts.t('BACK_TO_MENU'), callback_data='back_to_menu')],
             ]
         )
         if prompt_chat_id and prompt_message_id:
@@ -365,9 +338,7 @@ async def handle_ticket_message_input(message: types.Message, state: FSMContext,
     except Exception as e:
         logger.error('Error creating ticket', error=e)
         texts = get_texts(db_user.language)
-        await message.answer(
-            texts.t('TICKET_CREATE_ERROR', '❌ Произошла ошибка при создании тикета. Попробуйте позже.')
-        )
+        await message.answer(texts.t('TICKET_CREATE_ERROR'))
 
 
 async def show_my_tickets(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
@@ -401,17 +372,13 @@ async def show_my_tickets(callback: types.CallbackQuery, db_user: User, db: Asyn
     has_closed_any = await TicketCRUD.count_user_tickets_by_statuses(db, db_user.id, [TicketStatus.CLOSED.value]) > 0
     if not open_tickets and not has_closed_any:
         await callback.message.edit_text(
-            texts.t('NO_TICKETS', 'У вас пока нет тикетов.'),
+            texts.t('NO_TICKETS'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
+                    [types.InlineKeyboardButton(text=texts.t('CREATE_TICKET_BUTTON'), callback_data='create_ticket')],
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('CREATE_TICKET_BUTTON', '🎫 Создать тикет'), callback_data='create_ticket'
-                        )
-                    ],
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('VIEW_CLOSED_TICKETS', '🟢 Закрытые тикеты'), callback_data='my_tickets_closed'
+                            text=texts.t('VIEW_CLOSED_TICKETS'), callback_data='my_tickets_closed'
                         )
                     ],
                     [types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_support')],
@@ -433,16 +400,12 @@ async def show_my_tickets(callback: types.CallbackQuery, db_user: User, db: Asyn
     # Добавим кнопку перехода к закрытым
     keyboard.inline_keyboard.insert(
         0,
-        [
-            types.InlineKeyboardButton(
-                text=texts.t('VIEW_CLOSED_TICKETS', '🟢 Закрытые тикеты'), callback_data='my_tickets_closed'
-            )
-        ],
+        [types.InlineKeyboardButton(text=texts.t('VIEW_CLOSED_TICKETS'), callback_data='my_tickets_closed')],
     )
     # Всегда используем фото-рендер с логотипом (утилита сама сделает фоллбек при необходимости)
     await edit_or_answer_photo(
         callback=callback,
-        caption=texts.t('MY_TICKETS_TITLE', '📋 Ваши тикеты:'),
+        caption=texts.t('MY_TICKETS_TITLE'),
         keyboard=keyboard,
         parse_mode='HTML',
     )
@@ -464,14 +427,10 @@ async def show_my_tickets_closed(callback: types.CallbackQuery, db_user: User, d
     total_closed = await TicketCRUD.count_user_tickets_by_statuses(db, db_user.id, [TicketStatus.CLOSED.value])
     if total_closed == 0:
         await callback.message.edit_text(
-            texts.t('NO_CLOSED_TICKETS', 'Закрытых тикетов пока нет.'),
+            texts.t('NO_CLOSED_TICKETS'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('BACK_TO_OPEN_TICKETS', '🔴 Открытые тикеты'), callback_data='my_tickets'
-                        )
-                    ],
+                    [types.InlineKeyboardButton(text=texts.t('BACK_TO_OPEN_TICKETS'), callback_data='my_tickets')],
                     [types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_support')],
                 ]
             ),
@@ -494,15 +453,11 @@ async def show_my_tickets_closed(callback: types.CallbackQuery, db_user: User, d
     )
     kb.inline_keyboard.insert(
         0,
-        [
-            types.InlineKeyboardButton(
-                text=texts.t('BACK_TO_OPEN_TICKETS', '🔴 Открытые тикеты'), callback_data='my_tickets'
-            )
-        ],
+        [types.InlineKeyboardButton(text=texts.t('BACK_TO_OPEN_TICKETS'), callback_data='my_tickets')],
     )
     await edit_or_answer_photo(
         callback=callback,
-        caption=texts.t('CLOSED_TICKETS_TITLE', '🟢 Закрытые тикеты:'),
+        caption=texts.t('CLOSED_TICKETS_TITLE'),
         keyboard=kb,
         parse_mode='HTML',
     )
@@ -530,17 +485,17 @@ async def view_ticket(callback: types.CallbackQuery, db_user: User, db: AsyncSes
 
     if not ticket or ticket.user_id != db_user.id:
         texts = get_texts(db_user.language)
-        await callback.answer(texts.t('TICKET_NOT_FOUND', 'Тикет не найден.'), show_alert=True)
+        await callback.answer(texts.t('TICKET_NOT_FOUND'), show_alert=True)
         return
 
     texts = get_texts(db_user.language)
 
     # Формируем текст тикета
     status_text = {
-        TicketStatus.OPEN.value: texts.t('TICKET_STATUS_OPEN', 'Открыт'),
-        TicketStatus.ANSWERED.value: texts.t('TICKET_STATUS_ANSWERED', 'Отвечен'),
-        TicketStatus.CLOSED.value: texts.t('TICKET_STATUS_CLOSED', 'Закрыт'),
-        TicketStatus.PENDING.value: texts.t('TICKET_STATUS_PENDING', 'В ожидании'),
+        TicketStatus.OPEN.value: texts.t('TICKET_STATUS_OPEN'),
+        TicketStatus.ANSWERED.value: texts.t('TICKET_STATUS_ANSWERED'),
+        TicketStatus.CLOSED.value: texts.t('TICKET_STATUS_CLOSED'),
+        TicketStatus.PENDING.value: texts.t('TICKET_STATUS_PENDING'),
     }.get(ticket.status, ticket.status)
 
     header = (
@@ -556,8 +511,7 @@ async def view_ticket(callback: types.CallbackQuery, db_user: User, db: AsyncSes
             sender = '👤 Вы' if msg.is_user_message else '🛠️ Поддержка'
             block = f'{sender} ({format_local_datetime(msg.created_at, "%d.%m %H:%M")}):\n{html.escape(msg.message_text or "")}\n\n'
             for item in get_ticket_media(msg):
-                label = {'photo': 'фото', 'video': 'видео', 'document': 'файл'}[item['type']]
-                block += f'📎 Вложение: {label}\n\n'
+                block += f'📎 Вложение: {ticket_media_label(item["type"])}\n\n'
             message_blocks.append(block)
     pages = build_ticket_pages(header, message_blocks, max_len=TICKET_PAGE_MAX_LEN)
     total_pages = len(pages)
@@ -576,7 +530,7 @@ async def view_ticket(callback: types.CallbackQuery, db_user: User, db: AsyncSes
                 0,
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('TICKET_ATTACHMENTS', '📎 Вложения'),
+                        text=texts.t('TICKET_ATTACHMENTS'),
                         callback_data=f'ticket_attachments_{ticket_id}',
                     )
                 ],
@@ -606,68 +560,46 @@ async def view_ticket(callback: types.CallbackQuery, db_user: User, db: AsyncSes
 async def send_ticket_attachments(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     texts = get_texts(db_user.language)
     try:
-        await callback.answer(texts.t('SENDING_ATTACHMENTS', '📎 Отправляю вложения...'))
+        await callback.answer(texts.t('SENDING_ATTACHMENTS'))
     except Exception:
         pass
     try:
         ticket_id = int(callback.data.replace('ticket_attachments_', ''))
     except ValueError:
-        await callback.answer(texts.t('TICKET_NOT_FOUND', 'Тикет не найден.'), show_alert=True)
+        await callback.answer(texts.t('TICKET_NOT_FOUND'), show_alert=True)
         return
 
     ticket = await TicketCRUD.get_ticket_by_id(db, ticket_id, load_messages=True)
     if not ticket or ticket.user_id != db_user.id:
-        await callback.answer(texts.t('TICKET_NOT_FOUND', 'Тикет не найден.'), show_alert=True)
+        await callback.answer(texts.t('TICKET_NOT_FOUND'), show_alert=True)
         return
 
     attachments = [item for message in ticket.messages for item in get_ticket_media(message)]
     if not attachments:
-        await callback.answer(texts.t('NO_ATTACHMENTS', 'Вложений нет.'), show_alert=True)
+        await callback.answer(texts.t('NO_ATTACHMENTS'), show_alert=True)
         return
 
-    # Telegram ограничивает media group до 10 элементов. Отправим чанками.
-    from aiogram.types import InputMediaDocument, InputMediaPhoto, InputMediaVideo
-
-    chunks = ticket_media_chunks(attachments)
-    last_group_message = None
-    for chunk in chunks:
-        media = [
-            {'photo': InputMediaPhoto, 'video': InputMediaVideo, 'document': InputMediaDocument}[m['type']](
-                media=m['file_id']
-            )
-            for m in chunk
-        ]
-        try:
-            if len(media) == 1:
-                item = media[0]
-                sender = getattr(callback.message.bot, f'send_{item.type.value}')
-                messages = [await sender(chat_id=callback.from_user.id, **{item.type: item.media})]
-            else:
-                messages = await callback.message.bot.send_media_group(chat_id=callback.from_user.id, media=media)
-            if messages:
-                last_group_message = messages[-1]
-        except Exception:
-            pass
+    last_group_message = await deliver_ticket_attachments(callback.message.bot, callback.from_user.id, attachments)
     if last_group_message:
         try:
             kb = types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('DELETE_MESSAGE', '🗑 Удалить'),
+                            text=texts.t('DELETE_MESSAGE'),
                             callback_data=f'user_delete_message_{last_group_message.message_id}',
                         )
                     ]
                 ]
             )
             await callback.message.bot.send_message(
-                chat_id=callback.from_user.id, text=texts.t('ATTACHMENTS_SENT', 'Вложения отправлены.'), reply_markup=kb
+                chat_id=callback.from_user.id, text=texts.t('ATTACHMENTS_SENT'), reply_markup=kb
             )
         except Exception:
             pass
     else:
         try:
-            await callback.answer(texts.t('ATTACHMENTS_SENT', 'Вложения отправлены.'))
+            await callback.answer(texts.t('ATTACHMENTS_SENT'))
         except Exception:
             pass
 
@@ -727,7 +659,7 @@ async def reply_to_ticket(callback: types.CallbackQuery, state: FSMContext, db_u
 
     try:
         await callback.message.edit_text(
-            texts.t('TICKET_REPLY_INPUT', 'Введите ваш ответ:'),
+            texts.t('TICKET_REPLY_INPUT'),
             reply_markup=get_ticket_reply_cancel_keyboard(db_user.language),
         )
     except TelegramBadRequest:
@@ -736,7 +668,7 @@ async def reply_to_ticket(callback: types.CallbackQuery, state: FSMContext, db_u
         except Exception:
             pass
         await callback.message.answer(
-            texts.t('TICKET_REPLY_INPUT', 'Введите ваш ответ:'),
+            texts.t('TICKET_REPLY_INPUT'),
             reply_markup=get_ticket_reply_cancel_keyboard(db_user.language),
         )
 
@@ -744,7 +676,13 @@ async def reply_to_ticket(callback: types.CallbackQuery, state: FSMContext, db_u
     await callback.answer()
 
 
-async def handle_ticket_reply(message: types.Message, state: FSMContext, db_user: User, db: AsyncSession):
+async def handle_ticket_reply(
+    message: types.Message,
+    state: FSMContext,
+    db_user: User,
+    db: AsyncSession,
+    album: list[types.Message] | None = None,
+):
     # Проверяем, что пользователь в правильном состоянии
     current_state = await state.get_state()
     if current_state != TicketStates.waiting_for_reply:
@@ -779,36 +717,20 @@ async def handle_ticket_reply(message: types.Message, state: FSMContext, db_user
         logger.debug('Антиспам ответа на тикет: состояние не обновлено', error=str(exc))
 
     """Обработать ответ на тикет"""
-    # Фото и видео для ответа пользователя.
-    reply_text = (message.text or message.caption or '').strip()
-    media_type = None
-    media_file_id = None
-    media_caption = None
-    if message.photo:
-        media_type = 'photo'
-        media_file_id = message.photo[-1].file_id
-        media_caption = message.caption
-    elif message.video:
-        media_type = 'video'
-        media_file_id = message.video.file_id
-        media_caption = message.caption
+    # Файл любого типа в ответе пользователя сохраняется и без подписи; альбом — целиком.
+    reply_text, media_items = collect_ticket_input(album or [message])
+    media_type, media_file_id, media_caption = primary_ticket_media(media_items)
+    gallery = media_items if len(media_items) > 1 else None
 
     if len(reply_text) < 5 and not media_file_id:
         texts = get_texts(db_user.language)
-        await message.answer(
-            texts.t('TICKET_REPLY_TOO_SHORT', 'Ответ должен содержать минимум 5 символов. Попробуйте еще раз:')
-        )
+        await message.answer(texts.t('TICKET_REPLY_TOO_SHORT'))
         return
 
     # Раньше ответ молча резался до 400 символов, и поддержка видела огрызок.
     if len(reply_text) > TICKET_MESSAGE_MAX_LENGTH:
         texts = get_texts(db_user.language)
-        await message.answer(
-            texts.t(
-                'TICKET_REPLY_TOO_LONG',
-                'Ответ слишком длинный. Максимум {limit} символов. Сократите текст и отправьте еще раз:',
-            ).format(limit=TICKET_MESSAGE_MAX_LENGTH)
-        )
+        await message.answer(texts.t('TICKET_REPLY_TOO_LONG').format(limit=TICKET_MESSAGE_MAX_LENGTH))
         return
 
     data = await state.get_data()
@@ -816,7 +738,7 @@ async def handle_ticket_reply(message: types.Message, state: FSMContext, db_user
 
     if not ticket_id:
         texts = get_texts(db_user.language)
-        await message.answer(texts.t('TICKET_REPLY_ERROR', 'Ошибка: не найден ID тикета.'))
+        await message.answer(texts.t('TICKET_REPLY_ERROR'))
         await state.clear()
         return
 
@@ -825,18 +747,18 @@ async def handle_ticket_reply(message: types.Message, state: FSMContext, db_user
         ticket = await TicketCRUD.get_ticket_by_id(db, ticket_id, load_messages=False)
         if not ticket or ticket.user_id != db_user.id:
             texts = get_texts(db_user.language)
-            await message.answer(texts.t('TICKET_NOT_FOUND', 'Тикет не найден.'))
+            await message.answer(texts.t('TICKET_NOT_FOUND'))
             await state.clear()
             return
         if ticket.status == TicketStatus.CLOSED.value:
             texts = get_texts(db_user.language)
             await message.answer(
-                texts.t('TICKET_CLOSED', '✅ Тикет закрыт.'),
+                texts.t('TICKET_CLOSED'),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('CLOSE_NOTIFICATION', '❌ Закрыть уведомление'),
+                                text=texts.t('CLOSE_NOTIFICATION'),
                                 callback_data=f'close_ticket_notification_{ticket.id}',
                             )
                         ]
@@ -850,12 +772,12 @@ async def handle_ticket_reply(message: types.Message, state: FSMContext, db_user
         if ticket.status == TicketStatus.CLOSED.value or ticket.is_user_reply_blocked:
             texts = get_texts(db_user.language)
             await message.answer(
-                texts.t('TICKET_CLOSED_NO_REPLY', '❌ Тикет закрыт, ответить невозможно.'),
+                texts.t('TICKET_CLOSED_NO_REPLY'),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('CLOSE_NOTIFICATION', '❌ Закрыть уведомление'),
+                                text=texts.t('CLOSE_NOTIFICATION'),
                                 callback_data=f'close_ticket_notification_{ticket.id}',
                             )
                         ]
@@ -875,24 +797,17 @@ async def handle_ticket_reply(message: types.Message, state: FSMContext, db_user
             media_type=media_type,
             media_file_id=media_file_id,
             media_caption=media_caption,
+            media_items=gallery,
         )
 
         texts = get_texts(db_user.language)
 
         await message.answer(
-            texts.t('TICKET_REPLY_SENT', '✅ Ваш ответ отправлен!'),
+            texts.t('TICKET_REPLY_SENT'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('VIEW_TICKET', '👁️ Посмотреть тикет'), callback_data=f'view_ticket_{ticket_id}'
-                        )
-                    ],
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('BACK_TO_MENU', '🏠 В главное меню'), callback_data='back_to_menu'
-                        )
-                    ],
+                    [types.InlineKeyboardButton(text=texts.t('VIEW_TICKET'), callback_data=f'view_ticket_{ticket_id}')],
+                    [types.InlineKeyboardButton(text=texts.t('BACK_TO_MENU'), callback_data='back_to_menu')],
                 ]
             ),
         )
@@ -902,15 +817,13 @@ async def handle_ticket_reply(message: types.Message, state: FSMContext, db_user
         # Уведомить админов об ответе пользователя
         logger.info('Attempting to notify admins about ticket reply', ticket_id=ticket_id)
         await notify_admins_about_ticket_reply(
-            ticket, reply_text, db, media_file_id=media_file_id, media_type=media_type
+            ticket, reply_text, db, media_file_id=media_file_id, media_type=media_type, media_items=gallery
         )
 
     except Exception as e:
         logger.error('Error adding ticket reply', error=e)
         texts = get_texts(db_user.language)
-        await message.answer(
-            texts.t('TICKET_REPLY_ERROR', '❌ Произошла ошибка при отправке ответа. Попробуйте позже.')
-        )
+        await message.answer(texts.t('TICKET_REPLY_ERROR'))
 
 
 async def close_ticket(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
@@ -922,7 +835,7 @@ async def close_ticket(callback: types.CallbackQuery, db_user: User, db: AsyncSe
         ticket = await TicketCRUD.get_ticket_by_id(db, ticket_id, load_messages=False)
         if not ticket or ticket.user_id != db_user.id:
             texts = get_texts(db_user.language)
-            await callback.answer(texts.t('TICKET_NOT_FOUND', 'Тикет не найден.'), show_alert=True)
+            await callback.answer(texts.t('TICKET_NOT_FOUND'), show_alert=True)
             return
 
         # Запрещаем закрытие, если заблокирован для ответа? (не требуется) Закрываем тикет
@@ -930,7 +843,7 @@ async def close_ticket(callback: types.CallbackQuery, db_user: User, db: AsyncSe
 
         if success:
             texts = get_texts(db_user.language)
-            await callback.answer(texts.t('TICKET_CLOSED', '✅ Тикет закрыт.'), show_alert=True)
+            await callback.answer(texts.t('TICKET_CLOSED'), show_alert=True)
 
             # Обновляем inline-клавиатуру текущего сообщения (убираем кнопки)
             await callback.message.edit_reply_markup(
@@ -938,12 +851,12 @@ async def close_ticket(callback: types.CallbackQuery, db_user: User, db: AsyncSe
             )
         else:
             texts = get_texts(db_user.language)
-            await callback.answer(texts.t('TICKET_CLOSE_ERROR', '❌ Ошибка при закрытии тикета.'), show_alert=True)
+            await callback.answer(texts.t('TICKET_CLOSE_ERROR'), show_alert=True)
 
     except Exception as e:
         logger.error('Error closing ticket', error=e)
         texts = get_texts(db_user.language)
-        await callback.answer(texts.t('TICKET_CLOSE_ERROR', '❌ Ошибка при закрытии тикета.'), show_alert=True)
+        await callback.answer(texts.t('TICKET_CLOSE_ERROR'), show_alert=True)
 
 
 async def cancel_ticket_creation(callback: types.CallbackQuery, state: FSMContext, db_user: User):
@@ -953,14 +866,10 @@ async def cancel_ticket_creation(callback: types.CallbackQuery, state: FSMContex
     texts = get_texts(db_user.language)
 
     await callback.message.edit_text(
-        texts.t('TICKET_CREATION_CANCELLED', 'Создание тикета отменено.'),
+        texts.t('TICKET_CREATION_CANCELLED'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('BACK_TO_SUPPORT', '⬅️ К поддержке'), callback_data='menu_support'
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('BACK_TO_SUPPORT'), callback_data='menu_support')]
             ]
         ),
     )
@@ -974,11 +883,9 @@ async def cancel_ticket_reply(callback: types.CallbackQuery, state: FSMContext, 
     texts = get_texts(db_user.language)
 
     await callback.message.edit_text(
-        texts.t('TICKET_REPLY_CANCELLED', 'Ответ отменен.'),
+        texts.t('TICKET_REPLY_CANCELLED'),
         reply_markup=types.InlineKeyboardMarkup(
-            inline_keyboard=[
-                [types.InlineKeyboardButton(text=texts.t('BACK_TO_TICKETS', '⬅️ К тикетам'), callback_data='my_tickets')]
-            ]
+            inline_keyboard=[[types.InlineKeyboardButton(text=texts.t('BACK_TO_TICKETS'), callback_data='my_tickets')]]
         ),
     )
     await callback.answer()
@@ -998,10 +905,10 @@ async def close_ticket_notification(callback: types.CallbackQuery, db_user: User
     except TelegramBadRequest:
         # Message is too old to delete (>48h) — edit it instead
         try:
-            await callback.message.edit_text(texts.t('NOTIFICATION_CLOSED', 'Уведомление закрыто.'))
+            await callback.message.edit_text(texts.t('NOTIFICATION_CLOSED'))
         except TelegramBadRequest:
             pass
-    await callback.answer(texts.t('NOTIFICATION_CLOSED', 'Уведомление закрыто.'))
+    await callback.answer(texts.t('NOTIFICATION_CLOSED'))
 
 
 def build_ticket_card_keyboard(ticket: Ticket, user: User | None, *, role: str):
@@ -1020,7 +927,7 @@ def build_ticket_card_keyboard(ticket: Ticket, user: User | None, *, role: str):
     # cabinet-режим / кабинет не настроен / в группе нет зарегистрированного Mini App.
     cabinet_button = build_admin_ticket_cabinet_button(
         ticket.id,
-        text=get_texts(settings.DEFAULT_LANGUAGE).t('OPEN_TICKET_IN_CABINET', '🗂 Открыть в кабинете'),
+        text=get_texts(settings.DEFAULT_LANGUAGE).t('OPEN_TICKET_IN_CABINET'),
         in_group=(role == 'group'),
     )
     return get_ticket_notification_keyboard(
@@ -1075,9 +982,12 @@ async def notify_admins_about_new_ticket(ticket: Ticket, db: AsyncSession):
         media_file_id = None
         media_type = None
         message_preview = ''
+        media_items = None
         if first_message:
             media_file_id = first_message.media_file_id if first_message.has_media else None
             media_type = first_message.media_type if first_message.has_media else None
+            gallery = get_ticket_media(first_message)
+            media_items = gallery if len(gallery) > 1 else None
             msg_text = (first_message.message_text or '').strip()
             if msg_text:
                 message_preview = preview_text(msg_text)
@@ -1112,7 +1022,7 @@ async def notify_admins_about_new_ticket(ticket: Ticket, db: AsyncSession):
         keyboard = _build_ticket_notification_keyboard(service, ticket, user)
 
         await service.send_ticket_event_notification(
-            notification_text, keyboard, media_file_id=media_file_id, media_type=media_type
+            notification_text, keyboard, media_file_id=media_file_id, media_type=media_type, media_items=media_items
         )
     except Exception as e:
         logger.error('Error notifying admins about new ticket', error=e)
@@ -1125,6 +1035,7 @@ async def notify_admins_about_ticket_reply(
     *,
     media_file_id: str | None = None,
     media_type: str | None = None,
+    media_items: list[dict] | None = None,
 ):
     """Уведомить админов об ответе пользователя на тикет"""
     logger.info('notify_admins_about_ticket_reply called for ticket', ticket_id=ticket.id)
@@ -1172,7 +1083,7 @@ async def notify_admins_about_ticket_reply(
         keyboard = _build_ticket_notification_keyboard(service, ticket, user)
 
         result = await service.send_ticket_event_notification(
-            notification_text, keyboard, media_file_id=media_file_id, media_type=media_type
+            notification_text, keyboard, media_file_id=media_file_id, media_type=media_type, media_items=media_items
         )
         logger.info('Ticket reply notification sent', ticket_id=ticket.id, result=result)
     except Exception as e:
@@ -1191,7 +1102,11 @@ def register_handlers(dp: Dispatcher):
 
     dp.message.register(handle_ticket_title_input, TicketStates.waiting_for_title, flags={'support_access': True})
 
-    dp.message.register(handle_ticket_message_input, TicketStates.waiting_for_message, flags={'support_access': True})
+    dp.message.register(
+        handle_ticket_message_input,
+        TicketStates.waiting_for_message,
+        flags={'support_access': True, TICKET_ALBUM_FLAG: True},
+    )
 
     # Просмотр тикетов
     dp.callback_query.register(show_my_tickets, F.data == 'my_tickets', flags={'support_access': True})
@@ -1218,7 +1133,9 @@ def register_handlers(dp: Dispatcher):
     # Ответы на тикеты
     dp.callback_query.register(reply_to_ticket, F.data.startswith('reply_ticket_'), flags={'support_access': True})
 
-    dp.message.register(handle_ticket_reply, TicketStates.waiting_for_reply, flags={'support_access': True})
+    dp.message.register(
+        handle_ticket_reply, TicketStates.waiting_for_reply, flags={'support_access': True, TICKET_ALBUM_FLAG: True}
+    )
 
     # Закрытие тикетов
     dp.callback_query.register(close_ticket, F.data.regexp(r'^close_ticket_\d+$'), flags={'support_access': True})

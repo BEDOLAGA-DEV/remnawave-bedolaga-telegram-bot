@@ -105,7 +105,7 @@ class QuestButtonsStrategy(BaseGameStrategy):
         keyboard_rows.append([self._get_back_button(language, back_callback)])
 
         return GameRenderResult(
-            text=texts.t('CONTEST_QUEST_PROMPT', 'Выбери один из узлов 3×3:'),
+            text=texts.t('CONTEST_QUEST_PROMPT'),
             keyboard=types.InlineKeyboardMarkup(inline_keyboard=keyboard_rows),
         )
 
@@ -169,7 +169,7 @@ class LockHackStrategy(BaseGameStrategy):
         keyboard_rows.append([self._get_back_button(language, back_callback)])
 
         return GameRenderResult(
-            text=texts.t('CONTEST_LOCKS_PROMPT', 'Найди взломанную кнопку среди замков:'),
+            text=texts.t('CONTEST_LOCKS_PROMPT'),
             keyboard=types.InlineKeyboardMarkup(inline_keyboard=keyboard_rows),
         )
 
@@ -237,7 +237,7 @@ class ServerLotteryStrategy(BaseGameStrategy):
         keyboard_rows.append([self._get_back_button(language, back_callback)])
 
         return GameRenderResult(
-            text=texts.t('CONTEST_SERVER_PROMPT', 'Выбери сервер:'),
+            text=texts.t('CONTEST_SERVER_PROMPT'),
             keyboard=types.InlineKeyboardMarkup(inline_keyboard=keyboard_rows),
         )
 
@@ -280,7 +280,7 @@ class BlitzReactionStrategy(BaseGameStrategy):
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('CONTEST_BLITZ_BUTTON', 'Я здесь!'),
+                        text=texts.t('CONTEST_BLITZ_BUTTON'),
                         callback_data=f'contest_pick_{round_id}_blitz',
                     )
                 ],
@@ -289,7 +289,7 @@ class BlitzReactionStrategy(BaseGameStrategy):
         )
 
         return GameRenderResult(
-            text=texts.t('CONTEST_BLITZ_PROMPT', '⚡️ Блиц! Нажми «Я здесь!»'),
+            text=texts.t('CONTEST_BLITZ_PROMPT'),
             keyboard=keyboard,
         )
 
@@ -331,7 +331,7 @@ class LetterCipherStrategy(BaseGameStrategy):
         from app.keyboards.inline import get_back_keyboard
 
         return GameRenderResult(
-            text=texts.t('CONTEST_CIPHER_PROMPT', 'Расшифруй: {q}').format(q=question),
+            text=texts.t('CONTEST_CIPHER_PROMPT').format(q=question),
             keyboard=get_back_keyboard(language),
             requires_text_input=True,
         )
@@ -376,7 +376,7 @@ class EmojiGuessStrategy(BaseGameStrategy):
         from app.keyboards.inline import get_back_keyboard
 
         return GameRenderResult(
-            text=texts.t('CONTEST_EMOJI_PROMPT', 'Угадай сервис по эмодзи: {q}').format(q=shuffled_question),
+            text=texts.t('CONTEST_EMOJI_PROMPT').format(q=shuffled_question),
             keyboard=get_back_keyboard(language),
             requires_text_input=True,
         )
@@ -421,7 +421,7 @@ class AnagramStrategy(BaseGameStrategy):
         from app.keyboards.inline import get_back_keyboard
 
         return GameRenderResult(
-            text=texts.t('CONTEST_ANAGRAM_PROMPT', 'Составь слово: {letters}').format(letters=letters),
+            text=texts.t('CONTEST_ANAGRAM_PROMPT').format(letters=letters),
             keyboard=get_back_keyboard(language),
             requires_text_input=True,
         )

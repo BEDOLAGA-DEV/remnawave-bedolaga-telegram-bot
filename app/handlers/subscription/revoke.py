@@ -43,7 +43,7 @@ def _build_revoke_confirm_keyboard(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_REVOKE_CONFIRM_BTN', '✅ Подтвердить'),
+                    text=texts.t('SUBSCRIPTION_REVOKE_CONFIRM_BTN'),
                     callback_data='subscription_revoke_confirm',
                 ),
             ],
@@ -68,7 +68,7 @@ def _build_revoke_success_keyboard(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_REVOKE_CONNECT_BTN', '🔗 Подключиться'),
+                    text=texts.t('SUBSCRIPTION_REVOKE_CONNECT_BTN'),
                     callback_data='subscription_connect',
                 ),
             ],
@@ -103,7 +103,7 @@ async def start_subscription_revoke(
 
     if not settings.is_subscription_revoke_enabled():
         await callback.answer(
-            texts.t('SUBSCRIPTION_REVOKE_DISABLED', 'Перевыпуск подписки недоступен'),
+            texts.t('SUBSCRIPTION_REVOKE_DISABLED'),
             show_alert=True,
         )
         return
@@ -111,7 +111,7 @@ async def start_subscription_revoke(
     subscription = db_user.subscription
     if not subscription or not subscription.is_active:
         await callback.answer(
-            texts.t('SUBSCRIPTION_NOT_FOUND', 'Подписка не найдена'),
+            texts.t('SUBSCRIPTION_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -122,10 +122,7 @@ async def start_subscription_revoke(
         minutes = remaining // 60
         seconds = remaining % 60
         await callback.answer(
-            texts.t(
-                'SUBSCRIPTION_REVOKE_COOLDOWN',
-                '⏱ Перевыпуск будет доступен через {minutes} мин. {seconds} сек.',
-            ).format(minutes=minutes, seconds=seconds),
+            texts.t('SUBSCRIPTION_REVOKE_COOLDOWN').format(minutes=minutes, seconds=seconds),
             show_alert=True,
         )
         return
@@ -133,17 +130,7 @@ async def start_subscription_revoke(
     await callback.answer()
 
     await callback.message.edit_text(
-        texts.t(
-            'SUBSCRIPTION_REVOKE_WARNING',
-            (
-                '⚠️ <b>Перевыпуск подписки</b>\n\n'
-                'Это действие:\n'
-                '• Сгенерирует новую ссылку подключения\n'
-                '• Сбросит все подключённые устройства\n'
-                '• Старая ссылка перестанет работать\n\n'
-                'Продолжить?'
-            ),
-        ),
+        texts.t('SUBSCRIPTION_REVOKE_WARNING'),
         reply_markup=_build_revoke_confirm_keyboard(db_user.language, multi_tariff=False),
         parse_mode='HTML',
     )
@@ -165,7 +152,7 @@ async def confirm_subscription_revoke(
 
     if not settings.is_subscription_revoke_enabled():
         await callback.answer(
-            texts.t('SUBSCRIPTION_REVOKE_DISABLED', 'Перевыпуск подписки недоступен'),
+            texts.t('SUBSCRIPTION_REVOKE_DISABLED'),
             show_alert=True,
         )
         return
@@ -182,7 +169,7 @@ async def confirm_subscription_revoke(
             subscription = await get_subscription_by_id_for_user(db, revoke_sub_id, db_user.id)
             if not subscription:
                 await callback.answer(
-                    texts.t('SUBSCRIPTION_NOT_FOUND', 'Подписка не найдена'),
+                    texts.t('SUBSCRIPTION_NOT_FOUND'),
                     show_alert=True,
                 )
                 return
@@ -193,9 +180,7 @@ async def confirm_subscription_revoke(
 
             subscriptions = await get_active_subscriptions_by_user_id(db, db_user.id)
             if len(subscriptions) != 1:
-                await callback.answer(
-                    texts.t('TARIFF_PURCHASE_SELECT_SUBSCRIPTION', 'Выберите подписку'), show_alert=True
-                )
+                await callback.answer(texts.t('TARIFF_PURCHASE_SELECT_SUBSCRIPTION'), show_alert=True)
                 return
             subscription = subscriptions[0]
             is_multi = True
@@ -204,7 +189,7 @@ async def confirm_subscription_revoke(
 
     if not subscription or not subscription.is_active:
         await callback.answer(
-            texts.t('SUBSCRIPTION_NOT_FOUND', 'Подписка не найдена'),
+            texts.t('SUBSCRIPTION_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -215,10 +200,7 @@ async def confirm_subscription_revoke(
         minutes = remaining // 60
         seconds = remaining % 60
         await callback.answer(
-            texts.t(
-                'SUBSCRIPTION_REVOKE_COOLDOWN',
-                '⏱ Перевыпуск будет доступен через {minutes} мин. {seconds} сек.',
-            ).format(minutes=minutes, seconds=seconds),
+            texts.t('SUBSCRIPTION_REVOKE_COOLDOWN').format(minutes=minutes, seconds=seconds),
             show_alert=True,
         )
         return
@@ -232,7 +214,7 @@ async def confirm_subscription_revoke(
 
     if not result:
         await callback.message.edit_text(
-            texts.t('SUBSCRIPTION_REVOKE_ERROR', '❌ Ошибка при перевыпуске подписки. Попробуйте позже.'),
+            texts.t('SUBSCRIPTION_REVOKE_ERROR'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [InlineKeyboardButton(text=texts.BACK, callback_data='menu_subscription')],
@@ -258,20 +240,9 @@ async def confirm_subscription_revoke(
         await state.update_data(revoke_sub_id=None)
 
     success_text = (
-        texts.t(
-            'SUBSCRIPTION_REVOKE_SUCCESS',
-            (
-                '✅ <b>Подписка перевыпущена!</b>\n\n'
-                'Новая ссылка подключения готова. '
-                'Старая ссылка больше не действительна.\n\n'
-                'Все устройства были отключены.'
-            ),
-        )
+        texts.t('SUBSCRIPTION_REVOKE_SUCCESS')
         if result.devices_reset
-        else texts.t(
-            'SUBSCRIPTION_REVOKE_PARTIAL_SUCCESS',
-            'Новая ссылка готова, старая больше не действует. Сбросить все устройства не удалось. Проверьте их в разделе устройств.',
-        )
+        else texts.t('SUBSCRIPTION_REVOKE_PARTIAL_SUCCESS')
     )
     await callback.message.edit_text(
         success_text,
@@ -301,7 +272,7 @@ async def start_multi_revoke(
 
     if not settings.is_subscription_revoke_enabled():
         await callback.answer(
-            texts.t('SUBSCRIPTION_REVOKE_DISABLED', 'Перевыпуск подписки недоступен'),
+            texts.t('SUBSCRIPTION_REVOKE_DISABLED'),
             show_alert=True,
         )
         return
@@ -310,7 +281,7 @@ async def start_multi_revoke(
     parts = (callback.data or '').split(':')
     if len(parts) < 2:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_INVALID_FORMAT', 'Неверный формат'),
+            texts.t('SUBSCRIPTION_UI_INVALID_FORMAT'),
             show_alert=True,
         )
         return
@@ -319,7 +290,7 @@ async def start_multi_revoke(
         sub_id = int(parts[1])
     except (ValueError, TypeError):
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_INVALID_FORMAT', 'Неверный формат'),
+            texts.t('SUBSCRIPTION_UI_INVALID_FORMAT'),
             show_alert=True,
         )
         return
@@ -328,14 +299,14 @@ async def start_multi_revoke(
     subscription = await get_subscription_by_id_for_user(db, sub_id, db_user.id)
     if not subscription:
         await callback.answer(
-            texts.t('SUBSCRIPTION_NOT_FOUND', 'Подписка не найдена'),
+            texts.t('SUBSCRIPTION_NOT_FOUND'),
             show_alert=True,
         )
         return
 
     if not subscription.is_active:
         await callback.answer(
-            texts.t('SUBSCRIPTION_NOT_FOUND', 'Подписка не найдена'),
+            texts.t('SUBSCRIPTION_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -346,10 +317,7 @@ async def start_multi_revoke(
         minutes = remaining // 60
         seconds = remaining % 60
         await callback.answer(
-            texts.t(
-                'SUBSCRIPTION_REVOKE_COOLDOWN',
-                '⏱ Перевыпуск будет доступен через {minutes} мин. {seconds} сек.',
-            ).format(minutes=minutes, seconds=seconds),
+            texts.t('SUBSCRIPTION_REVOKE_COOLDOWN').format(minutes=minutes, seconds=seconds),
             show_alert=True,
         )
         return
@@ -360,17 +328,7 @@ async def start_multi_revoke(
     await callback.answer()
 
     await callback.message.edit_text(
-        texts.t(
-            'SUBSCRIPTION_REVOKE_WARNING',
-            (
-                '⚠️ <b>Перевыпуск подписки</b>\n\n'
-                'Это действие:\n'
-                '• Сгенерирует новую ссылку подключения\n'
-                '• Сбросит все подключённые устройства\n'
-                '• Старая ссылка перестанет работать\n\n'
-                'Продолжить?'
-            ),
-        ),
+        texts.t('SUBSCRIPTION_REVOKE_WARNING'),
         reply_markup=_build_revoke_confirm_keyboard(db_user.language, multi_tariff=True),
         parse_mode='HTML',
     )

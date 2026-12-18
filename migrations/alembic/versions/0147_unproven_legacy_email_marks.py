@@ -19,8 +19,8 @@ confirmed. This migration clears the source (NULL = not confirmed) for:
 Email-first cabinet accounts are not touched. A cleared address keeps working
 for sign-in; the owner confirms it again from the cabinet.
 
-Revision ID: 0145
-Revises: 0144
+Revision ID: 0147
+Revises: 0146
 """
 
 from datetime import UTC, datetime, timedelta
@@ -29,8 +29,8 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision = '0145'
-down_revision = '0144'
+revision = '0147'
+down_revision = '0146'
 branch_labels = None
 depends_on = None
 

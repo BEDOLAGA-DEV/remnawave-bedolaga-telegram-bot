@@ -44,7 +44,7 @@ def _cancel_keyboard(language: str = 'ru') -> types.InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_020', '❌ Отмена'),
+                    text=get_texts(language).t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_020'),
                     callback_data='admin_coupons',
                 ),
             ]
@@ -55,9 +55,7 @@ def _cancel_keyboard(language: str = 'ru') -> types.InlineKeyboardMarkup:
 def _format_batch_button(batch: CouponBatch, language: str = 'ru') -> str:
     texts = get_texts(language)
     revoked_mark = '⛔ ' if batch.is_revoked else ''
-    return texts.t(
-        'ADMIN_COUPONS_UI_FORMAT_BATCH_BUTTON_000', '{value1}#{value2} {value3} • {value4} дн. • {value5} шт.'
-    ).format(
+    return texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_BUTTON_000').format(
         value1=revoked_mark, value2=batch.id, value3=batch.name, value4=batch.period_days, value5=batch.coupons_total
     )
 
@@ -69,10 +67,7 @@ def _format_batch_card(batch: CouponBatch, counts: dict[str, int], language: str
     revoked = counts.get(CouponStatus.REVOKED.value, 0)
     tariff_name = html.escape(batch.tariff.name) if batch.tariff else '—'
 
-    text = texts.t(
-        'ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_001',
-        '🎟 <b>Партия купонов #{value1}</b>\n\n📌 Название: {value2}\n📦 Тариф: {value3} — {value4} дн.\n🎫 Купонов: {value5}\n',
-    ).format(
+    text = texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_001').format(
         value1=batch.id,
         value2=html.escape(batch.name),
         value3=tariff_name,
@@ -82,34 +77,25 @@ def _format_batch_card(batch: CouponBatch, counts: dict[str, int], language: str
 
     if batch.wholesale_price_kopeks > 0:
         total_kopeks = batch.wholesale_price_kopeks * batch.coupons_total
-        text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_002', '💰 Опт: {value1}/шт (итого {value2})\n').format(
+        text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_002').format(
             value1=settings.format_price(batch.wholesale_price_kopeks), value2=settings.format_price(total_kopeks)
         )
 
-    text += texts.t(
-        'ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_003',
-        '\n📊 <b>Статусы:</b>\n✅ Активных: {value1}\n🎫 Погашено: {value2}\n⛔ Отозвано: {value3}\n\n',
-    ).format(value1=active, value2=redeemed, value3=revoked)
+    text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_003').format(value1=active, value2=redeemed, value3=revoked)
 
     max_per_user = getattr(batch, 'max_per_user', 0) or 0
     if max_per_user > 0:
-        text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_004', '👤 На пользователя: не более {value1} шт.\n').format(
-            value1=max_per_user
-        )
+        text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_004').format(value1=max_per_user)
 
     if batch.valid_until:
-        text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_005', '⏰ Действует до: {value1}\n').format(
-            value1=format_datetime(batch.valid_until)
-        )
+        text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_005').format(value1=format_datetime(batch.valid_until))
     else:
-        text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_006', '⏰ Действует: бессрочно\n')
+        text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_006')
 
-    text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_007', '📅 Создана: {value1}\n').format(
-        value1=format_datetime(batch.created_at)
-    )
+    text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_007').format(value1=format_datetime(batch.created_at))
 
     if batch.is_revoked:
-        text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_008', '\n⛔ <b>Партия отозвана</b>\n')
+        text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_008')
 
     return text
 
@@ -123,7 +109,7 @@ def _batch_card_keyboard(
         keyboard.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_COUPONS_UI_BATCH_CARD_KEYBOARD_009', '📄 Файл со ссылками'),
+                    text=texts.t('ADMIN_COUPONS_UI_BATCH_CARD_KEYBOARD_009'),
                     callback_data=f'admin_coupon_export_{batch.id}',
                 )
             ]
@@ -131,7 +117,7 @@ def _batch_card_keyboard(
         keyboard.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_COUPONS_UI_BATCH_CARD_KEYBOARD_010', '⛔ Отозвать непогашенные'),
+                    text=texts.t('ADMIN_COUPONS_UI_BATCH_CARD_KEYBOARD_010'),
                     callback_data=f'admin_coupon_revoke_{batch.id}',
                 )
             ]
@@ -141,7 +127,7 @@ def _batch_card_keyboard(
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_COUPONS_UI_BATCH_CARD_KEYBOARD_011', '🗑 Удалить партию'),
+                text=texts.t('ADMIN_COUPONS_UI_BATCH_CARD_KEYBOARD_011'),
                 callback_data=f'admin_coupon_delete_{batch.id}',
             )
         ]
@@ -149,7 +135,7 @@ def _batch_card_keyboard(
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_COUPONS_UI_BATCH_CARD_KEYBOARD_012', '⬅️ Назад'), callback_data='admin_coupons'
+                text=texts.t('ADMIN_COUPONS_UI_BATCH_CARD_KEYBOARD_012'), callback_data='admin_coupons'
             )
         ]
     )
@@ -162,14 +148,12 @@ async def _load_batch(callback: types.CallbackQuery, db: AsyncSession, language:
     try:
         batch_id = int(callback.data.split('_')[-1])
     except ValueError:
-        await callback.answer(
-            texts.t('ADMIN_COUPONS_UI_LOAD_BATCH_013', '❌ Ошибка получения ID партии'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_COUPONS_UI_LOAD_BATCH_013'), show_alert=True)
         return None
 
     batch = await get_coupon_batch_by_id(db, batch_id)
     if not batch:
-        await callback.answer(texts.t('ADMIN_COUPONS_UI_LOAD_BATCH_014', '❌ Партия не найдена'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_COUPONS_UI_LOAD_BATCH_014'), show_alert=True)
         return None
     return batch
 
@@ -207,14 +191,9 @@ async def _render_coupons_menu(
     total_count = await get_coupon_batches_count(db)
     total_pages = max(1, (total_count + limit - 1) // limit)
 
-    text = texts.t(
-        'ADMIN_COUPONS_UI_RENDER_COUPONS_MENU_015',
-        '🎟 <b>Купоны</b>\n\nОптовая продажа подписок через партнёров: партия одноразовых ссылок на тариф, каждая выдаёт или продлевает подписку на N дней.\n\n📊 Партий: {value1}',
-    ).format(value1=total_count)
+    text = texts.t('ADMIN_COUPONS_UI_RENDER_COUPONS_MENU_015').format(value1=total_count)
     if total_pages > 1:
-        text += texts.t('ADMIN_COUPONS_UI_RENDER_COUPONS_MENU_016', ' (стр. {value1}/{value2})').format(
-            value1=page, value2=total_pages
-        )
+        text += texts.t('ADMIN_COUPONS_UI_RENDER_COUPONS_MENU_016').format(value1=page, value2=total_pages)
 
     keyboard = [
         [
@@ -235,13 +214,13 @@ async def _render_coupons_menu(
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_COUPONS_UI_RENDER_COUPONS_MENU_017', '➕ Создать партию'),
+                    text=texts.t('ADMIN_COUPONS_UI_RENDER_COUPONS_MENU_017'),
                     callback_data='admin_coupon_create',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_COUPONS_UI_BATCH_CARD_KEYBOARD_012', '⬅️ Назад'),
+                    text=texts.t('ADMIN_COUPONS_UI_BATCH_CARD_KEYBOARD_012'),
                     callback_data='admin_submenu_promo',
                 )
             ],
@@ -279,9 +258,7 @@ async def start_coupon_batch_creation(callback: types.CallbackQuery, db_user: Us
     tariffs = await get_all_active_tariffs(db)
     if not tariffs:
         await callback.answer(
-            texts.t(
-                'ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_019', '❌ Нет активных тарифов. Сначала создайте тариф.'
-            ),
+            texts.t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_019'),
             show_alert=True,
         )
         return
@@ -293,17 +270,14 @@ async def start_coupon_batch_creation(callback: types.CallbackQuery, db_user: Us
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_020', '❌ Отмена'),
+                text=texts.t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_020'),
                 callback_data='admin_coupons',
             )
         ]
     )
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_021',
-            '🎟 <b>Создание партии купонов</b>\n\nВыберите тариф, который будут выдавать купоны:',
-        ),
+        texts.t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_021'),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
     )
     await callback.answer()
@@ -316,15 +290,13 @@ async def select_coupon_batch_tariff(callback: types.CallbackQuery, db_user: Use
     try:
         tariff_id = int(callback.data.split('_')[-1])
     except ValueError:
-        await callback.answer(
-            texts.t('ADMIN_COUPONS_UI_SELECT_COUPON_BATCH_TARIFF_022', '❌ Ошибка получения ID тарифа'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_COUPONS_UI_SELECT_COUPON_BATCH_TARIFF_022'), show_alert=True)
         return
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
         await callback.answer(
-            texts.t('ADMIN_COUPONS_UI_SELECT_COUPON_BATCH_TARIFF_023', '❌ Тариф не найден или неактивен'),
+            texts.t('ADMIN_COUPONS_UI_SELECT_COUPON_BATCH_TARIFF_023'),
             show_alert=True,
         )
         return
@@ -332,10 +304,9 @@ async def select_coupon_batch_tariff(callback: types.CallbackQuery, db_user: Use
     await state.update_data(coupon_tariff_id=tariff.id, coupon_tariff_name=tariff.name)
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_COUPONS_UI_SELECT_COUPON_BATCH_TARIFF_024',
-            '🎟 <b>Создание партии купонов</b>\n\nТариф: {value1}\n\n📅 Введите количество дней подписки на купон (1-{value2}):',
-        ).format(value1=html.escape(tariff.name), value2=MAX_PERIOD_DAYS),
+        texts.t('ADMIN_COUPONS_UI_SELECT_COUPON_BATCH_TARIFF_024').format(
+            value1=html.escape(tariff.name), value2=MAX_PERIOD_DAYS
+        ),
         reply_markup=_cancel_keyboard(db_user.language),
     )
     await state.set_state(AdminStates.creating_coupon_batch_days)
@@ -350,9 +321,7 @@ async def process_coupon_batch_days(message: types.Message, db_user: User, state
         message,
         1,
         MAX_PERIOD_DAYS,
-        texts.t(
-            'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_DAYS_025', '❌ Введите целое число дней от 1 до {value1}'
-        ).format(value1=MAX_PERIOD_DAYS),
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_DAYS_025').format(value1=MAX_PERIOD_DAYS),
         language=db_user.language,
     )
     if days is None:
@@ -360,9 +329,7 @@ async def process_coupon_batch_days(message: types.Message, db_user: User, state
 
     await state.update_data(coupon_period_days=days)
     await message.answer(
-        texts.t(
-            'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_DAYS_026', '🎫 Введите количество купонов в партии (1-{value1}):'
-        ).format(value1=MAX_COUPONS_PER_BATCH),
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_DAYS_026').format(value1=MAX_COUPONS_PER_BATCH),
         reply_markup=_cancel_keyboard(db_user.language),
     )
     await state.set_state(AdminStates.creating_coupon_batch_count)
@@ -376,9 +343,7 @@ async def process_coupon_batch_count(message: types.Message, db_user: User, stat
         message,
         1,
         MAX_COUPONS_PER_BATCH,
-        texts.t(
-            'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_COUNT_027', '❌ Введите целое число купонов от 1 до {value1}'
-        ).format(value1=MAX_COUPONS_PER_BATCH),
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_COUNT_027').format(value1=MAX_COUPONS_PER_BATCH),
         language=db_user.language,
     )
     if count is None:
@@ -386,9 +351,7 @@ async def process_coupon_batch_count(message: types.Message, db_user: User, stat
 
     await state.update_data(coupon_count=count)
     await message.answer(
-        texts.t(
-            'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_COUNT_028', '📌 Введите название партии (например, имя партнёра):'
-        ),
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_COUNT_028'),
         reply_markup=_cancel_keyboard(db_user.language),
     )
     await state.set_state(AdminStates.creating_coupon_batch_name)
@@ -401,17 +364,14 @@ async def process_coupon_batch_name(message: types.Message, db_user: User, state
     name = (message.text or '').strip()
     if not name or len(name) > 255:
         await message.answer(
-            texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_NAME_029', '❌ Название должно быть от 1 до 255 символов'),
+            texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_NAME_029'),
             reply_markup=_cancel_keyboard(db_user.language),
         )
         return
 
     await state.update_data(coupon_batch_name=name)
     await message.answer(
-        texts.t(
-            'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_NAME_030',
-            '💰 Введите оптовую цену за купон в рублях — только для учёта (0 — не указывать):',
-        ),
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_NAME_030'),
         reply_markup=_cancel_keyboard(db_user.language),
     )
     await state.set_state(AdminStates.creating_coupon_batch_price)
@@ -425,28 +385,21 @@ async def process_coupon_batch_price(message: types.Message, db_user: User, stat
         rubles = float((message.text or '').strip().replace(',', '.').replace(' ', ''))
     except ValueError:
         await message.answer(
-            texts.t(
-                'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PRICE_031', '❌ Введите цену числом (например, 150 или 99.50)'
-            ),
+            texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PRICE_031'),
             reply_markup=_cancel_keyboard(db_user.language),
         )
         return
     # Inverted range check: also rejects NaN (all comparisons with NaN are False)
     if not 0 <= rubles <= MAX_WHOLESALE_PRICE_RUBLES:
         await message.answer(
-            texts.t(
-                'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PRICE_032', '❌ Цена должна быть от 0 до {value1} рублей'
-            ).format(value1=MAX_WHOLESALE_PRICE_RUBLES),
+            texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PRICE_032').format(value1=MAX_WHOLESALE_PRICE_RUBLES),
             reply_markup=_cancel_keyboard(db_user.language),
         )
         return
 
     await state.update_data(coupon_price_kopeks=int(round(rubles * 100)))
     await message.answer(
-        texts.t(
-            'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PRICE_033',
-            '⏰ Введите срок действия купонов в днях (0 — бессрочно):',
-        ),
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PRICE_033'),
         reply_markup=_cancel_keyboard(db_user.language),
     )
     await state.set_state(AdminStates.creating_coupon_batch_expiry)
@@ -460,9 +413,7 @@ async def process_coupon_batch_expiry(message: types.Message, db_user: User, sta
         message,
         0,
         MAX_PERIOD_DAYS,
-        texts.t(
-            'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_EXPIRY_034', '❌ Введите число дней от 0 до {value1} (0 — бессрочно)'
-        ).format(value1=MAX_PERIOD_DAYS),
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_EXPIRY_034').format(value1=MAX_PERIOD_DAYS),
         language=db_user.language,
     )
     if expiry_days is None:
@@ -470,10 +421,7 @@ async def process_coupon_batch_expiry(message: types.Message, db_user: User, sta
 
     await state.update_data(coupon_expiry_days=expiry_days)
     await message.answer(
-        texts.t(
-            'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_EXPIRY_035',
-            '👤 Сколько купонов из партии может активировать ОДИН пользователь?\n\n<i>0 — без ограничения. Для раздач и конкурсов ставьте 1, чтобы один человек не забрал всю партию.</i>',
-        ),
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_EXPIRY_035'),
         reply_markup=_cancel_keyboard(db_user.language),
     )
     await state.set_state(AdminStates.creating_coupon_batch_per_user)
@@ -487,7 +435,7 @@ async def process_coupon_batch_per_user(message: types.Message, db_user: User, s
         message,
         0,
         MAX_COUPONS_PER_BATCH,
-        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_036', '❌ Введите число от 0 (без ограничения)'),
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_036'),
         language=db_user.language,
     )
     if max_per_user is None:
@@ -499,32 +447,23 @@ async def process_coupon_batch_per_user(message: types.Message, db_user: User, s
     expiry_days = data.get('coupon_expiry_days', 0)
     price_kopeks = data.get('coupon_price_kopeks', 0)
     price_line = (
-        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_037', '💰 Опт: {value1}/шт\n').format(
-            value1=settings.format_price(price_kopeks)
-        )
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_037').format(value1=settings.format_price(price_kopeks))
         if price_kopeks > 0
         else ''
     )
     expiry_line = (
-        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_038', '⏰ Срок: {value1} дн.\n').format(
-            value1=expiry_days
-        )
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_038').format(value1=expiry_days)
         if expiry_days > 0
-        else texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_039', '⏰ Срок: бессрочно\n')
+        else texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_039')
     )
     per_user_line = (
-        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_040', '👤 На пользователя: {value1} шт.\n').format(
-            value1=max_per_user
-        )
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_040').format(value1=max_per_user)
         if max_per_user > 0
-        else texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_041', '👤 На пользователя: без ограничения\n')
+        else texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_041')
     )
 
     await message.answer(
-        texts.t(
-            'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_042',
-            '🎟 <b>Подтвердите создание партии</b>\n\n📌 Название: {value1}\n📦 Тариф: {value2} — {value3} дн.\n🎫 Купонов: {value4}\n{value5}{value6}{value7}',
-        ).format(
+        texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_042').format(
             value1=html.escape(data.get('coupon_batch_name', '')),
             value2=html.escape(data.get('coupon_tariff_name', '')),
             value3=data.get('coupon_period_days'),
@@ -537,13 +476,13 @@ async def process_coupon_batch_per_user(message: types.Message, db_user: User, s
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_043', '✅ Создать'),
+                        text=texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_043'),
                         callback_data='admin_coupon_create_confirm',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_020', '❌ Отмена'),
+                        text=texts.t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_020'),
                         callback_data='admin_coupons',
                     )
                 ],
@@ -563,7 +502,7 @@ async def confirm_coupon_batch_creation(
     texts = get_texts(db_user.language)
     if db_user.id in _batch_creation_in_progress:
         await callback.answer(
-            texts.t('ADMIN_COUPONS_UI_CONFIRM_COUPON_BATCH_CREATION_045', '⏳ Партия уже создаётся, подождите'),
+            texts.t('ADMIN_COUPONS_UI_CONFIRM_COUPON_BATCH_CREATION_045'),
             show_alert=True,
         )
         return
@@ -575,9 +514,7 @@ async def confirm_coupon_batch_creation(
         current_state = await state.get_state()
         if current_state != AdminStates.creating_coupon_batch_expiry.state:
             await callback.answer(
-                texts.t(
-                    'ADMIN_COUPONS_UI_CONFIRM_COUPON_BATCH_CREATION_046', '❌ Данные создания устарели, начните заново'
-                ),
+                texts.t('ADMIN_COUPONS_UI_CONFIRM_COUPON_BATCH_CREATION_046'),
                 show_alert=True,
             )
             return
@@ -591,9 +528,7 @@ async def confirm_coupon_batch_creation(
 
         if not all([tariff_id, period_days, count, name]) or expiry_days is None:
             await callback.answer(
-                texts.t(
-                    'ADMIN_COUPONS_UI_CONFIRM_COUPON_BATCH_CREATION_046', '❌ Данные создания устарели, начните заново'
-                ),
+                texts.t('ADMIN_COUPONS_UI_CONFIRM_COUPON_BATCH_CREATION_046'),
                 show_alert=True,
             )
             await state.clear()
@@ -606,7 +541,7 @@ async def confirm_coupon_batch_creation(
         tariff = await get_tariff_by_id(db, tariff_id)
         if not tariff or not tariff.is_active:
             await callback.answer(
-                texts.t('ADMIN_COUPONS_UI_SELECT_COUPON_BATCH_TARIFF_023', '❌ Тариф не найден или неактивен'),
+                texts.t('ADMIN_COUPONS_UI_SELECT_COUPON_BATCH_TARIFF_023'),
                 show_alert=True,
             )
             return
@@ -636,7 +571,7 @@ async def confirm_coupon_batch_creation(
 
         await _show_batch_card(callback, db, batch, language=db_user.language)
         await _send_batch_links_file(callback, db, batch, language=db_user.language)
-        await callback.answer(texts.t('ADMIN_COUPONS_UI_CONFIRM_COUPON_BATCH_CREATION_049', '✅ Партия создана'))
+        await callback.answer(texts.t('ADMIN_COUPONS_UI_CONFIRM_COUPON_BATCH_CREATION_049'))
     finally:
         _batch_creation_in_progress.discard(db_user.id)
 
@@ -663,9 +598,7 @@ async def _send_batch_links_file(
     texts = get_texts(language)
     tokens = await get_batch_coupon_tokens(db, batch.id, status=CouponStatus.ACTIVE.value)
     if not tokens:
-        await callback.answer(
-            texts.t('ADMIN_COUPONS_UI_SEND_BATCH_LINKS_FILE_050', '❌ В партии нет активных купонов'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_COUPONS_UI_SEND_BATCH_LINKS_FILE_050'), show_alert=True)
         return False
 
     # The username is synced into settings at startup; get_me() is a fallback
@@ -676,10 +609,9 @@ async def _send_batch_links_file(
     await callback.message.answer_document(
         document=file,
         caption=(
-            texts.t(
-                'ADMIN_COUPONS_UI_SEND_BATCH_LINKS_FILE_051',
-                '🎟 Партия #{value1} «{value2}»: {value3} активных купонов, {value4} дн. каждый.',
-            ).format(value1=batch.id, value2=html.escape(batch.name), value3=len(tokens), value4=batch.period_days)
+            texts.t('ADMIN_COUPONS_UI_SEND_BATCH_LINKS_FILE_051').format(
+                value1=batch.id, value2=html.escape(batch.name), value3=len(tokens), value4=batch.period_days
+            )
         ),
     )
     return True
@@ -707,21 +639,20 @@ async def ask_revoke_coupon_batch(callback: types.CallbackQuery, db_user: User, 
     active = counts.get(CouponStatus.ACTIVE.value, 0)
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_COUPONS_UI_ASK_REVOKE_COUPON_BATCH_052',
-            '⛔ <b>Отзыв партии #{value1}</b>\n\n«{value2}»: будет отозвано {value3} непогашенных купонов. Их ссылки перестанут работать. Действие необратимо.\n\nПодтвердить?',
-        ).format(value1=batch.id, value2=html.escape(batch.name), value3=active),
+        texts.t('ADMIN_COUPONS_UI_ASK_REVOKE_COUPON_BATCH_052').format(
+            value1=batch.id, value2=html.escape(batch.name), value3=active
+        ),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_COUPONS_UI_ASK_REVOKE_COUPON_BATCH_053', '⛔ Да, отозвать'),
+                        text=texts.t('ADMIN_COUPONS_UI_ASK_REVOKE_COUPON_BATCH_053'),
                         callback_data=f'admin_coupon_revoke_confirm_{batch.id}',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_020', '❌ Отмена'),
+                        text=texts.t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_020'),
                         callback_data=f'admin_coupon_manage_{batch.id}',
                     )
                 ],
@@ -748,11 +679,7 @@ async def confirm_revoke_coupon_batch(callback: types.CallbackQuery, db_user: Us
     )
 
     await _show_batch_card(callback, db, batch, language=db_user.language)
-    await callback.answer(
-        texts.t('ADMIN_COUPONS_UI_CONFIRM_REVOKE_COUPON_BATCH_055', '⛔ Отозвано купонов: {value1}').format(
-            value1=revoked_count
-        )
-    )
+    await callback.answer(texts.t('ADMIN_COUPONS_UI_CONFIRM_REVOKE_COUPON_BATCH_055').format(value1=revoked_count))
 
 
 @admin_required
@@ -769,27 +696,23 @@ async def ask_delete_coupon_batch(callback: types.CallbackQuery, db_user: User, 
 
     warning = ''
     if redeemed:
-        warning = texts.t(
-            'ADMIN_COUPONS_UI_ASK_DELETE_COUPON_BATCH_056',
-            '\n⚠️ Среди них {value1} уже погашенных: пропадёт история, кто чем воспользовался. Выданные подписки при этом НЕ отзываются.\n',
-        ).format(value1=redeemed)
+        warning = texts.t('ADMIN_COUPONS_UI_ASK_DELETE_COUPON_BATCH_056').format(value1=redeemed)
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_COUPONS_UI_ASK_DELETE_COUPON_BATCH_057',
-            '🗑 <b>Удаление партии #{value1}</b>\n\n«{value2}»: будет удалено {value3} купонов вместе с самой партией.\n{value4}\nЕсли нужно просто закрыть раздачу — используйте «Отозвать»: он гасит ссылки, но сохраняет историю.\n\nПодтвердить удаление?',
-        ).format(value1=batch.id, value2=html.escape(batch.name), value3=total, value4=warning),
+        texts.t('ADMIN_COUPONS_UI_ASK_DELETE_COUPON_BATCH_057').format(
+            value1=batch.id, value2=html.escape(batch.name), value3=total, value4=warning
+        ),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_COUPONS_UI_ASK_DELETE_COUPON_BATCH_058', '🗑 Да, удалить'),
+                        text=texts.t('ADMIN_COUPONS_UI_ASK_DELETE_COUPON_BATCH_058'),
                         callback_data=f'admin_coupon_delete_confirm_{batch.id}',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_020', '❌ Отмена'),
+                        text=texts.t('ADMIN_COUPONS_UI_START_COUPON_BATCH_CREATION_020'),
                         callback_data=f'admin_coupon_manage_{batch.id}',
                     )
                 ],
@@ -812,9 +735,7 @@ async def confirm_delete_coupon_batch(callback: types.CallbackQuery, db_user: Us
     logger.info('Админ удалил партию купонов', admin_id=db_user.id, batch_id=batch_id, deleted_coupons=total)
 
     await callback.answer(
-        texts.t('ADMIN_COUPONS_UI_CONFIRM_DELETE_COUPON_BATCH_060', '🗑 Партия #{value1} удалена').format(
-            value1=batch_id
-        ),
+        texts.t('ADMIN_COUPONS_UI_CONFIRM_DELETE_COUPON_BATCH_060').format(value1=batch_id),
         show_alert=True,
     )
     await show_coupons_menu(callback, db_user, db, None)

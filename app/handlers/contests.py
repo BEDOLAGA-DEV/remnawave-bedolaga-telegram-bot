@@ -80,7 +80,7 @@ async def _reply_not_eligible(callback: types.CallbackQuery, language: str):
     """Reply that user is not eligible to play."""
     texts = get_texts(language)
     await callback.answer(
-        texts.t('CONTEST_NOT_ELIGIBLE', 'Игры доступны только с активной или триальной подпиской.'),
+        texts.t('CONTEST_NOT_ELIGIBLE'),
         show_alert=True,
     )
 
@@ -127,7 +127,7 @@ async def _build_contests_menu_view(db: AsyncSession, db_user) -> tuple[str, typ
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('CONTEST_EMPTY', 'Сейчас игр нет'),
+                    text=texts.t('CONTEST_EMPTY'),
                     callback_data='noop',
                 )
             ]
@@ -136,7 +136,7 @@ async def _build_contests_menu_view(db: AsyncSession, db_user) -> tuple[str, typ
     buttons.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='back_to_menu')])
 
     return (
-        texts.t('CONTEST_MENU_TITLE', '🎲 <b>Игры/Конкурсы</b>\nВыберите игру:'),
+        texts.t('CONTEST_MENU_TITLE'),
         types.InlineKeyboardMarkup(inline_keyboard=buttons),
     )
 
@@ -150,9 +150,7 @@ async def open_contests_menu_message(message: types.Message, db_user, db: AsyncS
     view = await _build_contests_menu_view(db, db_user)
     texts = get_texts(db_user.language)
     if view is None:
-        await message.answer(
-            texts.t('CONTEST_NOT_ELIGIBLE', 'Игры доступны только с активной или триальной подпиской.')
-        )
+        await message.answer(texts.t('CONTEST_NOT_ELIGIBLE'))
         return
     text, keyboard = view
     await message.answer(text, reply_markup=keyboard)
@@ -207,7 +205,7 @@ async def play_contest(callback: types.CallbackQuery, state: FSMContext, db_user
     # Rate limit check
     if not _check_rate_limit(db_user.id, 'contest_play', limit=2, window_seconds=10):
         await callback.answer(
-            texts.t('CONTEST_TOO_FAST', 'Слишком быстро! Подождите.'),
+            texts.t('CONTEST_TOO_FAST'),
             show_alert=True,
         )
         return
@@ -232,14 +230,14 @@ async def play_contest(callback: types.CallbackQuery, state: FSMContext, db_user
 
         if not round_obj:
             await callback.answer(
-                texts.t('CONTEST_ROUND_FINISHED', 'Раунд завершён или недоступен.'),
+                texts.t('CONTEST_ROUND_FINISHED'),
                 show_alert=True,
             )
             return
 
         if not round_obj.template or not round_obj.template.is_enabled:
             await callback.answer(
-                texts.t('CONTEST_DISABLED', 'Игра отключена.'),
+                texts.t('CONTEST_DISABLED'),
                 show_alert=True,
             )
             return
@@ -248,7 +246,7 @@ async def play_contest(callback: types.CallbackQuery, state: FSMContext, db_user
         attempt = await get_attempt(db2, round_id, db_user.id)
         if attempt:
             await callback.answer(
-                texts.t('CONTEST_ALREADY_PLAYED', 'У вас уже была попытка в этом раунде.'),
+                texts.t('CONTEST_ALREADY_PLAYED'),
                 show_alert=True,
             )
             return
@@ -259,7 +257,7 @@ async def play_contest(callback: types.CallbackQuery, state: FSMContext, db_user
 
         if not strategy:
             await callback.answer(
-                texts.t('CONTEST_UNKNOWN', 'Тип конкурса не поддерживается.'),
+                texts.t('CONTEST_UNKNOWN'),
                 show_alert=True,
             )
             return
@@ -292,7 +290,7 @@ async def handle_pick(callback: types.CallbackQuery, db_user, db: AsyncSession):
     # Rate limit check
     if not _check_rate_limit(db_user.id, 'contest_pick', limit=1, window_seconds=3):
         await callback.answer(
-            texts.t('CONTEST_TOO_FAST', 'Слишком быстро! Подождите.'),
+            texts.t('CONTEST_TOO_FAST'),
             show_alert=True,
         )
         return
@@ -320,7 +318,7 @@ async def handle_pick(callback: types.CallbackQuery, db_user, db: AsyncSession):
     subscription = max(eligible, key=lambda s: s.days_left) if eligible else None
     if not _user_allowed(subscription):
         await callback.answer(
-            texts.t('CONTEST_NOT_ELIGIBLE', 'Игра недоступна без активной подписки.'),
+            texts.t('CONTEST_NOT_ELIGIBLE'),
             show_alert=True,
         )
         return
@@ -331,7 +329,7 @@ async def handle_pick(callback: types.CallbackQuery, db_user, db: AsyncSession):
 
         if not round_obj:
             await callback.answer(
-                texts.t('CONTEST_ROUND_FINISHED', 'Раунд завершён.'),
+                texts.t('CONTEST_ROUND_FINISHED'),
                 show_alert=True,
             )
             return
@@ -366,7 +364,7 @@ async def handle_text_answer(message: types.Message, state: FSMContext, db_user,
 
         if not round_obj:
             await message.answer(
-                texts.t('CONTEST_ROUND_FINISHED', 'Раунд завершён.'),
+                texts.t('CONTEST_ROUND_FINISHED'),
                 reply_markup=get_back_keyboard(db_user.language),
             )
             await state.clear()

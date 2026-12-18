@@ -800,10 +800,7 @@ class MiniAppSubscriptionPurchaseService:
         def build_discount_note(amount: int, percent: int) -> str | None:
             if not amount:
                 return None
-            return texts.t(
-                'MINIAPP_PURCHASE_BREAKDOWN_DISCOUNT_NOTE',
-                'Discount: -{amount} ({percent}%)',
-            ).format(
+            return texts.t('MINIAPP_PURCHASE_BREAKDOWN_DISCOUNT_NOTE').format(
                 amount=texts.format_price(amount),
                 percent=percent,
             )
@@ -846,10 +843,7 @@ class MiniAppSubscriptionPurchaseService:
 
         promo_discount_line = None
         if pricing.promo_discount_value:
-            promo_discount_line = texts.t(
-                'MINIAPP_PURCHASE_DISCOUNT_PROMO',
-                'Promo offer: -{amount} ({percent}%)',
-            ).format(
+            promo_discount_line = texts.t('MINIAPP_PURCHASE_DISCOUNT_PROMO').format(
                 amount=texts.format_price(pricing.promo_discount_value),
                 percent=pricing.promo_discount_percent,
             )
@@ -857,10 +851,7 @@ class MiniAppSubscriptionPurchaseService:
 
         breakdown = [
             {
-                'label': texts.t(
-                    'MINIAPP_PURCHASE_BREAKDOWN_BASE',
-                    'Base plan',
-                ),
+                'label': texts.t('MINIAPP_PURCHASE_BREAKDOWN_BASE'),
                 'value': texts.format_price(details.get('base_price', 0)),
             }
         ]
@@ -875,10 +866,7 @@ class MiniAppSubscriptionPurchaseService:
 
         if details.get('total_traffic_price'):
             traffic_item = {
-                'label': texts.t(
-                    'MINIAPP_PURCHASE_BREAKDOWN_TRAFFIC',
-                    'Traffic',
-                ),
+                'label': texts.t('MINIAPP_PURCHASE_BREAKDOWN_TRAFFIC'),
                 'value': texts.format_price(details['total_traffic_price']),
             }
             traffic_discount_note = build_discount_note(
@@ -892,10 +880,7 @@ class MiniAppSubscriptionPurchaseService:
 
         if details.get('total_servers_price'):
             servers_item = {
-                'label': texts.t(
-                    'MINIAPP_PURCHASE_BREAKDOWN_SERVERS',
-                    'Servers',
-                ),
+                'label': texts.t('MINIAPP_PURCHASE_BREAKDOWN_SERVERS'),
                 'value': texts.format_price(details['total_servers_price']),
             }
             servers_discount_note = build_discount_note(
@@ -909,10 +894,7 @@ class MiniAppSubscriptionPurchaseService:
 
         if details.get('total_devices_price'):
             devices_item = {
-                'label': texts.t(
-                    'MINIAPP_PURCHASE_BREAKDOWN_DEVICES',
-                    'Devices',
-                ),
+                'label': texts.t('MINIAPP_PURCHASE_BREAKDOWN_DEVICES'),
                 'value': texts.format_price(details['total_devices_price']),
             }
             devices_discount_note = build_discount_note(
@@ -926,10 +908,7 @@ class MiniAppSubscriptionPurchaseService:
 
         if pricing.promo_discount_value:
             promo_item = {
-                'label': texts.t(
-                    'MINIAPP_PURCHASE_BREAKDOWN_PROMO',
-                    'Promo discount',
-                ),
+                'label': texts.t('MINIAPP_PURCHASE_BREAKDOWN_PROMO'),
                 'value': f'- {texts.format_price(pricing.promo_discount_value)}',
             }
             if promo_discount_line:
@@ -940,10 +919,7 @@ class MiniAppSubscriptionPurchaseService:
         missing = max(0, pricing.final_total - context.balance_kopeks)
         status_message = ''
         if missing > 0:
-            status_message = texts.t(
-                'MINIAPP_PURCHASE_STATUS_INSUFFICIENT',
-                'Not enough funds on balance',
-            )
+            status_message = texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT')
 
         per_month_price = calculate_price_per_month(pricing.final_total, pricing.selection.period.days)
 
@@ -958,16 +934,14 @@ class MiniAppSubscriptionPurchaseService:
             'originalPriceLabel': texts.format_price(pricing.base_original_total) if total_discount else None,
             'discount_percent': overall_discount_percent,
             'discountPercent': overall_discount_percent,
-            'discount_label': texts.t(
-                'MINIAPP_PURCHASE_SUMMARY_DISCOUNT',
-                'You save {amount}',
-            ).format(amount=texts.format_price(total_discount))
+            'discount_label': texts.t('MINIAPP_PURCHASE_SUMMARY_DISCOUNT').format(
+                amount=texts.format_price(total_discount)
+            )
             if total_discount
             else None,
-            'discountLabel': texts.t(
-                'MINIAPP_PURCHASE_SUMMARY_DISCOUNT',
-                'You save {amount}',
-            ).format(amount=texts.format_price(total_discount))
+            'discountLabel': texts.t('MINIAPP_PURCHASE_SUMMARY_DISCOUNT').format(
+                amount=texts.format_price(total_discount)
+            )
             if total_discount
             else None,
             'discount_lines': discount_lines,
@@ -1015,12 +989,7 @@ class MiniAppSubscriptionPurchaseService:
                 raise PurchaseValidationError('Invalid total amount', code='calculation_error')
 
             if pricing.final_total > 0 and user.balance_kopeks < pricing.final_total:
-                raise PurchaseBalanceError(
-                    texts.t(
-                        'MINIAPP_PURCHASE_STATUS_INSUFFICIENT',
-                        'Not enough funds on balance',
-                    )
-                )
+                raise PurchaseBalanceError(texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT'))
 
             subscription = context.subscription
             if subscription is not None and getattr(subscription, 'id', None):
@@ -1079,12 +1048,7 @@ class MiniAppSubscriptionPurchaseService:
                 commit=False,
             )
             if not success:
-                raise PurchaseBalanceError(
-                    texts.t(
-                        'MINIAPP_PURCHASE_STATUS_INSUFFICIENT',
-                        'Not enough funds on balance',
-                    )
-                )
+                raise PurchaseBalanceError(texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT'))
 
             was_trial_conversion = False
             conversion_details = None
@@ -1312,16 +1276,10 @@ class MiniAppSubscriptionPurchaseService:
         await db.refresh(user)
         await db.refresh(subscription)
 
-        message = texts.t(
-            'SUBSCRIPTION_PURCHASED',
-            '🎉 Subscription purchased successfully!',
-        )
+        message = texts.t('SUBSCRIPTION_PURCHASED')
 
         if pricing.promo_discount_value:
-            note = texts.t(
-                'SUBSCRIPTION_PROMO_DISCOUNT_NOTE',
-                '⚡ Extra discount {percent}%: -{amount}',
-            ).format(
+            note = texts.t('SUBSCRIPTION_PROMO_DISCOUNT_NOTE').format(
                 percent=pricing.promo_discount_percent,
                 amount=texts.format_price(pricing.promo_discount_value),
             )

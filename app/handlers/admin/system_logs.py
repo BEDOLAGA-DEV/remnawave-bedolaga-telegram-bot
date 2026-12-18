@@ -33,28 +33,14 @@ def _format_preview_block(text: str) -> str:
 
 def _build_logs_message(log_path: Path, language: str = 'ru') -> str:
     if not log_path.exists():
-        message = (
-            get_texts(language)
-            .t(
-                'ADMIN_SYSTEM_LOGS_UI_000',
-                '🧾 <b>Системные логи</b>\n\nФайл <code>{v0}</code> пока не создан.\nЛоги появятся автоматически после первой записи.',
-            )
-            .format(v0=log_path)
-        )
+        message = get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_000').format(v0=log_path)
         return message
 
     try:
         content = log_path.read_text(encoding='utf-8', errors='ignore')
     except Exception as error:  # pragma: no cover - защита от проблем чтения
         logger.error('Ошибка чтения лог-файла', log_path=log_path, error=error)
-        message = (
-            get_texts(language)
-            .t(
-                'ADMIN_SYSTEM_LOGS_UI_007',
-                '❌ <b>Ошибка чтения логов</b>\n\nНе удалось прочитать файл <code>{v0}</code>.',
-            )
-            .format(v0=log_path)
-        )
+        message = get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_007').format(v0=log_path)
         return message
 
     total_length = len(content)
@@ -62,26 +48,24 @@ def _build_logs_message(log_path: Path, language: str = 'ru') -> str:
     updated_at = datetime.fromtimestamp(stats.st_mtime, tz=UTC)
 
     if not content:
-        preview_text = get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_001', 'Лог-файл пуст.')
+        preview_text = get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_001')
         truncated = False
     else:
         preview_text = content[-LOG_PREVIEW_LIMIT:]
         truncated = total_length > LOG_PREVIEW_LIMIT
 
     details_lines = [
-        get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_002', '🧾 <b>Системные логи</b>'),
+        get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_002'),
         '',
-        get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_003', '📁 <b>Файл:</b> <code>{v0}</code>').format(v0=log_path),
+        get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_003').format(v0=log_path),
         get_texts(language)
-        .t('ADMIN_SYSTEM_LOGS_UI_004', '🕒 <b>Обновлен:</b> {v0}')
+        .t('ADMIN_SYSTEM_LOGS_UI_004')
         .format(v0=format_local_datetime(updated_at, '%d.%m.%Y %H:%M:%S')),
-        get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_005', '🧮 <b>Размер:</b> {v0} символов').format(v0=total_length),
+        get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_005').format(v0=total_length),
         (
-            get_texts(language)
-            .t('ADMIN_SYSTEM_LOGS_UI_008', '👇 Показаны последние {v0} символов.')
-            .format(v0=LOG_PREVIEW_LIMIT)
+            get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_008').format(v0=LOG_PREVIEW_LIMIT)
             if truncated
-            else get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_009', '📄 Показано все содержимое файла.')
+            else get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_009')
         ),
         '',
         _format_preview_block(preview_text),
@@ -95,19 +79,19 @@ def _get_logs_keyboard(language: str = 'ru') -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_014', '🔄 Обновить'),
+                    text=get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_014'),
                     callback_data='admin_system_logs_refresh',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_015', '⬇️ Скачать лог'),
+                    text=get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_015'),
                     callback_data='admin_system_logs_download',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_016', '⬅️ Назад'),
+                    text=get_texts(language).t('ADMIN_SYSTEM_LOGS_UI_016'),
                     callback_data='admin_submenu_system',
                 )
             ],
@@ -142,7 +126,7 @@ async def refresh_system_logs(
 
     reply_markup = _get_logs_keyboard(language=db_user.language)
     await callback.message.edit_text(message, reply_markup=reply_markup, parse_mode='HTML')
-    await callback.answer(get_texts(db_user.language).t('ADMIN_SYSTEM_LOGS_UI_010', '🔄 Обновлено'))
+    await callback.answer(get_texts(db_user.language).t('ADMIN_SYSTEM_LOGS_UI_010'))
 
 
 @admin_required
@@ -155,33 +139,25 @@ async def download_system_logs(
     log_path = _resolve_log_path()
 
     if not log_path.exists() or not log_path.is_file():
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_SYSTEM_LOGS_UI_011', '❌ Лог-файл не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SYSTEM_LOGS_UI_011'), show_alert=True)
         return
 
     try:
-        await callback.answer(get_texts(db_user.language).t('ADMIN_SYSTEM_LOGS_UI_012', '⬇️ Отправляю лог...'))
+        await callback.answer(get_texts(db_user.language).t('ADMIN_SYSTEM_LOGS_UI_012'))
 
         document = FSInputFile(log_path)
         stats = log_path.stat()
         updated_at = format_local_datetime(datetime.fromtimestamp(stats.st_mtime, tz=UTC), '%d.%m.%Y %H:%M:%S')
         caption = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_SYSTEM_LOGS_UI_006',
-                '🧾 Лог-файл <code>{v0}</code>\n📁 Путь: <code>{v1}</code>\n🕒 Обновлен: {v2}',
-            )
+            .t('ADMIN_SYSTEM_LOGS_UI_006')
             .format(v0=log_path.name, v1=log_path, v2=updated_at)
         )
         await callback.message.answer_document(document=document, caption=caption, parse_mode='HTML')
     except Exception as error:  # pragma: no cover - защита от ошибок отправки
         logger.error('Ошибка отправки лог-файла', log_path=log_path, error=error)
         await callback.message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_SYSTEM_LOGS_UI_013',
-                '❌ <b>Не удалось отправить лог-файл</b>\n\nПроверьте журналы приложения или повторите попытку позже.',
-            ),
+            get_texts(db_user.language).t('ADMIN_SYSTEM_LOGS_UI_013'),
             parse_mode='HTML',
         )
 

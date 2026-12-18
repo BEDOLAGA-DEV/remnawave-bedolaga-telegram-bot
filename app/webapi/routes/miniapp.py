@@ -86,7 +86,13 @@ from app.services.subscription_renewal_service import (
     with_admin_notification_service,
 )
 from app.services.subscription_service import SubscriptionService
-from app.services.tariff_switch_policy import remaining_days_for_switch, should_reset_used_traffic
+from app.services.tariff_switch_policy import (
+    paid_to_free_switch_blocked,
+    paid_to_free_switch_blocked_for,
+    paid_to_free_switch_error,
+    remaining_days_for_switch,
+    should_reset_used_traffic,
+)
 from app.services.traffic_reset_policy import should_reset_traffic_on_tariff_purchase
 from app.services.trial_activation_service import (
     TrialPaymentChargeFailed,
@@ -6921,6 +6927,14 @@ async def purchase_tariff_endpoint(
     else:
         subscription = await get_subscription_by_user_id(db, user.id)
 
+    # Бесплатный тариф поверх действующей платной подписки — переход с платного на
+    # бесплатный: оплаченные дни сгорели бы при возврате на платный тариф.
+    if await paid_to_free_switch_blocked_for(db, subscription, tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
+        )
+
     managed_purchase = getattr(subscription, 'traffic_accounting_mode', None) in ('managed', 'migrating')
 
     # Списываем баланс
@@ -7189,6 +7203,12 @@ async def preview_tariff_switch_endpoint(
             },
         )
 
+    if paid_to_free_switch_blocked(subscription, current_tariff, new_tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
+        )
+
     # Проверяем доступность тарифа для пользователя
     from app.services.pricing_engine import PricingEngine
 
@@ -7325,6 +7345,12 @@ async def switch_tariff_endpoint(
                 'message': 'Free-tariff subscriptions cannot switch tariffs. Please purchase a tariff instead.',
                 'use_purchase_flow': True,
             },
+        )
+
+    if paid_to_free_switch_blocked(subscription, current_tariff, new_tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
         )
 
     # Проверяем доступность тарифа
@@ -7863,6 +7889,16 @@ async def toggle_daily_subscription_pause_endpoint(
         new_paused_state = not is_currently_paused
     if not new_paused_state and user.restriction_subscription:
         raise HTTPException(status_code=403, detail='Subscription renewal is restricted')
+    if not new_paused_state and subscription.panel_disabled_at is not None:
+        # Отключённую из панели подписку модель держит DISABLED: возобновление
+        # списало бы деньги без доступа. Отказываем до списания.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                'code': 'subscription_disabled_in_panel',
+                'message': 'Subscription was disabled by an administrator and cannot be resumed',
+            },
+        )
     subscription.is_daily_paused = new_paused_state
 
     # Apply group discount to daily price (consistent with DailySubscriptionService and resume-after-topup)

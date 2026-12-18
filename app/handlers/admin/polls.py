@@ -143,10 +143,7 @@ def _render_creation_progress(
 ) -> str:
     lines: list[str] = [texts.t('ADMIN_POLLS_CREATION_HEADER')]
 
-    title_prompt = texts.t(
-        'ADMIN_POLLS_CREATION_TITLE_PROMPT',
-        'Введите заголовок опроса:',
-    )
+    title_prompt = texts.t('ADMIN_POLLS_CREATION_TITLE_PROMPT')
     lines.append('')
     lines.append(title_prompt)
 
@@ -160,10 +157,7 @@ def _render_creation_progress(
             lines.append(error_message)
         return '\n'.join(lines)
 
-    description_prompt = texts.t(
-        'ADMIN_POLLS_CREATION_DESCRIPTION_PROMPT',
-        'Введите описание опроса. HTML разрешён.\nОтправьте /skip, чтобы пропустить.',
-    )
+    description_prompt = texts.t('ADMIN_POLLS_CREATION_DESCRIPTION_PROMPT')
 
     lines.append('')
     lines.append(description_prompt)
@@ -173,13 +167,7 @@ def _render_creation_progress(
         if description:
             lines.append(f'• {description}')
         else:
-            lines.append(
-                '• '
-                + texts.t(
-                    'ADMIN_POLLS_CREATION_DESCRIPTION_SKIPPED',
-                    'Описание пропущено.',
-                )
-            )
+            lines.append('• ' + texts.t('ADMIN_POLLS_CREATION_DESCRIPTION_SKIPPED'))
     else:
         lines.append('')
         lines.append(get_html_help_text())
@@ -190,10 +178,7 @@ def _render_creation_progress(
             lines.append(error_message)
         return '\n'.join(lines)
 
-    reward_prompt = texts.t(
-        'ADMIN_POLLS_CREATION_REWARD_PROMPT',
-        'Введите сумму награды в рублях. Отправьте 0 чтобы отключить награду.',
-    )
+    reward_prompt = texts.t('ADMIN_POLLS_CREATION_REWARD_PROMPT')
 
     lines.append('')
     lines.append(reward_prompt)
@@ -203,7 +188,7 @@ def _render_creation_progress(
             amount = data.get('reward_amount_kopeks', 0)
             lines.append(f'• {_safe_format_price(amount)}')
         else:
-            lines.append(texts.t('ADMIN_POLLS_REWARD_DISABLED', 'Награда отключена'))
+            lines.append(texts.t('ADMIN_POLLS_REWARD_DISABLED'))
 
     if next_step == 'reward':
         if error_message:
@@ -211,15 +196,7 @@ def _render_creation_progress(
             lines.append(error_message)
         return '\n'.join(lines)
 
-    question_prompt = texts.t(
-        'ADMIN_POLLS_CREATION_QUESTION_PROMPT',
-        (
-            'Введите вопрос и варианты ответов.\n'
-            'Каждая строка — отдельный вариант.\n'
-            'Первая строка — текст вопроса.\n'
-            'Отправьте /done, когда вопросы будут добавлены.'
-        ),
-    )
+    question_prompt = texts.t('ADMIN_POLLS_CREATION_QUESTION_PROMPT')
 
     lines.append('')
     lines.append(question_prompt)
@@ -267,7 +244,7 @@ def _build_polls_keyboard(polls: list[Poll], language: str) -> types.InlineKeybo
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_POLLS_CREATE', '➕ Создать опрос'),
+                text=texts.t('ADMIN_POLLS_CREATE'),
                 callback_data='poll_create',
             )
         ]
@@ -287,11 +264,8 @@ def _build_polls_keyboard(polls: list[Poll], language: str) -> types.InlineKeybo
 def _format_reward_text(poll: Poll, language: str) -> str:
     texts = get_texts(language)
     if poll.reward_enabled and poll.reward_amount_kopeks > 0:
-        return texts.t(
-            'ADMIN_POLLS_REWARD_ENABLED',
-            'Награда: {amount}',
-        ).format(amount=settings.format_price(poll.reward_amount_kopeks))
-    return texts.t('ADMIN_POLLS_REWARD_DISABLED', 'Награда отключена')
+        return texts.t('ADMIN_POLLS_REWARD_ENABLED').format(amount=settings.format_price(poll.reward_amount_kopeks))
+    return texts.t('ADMIN_POLLS_REWARD_DISABLED')
 
 
 def _build_poll_details_keyboard(poll_id: int, language: str) -> types.InlineKeyboardMarkup:
@@ -300,23 +274,23 @@ def _build_poll_details_keyboard(poll_id: int, language: str) -> types.InlineKey
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_POLLS_SEND', '📤 Отправить'),
+                    text=texts.t('ADMIN_POLLS_SEND'),
                     callback_data=f'poll_send:{poll_id}',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_POLLS_STATS', '📊 Статистика'),
+                    text=texts.t('ADMIN_POLLS_STATS'),
                     callback_data=f'poll_stats:{poll_id}',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_POLLS_DELETE', '🗑️ Удалить'),
+                    text=texts.t('ADMIN_POLLS_DELETE'),
                     callback_data=f'poll_delete:{poll_id}',
                 )
             ],
-            [types.InlineKeyboardButton(text=texts.t('ADMIN_POLLS_BACK', '⬅️ К списку'), callback_data='admin_polls')],
+            [types.InlineKeyboardButton(text=texts.t('ADMIN_POLLS_BACK'), callback_data='admin_polls')],
         ]
     )
 
@@ -327,47 +301,47 @@ def _build_target_keyboard(poll_id: int, language: str) -> types.InlineKeyboardM
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_BROADCAST_TARGET_ALL', '👥 Всем'),
+                    text=texts.t('ADMIN_BROADCAST_TARGET_ALL'),
                     callback_data=f'poll_target:{poll_id}:all',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_BROADCAST_TARGET_ACTIVE', '📱 С подпиской'),
+                    text=texts.t('ADMIN_BROADCAST_TARGET_ACTIVE'),
                     callback_data=f'poll_target:{poll_id}:active',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_BROADCAST_TARGET_TRIAL', '🎁 Триал'),
+                    text=texts.t('ADMIN_BROADCAST_TARGET_TRIAL'),
                     callback_data=f'poll_target:{poll_id}:trial',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_BROADCAST_TARGET_NO_SUB', '❌ Без подписки'),
+                    text=texts.t('ADMIN_BROADCAST_TARGET_NO_SUB'),
                     callback_data=f'poll_target:{poll_id}:no',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_BROADCAST_TARGET_EXPIRING', '⏰ Истекающие'),
+                    text=texts.t('ADMIN_BROADCAST_TARGET_EXPIRING'),
                     callback_data=f'poll_target:{poll_id}:expiring',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_BROADCAST_TARGET_EXPIRED', '🔚 Истекшие'),
+                    text=texts.t('ADMIN_BROADCAST_TARGET_EXPIRED'),
                     callback_data=f'poll_target:{poll_id}:expired',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_BROADCAST_TARGET_ACTIVE_ZERO', '🧊 Активна 0 ГБ'),
+                    text=texts.t('ADMIN_BROADCAST_TARGET_ACTIVE_ZERO'),
                     callback_data=f'poll_target:{poll_id}:active_zero',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_BROADCAST_TARGET_TRIAL_ZERO', '🥶 Триал 0 ГБ'),
+                    text=texts.t('ADMIN_BROADCAST_TARGET_TRIAL_ZERO'),
                     callback_data=f'poll_target:{poll_id}:trial_zero',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_POLLS_CUSTOM_TARGET', '⚙️ По критериям'),
+                    text=texts.t('ADMIN_POLLS_CUSTOM_TARGET'),
                     callback_data=f'poll_custom_menu:{poll_id}',
                 )
             ],
@@ -387,41 +361,41 @@ def _build_custom_target_keyboard(poll_id: int, language: str) -> types.InlineKe
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_CRITERIA_TODAY', '📅 Сегодня'),
+                    text=texts.t('ADMIN_CRITERIA_TODAY'),
                     callback_data=f'poll_custom_target:{poll_id}:today',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_CRITERIA_WEEK', '📅 За неделю'),
+                    text=texts.t('ADMIN_CRITERIA_WEEK'),
                     callback_data=f'poll_custom_target:{poll_id}:week',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_CRITERIA_MONTH', '📅 За месяц'),
+                    text=texts.t('ADMIN_CRITERIA_MONTH'),
                     callback_data=f'poll_custom_target:{poll_id}:month',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_CRITERIA_ACTIVE_TODAY', '⚡ Активные сегодня'),
+                    text=texts.t('ADMIN_CRITERIA_ACTIVE_TODAY'),
                     callback_data=f'poll_custom_target:{poll_id}:active_today',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_CRITERIA_INACTIVE_WEEK', '💤 Неактивные 7+ дней'),
+                    text=texts.t('ADMIN_CRITERIA_INACTIVE_WEEK'),
                     callback_data=f'poll_custom_target:{poll_id}:inactive_week',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_CRITERIA_INACTIVE_MONTH', '💤 Неактивные 30+ дней'),
+                    text=texts.t('ADMIN_CRITERIA_INACTIVE_MONTH'),
                     callback_data=f'poll_custom_target:{poll_id}:inactive_month',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_CRITERIA_REFERRALS', '🤝 Через рефералов'),
+                    text=texts.t('ADMIN_CRITERIA_REFERRALS'),
                     callback_data=f'poll_custom_target:{poll_id}:referrals',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_CRITERIA_DIRECT', '🎯 Прямая регистрация'),
+                    text=texts.t('ADMIN_CRITERIA_DIRECT'),
                     callback_data=f'poll_custom_target:{poll_id}:direct',
                 ),
             ],
@@ -436,7 +410,7 @@ def _build_send_confirmation_keyboard(poll_id: int, target: str, language: str) 
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_POLLS_SEND_CONFIRM_BUTTON', '✅ Отправить'),
+                    text=texts.t('ADMIN_POLLS_SEND_CONFIRM_BUTTON'),
                     callback_data=f'poll_send_confirm:{poll_id}:{target}',
                 )
             ],
@@ -456,15 +430,15 @@ async def show_polls_panel(callback: types.CallbackQuery, db_user: User, db: Asy
     polls = await list_polls(db)
     texts = get_texts(db_user.language)
 
-    lines = [texts.t('ADMIN_POLLS_LIST_TITLE', '🗳️ <b>Опросы</b>'), '']
+    lines = [texts.t('ADMIN_POLLS_LIST_TITLE'), '']
     if not polls:
-        lines.append(texts.t('ADMIN_POLLS_LIST_EMPTY', 'Опросов пока нет.'))
+        lines.append(texts.t('ADMIN_POLLS_LIST_EMPTY'))
     else:
         for poll in polls[:10]:
             reward = _format_reward_text(poll, db_user.language)
             lines.append(
                 f'• <b>{html.escape(poll.title)}</b> — '
-                f'{texts.t("ADMIN_POLLS_QUESTIONS_COUNT", "Вопросов: {count}").format(count=len(poll.questions))}\n'
+                f'{texts.t("ADMIN_POLLS_QUESTIONS_COUNT").format(count=len(poll.questions))}\n'
                 f'  {reward}'
             )
 
@@ -513,10 +487,7 @@ async def process_poll_title(
 
     if message.text == '/cancel':
         await _safe_delete_message(message)
-        cancel_text = texts.t(
-            'ADMIN_POLLS_CREATION_CANCELLED',
-            '❌ Создание опроса отменено.',
-        )
+        cancel_text = texts.t('ADMIN_POLLS_CREATION_CANCELLED')
         keyboard = get_admin_communications_submenu_keyboard(db_user.language)
         updated = await _edit_creation_message(
             message.bot,
@@ -540,10 +511,7 @@ async def process_poll_title(
     await _safe_delete_message(message)
 
     if not title:
-        error_text = texts.t(
-            'ADMIN_POLLS_CREATION_TITLE_EMPTY',
-            '❌ Заголовок не может быть пустым. Попробуйте снова.',
-        )
+        error_text = texts.t('ADMIN_POLLS_CREATION_TITLE_EMPTY')
         form_text = _render_creation_progress(texts, state_data, 'title', error_message=error_text)
         updated = await _edit_creation_message(message.bot, state_data, form_text)
         if not updated:
@@ -583,10 +551,7 @@ async def process_poll_description(
 
     if message.text == '/cancel':
         await _safe_delete_message(message)
-        cancel_text = texts.t(
-            'ADMIN_POLLS_CREATION_CANCELLED',
-            '❌ Создание опроса отменено.',
-        )
+        cancel_text = texts.t('ADMIN_POLLS_CREATION_CANCELLED')
         keyboard = get_admin_communications_submenu_keyboard(db_user.language)
         updated = await _edit_creation_message(
             message.bot,
@@ -616,10 +581,7 @@ async def process_poll_description(
         description = message_text.strip()
         is_valid, error_message = validate_html_tags(description)
         if not is_valid:
-            error_text = texts.t(
-                'ADMIN_POLLS_CREATION_INVALID_HTML',
-                '❌ Ошибка в HTML: {error}',
-            ).format(error=error_message)
+            error_text = texts.t('ADMIN_POLLS_CREATION_INVALID_HTML').format(error=error_message)
             form_text = _render_creation_progress(texts, state_data, 'description', error_message=error_text)
             updated = await _edit_creation_message(message.bot, state_data, form_text)
             if not updated:
@@ -673,10 +635,7 @@ async def process_poll_reward(
 
     if message.text == '/cancel':
         await _safe_delete_message(message)
-        cancel_text = texts.t(
-            'ADMIN_POLLS_CREATION_CANCELLED',
-            '❌ Создание опроса отменено.',
-        )
+        cancel_text = texts.t('ADMIN_POLLS_CREATION_CANCELLED')
         keyboard = get_admin_communications_submenu_keyboard(db_user.language)
         updated = await _edit_creation_message(
             message.bot,
@@ -699,10 +658,7 @@ async def process_poll_reward(
     reward_kopeks = _parse_reward_amount(message.text or '')
     await _safe_delete_message(message)
     if reward_kopeks is None:
-        error_text = texts.t(
-            'ADMIN_POLLS_CREATION_REWARD_INVALID',
-            '❌ Некорректная сумма. Попробуйте ещё раз.',
-        )
+        error_text = texts.t('ADMIN_POLLS_CREATION_REWARD_INVALID')
         form_text = _render_creation_progress(texts, state_data, 'reward', error_message=error_text)
         updated = await _edit_creation_message(message.bot, state_data, form_text)
         if not updated:
@@ -746,10 +702,7 @@ async def process_poll_question(
 
     if message.text == '/cancel':
         await _safe_delete_message(message)
-        cancel_text = texts.t(
-            'ADMIN_POLLS_CREATION_CANCELLED',
-            '❌ Создание опроса отменено.',
-        )
+        cancel_text = texts.t('ADMIN_POLLS_CREATION_CANCELLED')
         keyboard = get_admin_communications_submenu_keyboard(db_user.language)
         updated = await _edit_creation_message(
             message.bot,
@@ -774,10 +727,7 @@ async def process_poll_question(
         data = await state.get_data()
         questions = data.get('questions', [])
         if not questions:
-            error_text = texts.t(
-                'ADMIN_POLLS_CREATION_NEEDS_QUESTION',
-                '❌ Добавьте хотя бы один вопрос.',
-            )
+            error_text = texts.t('ADMIN_POLLS_CREATION_NEEDS_QUESTION')
             form_text = _render_creation_progress(texts, data, 'questions', error_message=error_text)
             updated = await _edit_creation_message(message.bot, data, form_text)
             if not updated:
@@ -807,10 +757,7 @@ async def process_poll_question(
         )
 
         reward_text = _format_reward_text(poll, db_user.language)
-        result_text = texts.t(
-            'ADMIN_POLLS_CREATION_FINISHED',
-            ('✅ Опрос «{title}» создан!\nВопросов: {count}\n{reward}'),
-        ).format(
+        result_text = texts.t('ADMIN_POLLS_CREATION_FINISHED').format(
             title=html.escape(poll.title),
             count=len(poll.questions),
             reward=reward_text,
@@ -838,10 +785,7 @@ async def process_poll_question(
     lines = [line.strip() for line in (message.text or '').splitlines() if line.strip()]
     await _safe_delete_message(message)
     if len(lines) < 3:
-        error_text = texts.t(
-            'ADMIN_POLLS_CREATION_MIN_OPTIONS',
-            '❌ Нужен вопрос и минимум два варианта ответа.',
-        )
+        error_text = texts.t('ADMIN_POLLS_CREATION_MIN_OPTIONS')
         form_text = _render_creation_progress(texts, state_data, 'questions', error_message=error_text)
         updated = await _edit_creation_message(message.bot, state_data, form_text)
         if not updated:
@@ -861,10 +805,7 @@ async def process_poll_question(
     await state.update_data(questions=questions)
 
     new_data = await state.get_data()
-    status_message = texts.t(
-        'ADMIN_POLLS_CREATION_ADDED_QUESTION',
-        'Вопрос добавлен: «{question}». Добавьте следующий вопрос или отправьте /done.',
-    ).format(question=html.escape(question_text))
+    status_message = texts.t('ADMIN_POLLS_CREATION_ADDED_QUESTION').format(question=html.escape(question_text))
 
     form_text = _render_creation_progress(
         texts,
@@ -889,17 +830,15 @@ async def _render_poll_details(poll: Poll, language: str) -> str:
         lines.append(html.escape(poll.description))
 
     lines.append(_format_reward_text(poll, language))
-    lines.append(texts.t('ADMIN_POLLS_QUESTIONS_COUNT', 'Вопросов: {count}').format(count=len(poll.questions)))
+    lines.append(texts.t('ADMIN_POLLS_QUESTIONS_COUNT').format(count=len(poll.questions)))
 
     if poll.questions:
         lines.append('')
-        lines.append(texts.t('ADMIN_POLLS_QUESTION_LIST_HEADER', '<b>Вопросы:</b>'))
+        lines.append(texts.t('ADMIN_POLLS_QUESTION_LIST_HEADER'))
         for idx, question in enumerate(sorted(poll.questions, key=lambda q: q.order), start=1):
             lines.append(f'{idx}. {html.escape(question.text)}')
             for option in sorted(question.options, key=lambda o: o.order):
-                lines.append(
-                    texts.t('ADMIN_POLLS_OPTION_BULLET', '   • {option}').format(option=html.escape(option.text))
-                )
+                lines.append(texts.t('ADMIN_POLLS_OPTION_BULLET').format(option=html.escape(option.text)))
 
     return '\n'.join(lines)
 
@@ -941,7 +880,7 @@ async def start_poll_send(
 
     texts = get_texts(db_user.language)
     await callback.message.edit_text(
-        texts.t('ADMIN_POLLS_SEND_CHOOSE_TARGET', '🎯 Выберите аудиторию для отправки опроса:'),
+        texts.t('ADMIN_POLLS_SEND_CHOOSE_TARGET'),
         reply_markup=_build_target_keyboard(poll.id, db_user.language),
         parse_mode='HTML',
     )
@@ -957,10 +896,7 @@ async def show_custom_target_menu(
 ):
     poll_id = int(callback.data.split(':')[1])
     await callback.message.edit_text(
-        get_texts(db_user.language).t(
-            'ADMIN_POLLS_CUSTOM_PROMPT',
-            'Выберите дополнительный критерий аудитории:',
-        ),
+        get_texts(db_user.language).t('ADMIN_POLLS_CUSTOM_PROMPT'),
         reply_markup=_build_custom_target_keyboard(poll_id, db_user.language),
     )
     await callback.answer()
@@ -981,10 +917,9 @@ async def _show_send_confirmation(
 
     audience_name = get_target_display_name(target)
     texts = get_texts(db_user.language)
-    confirmation_text = texts.t(
-        'ADMIN_POLLS_SEND_CONFIRM',
-        '📤 Отправить опрос «{title}» аудитории «{audience}»? Пользователей: {count}',
-    ).format(title=poll.title, audience=audience_name, count=user_count)
+    confirmation_text = texts.t('ADMIN_POLLS_SEND_CONFIRM').format(
+        title=poll.title, audience=audience_name, count=user_count
+    )
 
     await callback.message.edit_text(
         confirmation_text,
@@ -1050,16 +985,13 @@ async def confirm_poll_send(
     user_language = db_user.language
     texts = get_texts(user_language)
     await callback.message.edit_text(
-        texts.t('ADMIN_POLLS_SENDING', '📤 Запускаю отправку опроса...'),
+        texts.t('ADMIN_POLLS_SENDING'),
         parse_mode='HTML',
     )
 
     result = await send_poll_to_users(callback.bot, db, poll, users)
 
-    result_text = texts.t(
-        'ADMIN_POLLS_SEND_RESULT',
-        '📤 Отправка завершена\nУспешно: {sent}\nОшибок: {failed}\nПропущено: {skipped}\nВсего: {total}',
-    ).format(**result)
+    result_text = texts.t('ADMIN_POLLS_SEND_RESULT').format(**result)
 
     await callback.message.edit_text(
         result_text,
@@ -1086,12 +1018,9 @@ async def show_poll_stats(
     texts = get_texts(db_user.language)
 
     reward_sum = settings.format_price(stats['reward_sum_kopeks'])
-    lines = [texts.t('ADMIN_POLLS_STATS_HEADER', '📊 <b>Статистика опроса</b>'), '']
+    lines = [texts.t('ADMIN_POLLS_STATS_HEADER'), '']
     lines.append(
-        texts.t(
-            'ADMIN_POLLS_STATS_OVERVIEW',
-            'Всего приглашено: {total}\nЗавершили: {completed}\nВыплачено наград: {reward}',
-        ).format(
+        texts.t('ADMIN_POLLS_STATS_OVERVIEW').format(
             total=stats['total_responses'],
             completed=stats['completed_responses'],
             reward=reward_sum,
@@ -1103,10 +1032,9 @@ async def show_poll_stats(
         lines.append(f'<b>{html.escape(question["text"])}</b>')
         for option in question['options']:
             lines.append(
-                texts.t(
-                    'ADMIN_POLLS_STATS_OPTION_LINE',
-                    '• {option}: {count}',
-                ).format(option=html.escape(option['text']), count=option['count'])
+                texts.t('ADMIN_POLLS_STATS_OPTION_LINE').format(
+                    option=html.escape(option['text']), count=option['count']
+                )
             )
 
     await callback.message.edit_text(
@@ -1132,15 +1060,12 @@ async def confirm_poll_delete(
 
     texts = get_texts(db_user.language)
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_POLLS_CONFIRM_DELETE',
-            'Вы уверены, что хотите удалить опрос «{title}»?',
-        ).format(title=poll.title),
+        texts.t('ADMIN_POLLS_CONFIRM_DELETE').format(title=poll.title),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_POLLS_DELETE', '🗑️ Удалить'),
+                        text=texts.t('ADMIN_POLLS_DELETE'),
                         callback_data=f'poll_delete_confirm:{poll_id}',
                     )
                 ],
@@ -1170,7 +1095,7 @@ async def delete_poll_handler(
 
     if success:
         await callback.message.edit_text(
-            texts.t('ADMIN_POLLS_DELETED', '🗑️ Опрос удалён.'),
+            texts.t('ADMIN_POLLS_DELETED'),
             reply_markup=_build_polls_keyboard(await list_polls(db), db_user.language),
         )
     else:

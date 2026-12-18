@@ -6,7 +6,7 @@
   отказ: версия уже другая.
 * Вторая попытка сброса по той же ссылке ждёт первую и получает «ссылка
   недействительна».
-* Миграции 0144 и 0145 на PostgreSQL: колонка версии и снятие отметки с адресов,
+* Миграции 0146 и 0147 на PostgreSQL: колонка версии и снятие отметки с адресов,
   отмеченных без письма.
 """
 
@@ -208,8 +208,8 @@ T0 = datetime(2026, 1, 10, 12, 0, tzinfo=UTC)
 
 @pytest.mark.asyncio
 async def test_email_mark_migrations_on_postgres(postgres_database) -> None:
-    version_migration = _load('0144_users_cabinet_auth_version.py')
-    marks_migration = _load('0145_unproven_legacy_email_marks.py')
+    version_migration = _load('0146_users_cabinet_auth_version.py')
+    marks_migration = _load('0147_unproven_legacy_email_marks.py')
     users = [
         # id, auth_type, source, created_at, email_verified_at, expected
         (1, 'email', 'cabinet', T0 + timedelta(minutes=1), T0 + timedelta(minutes=1), None),

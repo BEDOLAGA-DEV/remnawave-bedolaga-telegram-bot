@@ -4,12 +4,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.handlers.menu import _get_subscription_status
+from app.localization.texts import get_texts
 from tests.fixtures.local_day import reset_local_timezone_cache, use_timezone  # noqa: F401
 
 
 class DummyTexts:
-    def t(self, key: str, default: str):  # pragma: no cover - simple stub
-        return default
+    def t(self, key: str, default: str | None = None):  # pragma: no cover - simple stub
+        return get_texts('ru').t(key, default)
 
 
 def _build_user_with_subscription(actual_status: str, is_trial: bool, days_left: int):

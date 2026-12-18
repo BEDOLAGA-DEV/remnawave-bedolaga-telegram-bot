@@ -72,7 +72,7 @@ async def _cashera_recurring_rows(db: AsyncSession, subscription, texts) -> list
         return [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('CASHERA_RECURRING_CANCEL_BUTTON', '🛑 Отключить автопродление Cashera'),
+                    text=texts.t('CASHERA_RECURRING_CANCEL_BUTTON'),
                     callback_data='cashera_recurring_cancel',
                 )
             ]
@@ -81,7 +81,7 @@ async def _cashera_recurring_rows(db: AsyncSession, subscription, texts) -> list
         return [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('CASHERA_RECURRING_MENU_BUTTON', '⚡ Автопродление через Cashera'),
+                    text=texts.t('CASHERA_RECURRING_MENU_BUTTON'),
                     callback_data='cashera_recurring_enable',
                 )
             ]
@@ -94,7 +94,7 @@ async def handle_autopay_menu(callback: types.CallbackQuery, db_user: User, db: 
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if not subscription:
         await callback.answer(
-            texts.t('SUBSCRIPTION_ACTIVE_REQUIRED', '⚠️ У вас нет активной подписки!'),
+            texts.t('SUBSCRIPTION_ACTIVE_REQUIRED'),
             show_alert=True,
         )
         return
@@ -113,7 +113,7 @@ async def handle_autopay_menu(callback: types.CallbackQuery, db_user: User, db: 
             daily_keyboard_rows.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('SBP_RECURRING_MENU_BUTTON', '⚡ Автопродление через СБП'),
+                        text=texts.t('SBP_RECURRING_MENU_BUTTON'),
                         callback_data='sbp_recurring_menu',
                     )
                 ]
@@ -129,38 +129,22 @@ async def handle_autopay_menu(callback: types.CallbackQuery, db_user: User, db: 
         daily_keyboard_rows.append([types.InlineKeyboardButton(text=texts.BACK, callback_data=back_cb)])
 
         await callback.message.edit_text(
-            texts.t(
-                'AUTOPAY_NOT_AVAILABLE_FOR_DAILY',
-                'Автоплатеж недоступен для суточных тарифов. Списание происходит автоматически раз в сутки.',
-            ),
+            texts.t('AUTOPAY_NOT_AVAILABLE_FOR_DAILY'),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=daily_keyboard_rows),
         )
         await callback.answer()
         return
 
-    status = (
-        texts.t('AUTOPAY_STATUS_ENABLED', 'включен')
-        if subscription.autopay_enabled
-        else texts.t('AUTOPAY_STATUS_DISABLED', 'выключен')
-    )
+    status = texts.t('AUTOPAY_STATUS_ENABLED') if subscription.autopay_enabled else texts.t('AUTOPAY_STATUS_DISABLED')
     days = subscription.autopay_days_before
 
     period_value = getattr(subscription, 'autopay_period_days', None)
     if period_value:
-        period_text = texts.t('AUTOPAY_PERIOD_VALUE', '{days} дн.').format(days=period_value)
+        period_text = texts.t('AUTOPAY_PERIOD_VALUE').format(days=period_value)
     else:
-        period_text = texts.t('AUTOPAY_PERIOD_DEFAULT_VALUE', 'по умолчанию (самый дешёвый период тарифа)')
+        period_text = texts.t('AUTOPAY_PERIOD_DEFAULT_VALUE')
 
-    text = texts.t(
-        'AUTOPAY_MENU_TEXT',
-        (
-            '💳 <b>Автоплатеж</b>\n\n'
-            '📊 <b>Статус:</b> {status}\n'
-            '⏰ <b>Списание за:</b> {days} дн. до окончания\n'
-            '📅 <b>Период продления:</b> {period}\n\n'
-            'Выберите действие:'
-        ),
-    ).format(status=status, days=days, period=period_text)
+    text = texts.t('AUTOPAY_MENU_TEXT').format(status=status, days=days, period=period_text)
 
     keyboard = get_autopay_keyboard(db_user.language, sub_id=sub_id)
     if settings.is_platega_recurrent_enabled():
@@ -170,7 +154,7 @@ async def handle_autopay_menu(callback: types.CallbackQuery, db_user: User, db: 
             -1,
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('SBP_RECURRING_MENU_BUTTON', '⚡ Автопродление через СБП'),
+                    text=texts.t('SBP_RECURRING_MENU_BUTTON'),
                     callback_data='sbp_recurring_menu',
                 )
             ],
@@ -213,10 +197,7 @@ async def toggle_autopay(callback: types.CallbackQuery, db_user: User, db: Async
         if subscription.is_trial or subscription.is_trial is None:
             texts = get_texts(db_user.language)
             await callback.answer(
-                texts.t(
-                    'AUTOPAY_NOT_AVAILABLE_TRIAL',
-                    'Автоплатеж недоступен для пробных подписок.',
-                ),
+                texts.t('AUTOPAY_NOT_AVAILABLE_TRIAL'),
                 show_alert=True,
             )
             return
@@ -225,10 +206,7 @@ async def toggle_autopay(callback: types.CallbackQuery, db_user: User, db: Async
         if settings.is_tariffs_mode() and not subscription.tariff_id:
             texts = get_texts(db_user.language)
             await callback.answer(
-                texts.t(
-                    'AUTOPAY_NOT_AVAILABLE_CLASSIC',
-                    'Автоплатеж недоступен. Для продления необходимо выбрать тариф.',
-                ),
+                texts.t('AUTOPAY_NOT_AVAILABLE_CLASSIC'),
                 show_alert=True,
             )
             return
@@ -243,10 +221,7 @@ async def toggle_autopay(callback: types.CallbackQuery, db_user: User, db: Async
         if subscription.tariff and getattr(subscription.tariff, 'is_daily', False):
             texts = get_texts(db_user.language)
             await callback.answer(
-                texts.t(
-                    'AUTOPAY_NOT_AVAILABLE_FOR_DAILY',
-                    'Автоплатеж недоступен для суточных тарифов. Списание происходит автоматически раз в сутки.',
-                ),
+                texts.t('AUTOPAY_NOT_AVAILABLE_FOR_DAILY'),
                 show_alert=True,
             )
             return
@@ -268,8 +243,8 @@ async def toggle_autopay(callback: types.CallbackQuery, db_user: User, db: Async
         await cancel_lava_recurring_for_subscription_safe(db, subscription.id)
         await cancel_cashera_recurring_for_subscription_safe(db, subscription.id)
     texts = get_texts(db_user.language)
-    status = texts.t('AUTOPAY_STATUS_ENABLED', 'включен') if enable else texts.t('AUTOPAY_STATUS_DISABLED', 'выключен')
-    await callback.answer(texts.t('AUTOPAY_TOGGLE_SUCCESS', '✅ Автоплатеж {status}!').format(status=status))
+    status = texts.t('AUTOPAY_STATUS_ENABLED') if enable else texts.t('AUTOPAY_STATUS_DISABLED')
+    await callback.answer(texts.t('AUTOPAY_TOGGLE_SUCCESS').format(status=status))
 
     try:
         await handle_autopay_menu(callback, db_user, db, state)
@@ -283,10 +258,7 @@ async def toggle_autopay(callback: types.CallbackQuery, db_user: User, db: Async
 async def show_autopay_days(callback: types.CallbackQuery, db_user: User):
     texts = get_texts(db_user.language)
     await callback.message.edit_text(
-        texts.t(
-            'AUTOPAY_SELECT_DAYS_PROMPT',
-            '⏰ Выберите за сколько дней до окончания списывать средства:',
-        ),
+        texts.t('AUTOPAY_SELECT_DAYS_PROMPT'),
         reply_markup=get_autopay_days_keyboard(db_user.language),
     )
     await callback.answer()
@@ -302,7 +274,7 @@ async def set_autopay_days(callback: types.CallbackQuery, db_user: User, db: Asy
     await update_subscription_autopay(db, subscription, subscription.autopay_enabled, days)
 
     texts = get_texts(db_user.language)
-    await callback.answer(texts.t('AUTOPAY_DAYS_SET', '✅ Установлено {days} дней!').format(days=days))
+    await callback.answer(texts.t('AUTOPAY_DAYS_SET').format(days=days))
 
     await handle_autopay_menu(callback, db_user, db, state)
 
@@ -333,10 +305,7 @@ async def show_autopay_period(callback: types.CallbackQuery, db_user: User, db: 
     current = getattr(subscription, 'autopay_period_days', None)
 
     await callback.message.edit_text(
-        texts.t(
-            'AUTOPAY_SELECT_PERIOD_PROMPT',
-            '📅 Выберите период, на который автоплатёж будет продлевать подписку:',
-        ),
+        texts.t('AUTOPAY_SELECT_PERIOD_PROMPT'),
         reply_markup=get_autopay_period_keyboard(periods, current, db_user.language),
     )
     await callback.answer()
@@ -356,12 +325,12 @@ async def set_autopay_period(callback: types.CallbackQuery, db_user: User, db: A
 
     if suffix == 'default':
         await _update_autopay(db, subscription, subscription.autopay_enabled, period_days=None)
-        await callback.answer(texts.t('AUTOPAY_PERIOD_SET_DEFAULT', '✅ Используется период по умолчанию.'))
+        await callback.answer(texts.t('AUTOPAY_PERIOD_SET_DEFAULT'))
     else:
         try:
             days = int(suffix)
         except ValueError:
-            await callback.answer(texts.t('INVALID_REQUEST', 'Invalid request'), show_alert=True)
+            await callback.answer(texts.t('INVALID_REQUEST'), show_alert=True)
             return
 
         try:
@@ -372,16 +341,13 @@ async def set_autopay_period(callback: types.CallbackQuery, db_user: User, db: A
         available = _get_subscription_renewal_periods(subscription)
         if days not in available:
             await callback.answer(
-                texts.t(
-                    'AUTOPAY_PERIOD_NOT_AVAILABLE',
-                    '❌ Этот период недоступен для данной подписки.',
-                ),
+                texts.t('AUTOPAY_PERIOD_NOT_AVAILABLE'),
                 show_alert=True,
             )
             return
 
         await _update_autopay(db, subscription, subscription.autopay_enabled, period_days=days)
-        await callback.answer(texts.t('AUTOPAY_PERIOD_SET', '✅ Период автоплатежа: {days} дн.').format(days=days))
+        await callback.answer(texts.t('AUTOPAY_PERIOD_SET').format(days=days))
 
     await handle_autopay_menu(callback, db_user, db, state)
 
@@ -395,35 +361,28 @@ def _platega_sbp_status_text(record: Any, texts) -> str:
     функция для unit-тестов и переиспользования в других UI (бот/кабинет).
     """
     if record is None:
-        return texts.t('SBP_RECURRING_STATUS_NONE', 'не подключено')
+        return texts.t('SBP_RECURRING_STATUS_NONE')
 
     status = getattr(record, 'status', None)
 
     if status == 'PENDING':
-        return texts.t('SBP_RECURRING_STATUS_PENDING', 'ожидает подтверждения в банке')
+        return texts.t('SBP_RECURRING_STATUS_PENDING')
 
     if status == 'ACTIVE':
         next_charge_at = getattr(record, 'next_charge_at', None)
-        when = (
-            format_datetime(next_charge_at)
-            if next_charge_at
-            else texts.t('SBP_RECURRING_NEXT_CHARGE_UNKNOWN', 'уточняется')
-        )
-        return texts.t(
-            'SBP_RECURRING_STATUS_ACTIVE',
-            'активно (следующее списание {next_charge_at})',
-        ).format(next_charge_at=when)
+        when = format_datetime(next_charge_at) if next_charge_at else texts.t('SBP_RECURRING_NEXT_CHARGE_UNKNOWN')
+        return texts.t('SBP_RECURRING_STATUS_ACTIVE').format(next_charge_at=when)
 
     if status == 'PAST_DUE':
-        return texts.t('SBP_RECURRING_STATUS_PAST_DUE', 'просрочено')
+        return texts.t('SBP_RECURRING_STATUS_PAST_DUE')
 
     if status == 'CANCELLED':
-        return texts.t('SBP_RECURRING_STATUS_CANCELLED', 'отменено')
+        return texts.t('SBP_RECURRING_STATUS_CANCELLED')
 
     if status == 'FAILED':
-        return texts.t('SBP_RECURRING_STATUS_FAILED', 'не удалось подключить')
+        return texts.t('SBP_RECURRING_STATUS_FAILED')
 
-    return texts.t('SBP_RECURRING_STATUS_UNKNOWN', 'статус неизвестен ({status})').format(status=status)
+    return texts.t('SBP_RECURRING_STATUS_UNKNOWN').format(status=status)
 
 
 async def handle_sbp_recurring_menu(
@@ -434,7 +393,7 @@ async def handle_sbp_recurring_menu(
 
     if not settings.is_platega_recurrent_enabled():
         await callback.answer(
-            texts.t('SBP_RECURRING_UNAVAILABLE', '⚠️ Автопродление через СБП сейчас недоступно'),
+            texts.t('SBP_RECURRING_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -442,7 +401,7 @@ async def handle_sbp_recurring_menu(
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if not subscription:
         await callback.answer(
-            texts.t('SUBSCRIPTION_ACTIVE_REQUIRED', '⚠️ У вас нет активной подписки!'),
+            texts.t('SUBSCRIPTION_ACTIVE_REQUIRED'),
             show_alert=True,
         )
         return
@@ -452,21 +411,18 @@ async def handle_sbp_recurring_menu(
     record = await get_active_platega_subscription_by_subscription(db, subscription.id)
     status_text = _platega_sbp_status_text(record, texts)
 
-    text = texts.t(
-        'SBP_RECURRING_MENU_TEXT',
-        '⚡ <b>Автопродление через СБП</b>\n\n📊 <b>Статус:</b> {status}',
-    ).format(status=status_text)
+    text = texts.t('SBP_RECURRING_MENU_TEXT').format(status=status_text)
 
     if record is not None:
         # get_active_platega_subscription_by_subscription уже фильтрует по
         # PENDING/ACTIVE/PAST_DUE — любая непустая запись «активна» для целей UI.
         action_button = types.InlineKeyboardButton(
-            text=texts.t('SBP_RECURRING_CANCEL_BUTTON', '❌ Отменить автооплату'),
+            text=texts.t('SBP_RECURRING_CANCEL_BUTTON'),
             callback_data='sbp_recurring_cancel',
         )
     else:
         action_button = types.InlineKeyboardButton(
-            text=texts.t('SBP_RECURRING_ENABLE_BUTTON', '✅ Подключить'),
+            text=texts.t('SBP_RECURRING_ENABLE_BUTTON'),
             callback_data='sbp_recurring_enable',
         )
 
@@ -490,7 +446,7 @@ async def handle_sbp_recurring_enable(
 
     if not settings.is_platega_recurrent_enabled():
         await callback.answer(
-            texts.t('SBP_RECURRING_UNAVAILABLE', '⚠️ Автопродление через СБП сейчас недоступно'),
+            texts.t('SBP_RECURRING_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -498,7 +454,7 @@ async def handle_sbp_recurring_enable(
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if not subscription:
         await callback.answer(
-            texts.t('SUBSCRIPTION_ACTIVE_REQUIRED', '⚠️ У вас нет активной подписки!'),
+            texts.t('SUBSCRIPTION_ACTIVE_REQUIRED'),
             show_alert=True,
         )
         return
@@ -507,10 +463,7 @@ async def handle_sbp_recurring_enable(
     # (same guard as toggle_autopay's balance-autopay enable path).
     if subscription.is_trial or subscription.is_trial is None:
         await callback.answer(
-            texts.t(
-                'AUTOPAY_NOT_AVAILABLE_TRIAL',
-                'Автоплатеж недоступен для пробных подписок.',
-            ),
+            texts.t('AUTOPAY_NOT_AVAILABLE_TRIAL'),
             show_alert=True,
         )
         return
@@ -528,10 +481,7 @@ async def handle_sbp_recurring_enable(
     tariff = getattr(subscription, 'tariff', None)
     if tariff is None:
         await callback.answer(
-            texts.t(
-                'SBP_RECURRING_NO_TARIFF',
-                '⚠️ Автопродление через СБП доступно только для подписок с тарифом.',
-            ),
+            texts.t('SBP_RECURRING_NO_TARIFF'),
             show_alert=True,
         )
         return
@@ -547,10 +497,7 @@ async def handle_sbp_recurring_enable(
             subscription_id=subscription.id,
         )
         await callback.answer(
-            texts.t(
-                'SBP_RECURRING_ENABLE_ERROR',
-                '❌ Не удалось подключить автопродление через СБП. Попробуйте позже.',
-            ),
+            texts.t('SBP_RECURRING_ENABLE_ERROR'),
             show_alert=True,
         )
         return
@@ -560,7 +507,7 @@ async def handle_sbp_recurring_enable(
         # Идемпотентный возврат уже существующей подписки без сохранённой
         # ссылки — показываем статус вместо кнопки с пустым url (Telegram
         # такую кнопку не примет).
-        await callback.answer(texts.t('SBP_RECURRING_ALREADY_ACTIVE', 'СБП-автопродление уже подключено.'))
+        await callback.answer(texts.t('SBP_RECURRING_ALREADY_ACTIVE'))
         await handle_sbp_recurring_menu(callback, db_user, db, state)
         return
 
@@ -568,7 +515,7 @@ async def handle_sbp_recurring_enable(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('SBP_RECURRING_CONFIRM_BUTTON', '🏦 Подтвердить в банке'),
+                    text=texts.t('SBP_RECURRING_CONFIRM_BUTTON'),
                     url=redirect_url,
                 )
             ],
@@ -577,12 +524,7 @@ async def handle_sbp_recurring_enable(
     )
 
     await callback.message.edit_text(
-        texts.t(
-            'SBP_RECURRING_ENABLE_SUCCESS',
-            '⚡ <b>Автопродление через СБП</b>\n\n'
-            'Подтвердите подключение в банковском приложении по кнопке ниже.\n'
-            'После подтверждения автопродление станет активным.',
-        ),
+        texts.t('SBP_RECURRING_ENABLE_SUCCESS'),
         reply_markup=keyboard,
         parse_mode='HTML',
     )
@@ -604,7 +546,7 @@ async def handle_sbp_recurring_cancel(
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if not subscription:
         await callback.answer(
-            texts.t('SUBSCRIPTION_ACTIVE_REQUIRED', '⚠️ У вас нет активной подписки!'),
+            texts.t('SUBSCRIPTION_ACTIVE_REQUIRED'),
             show_alert=True,
         )
         return
@@ -614,7 +556,7 @@ async def handle_sbp_recurring_cancel(
     from app.services.payment.platega import cancel_platega_recurring_for_subscription_safe
 
     await cancel_platega_recurring_for_subscription_safe(db, subscription.id)
-    await callback.answer(texts.t('SBP_RECURRING_CANCELLED', '✅ Автопродление через СБП отменено'))
+    await callback.answer(texts.t('SBP_RECURRING_CANCELLED'))
     # Меню гейтится флагом — при выключенной фиче не дёргаем его, чтобы после
     # успешной отмены юзер не получил второй алерт «недоступно».
     if settings.is_platega_recurrent_enabled():
@@ -627,20 +569,13 @@ async def handle_saved_cards_list(callback: types.CallbackQuery, db_user: User, 
 
     if not cards:
         await callback.message.edit_text(
-            texts.t(
-                'SAVED_CARDS_EMPTY',
-                '💳 <b>Привязанные карты</b>\n\nНет привязанных карт.\n'
-                'Карта привяжется автоматически при следующем пополнении баланса.',
-            ),
+            texts.t('SAVED_CARDS_EMPTY'),
             reply_markup=get_saved_cards_keyboard([], db_user.language),
             parse_mode='HTML',
         )
     else:
         await callback.message.edit_text(
-            texts.t(
-                'SAVED_CARDS_TITLE',
-                '💳 <b>Привязанные карты</b>\n\nВыберите карту для отвязки:',
-            ),
+            texts.t('SAVED_CARDS_TITLE'),
             reply_markup=get_saved_cards_keyboard(cards, db_user.language),
             parse_mode='HTML',
         )
@@ -652,7 +587,7 @@ async def handle_unlink_card(callback: types.CallbackQuery, db_user: User, db: A
     try:
         card_id = int(callback.data.split('_')[-1])
     except (ValueError, IndexError):
-        await callback.answer(texts.t('INVALID_REQUEST', 'Invalid request'), show_alert=True)
+        await callback.answer(texts.t('INVALID_REQUEST'), show_alert=True)
         return
 
     cards = await get_active_payment_methods_by_user(db, db_user.id)
@@ -660,24 +595,16 @@ async def handle_unlink_card(callback: types.CallbackQuery, db_user: User, db: A
 
     if not card:
         await callback.answer(
-            texts.t('SAVED_CARDS_UNLINK_ERROR', '❌ Не удалось отвязать карту'),
+            texts.t('SAVED_CARDS_UNLINK_ERROR'),
             show_alert=True,
         )
         return
 
     card_label = _get_payment_method_display_name(card, db_user.language)
-    text = texts.t(
-        'SAVED_CARDS_CONFIRM_UNLINK',
-        'Вы уверены, что хотите отвязать карту <b>{card}</b>?\n\n'
-        'После отвязки автоплатеж не сможет использовать эту карту.',
-    ).format(card=card_label)
+    text = texts.t('SAVED_CARDS_CONFIRM_UNLINK').format(card=card_label)
 
     if len(cards) == 1:
-        text += texts.t(
-            'SAVED_CARDS_LAST_CARD_WARNING',
-            '\n\n⚠️ <b>Внимание:</b> это ваша последняя привязанная карта. '
-            'После отвязки автоплатеж не сможет списывать средства.',
-        )
+        text += texts.t('SAVED_CARDS_LAST_CARD_WARNING')
 
     await callback.message.edit_text(
         text,
@@ -692,18 +619,18 @@ async def handle_confirm_unlink(callback: types.CallbackQuery, db_user: User, db
     try:
         card_id = int(callback.data.split('_')[-1])
     except (ValueError, IndexError):
-        await callback.answer(texts.t('INVALID_REQUEST', 'Invalid request'), show_alert=True)
+        await callback.answer(texts.t('INVALID_REQUEST'), show_alert=True)
         return
 
     success = await deactivate_payment_method(db, card_id, db_user.id)
 
     if success:
         await callback.answer(
-            texts.t('SAVED_CARDS_UNLINKED', '✅ Карта отвязана'),
+            texts.t('SAVED_CARDS_UNLINKED'),
         )
     else:
         await callback.answer(
-            texts.t('SAVED_CARDS_UNLINK_ERROR', '❌ Не удалось отвязать карту'),
+            texts.t('SAVED_CARDS_UNLINK_ERROR'),
             show_alert=True,
         )
         return
@@ -800,9 +727,7 @@ async def handle_subscription_cancel(callback: types.CallbackQuery, state: FSMCo
 
     await show_main_menu(callback, db_user, db)
 
-    await callback.answer(
-        get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_PURCHASE_CANCELLED', '❌ Покупка отменена')
-    )
+    await callback.answer(get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_PURCHASE_CANCELLED'))
 
 
 async def _show_previous_configuration_step(
@@ -855,9 +780,7 @@ async def handle_cashera_recurring_enable(
     texts = get_texts(db_user.language)
     subscription, _sub_id = await _resolve_subscription(callback, db_user, db, state)
     if not subscription:
-        await callback.answer(
-            texts.t('SUBSCRIPTION_ACTIVE_REQUIRED', '⚠️ У вас нет активной подписки!'), show_alert=True
-        )
+        await callback.answer(texts.t('SUBSCRIPTION_ACTIVE_REQUIRED'), show_alert=True)
         return
     try:
         await db.refresh(subscription, ['tariff'])
@@ -875,9 +798,7 @@ async def handle_cashera_recurring_enable(
         return
     except Exception:
         await callback.answer(
-            texts.t(
-                'CASHERA_RECURRING_ENABLE_ERROR', '❌ Не удалось подключить автопродление Cashera. Попробуйте позже.'
-            ),
+            texts.t('CASHERA_RECURRING_ENABLE_ERROR'),
             show_alert=True,
         )
         return
@@ -885,19 +806,11 @@ async def handle_cashera_recurring_enable(
     buttons = []
     if result.get('redirect_url'):
         buttons.append(
-            [
-                types.InlineKeyboardButton(
-                    text=texts.t('CASHERA_RECURRING_PAY_BUTTON', '💳 Подтвердить'), url=result['redirect_url']
-                )
-            ]
+            [types.InlineKeyboardButton(text=texts.t('CASHERA_RECURRING_PAY_BUTTON'), url=result['redirect_url'])]
         )
     buttons.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='subscription_autopay')])
     await callback.message.edit_text(
-        texts.t(
-            'CASHERA_RECURRING_ENABLE_SUCCESS',
-            '⚡ <b>Автопродление Cashera</b>\n\nПодтвердите автосписания по кнопке ниже.\n'
-            'После подтверждения и первого списания подписка продлится автоматически.',
-        ),
+        texts.t('CASHERA_RECURRING_ENABLE_SUCCESS'),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=buttons),
         parse_mode='HTML',
     )
@@ -914,15 +827,13 @@ async def handle_cashera_recurring_cancel(
     texts = get_texts(db_user.language)
     subscription, _sub_id = await _resolve_subscription(callback, db_user, db, state)
     if not subscription:
-        await callback.answer(
-            texts.t('SUBSCRIPTION_ACTIVE_REQUIRED', '⚠️ У вас нет активной подписки!'), show_alert=True
-        )
+        await callback.answer(texts.t('SUBSCRIPTION_ACTIVE_REQUIRED'), show_alert=True)
         return
 
     from app.services.cashera_recurring_cancel import cancel_cashera_recurring_for_subscription_safe
 
     await cancel_cashera_recurring_for_subscription_safe(db, subscription.id)
-    await callback.answer(texts.t('CASHERA_RECURRING_CANCELLED', '✅ Автопродление Cashera отключено'))
+    await callback.answer(texts.t('CASHERA_RECURRING_CANCELLED'))
     try:
         await handle_autopay_menu(callback, db_user, db, state)
     except TelegramBadRequest:

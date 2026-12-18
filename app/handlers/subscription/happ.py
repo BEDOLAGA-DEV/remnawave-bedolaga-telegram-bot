@@ -10,10 +10,7 @@ from app.localization.texts import get_texts
 
 async def handle_happ_download_request(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     texts = get_texts(db_user.language)
-    prompt_text = texts.t(
-        'HAPP_DOWNLOAD_PROMPT',
-        '📥 <b>Скачать Happ</b>\nВыберите ваше устройство:',
-    )
+    prompt_text = texts.t('HAPP_DOWNLOAD_PROMPT')
 
     keyboard = get_happ_download_platform_keyboard(db_user.language)
 
@@ -35,22 +32,19 @@ async def handle_happ_download_platform_choice(callback: types.CallbackQuery, db
 
     if not link:
         await callback.answer(
-            texts.t('HAPP_DOWNLOAD_LINK_NOT_SET', '❌ Ссылка для этого устройства не настроена'),
+            texts.t('HAPP_DOWNLOAD_LINK_NOT_SET'),
             show_alert=True,
         )
         return
 
     platform_names = {
-        'ios': texts.t('HAPP_PLATFORM_IOS', '🍎 iOS'),
-        'android': texts.t('HAPP_PLATFORM_ANDROID', '🤖 Android'),
-        'macos': texts.t('HAPP_PLATFORM_MACOS', '🖥️ Mac OS'),
-        'windows': texts.t('HAPP_PLATFORM_WINDOWS', '💻 Windows'),
+        'ios': texts.t('HAPP_PLATFORM_IOS'),
+        'android': texts.t('HAPP_PLATFORM_ANDROID'),
+        'macos': texts.t('HAPP_PLATFORM_MACOS'),
+        'windows': texts.t('HAPP_PLATFORM_WINDOWS'),
     }
 
-    link_text = texts.t(
-        'HAPP_DOWNLOAD_LINK_MESSAGE',
-        '⬇️ Скачайте Happ для {platform}:',
-    ).format(platform=platform_names.get(platform, platform.upper()))
+    link_text = texts.t('HAPP_DOWNLOAD_LINK_MESSAGE').format(platform=platform_names.get(platform, platform.upper()))
 
     keyboard = get_happ_download_link_keyboard(db_user.language, link)
 
@@ -74,10 +68,7 @@ async def handle_happ_download_back(callback: types.CallbackQuery, db_user: User
         return
 
     texts = get_texts(db_user.language)
-    prompt_text = texts.t(
-        'HAPP_DOWNLOAD_PROMPT',
-        '📥 <b>Скачать Happ</b>\nВыберите ваше устройство:',
-    )
+    prompt_text = texts.t('HAPP_DOWNLOAD_PROMPT')
 
     keyboard = get_happ_download_platform_keyboard(db_user.language)
 
