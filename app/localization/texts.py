@@ -8,6 +8,7 @@ import structlog
 from app.config import settings
 from app.localization.loader import (
     DEFAULT_LANGUAGE,
+    _normalize_key,
     clear_locale_cache,
     load_locale,
 )
@@ -190,6 +191,17 @@ class Texts:
 
         if item in self._fallback_values:
             return self._fallback_values[item]
+
+        # Загрузчик хранит ключи локалей нормализованными (_normalize_key, верхний
+        # регистр). Ключ, записанный в коде или в самой локали строчными, иначе не
+        # находился никогда: без запасного текста — KeyError, с запасным — всем
+        # языкам уходил текст из кода.
+        normalized = _normalize_key(item)
+        if normalized != item:
+            if normalized in self._values:
+                return self._values[normalized]
+            if normalized in self._fallback_values:
+                return self._fallback_values[normalized]
 
         # Предупреждаем только когда у вызова НЕТ запасного текста. t(key, default) и
         # get(key, default) передают warn=False: для них отсутствие ключа штатно —
