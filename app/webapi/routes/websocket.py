@@ -20,15 +20,38 @@ router = APIRouter()
 api_key_header_scheme = APIKeyHeader(name='X-API-Key', auto_error=False)
 
 
+#: Subprotocol for browsers, which cannot set headers on a WebSocket:
+#: ``new WebSocket(url, ['bedolaga.api-key', token])``.
+API_KEY_SUBPROTOCOL = 'bedolaga.api-key'
+
+
+def extract_websocket_api_key(websocket: WebSocket) -> tuple[str | None, str | None]:
+    """API key of the handshake and the subprotocol to accept.
+
+    Taken from ``X-API-Key``, ``Authorization: Bearer`` or the subprotocol pair
+    ``[API_KEY_SUBPROTOCOL, <key>]``. Never from the query string: URLs end up in
+    proxy access logs.
+    """
+    headers = websocket.headers
+    api_key = (headers.get('x-api-key') or '').strip()
+    if api_key:
+        return api_key, None
+    scheme, _, credentials = (headers.get('authorization') or '').partition(' ')
+    if scheme.lower() == 'bearer' and credentials.strip():
+        return credentials.strip(), None
+    offered = [p.strip() for p in (headers.get('sec-websocket-protocol') or '').split(',') if p.strip()]
+    if API_KEY_SUBPROTOCOL in offered:
+        candidates = [p for p in offered if p != API_KEY_SUBPROTOCOL]
+        if len(candidates) == 1:
+            return candidates[0], API_KEY_SUBPROTOCOL
+    return None, None
+
+
 async def verify_websocket_token(
     websocket: WebSocket,
     token: str | None = None,
 ) -> bool:
     """Проверить токен для WebSocket подключения."""
-    if not token:
-        # Пытаемся получить токен из query параметров
-        token = websocket.query_params.get('token') or websocket.query_params.get('api_key')
-
     if not token:
         return False
 
@@ -63,9 +86,15 @@ async def websocket_endpoint(websocket: WebSocket):
     logger.debug('WebSocket connection attempt from', client_host=client_host)
 
     # Сначала проверяем авторизацию ДО принятия соединения
-    token = websocket.query_params.get('token') or websocket.query_params.get('api_key')
+    token, subprotocol = extract_websocket_api_key(websocket)
 
     if not token:
+        if websocket.query_params.get('token') or websocket.query_params.get('api_key'):
+            logger.warning(
+                'WebSocket: API key in the query string is no longer accepted; send it in X-API-Key '
+                'or as the bedolaga.api-key subprotocol',
+                client_host=client_host,
+            )
         logger.debug('WebSocket: No token provided from', client_host=client_host)
         await _reject(websocket, 'Unauthorized: No token provided')
         return
@@ -77,7 +106,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
     # Только после успешной проверки принимаем соединение
     try:
-        await websocket.accept()
+        await websocket.accept(subprotocol=subprotocol)
         logger.debug('WebSocket connection accepted from', client_host=client_host)
     except Exception as e:
         # Клиент ушёл во время рукопожатия — это не авария приложения.

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import secrets
 from datetime import UTC, datetime
 
 import structlog
@@ -17,7 +16,12 @@ logger = structlog.get_logger(__name__)
 
 
 async def ensure_default_web_api_token() -> bool:
-    """Ensure the bootstrap web API token from config exists in the DB."""
+    """Seed the bootstrap web API token from config into the DB.
+
+    The env value only seeds: a revoked bootstrap row stays revoked, and a deleted
+    one (recorded in ``web_api_token_tombstones``) is never created again. Otherwise
+    revoking a leaked bootstrap token would be undone by the next restart or request.
+    """
     from app.database.database import AsyncSessionLocal
 
     default_token = (settings.WEB_API_DEFAULT_TOKEN or '').strip()
@@ -51,8 +55,10 @@ async def ensure_default_web_api_token() -> bool:
                 updated = False
 
                 if not existing.is_active:
-                    existing.is_active = True
-                    updated = True
+                    logger.warning(
+                        'WEB_API_DEFAULT_TOKEN is revoked in the DB and stays revoked; remove it from .env',
+                        token_id=existing.id,
+                    )
 
                 if token_name and existing.name != token_name:
                     existing.name = token_name
@@ -61,6 +67,10 @@ async def ensure_default_web_api_token() -> bool:
                 if updated:
                     existing.updated_at = datetime.now(UTC)
                     await session.commit()
+                return True
+
+            if await crud.is_token_hash_tombstoned(session, token_hash, hash_api_token(default_token, algorithm)):
+                logger.warning('WEB_API_DEFAULT_TOKEN was deleted and is not re-created; remove it from .env')
                 return True
 
             token = WebApiToken(
@@ -127,13 +137,9 @@ class WebApiTokenService:
         if not normalized_value:
             return None
 
+        # The env bootstrap token is seeded at startup and on settings sync only: a
+        # request never re-creates it, so deleting its row cuts access at once.
         token = await self._load_token_with_fallback(db, normalized_value)
-
-        if not token:
-            default_token = (settings.WEB_API_DEFAULT_TOKEN or '').strip()
-            if default_token and secrets.compare_digest(default_token, normalized_value):
-                await ensure_default_web_api_token()
-                token = await self._load_token_with_fallback(db, default_token)
 
         if not token or not token.is_active:
             return None
