@@ -36,6 +36,7 @@ from app.services.account_merge_service import (
     get_merge_preview,
 )
 from app.utils.cache import RateLimitCache, TokenReplayCache
+from app.utils.validators import sanitize_telegram_name
 
 from ..auth.merge_service import (
     MERGE_TOKEN_TTL_SECONDS,
@@ -684,9 +685,9 @@ async def link_telegram(
     if telegram_username and not user.username:
         user.username = telegram_username
     if telegram_first_name and not user.first_name:
-        user.first_name = telegram_first_name
+        user.first_name = sanitize_telegram_name(telegram_first_name)
     if telegram_last_name and not user.last_name:
-        user.last_name = telegram_last_name
+        user.last_name = sanitize_telegram_name(telegram_last_name)
     user.updated_at = datetime.now(UTC)
 
     try:

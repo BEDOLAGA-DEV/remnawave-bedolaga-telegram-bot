@@ -66,6 +66,7 @@ from app.services.web_auth_service import (
 )
 from app.utils.cache import RateLimitCache, TokenReplayCache
 from app.utils.subscription_utils import coerce_panel_device_limit
+from app.utils.validators import sanitize_telegram_name
 
 from ..auth import (
     create_access_token,
@@ -763,8 +764,9 @@ async def auth_telegram(
 
     # Get user data from initData
     tg_username = user_data.get('username')
-    tg_first_name = user_data.get('first_name')
-    tg_last_name = user_data.get('last_name')
+    # Sanitized like AuthMiddleware does for the bot, so the stored name never holds live markup.
+    tg_first_name = sanitize_telegram_name(user_data.get('first_name'))
+    tg_last_name = sanitize_telegram_name(user_data.get('last_name'))
     tg_language = user_data.get('language_code', 'ru')
 
     # Resolve referral code to referrer ID for new users
@@ -1021,10 +1023,12 @@ async def auth_telegram_widget(
     # Update user info from widget data
     if request.username and request.username != user.username:
         user.username = request.username
-    if request.first_name and request.first_name != user.first_name:
-        user.first_name = request.first_name
-    if request.last_name != user.last_name:
-        user.last_name = request.last_name
+    widget_first_name = sanitize_telegram_name(request.first_name)
+    widget_last_name = sanitize_telegram_name(request.last_name)
+    if widget_first_name and widget_first_name != user.first_name:
+        user.first_name = widget_first_name
+    if widget_last_name != user.last_name:
+        user.last_name = widget_last_name
 
     user.cabinet_last_login = datetime.now(UTC)
     await db.commit()

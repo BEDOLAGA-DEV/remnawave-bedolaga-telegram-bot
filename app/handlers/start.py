@@ -88,6 +88,7 @@ from app.utils.long_messages import answer_long_text, edit_long_text, send_long_
 from app.utils.rich_menu import try_answer_rich_main_menu, try_send_rich_main_menu
 from app.utils.telegram_html import html_to_telegram
 from app.utils.user_utils import generate_unique_referral_code
+from app.utils.validators import sanitize_telegram_name
 
 
 logger = structlog.get_logger(__name__)
@@ -1513,15 +1514,19 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             logger.info('📝 Username обновлен', old_username=old_username, username=user.username)
             profile_updated = True
 
-        if user.first_name != message.from_user.first_name:
+        # Same sanitizer as AuthMiddleware: comparing with the raw name made
+        # /start overwrite the sanitized value with live HTML markup.
+        tg_first_name = sanitize_telegram_name(message.from_user.first_name)
+        tg_last_name = sanitize_telegram_name(message.from_user.last_name)
+        if user.first_name != tg_first_name:
             old_first_name = user.first_name
-            user.first_name = message.from_user.first_name
+            user.first_name = tg_first_name
             logger.info('📝 Имя обновлено', old_first_name=old_first_name, first_name=user.first_name)
             profile_updated = True
 
-        if user.last_name != message.from_user.last_name:
+        if user.last_name != tg_last_name:
             old_last_name = user.last_name
-            user.last_name = message.from_user.last_name
+            user.last_name = tg_last_name
             logger.info('📝 Фамилия обновлена', old_last_name=old_last_name, last_name=user.last_name)
             profile_updated = True
 
@@ -1692,8 +1697,8 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             user.referred_by_id = None
 
             user.username = message.from_user.username
-            user.first_name = message.from_user.first_name
-            user.last_name = message.from_user.last_name
+            user.first_name = sanitize_telegram_name(message.from_user.first_name)
+            user.last_name = sanitize_telegram_name(message.from_user.last_name)
             user.updated_at = datetime.now(UTC)
             user.last_activity = datetime.now(UTC)
 
@@ -2278,8 +2283,8 @@ async def complete_registration_from_callback(callback: types.CallbackQuery, sta
             )
 
         existing_user.username = callback.from_user.username
-        existing_user.first_name = callback.from_user.first_name
-        existing_user.last_name = callback.from_user.last_name
+        existing_user.first_name = sanitize_telegram_name(callback.from_user.first_name)
+        existing_user.last_name = sanitize_telegram_name(callback.from_user.last_name)
         existing_user.language = language
         existing_user.referred_by_id = safe_referrer_id
         existing_user.status = UserStatus.ACTIVE.value
@@ -2625,8 +2630,8 @@ async def complete_registration(message: types.Message, state: FSMContext, db: A
             )
 
         existing_user.username = message.from_user.username
-        existing_user.first_name = message.from_user.first_name
-        existing_user.last_name = message.from_user.last_name
+        existing_user.first_name = sanitize_telegram_name(message.from_user.first_name)
+        existing_user.last_name = sanitize_telegram_name(message.from_user.last_name)
         existing_user.language = language
         existing_user.referred_by_id = safe_referrer_id
         existing_user.status = UserStatus.ACTIVE.value
