@@ -1,27 +1,22 @@
 """Contests routes for cabinet - user participation in games/contests."""
 
 import random
-from datetime import UTC, datetime, timedelta
+import unicodedata
 from typing import Any
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database.crud.contest import (
-    create_attempt,
-    get_active_rounds,
-    get_attempt,
-    increment_winner_count,
-)
+from app.database.crud.contest import get_active_rounds, get_attempt
 from app.database.crud.subscription import get_active_subscriptions_by_user_id, get_subscription_by_user_id
 from app.database.models import SubscriptionStatus, User
 
 
 async def _resolve_subscription_for_prize(db, user_id: int):
-    """Resolve best subscription for applying contest prize (days/traffic)."""
+    """Resolve the subscription that decides contest eligibility."""
     if settings.is_multi_tariff_enabled():
         active_subs = await get_active_subscriptions_by_user_id(db, user_id)
         # Prefer non-daily with most days left
@@ -40,6 +35,12 @@ from app.services.contest_rotation_service import (
     GAME_QUEST,
     GAME_SERVER,
 )
+from app.services.contests.attempt_service import (
+    PRIZE_ERROR_AUTOPAY_BLOCKED,
+    PrizeAward,
+    contest_attempt_service,
+)
+from app.services.contests.enums import PrizeType
 
 from ..dependencies import get_cabinet_db, get_current_cabinet_user
 
@@ -75,10 +76,14 @@ class ContestGameData(BaseModel):
 
 
 class ContestAnswerRequest(BaseModel):
-    """Request to submit contest answer."""
+    """Request to submit contest answer.
 
-    round_id: int
-    answer: str
+    Quest and locks games send the picked index: ``"<idx>"``. The older
+    ``"<idx>_<x>"`` form is still accepted; everything after ``_`` is ignored.
+    """
+
+    round_id: int | None = None
+    answer: str = Field(..., max_length=256)
 
 
 class ContestResult(BaseModel):
@@ -88,6 +93,9 @@ class ContestResult(BaseModel):
     message: str
     prize_type: str | None = None
     prize_value: str | None = None
+    # Set when the win counts but the prize was not credited:
+    # autopay_blocked | no_subscription | no_user | invalid_value | unsupported | failed.
+    prize_error: str | None = None
 
 
 # ============ Helpers ============
@@ -104,58 +112,55 @@ def _user_allowed(subscription) -> bool:
     }
 
 
-async def _award_prize(db: AsyncSession, user_id: int, prize_type: str, prize_value: str) -> str:
-    """Award prize to winner."""
-    if prize_type == 'days':
-        try:
-            days = int(prize_value)
-        except ValueError:
-            return 'Error: invalid prize value'
+# Bot strategies expect "<prefix>_<idx>" for index games.
+_INDEX_GAME_PREFIXES = {GAME_QUEST: 'quest', GAME_LOCKS: 'locks'}
 
-        subscription = await _resolve_subscription_for_prize(db, user_id)
-        if not subscription:
-            return 'Error: subscription not found'
+_LOSE_MESSAGES = {
+    GAME_QUEST: ['Empty node', 'Wrong server', 'Try another'],
+    GAME_LOCKS: ['Locked', 'No access', 'Try again'],
+    GAME_SERVER: ['Server overloaded', 'No response', 'Try tomorrow'],
+}
+_DEFAULT_LOSE_MESSAGES = ['Incorrect', 'Try again next round']
+_ROUND_FULL_MESSAGE = 'Try again next round'
+_AUTOPAY_BLOCKED_MESSAGE = 'Prize not credited: autopay is enabled on your subscription. Please contact support.'
+_NOT_CREDITED_MESSAGE = 'Prize not credited. Please contact support.'
 
-        # Оверлей грейса, осевший в подписке (v4.10–4.11), — не её срок: вернуть до расчёта.
-        from app.services.grace_access_echo import undo_grace_overlay_echo
 
-        await undo_grace_overlay_echo(db, subscription)
-        subscription.end_date = subscription.end_date + timedelta(days=days)
-        subscription.updated_at = datetime.now(UTC)
-        # Условия тарифа на новый срок: база тарифа + активные докупки.
-        from app.database.crud.subscription import reconcile_tariff_traffic_limit
+def _normalize_answer(game_type: str, raw_answer: str) -> str | None:
+    """Convert a cabinet answer to the strategy format; ``None`` if malformed."""
+    answer = raw_answer.strip()
+    if any(unicodedata.category(char) == 'Cc' for char in answer):
+        return None
+    prefix = _INDEX_GAME_PREFIXES.get(game_type)
+    if prefix:
+        idx = answer.split('_', 1)[0]
+        if not (idx.isascii() and idx.isdigit()):
+            return None
+        return f'{prefix}_{int(idx)}'
+    if game_type == GAME_BLITZ:
+        return answer.lower()
+    return answer
 
-        await reconcile_tariff_traffic_limit(db, subscription)
-        await db.commit()
-        await db.refresh(subscription)
 
-        logger.info('🎁 Extended subscription for user by days (contest prize)', user_id=user_id, days=days)
-        return f'Subscription extended by {days} days'
+def _format_rubles(kopeks: int) -> str:
+    if kopeks % 100 == 0:
+        return str(kopeks // 100)
+    return f'{kopeks / 100:.2f}'
 
-    if prize_type == 'balance':
-        from app.database.crud.user import get_user_by_id
 
-        try:
-            amount = float(prize_value)
-        except ValueError:
-            return 'Error: invalid prize value'
-
-        user = await get_user_by_id(db, user_id)
-        if not user:
-            return 'Error: user not found'
-
-        from app.database.crud.user import lock_user_for_update
-
-        user = await lock_user_for_update(db, user)
-        user.balance_kopeks += int(round(amount * 100))
-        await db.commit()
-        await db.refresh(user)
-
-        logger.info('🎁 Added to balance for user (contest prize)', amount=amount, user_id=user_id)
-        return f'Balance increased by {amount}'
-
-    logger.warning('Unknown prize type', prize_type=prize_type)
-    return f"Prize type '{prize_type}' not supported"
+def _prize_text(prize: PrizeAward | None) -> str:
+    """Prize part of the win message, in the format the cabinet already shows."""
+    if prize is None:
+        return ''
+    if prize.error == PRIZE_ERROR_AUTOPAY_BLOCKED:
+        return _AUTOPAY_BLOCKED_MESSAGE
+    if prize.error:
+        return _NOT_CREDITED_MESSAGE
+    if prize.prize_type == PrizeType.DAYS.value:
+        return f'Subscription extended by {prize.days} days'
+    if prize.prize_type == PrizeType.BALANCE.value:
+        return f'Balance increased by {_format_rubles(prize.kopeks)}'
+    return prize.custom_text
 
 
 # ============ Routes ============
@@ -291,21 +296,17 @@ async def get_contest_game(
     if game_type == GAME_QUEST:
         rows = round_obj.payload.get('rows', 3)
         cols = round_obj.payload.get('cols', 3)
-        secret = random.randint(0, rows * cols - 1)
         game_data = {
             'rows': rows,
             'cols': cols,
-            'secret': secret,
             'grid_size': rows * cols,
         }
         instructions = 'Select one of the nodes in the grid. Find the hidden server!'
 
     elif game_type == GAME_LOCKS:
         total = round_obj.payload.get('total', 20)
-        secret = random.randint(0, total - 1)
         game_data = {
             'total': total,
-            'secret': secret,
         }
         instructions = 'Find the unlocked button among the locks!'
 
@@ -371,7 +372,7 @@ async def submit_contest_answer(
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
-    """Submit answer for a contest round."""
+    """Submit answer for a contest round. The outcome is decided on the server."""
     subscription = await _resolve_subscription_for_prize(db, user.id)
 
     if not _user_allowed(subscription):
@@ -389,60 +390,76 @@ async def submit_contest_answer(
             detail='Contest round not found or already finished',
         )
 
-    # Check if already played
-    attempt = await get_attempt(db, round_id, user.id)
-    if attempt:
+    tpl = round_obj.template
+    if not tpl or not tpl.is_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='This contest is disabled',
+        )
+
+    # Read before the service commits or rolls back the session.
+    game_type = tpl.slug
+    prize_type = tpl.prize_type
+    prize_value = tpl.prize_value
+    user_id = user.id
+    language = user.language or 'ru'
+
+    answer = _normalize_answer(game_type, request.answer)
+    if answer is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Invalid answer format',
+        )
+
+    result = await contest_attempt_service.submit_answer(
+        db,
+        round_id=round_id,
+        user_id=user_id,
+        answer=answer,
+        language=language,
+    )
+
+    if result.round_finished:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail='Contest round not found or already finished',
+        )
+    if result.disabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='This contest is disabled',
+        )
+    if result.unsupported:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Unknown contest type',
+        )
+    if result.already_played:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='You have already played this round',
         )
+    if not result.success:
+        # Only a transient failure is left here: nothing was saved, the answer can be sent again.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail='Could not process the answer, please try again',
+        )
 
-    tpl = round_obj.template
-    answer = request.answer
-    is_winner = False
-
-    # Determine if winner based on game type
-    if tpl.slug == GAME_SERVER:
-        flags = round_obj.payload.get('flags') or []
-        secret_idx = round_obj.payload.get('secret_idx')
-        correct_flag = flags[secret_idx] if secret_idx is not None and secret_idx < len(flags) else ''
-        is_winner = answer == correct_flag
-
-    elif tpl.slug in {GAME_QUEST, GAME_LOCKS}:
-        try:
-            parts = answer.split('_')
-            if len(parts) >= 2:
-                idx = int(parts[0])
-                secret = int(parts[1])
-                is_winner = idx == secret
-        except (ValueError, IndexError):
-            is_winner = False
-
-    elif tpl.slug == GAME_BLITZ:
-        is_winner = answer.lower() == 'blitz'
-
-    elif tpl.slug in {GAME_CIPHER, GAME_EMOJI, GAME_ANAGRAM}:
-        correct = (round_obj.payload.get('answer') or '').upper()
-        is_winner = correct and answer.upper() == correct
-
-    # Record attempt
-    await create_attempt(db, round_id=round_obj.id, user_id=user.id, answer=str(answer), is_winner=is_winner)
-
-    if is_winner:
-        await increment_winner_count(db, round_obj)
-        prize_text = await _award_prize(db, user.id, tpl.prize_type, tpl.prize_value)
+    if result.is_winner:
         return ContestResult(
             is_winner=True,
-            message=f'🎉 Congratulations! You won! {prize_text}',
-            prize_type=tpl.prize_type,
-            prize_value=tpl.prize_value,
+            message=f'🎉 Congratulations! You won! {_prize_text(result.prize)}',
+            prize_type=prize_type,
+            prize_value=prize_value,
+            prize_error=result.prize.error if result.prize else None,
         )
-    lose_messages = {
-        GAME_QUEST: ['Empty node', 'Wrong server', 'Try another'],
-        GAME_LOCKS: ['Locked', 'No access', 'Try again'],
-        GAME_SERVER: ['Server overloaded', 'No response', 'Try tomorrow'],
-    }
-    messages = lose_messages.get(tpl.slug, ['Incorrect', 'Try again next round'])
+
+    if result.answer_correct:
+        # Correct, but every winner slot of the round is already taken.
+        return ContestResult(is_winner=False, message=_ROUND_FULL_MESSAGE)
+
+    messages = _LOSE_MESSAGES.get(game_type, _DEFAULT_LOSE_MESSAGES)
     return ContestResult(
         is_winner=False,
         message=random.choice(messages),

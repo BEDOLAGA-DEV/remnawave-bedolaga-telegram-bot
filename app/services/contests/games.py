@@ -66,11 +66,22 @@ class BaseGameStrategy(ABC):
 
         return get_texts(language)
 
+    def _miss_text(self, language: str, options: list[tuple[str, str]]) -> str:
+        """One of the localized "wrong pick" texts, chosen at random."""
+        key, fallback = random.choice(options)
+        return self._get_texts(language).t(key, fallback)
+
 
 class QuestButtonsStrategy(BaseGameStrategy):
     """3x3 grid game - find the secret button."""
 
     game_type = GameType.QUEST_BUTTONS
+
+    MISSES = [
+        ('CONTEST_QUEST_MISS_EMPTY', 'Пусто'),
+        ('CONTEST_QUEST_MISS_DECOY', 'Ложный сервер'),
+        ('CONTEST_QUEST_MISS_OTHER', 'Найди другой узел'),
+    ]
 
     def build_payload(self, template_payload: dict[str, Any]) -> dict[str, Any]:
         rows = template_payload.get('rows', 3)
@@ -125,10 +136,9 @@ class QuestButtonsStrategy(BaseGameStrategy):
         except (ValueError, IndexError):
             is_correct = False
 
-        responses = ['Пусто', 'Ложный сервер', 'Найди другой узел']
         return AnswerCheckResult(
             is_correct=is_correct,
-            response_text='' if is_correct else random.choice(responses),
+            response_text='' if is_correct else self._miss_text(language, self.MISSES),
         )
 
 
@@ -136,6 +146,12 @@ class LockHackStrategy(BaseGameStrategy):
     """20 locks game - find the hacked one."""
 
     game_type = GameType.LOCK_HACK
+
+    MISSES = [
+        ('CONTEST_LOCKS_MISS_LOCKED', 'Заблокировано'),
+        ('CONTEST_LOCKS_MISS_RETRY', 'Попробуй ещё'),
+        ('CONTEST_LOCKS_MISS_DENIED', 'Нет доступа'),
+    ]
 
     def build_payload(self, template_payload: dict[str, Any]) -> dict[str, Any]:
         total = template_payload.get('buttons', 20)
@@ -189,10 +205,9 @@ class LockHackStrategy(BaseGameStrategy):
         except (ValueError, IndexError):
             is_correct = False
 
-        responses = ['Заблокировано', 'Попробуй ещё', 'Нет доступа']
         return AnswerCheckResult(
             is_correct=is_correct,
-            response_text='' if is_correct else random.choice(responses),
+            response_text='' if is_correct else self._miss_text(language, self.MISSES),
         )
 
 
@@ -200,6 +215,12 @@ class ServerLotteryStrategy(BaseGameStrategy):
     """Flag lottery game - pick the correct server flag."""
 
     game_type = GameType.SERVER_LOTTERY
+
+    MISSES = [
+        ('CONTEST_SERVER_MISS_OVERLOADED', 'Сервер перегружен'),
+        ('CONTEST_SERVER_MISS_NO_RESPONSE', 'Нет ответа'),
+        ('CONTEST_SERVER_MISS_TOMORROW', 'Попробуй завтра'),
+    ]
 
     DEFAULT_FLAGS = ['🇸🇪', '🇸🇬', '🇺🇸', '🇷🇺', '🇩🇪', '🇯🇵', '🇧🇷', '🇦🇺', '🇨🇦', '🇫🇷']
 
@@ -252,10 +273,9 @@ class ServerLotteryStrategy(BaseGameStrategy):
         correct_flag = flags[secret_idx] if secret_idx is not None and secret_idx < len(flags) else ''
         is_correct = user_answer == correct_flag
 
-        responses = ['Сервер перегружен', 'Нет ответа', 'Попробуй завтра']
         return AnswerCheckResult(
             is_correct=is_correct,
-            response_text='' if is_correct else random.choice(responses),
+            response_text='' if is_correct else self._miss_text(language, self.MISSES),
         )
 
 
@@ -302,7 +322,7 @@ class BlitzReactionStrategy(BaseGameStrategy):
         is_correct = user_answer == 'blitz'
         return AnswerCheckResult(
             is_correct=is_correct,
-            response_text='' if is_correct else 'Время вышло',
+            response_text='' if is_correct else self._get_texts(language).t('CONTEST_BLITZ_MISS', 'Время вышло'),
         )
 
 
@@ -347,7 +367,9 @@ class LetterCipherStrategy(BaseGameStrategy):
 
         return AnswerCheckResult(
             is_correct=is_correct,
-            response_text='' if is_correct else 'Неверно, попробуй в следующем раунде',
+            response_text=''
+            if is_correct
+            else self._get_texts(language).t('CONTEST_LOSE', 'Не верно, попробуй снова в следующем раунде.'),
         )
 
 
@@ -392,7 +414,9 @@ class EmojiGuessStrategy(BaseGameStrategy):
 
         return AnswerCheckResult(
             is_correct=is_correct,
-            response_text='' if is_correct else 'Неверно, попробуй в следующем раунде',
+            response_text=''
+            if is_correct
+            else self._get_texts(language).t('CONTEST_LOSE', 'Не верно, попробуй снова в следующем раунде.'),
         )
 
 
@@ -437,7 +461,9 @@ class AnagramStrategy(BaseGameStrategy):
 
         return AnswerCheckResult(
             is_correct=is_correct,
-            response_text='' if is_correct else 'Неверно, попробуй в следующем раунде',
+            response_text=''
+            if is_correct
+            else self._get_texts(language).t('CONTEST_LOSE', 'Не верно, попробуй снова в следующем раунде.'),
         )
 
 
