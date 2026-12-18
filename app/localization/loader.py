@@ -12,6 +12,7 @@ import structlog
 from app.config import settings
 from app.localization.locale_keys import (
     locale_text_fingerprint,
+    normalize_key as _normalize_key,  # noqa: F401 — прежнее имя, его импортирует texts.py
     normalize_language_code as _normalize_language_code,
     normalize_locale_dict as _normalize_locale_dict,
 )

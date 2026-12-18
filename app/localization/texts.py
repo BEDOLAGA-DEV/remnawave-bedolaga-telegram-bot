@@ -9,10 +9,10 @@ from app.config import settings
 from app.localization.loader import (
     _FALLBACK_LANGUAGE,
     DEFAULT_LANGUAGE,
+    _normalize_key,
     clear_locale_cache,
     load_locale,
 )
-from app.localization.locale_keys import normalize_key
 
 
 _logger = structlog.get_logger(__name__)
@@ -197,9 +197,11 @@ class Texts:
         if item in self._fallback_values:
             return self._fallback_values[item]
 
-        # Ключи локалей загрузчик хранит в нормализованном виде (верхний регистр):
-        # вызов вроде t('registration_invite_required') иначе никогда не находил перевод.
-        normalized = normalize_key(item)
+        # Загрузчик хранит ключи локалей нормализованными (_normalize_key, верхний
+        # регистр). Ключ, записанный в коде или в самой локали строчными, иначе не
+        # находился никогда: без запасного текста — KeyError, с запасным — всем
+        # языкам уходил текст из кода.
+        normalized = _normalize_key(item)
         if normalized != item:
             if normalized in self._values:
                 return self._values[normalized]

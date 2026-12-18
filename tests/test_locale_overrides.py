@@ -100,3 +100,11 @@ def test_yaml_override_with_unquoted_date_keeps_texts_working(operator_dir):
     assert ru.t('TICKET_TITLE_INPUT') == 'Synthetic operator title prompt:'
     assert texts.Texts('en').t('TICKET_TITLE_INPUT') == _builtin('en', 'TICKET_TITLE_INPUT')
 
+
+def test_loader_keeps_private_key_normalizer_for_existing_importers():
+    """Нормализатор переехал в locale_keys; старое имя в loader остаётся для тех, кто его импортирует."""
+    from app.localization.loader import _normalize_key
+    from app.localization.locale_keys import normalize_key
+
+    assert _normalize_key is normalize_key
+    assert _normalize_key(' registration contact_support ') == 'REGISTRATION_CONTACT_SUPPORT'
