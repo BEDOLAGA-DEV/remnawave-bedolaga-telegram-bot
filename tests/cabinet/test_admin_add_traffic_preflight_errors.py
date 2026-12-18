@@ -1,9 +1,9 @@
-"""Cabinet admin add_traffic answers 409 when the accounting preflight refuses.
+"""Cabinet admin add_traffic reports a refused accounting preflight instead of 500.
 
-prepare_traffic_purchase stops before any grant: an accounting conflict (open
-grace, unresolved paid reset, missing panel account) or a failed panel request
-leaves the subscription unchanged. The route rolls back and says so instead of
-answering 500, the same way the user top-up route does.
+prepare_traffic_purchase stops before the grant on an accounting conflict (open
+grace, unresolved paid reset, missing panel account) or a failed panel request.
+The route rolls back and answers 409 for a conflict and 503 when the panel is
+unavailable, like the user top-up route does with its own wording.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ async def test_accounting_conflict_is_reported_as_conflict(route, monkeypatch, e
         await _call(db)
 
     assert caught.value.status_code == 409
-    assert caught.value.detail == f'Traffic was not added: {error}. Nothing was changed.'
+    assert caught.value.detail == f'Traffic was not added: {error}'
     db.rollback.assert_awaited_once()
     route.add_traffic.assert_not_awaited()
 
@@ -77,15 +77,15 @@ async def test_accounting_conflict_is_reported_as_conflict(route, monkeypatch, e
         TimeoutError(),
     ],
 )
-async def test_panel_failure_is_reported_as_conflict(route, monkeypatch, error):
+async def test_panel_failure_is_reported_as_unavailable(route, monkeypatch, error):
     monkeypatch.setattr(traffic_purchase_service, 'prepare_traffic_purchase', AsyncMock(side_effect=error))
     db = AsyncMock()
 
     with pytest.raises(HTTPException) as caught:
         await _call(db)
 
-    assert caught.value.status_code == 409
-    assert caught.value.detail == 'Traffic was not added: the panel request failed. Nothing was changed. Try again.'
+    assert caught.value.status_code == 503
+    assert caught.value.detail == 'Traffic was not added: panel is unavailable, try again later'
     db.rollback.assert_awaited_once()
     route.add_traffic.assert_not_awaited()
 

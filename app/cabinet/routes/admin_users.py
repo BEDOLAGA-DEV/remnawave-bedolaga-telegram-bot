@@ -1844,18 +1844,18 @@ async def update_user_subscription(
             try:
                 subscription, accounting_panel = await prepare_traffic_purchase(db, subscription)
             except AccountingConflict as error:
-                # Includes AccountingAccountMissing. The preflight stops before
-                # any grant, so nothing has been changed for this subscription.
+                # Includes AccountingAccountMissing. The preflight stops before the
+                # grant; an accounting migration it already committed stays in place.
                 await db.rollback()
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
-                    detail=f'Traffic was not added: {error}. Nothing was changed.',
+                    detail=f'Traffic was not added: {error}',
                 ) from error
             except (RemnaWaveAPIError, TimeoutError) as error:
                 await db.rollback()
                 raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail='Traffic was not added: the panel request failed. Nothing was changed. Try again.',
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail='Traffic was not added: panel is unavailable, try again later',
                 ) from error
         try:
             # Recheck the unlocked preflight under the User lock (already held
