@@ -28,6 +28,7 @@ from app.services.rbac_bootstrap_service import (
 )
 from app.services.registration_access_service import RegistrationChannel
 from app.services.user_revival_service import revive_deleted_user
+from app.utils.cache import RateLimitCache
 
 from ..auth.oauth_providers import (
     OAuthUserInfo,
@@ -37,12 +38,15 @@ from ..auth.oauth_providers import (
     validate_oauth_state,
 )
 from ..dependencies import get_cabinet_db
+from ..ip_utils import get_client_ip
 from ..routes.account_linking import OAuthProviderName
 from ..schemas.auth import AuthResponse
 from .auth import _create_auth_response, _process_campaign_bonus, _store_refresh_token
 
 
 logger = structlog.get_logger(__name__)
+
+OAUTH_AUTHORIZE_LIMIT_PER_MINUTE = 20
 
 router = APIRouter(prefix='/auth/oauth', tags=['Cabinet OAuth'])
 
@@ -160,6 +164,15 @@ async def get_oauth_providers():
 @router.get('/{provider}/authorize', response_model=OAuthAuthorizeResponse)
 async def get_oauth_authorize_url(provider: OAuthProviderName, http_request: Request):
     """Get authorization URL for an OAuth provider."""
+    # Every call stores a state entry in Redis: cap how fast one client can create them.
+    if await RateLimitCache.is_ip_rate_limited(
+        get_client_ip(http_request), 'oauth_authorize', OAUTH_AUTHORIZE_LIMIT_PER_MINUTE, 60
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail='Too many requests',
+            headers={'Retry-After': '60'},
+        )
     redirect_uri = resolve_oauth_redirect_uri(http_request.headers.get('origin'))
     oauth_provider = get_provider(provider, redirect_uri=redirect_uri)
     if not oauth_provider:
