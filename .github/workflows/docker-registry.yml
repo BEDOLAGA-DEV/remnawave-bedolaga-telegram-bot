@@ -79,6 +79,31 @@ jobs:
             echo "✅ Push/Tag - will push"
           fi
 
+      # Блокирующая проверка до публикации: образ для amd64 собирается в локальный
+      # docker (слои берутся из кэша основной сборки) и сканируется Trivy. HIGH и
+      # CRITICAL, для которых есть исправление, валят сборку; осознанные исключения —
+      # в .github/trivyignore, с причиной у каждой записи.
+      - name: Build image for vulnerability scan
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: bedolaga-scan:${{ github.sha }}
+          cache-from: type=gha
+
+      - name: Scan image with Trivy (blocking)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: bedolaga-scan:${{ github.sha }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: .github/trivyignore
+          exit-code: '1'
+
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -121,7 +146,8 @@ jobs:
 
       # Trivy сканирует запушенный образ по digest и выгружает SARIF в
       # Security → Code scanning (персистентные находки, в т.ч. на push в main,
-      # где Docker Scout не запускается). Пока non-blocking (exit-code: 0).
+      # где Docker Scout не запускается). Отчёт полный и не блокирует: блокирует
+      # проверка до публикации выше.
       - name: Scan image with Trivy
         if: steps.version.outputs.should_push == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

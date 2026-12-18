@@ -27,9 +27,7 @@ USES_RE = re.compile(r'uses:\s*(?P<action>[\w.-]+/[\w./-]+)@(?P<version>[^\s#]+)
 # инцидент tj-actions), а задания с DOCKER_PASSWORD и packages: write исполнили
 # бы подменённый код. Рядом — комментарий с версией, по нему Dependabot обновляет SHA.
 SHA_PINNED = re.compile(r'^[0-9a-f]{40}$')
-USES_LINE_RE = re.compile(
-    r'uses:\s*(?P<action>[\w.-]+/[\w./-]+)@(?P<version>[^\s#]+)(?:\s+#\s*(?P<comment>\S+))?'
-)
+USES_LINE_RE = re.compile(r'uses:\s*(?P<action>[\w.-]+/[\w./-]+)@(?P<version>[^\s#]+)(?:\s+#\s*(?P<comment>\S+))?')
 VERSION_COMMENT_RE = re.compile(r'^v\d+(?:\.\d+){0,2}$')
 
 PYTHON_VERSION_RE = re.compile(r'python-version:\s*(?P<quote>["\']?)(?P<version>[^"\'\s]+)(?P=quote)')

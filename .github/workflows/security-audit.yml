@@ -30,9 +30,17 @@ jobs:
       - name: Sync dependencies (locked)
         run: uv sync --frozen
 
-      # Аудит установленного окружения по базе OSV/PyPI Advisory.
-      # Пока non-blocking: сообщаем, но не валим пайплайн. Убрать
-      # continue-on-error, когда разгребём долги по зависимостям.
+      # Аудит установленного окружения по базе OSV/PyPI Advisory. Блокирующий:
+      # известная уязвимость валит пайплайн. Исключения (например, исправления
+      # ещё нет) — только в .github/pip-audit-allowlist.txt, с причиной.
       - name: Run pip-audit
-        continue-on-error: true
-        run: uv run --with pip-audit pip-audit --progress-spinner off
+        run: |
+          ignore_args=()
+          while IFS= read -r line || [ -n "$line" ]; do
+            id="${line%%#*}"
+            id="${id//[[:space:]]/}"
+            if [ -n "$id" ]; then
+              ignore_args+=(--ignore-vuln "$id")
+            fi
+          done < .github/pip-audit-allowlist.txt
+          uv run --with pip-audit pip-audit --progress-spinner off "${ignore_args[@]}"
