@@ -355,17 +355,17 @@ def _language_code(language: str | None) -> str:
 def _format_period_label(days: int, lang_code: str, short: bool = False, texts: Texts | None = None) -> str:
     texts = texts or get_texts(lang_code)
     if short:
-        return f'{days}{texts.t("ADMIN_PRICE_UI_002", "д")}'
+        return f'{days}{texts.t("ADMIN_PRICE_UI_002")}'
     if lang_code == 'en' and days == 1:
         return '1 day'
-    return texts.t('ADMIN_PRICE_UI_000', '{value1} дней').format(value1=days)
+    return texts.t('ADMIN_PRICE_UI_000').format(value1=days)
 
 
 def _format_traffic_label(gb: int, lang_code: str, short: bool = False, texts: Texts | None = None) -> str:
     texts = texts or get_texts(lang_code)
     if gb == 0:
-        return '∞' if short else texts.t('ADMIN_PRICE_UI_030', 'Безлимит')
-    unit = texts.t('ADMIN_PRICE_UI_001', 'ГБ')
+        return '∞' if short else texts.t('ADMIN_PRICE_UI_030')
+    unit = texts.t('ADMIN_PRICE_UI_001')
     return f'{gb}{unit}' if short else f'{gb} {unit}'
 
 
@@ -380,7 +380,7 @@ def _format_trial_summary(lang_code: str, texts: Texts | None = None) -> str:
 
     traffic_label = _format_traffic_label(traffic, lang_code, short=True, texts=texts)
     devices_label = f'{devices}📱' if lang_code == 'ru' else f'{devices}📱'
-    days_suffix = texts.t('ADMIN_PRICE_UI_002', 'д')
+    days_suffix = texts.t('ADMIN_PRICE_UI_002')
     return f'{duration}{days_suffix}, {traffic_label}, {devices_label}{price_note}'
 
 
@@ -391,11 +391,11 @@ def _format_core_summary(lang_code: str, texts: Texts | None = None) -> str:
     traffic_limit = settings.DEFAULT_TRAFFIC_LIMIT_GB
     mode = settings.TRAFFIC_SELECTION_MODE.lower()
     if mode == 'fixed':
-        traffic_mode = texts.t('ADMIN_PRICE_MODE_FIXED', '⚙️ фиксированный')
+        traffic_mode = texts.t('ADMIN_PRICE_MODE_FIXED')
     elif mode == 'fixed_with_topup':
-        traffic_mode = texts.t('ADMIN_PRICE_MODE_TOPUP', '⚙️ фиксированный + докупка')
+        traffic_mode = texts.t('ADMIN_PRICE_MODE_TOPUP')
     else:
-        traffic_mode = texts.t('ADMIN_PRICE_MODE_SELECTABLE', '⚙️ выбор пакетов')
+        traffic_mode = texts.t('ADMIN_PRICE_MODE_SELECTABLE')
     traffic_label = _format_traffic_label(traffic_limit, lang_code, short=True, texts=texts)
     return f'{base_price}, {device_limit} 📱, {traffic_label}, {traffic_mode}'
 
@@ -433,7 +433,7 @@ def _get_extra_items(lang_code: str, texts: Texts | None = None) -> list[PriceIt
     items: list[PriceItem] = []
 
     if hasattr(settings, 'PRICE_PER_DEVICE'):
-        label = texts.t('ADMIN_PRICE_UI_029', 'Дополнительное устройство')
+        label = texts.t('ADMIN_PRICE_UI_029')
         items.append(('PRICE_PER_DEVICE', label, settings.PRICE_PER_DEVICE))
 
     return items
@@ -449,7 +449,7 @@ def _build_period_summary(items: Iterable[PriceItem], lang_code: str, fallback: 
             days = None
 
         if days is not None:
-            suffix = texts.t('ADMIN_PRICE_UI_002', 'д')
+            suffix = texts.t('ADMIN_PRICE_UI_002')
             short_label = f'{days}{suffix}'
         else:
             short_label = label
@@ -477,13 +477,11 @@ def _build_traffic_summary(lang_code: str, fallback: str, texts: Texts | None = 
 
 def _build_period_options_summary(lang_code: str, texts: Texts | None = None) -> str:
     texts = texts or get_texts(lang_code)
-    suffix = texts.t('ADMIN_PRICE_UI_002', 'д')
+    suffix = texts.t('ADMIN_PRICE_UI_002')
     available = ', '.join(f'{days}{suffix}' for days in settings.get_available_subscription_periods())
     renewal = ', '.join(f'{days}{suffix}' for days in settings.get_available_renewal_periods())
     empty = '—' if lang_code == 'ru' else '-'
-    return texts.t('ADMIN_PRICE_UI_003', 'Подписки: {value1} | Продления: {value2}').format(
-        value1=available or empty, value2=renewal or empty
-    )
+    return texts.t('ADMIN_PRICE_UI_003').format(value1=available or empty, value2=renewal or empty)
 
 
 def _build_extra_summary(items: Iterable[PriceItem], fallback: str) -> str:
@@ -500,22 +498,17 @@ def _build_settings_section(
     entries = SETTING_ENTRIES_BY_SECTION.get(section, ())
 
     if section == 'trial':
-        title = texts.t('ADMIN_PRICING_SECTION_TRIAL_TITLE', '🎁 Пробный период')
+        title = texts.t('ADMIN_PRICING_SECTION_TRIAL_TITLE')
     elif section == 'core':
-        title = texts.t('ADMIN_PRICING_SECTION_CORE_TITLE', '⚙️ Настройки тарифов')
+        title = texts.t('ADMIN_PRICING_SECTION_CORE_TITLE')
     else:
-        title = texts.t('ADMIN_PRICING_SECTION_SETTINGS_GENERIC', '⚙️ Настройки')
+        title = texts.t('ADMIN_PRICING_SECTION_SETTINGS_GENERIC')
 
     lines: list[str] = [title, '']
     keyboard_rows: list[list[types.InlineKeyboardButton]] = []
 
     if entries:
-        lines.append(
-            texts.t(
-                'ADMIN_PRICING_SECTION_CURRENT',
-                'Текущие значения:',
-            )
-        )
+        lines.append(texts.t('ADMIN_PRICING_SECTION_CURRENT'))
         lines.append('')
 
     for entry in entries:
@@ -526,10 +519,7 @@ def _build_settings_section(
         if entry.action == 'toggle':
             state_icon = '✅' if bool(value) else '⚪️'
             lines.append(f'{state_icon} <b>{label}</b> — {formatted}')
-            button_text = texts.t(
-                'ADMIN_PRICING_SETTING_TOGGLE_STATEFUL',
-                '{icon} {label}',
-            ).format(icon=state_icon, label=label)
+            button_text = texts.t('ADMIN_PRICING_SETTING_TOGGLE_STATEFUL').format(icon=state_icon, label=label)
             keyboard_rows.append(
                 [
                     types.InlineKeyboardButton(
@@ -556,10 +546,7 @@ def _build_settings_section(
                 keyboard_rows.append(buttons[i : i + 2])
         else:
             lines.append(f'• <b>{label}</b>: {formatted}')
-            button_text = texts.t(
-                'ADMIN_PRICING_SETTING_EDIT_WITH_VALUE',
-                '✏️ {label} • {value}',
-            ).format(label=label, value=formatted)
+            button_text = texts.t('ADMIN_PRICING_SETTING_EDIT_WITH_VALUE').format(label=label, value=formatted)
             keyboard_rows.append(
                 [
                     types.InlineKeyboardButton(
@@ -575,9 +562,9 @@ def _build_settings_section(
         lines.append('')
 
     if entries:
-        lines.append(texts.t('ADMIN_PRICING_SECTION_PROMPT', 'Выберите что изменить:'))
+        lines.append(texts.t('ADMIN_PRICING_SECTION_PROMPT'))
     else:
-        lines.append(texts.t('ADMIN_PRICING_SECTION_EMPTY', 'Нет параметров для изменения.'))
+        lines.append(texts.t('ADMIN_PRICING_SECTION_EMPTY'))
 
     keyboard_rows.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='admin_pricing')])
     keyboard = types.InlineKeyboardMarkup(inline_keyboard=keyboard_rows)
@@ -589,10 +576,7 @@ def _build_traffic_options_section(language: str) -> tuple[str, types.InlineKeyb
     lang_code = _language_code(language)
     packages = _collect_traffic_packages()
 
-    title = texts.t(
-        'ADMIN_PRICING_SECTION_TRAFFIC_OPTIONS_TITLE',
-        '🚦 Отображение пакетов трафика',
-    )
+    title = texts.t('ADMIN_PRICING_SECTION_TRAFFIC_OPTIONS_TITLE')
 
     lines: list[str] = [title, '']
 
@@ -603,27 +587,12 @@ def _build_traffic_options_section(language: str) -> tuple[str, types.InlineKeyb
     ]
 
     if enabled_labels:
-        lines.append(
-            texts.t(
-                'ADMIN_PRICING_SECTION_TRAFFIC_OPTIONS_ACTIVE',
-                'Активные пакеты: {items}',
-            ).format(items=', '.join(enabled_labels))
-        )
+        lines.append(texts.t('ADMIN_PRICING_SECTION_TRAFFIC_OPTIONS_ACTIVE').format(items=', '.join(enabled_labels)))
     else:
-        lines.append(
-            texts.t(
-                'ADMIN_PRICING_SECTION_TRAFFIC_OPTIONS_NONE',
-                'Активных пакетов нет.',
-            )
-        )
+        lines.append(texts.t('ADMIN_PRICING_SECTION_TRAFFIC_OPTIONS_NONE'))
 
     lines.append('')
-    lines.append(
-        texts.t(
-            'ADMIN_PRICING_SECTION_TRAFFIC_OPTIONS_PROMPT',
-            'Нажмите на пакет, чтобы включить или выключить его отображение.',
-        )
-    )
+    lines.append(texts.t('ADMIN_PRICING_SECTION_TRAFFIC_OPTIONS_PROMPT'))
 
     keyboard_rows: list[list[types.InlineKeyboardButton]] = []
     buttons: list[types.InlineKeyboardButton] = []
@@ -648,7 +617,7 @@ def _build_traffic_options_section(language: str) -> tuple[str, types.InlineKeyb
 
 def _build_period_options_section(language: str) -> tuple[str, types.InlineKeyboardMarkup]:
     texts = get_texts(language)
-    suffix = texts.t('ADMIN_PRICE_UI_002', 'д')
+    suffix = texts.t('ADMIN_PRICE_UI_002')
 
     # Используем методы без фильтрации по ценам для админки
     available_subscription = set(settings.get_configured_subscription_periods())
@@ -657,31 +626,16 @@ def _build_period_options_section(language: str) -> tuple[str, types.InlineKeybo
     subscription_options = (14, 30, 60, 90, 180, 360)
     renewal_options = (30, 60, 90, 180, 360)
 
-    title = texts.t('ADMIN_PRICING_SECTION_PERIOD_OPTIONS_TITLE', '🗓 Доступные периоды')
+    title = texts.t('ADMIN_PRICING_SECTION_PERIOD_OPTIONS_TITLE')
     lines: list[str] = [title, '']
 
     sub_list = ', '.join(f'{days}{suffix}' for days in sorted(available_subscription)) or '—'
     renew_list = ', '.join(f'{days}{suffix}' for days in sorted(available_renewal)) or '—'
 
-    lines.append(
-        texts.t(
-            'ADMIN_PRICING_SECTION_PERIOD_OPTIONS_SUB',
-            'Активные периоды подписки: {items}',
-        ).format(items=sub_list)
-    )
-    lines.append(
-        texts.t(
-            'ADMIN_PRICING_SECTION_PERIOD_OPTIONS_RENEW',
-            'Активные периоды продления: {items}',
-        ).format(items=renew_list)
-    )
+    lines.append(texts.t('ADMIN_PRICING_SECTION_PERIOD_OPTIONS_SUB').format(items=sub_list))
+    lines.append(texts.t('ADMIN_PRICING_SECTION_PERIOD_OPTIONS_RENEW').format(items=renew_list))
     lines.append('')
-    lines.append(
-        texts.t(
-            'ADMIN_PRICING_SECTION_PERIOD_OPTIONS_PROMPT',
-            'Нажмите на период, чтобы включить или выключить его отображение.',
-        )
-    )
+    lines.append(texts.t('ADMIN_PRICING_SECTION_PERIOD_OPTIONS_PROMPT'))
 
     keyboard_rows: list[list[types.InlineKeyboardButton]] = []
 
@@ -722,7 +676,7 @@ def _build_overview(language: str) -> tuple[str, types.InlineKeyboardMarkup]:
     _get_traffic_items(lang_code, texts=texts)
     extra_items = _get_extra_items(lang_code, texts=texts)
 
-    fallback = texts.t('ADMIN_PRICING_SUMMARY_EMPTY', '—')
+    fallback = texts.t('ADMIN_PRICING_SUMMARY_EMPTY')
     summary_periods = _build_period_summary(period_items, lang_code, fallback, texts=texts)
     summary_traffic = _build_traffic_summary(lang_code, fallback, texts=texts)
     summary_extra = _build_extra_summary(extra_items, fallback)
@@ -731,59 +685,53 @@ def _build_overview(language: str) -> tuple[str, types.InlineKeyboardMarkup]:
     summary_period_options = _build_period_options_summary(lang_code, texts=texts)
 
     lines = [
-        f'💰 <b>{texts.t("ADMIN_PRICING_MENU_TITLE", "Управление ценами")}</b>',
-        texts.t(
-            'ADMIN_PRICING_MENU_DESCRIPTION',
-            'Быстрый доступ к настройкам тарифов, периодов и пакетов.',
-        ),
+        f'💰 <b>{texts.t("ADMIN_PRICING_MENU_TITLE")}</b>',
+        texts.t('ADMIN_PRICING_MENU_DESCRIPTION'),
         '',
-        f'<b>{texts.t("ADMIN_PRICING_MENU_SUMMARY", "Краткая сводка")}</b>',
-        f'🎁 {texts.t("ADMIN_PRICING_MENU_SUMMARY_TRIAL", "Триал: {summary}").format(summary=summary_trial)}',
-        f'⚙️ {texts.t("ADMIN_PRICING_MENU_SUMMARY_CORE", "Базовые лимиты: {summary}").format(summary=summary_core)}',
-        f'🗓 {texts.t("ADMIN_PRICING_MENU_SUMMARY_PERIOD_OPTIONS", "Доступные периоды: {summary}").format(summary=summary_period_options)}',
-        f'💵 {texts.t("ADMIN_PRICING_MENU_SUMMARY_PERIODS", "Стоимость периодов: {summary}").format(summary=summary_periods)}',
-        f'📦 {texts.t("ADMIN_PRICING_MENU_SUMMARY_TRAFFIC", "Пакеты трафика: {summary}").format(summary=summary_traffic)}',
-        f'➕ {texts.t("ADMIN_PRICING_MENU_SUMMARY_EXTRA", "Дополнительно: {summary}").format(summary=summary_extra)}',
+        f'<b>{texts.t("ADMIN_PRICING_MENU_SUMMARY")}</b>',
+        f'🎁 {texts.t("ADMIN_PRICING_MENU_SUMMARY_TRIAL").format(summary=summary_trial)}',
+        f'⚙️ {texts.t("ADMIN_PRICING_MENU_SUMMARY_CORE").format(summary=summary_core)}',
+        f'🗓 {texts.t("ADMIN_PRICING_MENU_SUMMARY_PERIOD_OPTIONS").format(summary=summary_period_options)}',
+        f'💵 {texts.t("ADMIN_PRICING_MENU_SUMMARY_PERIODS").format(summary=summary_periods)}',
+        f'📦 {texts.t("ADMIN_PRICING_MENU_SUMMARY_TRAFFIC").format(summary=summary_traffic)}',
+        f'➕ {texts.t("ADMIN_PRICING_MENU_SUMMARY_EXTRA").format(summary=summary_extra)}',
         '',
-        texts.t('ADMIN_PRICING_MENU_PROMPT', 'Выберите раздел для редактирования:'),
+        texts.t('ADMIN_PRICING_MENU_PROMPT'),
     ]
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_PRICING_BUTTON_TRIAL', '🎁 Пробный период'),
+                    text=texts.t('ADMIN_PRICING_BUTTON_TRIAL'),
                     callback_data='admin_pricing_section:trial',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_PRICING_BUTTON_CORE', '⚙️ Настройки тарифов'),
+                    text=texts.t('ADMIN_PRICING_BUTTON_CORE'),
                     callback_data='admin_pricing_section:core',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_PRICING_BUTTON_PERIOD_OPTIONS', '🗓 Доступные периоды'),
+                    text=texts.t('ADMIN_PRICING_BUTTON_PERIOD_OPTIONS'),
                     callback_data='admin_pricing_section:period_options',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_PRICING_BUTTON_PERIODS', '💵 Стоимость периодов'),
+                    text=texts.t('ADMIN_PRICING_BUTTON_PERIODS'),
                     callback_data='admin_pricing_section:periods',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_PRICING_BUTTON_TRAFFIC', '📦 Пакеты трафика'),
+                    text=texts.t('ADMIN_PRICING_BUTTON_TRAFFIC'),
                     callback_data='admin_pricing_section:traffic',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_PRICING_BUTTON_TRAFFIC_OPTIONS',
-                        '🚦 Отображение пакетов',
-                    ),
+                    text=texts.t('ADMIN_PRICING_BUTTON_TRAFFIC_OPTIONS'),
                     callback_data='admin_pricing_section:traffic_options',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_PRICING_BUTTON_EXTRA', '➕ Дополнительно'),
+                    text=texts.t('ADMIN_PRICING_BUTTON_EXTRA'),
                     callback_data='admin_pricing_section:extra',
                 ),
             ],
@@ -803,13 +751,13 @@ def _build_section(
 
     if section == 'periods':
         items = _get_period_items(lang_code, texts=texts)
-        title = texts.t('ADMIN_PRICING_SECTION_PERIODS_TITLE', '🗓 Периоды подписки')
+        title = texts.t('ADMIN_PRICING_SECTION_PERIODS_TITLE')
     elif section == 'traffic':
         items = _get_traffic_items(lang_code, texts=texts)
-        title = texts.t('ADMIN_PRICING_SECTION_TRAFFIC_TITLE', '📦 Пакеты трафика')
+        title = texts.t('ADMIN_PRICING_SECTION_TRAFFIC_TITLE')
     elif section == 'extra':
         items = _get_extra_items(lang_code, texts=texts)
-        title = texts.t('ADMIN_PRICING_SECTION_EXTRA_TITLE', '➕ Дополнительные опции')
+        title = texts.t('ADMIN_PRICING_SECTION_EXTRA_TITLE')
     elif section == 'traffic_options':
         return _build_traffic_options_section(language)
     elif section in SETTING_ENTRIES_BY_SECTION:
@@ -818,7 +766,7 @@ def _build_section(
         return _build_period_options_section(language)
     else:
         items = _get_extra_items(lang_code, texts=texts)
-        title = texts.t('ADMIN_PRICING_SECTION_EXTRA_TITLE', '➕ Дополнительные опции')
+        title = texts.t('ADMIN_PRICING_SECTION_EXTRA_TITLE')
 
     lines = [title, '']
 
@@ -826,9 +774,9 @@ def _build_section(
         for key, label, price in items:
             lines.append(f'• {label} — {settings.format_price(price)}')
         lines.append('')
-        lines.append(texts.t('ADMIN_PRICING_SECTION_PROMPT', 'Выберите что изменить:'))
+        lines.append(texts.t('ADMIN_PRICING_SECTION_PROMPT'))
     else:
-        lines.append(texts.t('ADMIN_PRICING_SECTION_EMPTY', 'Нет доступных значений.'))
+        lines.append(texts.t('ADMIN_PRICING_SECTION_EMPTY'))
 
     keyboard_rows: list[list[types.InlineKeyboardButton]] = []
     for key, label, price in items:
@@ -849,19 +797,13 @@ def _build_section(
 
 def _build_price_prompt(texts: Any, label: str, current_price: str) -> str:
     lines = [
-        f'💰 <b>{texts.t("ADMIN_PRICING_EDIT_TITLE", "Изменение цены")}</b>',
+        f'💰 <b>{texts.t("ADMIN_PRICING_EDIT_TITLE")}</b>',
         '',
-        f'{texts.t("ADMIN_PRICING_EDIT_TARGET", "Текущий тариф")}: <b>{label}</b>',
-        f'{texts.t("ADMIN_PRICING_EDIT_CURRENT", "Текущее значение")}: <b>{current_price}</b>',
+        f'{texts.t("ADMIN_PRICING_EDIT_TARGET")}: <b>{label}</b>',
+        f'{texts.t("ADMIN_PRICING_EDIT_CURRENT")}: <b>{current_price}</b>',
         '',
-        texts.t(
-            'ADMIN_PRICING_EDIT_PROMPT',
-            'Введите новую стоимость в рублях (например 990 или 990.50). Для бесплатного тарифа укажите 0.',
-        ),
-        texts.t(
-            'ADMIN_PRICING_EDIT_CANCEL_HINT',
-            'Напишите «Отмена», чтобы вернуться без изменений.',
-        ),
+        texts.t('ADMIN_PRICING_EDIT_PROMPT'),
+        texts.t('ADMIN_PRICING_EDIT_CANCEL_HINT'),
     ]
     return '\n'.join(lines)
 
@@ -944,7 +886,7 @@ def _resolve_label(section: str, key: str, language: str) -> str:
             return _format_traffic_label(gb, lang_code, texts=texts)
 
     if key == 'PRICE_PER_DEVICE':
-        return texts.t('ADMIN_PRICE_UI_029', 'Дополнительное устройство')
+        return texts.t('ADMIN_PRICE_UI_029')
 
     return key
 
@@ -1005,7 +947,7 @@ async def start_price_edit(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_PRICING_EDIT_CANCEL', '❌ Отмена'),
+                    text=texts.t('ADMIN_PRICING_EDIT_CANCEL'),
                     callback_data=f'admin_pricing_section:{section}',
                 )
             ]
@@ -1062,33 +1004,27 @@ async def start_setting_edit(
         example = guidance.get('example') or '—'
         warning = guidance.get('warning') or ''
         prompt_parts = [
-            f'⚙️ <b>{texts.t("ADMIN_PRICING_SETTING_EDIT_TITLE", "Настройка параметра")}</b>',
+            f'⚙️ <b>{texts.t("ADMIN_PRICING_SETTING_EDIT_TITLE")}</b>',
             '',
-            f'{texts.t("ADMIN_PRICING_SETTING_PARAMETER", "Параметр")}: <b>{label}</b>',
-            f'{texts.t("ADMIN_PRICING_SETTING_CURRENT", "Текущее значение")}: <b>{formatted_current}</b>',
+            f'{texts.t("ADMIN_PRICING_SETTING_PARAMETER")}: <b>{label}</b>',
+            f'{texts.t("ADMIN_PRICING_SETTING_CURRENT")}: <b>{formatted_current}</b>',
         ]
         if description:
             prompt_parts.extend(['', description])
         prompt_parts.extend(
             [
                 '',
-                f'ℹ️ {texts.t("ADMIN_PRICING_SETTING_FORMAT", "Формат ввода")}: {format_hint}',
-                f'📌 {texts.t("ADMIN_PRICING_SETTING_EXAMPLE", "Пример")}: {example}',
+                f'ℹ️ {texts.t("ADMIN_PRICING_SETTING_FORMAT")}: {format_hint}',
+                f'📌 {texts.t("ADMIN_PRICING_SETTING_EXAMPLE")}: {example}',
             ]
         )
         if warning:
-            prompt_parts.append(f'⚠️ {texts.t("ADMIN_PRICING_SETTING_WARNING", "Важно")}: {warning}')
+            prompt_parts.append(f'⚠️ {texts.t("ADMIN_PRICING_SETTING_WARNING")}: {warning}')
         prompt_parts.extend(
             [
                 '',
-                texts.t(
-                    'ADMIN_PRICING_SETTING_PROMPT',
-                    'Отправьте новое значение или напишите «Отмена». Для очистки используйте none.',
-                ),
-                texts.t(
-                    'ADMIN_PRICING_SETTING_CANCEL_HINT',
-                    'Чтобы вернуться без изменений, ответьте «Отмена».',
-                ),
+                texts.t('ADMIN_PRICING_SETTING_PROMPT'),
+                texts.t('ADMIN_PRICING_SETTING_CANCEL_HINT'),
             ]
         )
         prompt = '\n'.join(prompt_parts)
@@ -1097,7 +1033,7 @@ async def start_setting_edit(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_PRICING_EDIT_CANCEL', '❌ Отмена'),
+                    text=texts.t('ADMIN_PRICING_EDIT_CANCEL'),
                     callback_data=f'admin_pricing_section:{section}',
                 )
             ]
@@ -1124,7 +1060,7 @@ async def process_pricing_input(
     texts = get_texts(db_user.language)
 
     if not key:
-        await message.answer(texts.t('ADMIN_PRICING_EDIT_EXPIRED', 'Сессия редактирования истекла.'))
+        await message.answer(texts.t('ADMIN_PRICING_EDIT_EXPIRED'))
         await state.clear()
         return
 
@@ -1140,28 +1076,20 @@ async def process_pricing_input(
                 section_text,
                 section_keyboard,
             )
-        await message.answer(texts.t('ADMIN_PRICING_EDIT_CANCELLED', 'Изменения отменены.'))
+        await message.answer(texts.t('ADMIN_PRICING_EDIT_CANCELLED'))
         return
 
     if mode == 'price':
         try:
             new_value = _parse_price_input(raw_value)
         except ValueError:
-            await message.answer(
-                texts.t(
-                    'ADMIN_PRICING_EDIT_INVALID',
-                    'Не удалось распознать цену. Укажите число в рублях (например 990 или 990.50).',
-                )
-            )
+            await message.answer(texts.t('ADMIN_PRICING_EDIT_INVALID'))
             return
     else:
         try:
             new_value = bot_configuration_service.parse_user_value(key, raw_value, language=texts.language)
         except ValueError as error:
-            error_text = str(error) or texts.t(
-                'ADMIN_PRICING_SETTING_INVALID',
-                'Не удалось обновить параметр. Проверьте формат значения.',
-            )
+            error_text = str(error) or texts.t('ADMIN_PRICING_SETTING_INVALID')
             await message.answer(error_text)
             return
 
@@ -1195,12 +1123,7 @@ async def process_pricing_input(
     formatted_value = bot_configuration_service.format_value_human(
         key, bot_configuration_service.get_current_value(key), language=texts.language
     )
-    await message.answer(
-        texts.t(
-            'ADMIN_PRICING_SETTING_SUCCESS',
-            'Параметр {label} обновлен: {value}',
-        ).format(label=label, value=formatted_value)
-    )
+    await message.answer(texts.t('ADMIN_PRICING_SETTING_SUCCESS').format(label=label, value=formatted_value))
 
     await state.clear()
 
@@ -1280,12 +1203,7 @@ async def select_setting_choice(
     texts = get_texts(db_user.language)
     current_value = bot_configuration_service.get_current_value(key)
     if current_value == target_option.value:
-        await callback.answer(
-            texts.t(
-                'ADMIN_PRICING_CHOICE_ALREADY',
-                'Это значение уже активно.',
-            )
-        )
+        await callback.answer(texts.t('ADMIN_PRICING_CHOICE_ALREADY'))
         return
 
     await bot_configuration_service.set_value(db, key, target_option.value)
@@ -1293,10 +1211,7 @@ async def select_setting_choice(
 
     lang_code = _language_code(db_user.language)
     await callback.answer(
-        texts.t(
-            'ADMIN_PRICING_CHOICE_UPDATED',
-            'Выбрано: {label}',
-        ).format(label=target_option.label(lang_code, texts=texts))
+        texts.t('ADMIN_PRICING_CHOICE_UPDATED').format(label=target_option.label(lang_code, texts=texts))
     )
 
     text, keyboard = _build_section(section, db_user.language)
@@ -1331,10 +1246,7 @@ async def toggle_traffic_package(
 
     if target_package['enabled'] and enabled_count <= 1:
         await callback.answer(
-            texts.t(
-                'ADMIN_PRICING_TRAFFIC_PACKAGE_MIN',
-                'Должен оставаться хотя бы один пакет.',
-            ),
+            texts.t('ADMIN_PRICING_TRAFFIC_PACKAGE_MIN'),
             show_alert=True,
         )
         return
@@ -1344,9 +1256,9 @@ async def toggle_traffic_package(
     await _save_traffic_packages(db, packages)
 
     status_text = (
-        texts.t('ADMIN_PRICING_TRAFFIC_PACKAGE_ENABLED', 'Пакет включен.')
+        texts.t('ADMIN_PRICING_TRAFFIC_PACKAGE_ENABLED')
         if target_package['enabled']
-        else texts.t('ADMIN_PRICING_TRAFFIC_PACKAGE_DISABLED', 'Пакет отключен.')
+        else texts.t('ADMIN_PRICING_TRAFFIC_PACKAGE_DISABLED')
     )
     await callback.answer(status_text)
 
@@ -1392,18 +1304,15 @@ async def toggle_period_option(
     if days in current:
         if len(current) == 1:
             await callback.answer(
-                texts.t(
-                    'ADMIN_PRICING_PERIOD_MIN',
-                    'Должен оставаться хотя бы один период.',
-                ),
+                texts.t('ADMIN_PRICING_PERIOD_MIN'),
                 show_alert=True,
             )
             return
         current.remove(days)
-        action_text = texts.t('ADMIN_PRICING_PERIOD_DISABLED', 'Период отключен.')
+        action_text = texts.t('ADMIN_PRICING_PERIOD_DISABLED')
     else:
         current.add(days)
-        action_text = texts.t('ADMIN_PRICING_PERIOD_ENABLED', 'Период включен.')
+        action_text = texts.t('ADMIN_PRICING_PERIOD_ENABLED')
 
     new_value = ','.join(str(item) for item in sorted(current))
     await bot_configuration_service.set_value(db, setting_key, new_value)

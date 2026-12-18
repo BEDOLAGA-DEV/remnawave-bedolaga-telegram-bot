@@ -41,13 +41,20 @@ from app.database.crud.user import (
     lock_user_for_update,
 )
 from app.database.models import Subscription, SubscriptionServer, SubscriptionStatus, User
+from app.external import remnawave_status_requests
 from app.external.remnawave_api import RemnaWaveAPIError, RemnaWaveInvalidUserIdError
 from app.localization.texts import get_texts
 from app.services.admin_notification_service import AdminNotificationService
 from app.services.grace_access_runtime import get_open_grace_subscription_ids, grace_access_runtime
 from app.services.grace_access_service import GraceReason
 from app.services.notification_delivery_service import NotificationType, notification_delivery_service
-from app.services.panel_sync import WEBHOOK, panel_date_behind_paid_renewal, project_onto_subscription, read_panel_user
+from app.services.panel_sync import (
+    WEBHOOK,
+    is_subscription_live,
+    panel_date_behind_paid_renewal,
+    project_onto_subscription,
+    read_panel_user,
+)
 from app.utils.miniapp_buttons import build_miniapp_or_callback_button, build_subscription_extend_button
 
 
@@ -1018,7 +1025,7 @@ class RemnaWaveWebhookService:
 
     def _get_renew_keyboard(self, user: User, subscription_id: int | None = None) -> InlineKeyboardMarkup:
         texts = get_texts(user.language)
-        button_text = texts.get('WEBHOOK_RENEW_BUTTON', 'Renew subscription')
+        button_text = texts.get('WEBHOOK_RENEW_BUTTON')
         return InlineKeyboardMarkup(
             inline_keyboard=[
                 [build_subscription_extend_button(button_text, subscription_id)],
@@ -1027,7 +1034,7 @@ class RemnaWaveWebhookService:
 
     def _get_subscription_keyboard(self, user: User) -> InlineKeyboardMarkup:
         texts = get_texts(user.language)
-        button_text = texts.get('MY_SUBSCRIPTION_BUTTON', 'My subscription')
+        button_text = texts.get('MY_SUBSCRIPTION_BUTTON')
         return InlineKeyboardMarkup(
             inline_keyboard=[
                 [build_miniapp_or_callback_button(text=button_text, callback_data='menu_subscription')],
@@ -1036,7 +1043,7 @@ class RemnaWaveWebhookService:
 
     def _get_connect_keyboard(self, user: User) -> InlineKeyboardMarkup:
         texts = get_texts(user.language)
-        button_text = texts.get('CONNECT_BUTTON', 'Connect')
+        button_text = texts.get('CONNECT_BUTTON')
         return InlineKeyboardMarkup(
             inline_keyboard=[
                 [build_miniapp_or_callback_button(text=button_text, callback_data='subscription_connect')],
@@ -1045,8 +1052,8 @@ class RemnaWaveWebhookService:
 
     def _get_traffic_keyboard(self, user: User) -> InlineKeyboardMarkup:
         texts = get_texts(user.language)
-        buy_text = texts.get('BUY_TRAFFIC_BUTTON', 'Buy traffic')
-        sub_text = texts.get('MY_SUBSCRIPTION_BUTTON', 'My subscription')
+        buy_text = texts.get('BUY_TRAFFIC_BUTTON')
+        sub_text = texts.get('MY_SUBSCRIPTION_BUTTON')
         return InlineKeyboardMarkup(
             inline_keyboard=[
                 [build_miniapp_or_callback_button(text=buy_text, callback_data='buy_traffic')],
@@ -1124,7 +1131,7 @@ class RemnaWaveWebhookService:
                 return
 
         # Append "Close" button to every webhook notification keyboard
-        close_text = texts.get('WEBHOOK_CLOSE_BUTTON', '✖️ Закрыть')
+        close_text = texts.get('WEBHOOK_CLOSE_BUTTON')
         close_row = [InlineKeyboardButton(text=close_text, callback_data='webhook:close')]
         if reply_markup:
             reply_markup = InlineKeyboardMarkup(
@@ -1160,6 +1167,45 @@ class RemnaWaveWebhookService:
     def _stamp_webhook_update(subscription: Subscription) -> None:
         """Mark subscription as recently updated by webhook to prevent sync overwrite."""
         subscription.last_webhook_update_at = datetime.now(UTC)
+
+    async def _panel_status_now(self, data: dict) -> str | None:
+        """Статус аккаунта в панели прямо сейчас (``ACTIVE``, ``DISABLED``…); ``None`` — не узнать.
+
+        Событие несёт состояние на момент отправки и может прийти позже
+        противоположного: эхо нашего же отключения — уже после того, как бот
+        подписку включил. Отличить эхо от нового действия в панели может только
+        её текущее состояние.
+        """
+        from app.services.subscription_service import SubscriptionService
+
+        panel_user_id, _ = self._extract_panel_identity(data)
+        if panel_user_id is None:
+            return None
+        try:
+            async with SubscriptionService().get_api_client() as api:
+                panel_user = await api.get_user_by_id(panel_user_id)
+        except Exception as error:
+            logger.warning('Не удалось прочитать статус аккаунта в панели', panel_user_id=panel_user_id, error=error)
+            return None
+        if panel_user is None:
+            return None
+        return getattr(panel_user.status, 'value', panel_user.status)
+
+    async def _is_disable_from_panel(self, user: User, subscription: Subscription, data: dict) -> bool:
+        """Отключили в самой панели (лимитер устройств, админ в панели), а не эхо отключения бота.
+
+        Такое отключение бот потом сам не снимает (``Subscription.panel_disabled_at``),
+        поэтому ошибка в сторону «из панели» заперла бы оплаченную подписку. Нужно всё
+        сразу: подписка для бота жива (своё отключение он к живой не применяет),
+        бот не просил панель отключить этот аккаунт, и панель сейчас подтверждает
+        отключение.
+        """
+        if not is_subscription_live(user, subscription):
+            return False
+        panel_user_id, _ = self._extract_panel_identity(data)
+        if panel_user_id is None or remnawave_status_requests.disable_was_requested(panel_user_id):
+            return False
+        return await self._panel_status_now(data) == 'DISABLED'
 
     # ------------------------------------------------------------------
     # User event handlers
@@ -1290,6 +1336,10 @@ class RemnaWaveWebhookService:
         if await self._reconcile_managed_status_event(db, subscription) is not None:
             return
 
+        # Отключение в самой панели (лимитер, админ в панели) применяется всегда:
+        # пропуски ниже — только для эха собственных отключений бота.
+        panel_disable = await self._is_disable_from_panel(user, subscription, data)
+
         # Суточные подписки управляются DailySubscriptionService — не деактивируем
         tariff = sa_inspect(subscription).dict.get('tariff')
         is_active_daily = (
@@ -1297,7 +1347,7 @@ class RemnaWaveWebhookService:
             and getattr(tariff, 'is_daily', False)
             and not getattr(subscription, 'is_daily_paused', False)
         )
-        if is_active_daily:
+        if is_active_daily and not panel_disable:
             logger.info(
                 'Webhook: пропуск disabled для суточной подписки',
                 subscription_id=subscription.id,
@@ -1309,7 +1359,11 @@ class RemnaWaveWebhookService:
 
         # Защита от echo-webhook: если подписка была недавно реактивирована
         # (канал-реподписка ставит last_webhook_update_at), пропускаем
-        if subscription.status == SubscriptionStatus.ACTIVE.value and is_recently_updated_by_webhook(subscription):
+        if (
+            subscription.status == SubscriptionStatus.ACTIVE.value
+            and is_recently_updated_by_webhook(subscription)
+            and not panel_disable
+        ):
             logger.info(
                 'Webhook user.disabled: подписка недавно реактивирована, пропуск echo-webhook',
                 subscription_id=subscription.id,
@@ -1323,8 +1377,13 @@ class RemnaWaveWebhookService:
         subscription.grace_candidate_at = None
         self._stamp_webhook_update(subscription)
         if subscription.status != SubscriptionStatus.DISABLED.value:
-            await deactivate_subscription(db, subscription)
-            logger.info('Webhook: subscription disabled for user', subscription_id=subscription.id, user_id=user.id)
+            await deactivate_subscription(db, subscription, panel_disable=panel_disable)
+            logger.info(
+                'Webhook: subscription disabled for user',
+                subscription_id=subscription.id,
+                user_id=user.id,
+                panel_disable=panel_disable,
+            )
         else:
             await db.commit()
 
@@ -1341,6 +1400,26 @@ class RemnaWaveWebhookService:
 
         if await self._reconcile_managed_status_event(db, subscription) is not None:
             return
+
+        panel_user_id, _ = self._extract_panel_identity(data)
+        if panel_user_id is not None:
+            # Аккаунт включили: прежняя просьба бота отключить его больше не
+            # объясняет следующее отключение.
+            remnawave_status_requests.note_enable_done(panel_user_id)
+
+        if getattr(subscription, 'panel_disabled_at', None) is not None:
+            # Отключение из панели снимает только сама панель. Событие могло прийти
+            # позже нового отключения, поэтому верим только её текущему состоянию.
+            if await self._panel_status_now(data) != 'ACTIVE':
+                logger.info(
+                    'Webhook user.enabled: в панели аккаунт снова не включён, отключение из панели остаётся',
+                    subscription_id=subscription.id,
+                    user_id=user.id,
+                )
+                self._stamp_webhook_update(subscription)
+                await db.commit()
+                return
+            subscription.panel_disabled_at = None
 
         self._stamp_webhook_update(subscription)
         if subscription.status in (SubscriptionStatus.DISABLED.value, SubscriptionStatus.LIMITED.value):
@@ -1579,6 +1658,11 @@ class RemnaWaveWebhookService:
         # No recreation attempts — if it was a mistake, admin can re-sync.
 
         if subscription:
+            # Аккаунта в панели больше нет, и user.enabled по нему не придёт: метка
+            # «отключено из панели» снимается здесь, иначе валидатор модели держал
+            # бы подписку DISABLED и после новой покупки. Снимаем до присвоения
+            # EXPIRED, которое валидатор иначе превратил бы в DISABLED.
+            subscription.panel_disabled_at = None
             if subscription.status != SubscriptionStatus.EXPIRED.value:
                 subscription.status = SubscriptionStatus.EXPIRED.value
                 logger.info(
@@ -1635,6 +1719,8 @@ class RemnaWaveWebhookService:
                         # удалён, поэтому исторический uuid тоже не должен
                         # пережить его и отравить карту бэкфила.
                         sub.remnawave_uuid = None
+                        # Аккаунт удалён — снять отключение в панели уже некому.
+                        sub.panel_disabled_at = None
                         break
 
         # Deactivate sibling subscriptions whose panel user also no longer exists.

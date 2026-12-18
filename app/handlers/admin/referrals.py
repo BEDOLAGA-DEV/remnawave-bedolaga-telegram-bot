@@ -58,11 +58,11 @@ def _levels_breakdown_block(by_level: list[dict], language: str = 'ru') -> str:
         # только зашумил бы экран.
         return ''
 
-    lines = [get_texts(language).t('ADMIN_REFERRALS_UI_006', '\n<b>По уровням:</b>')]
+    lines = [get_texts(language).t('ADMIN_REFERRALS_UI_006')]
     for row in meaningful:
         lines.append(
             get_texts(language)
-            .t('ADMIN_REFERRALS_UI_042', '- Уровень {v0}: {v1}')
+            .t('ADMIN_REFERRALS_UI_042')
             .format(v0=row['level'], v1=_paid_line(row.get('money_kopeks', 0), row.get('days', 0), language=language))
         )
     return '\n'.join(lines) + '\n'
@@ -78,10 +78,7 @@ async def _program_rules_block(db: AsyncSession, language: str = 'ru') -> str:
     if not settings.is_referral_levels_scheme():
         return (
             get_texts(language)
-            .t(
-                'ADMIN_REFERRALS_UI_007',
-                '<b>Настройки реферальной системы:</b>\n- Минимальное пополнение: {v0}\n- Бонус за первое пополнение: {v1}\n- Бонус пригласившему: {v2}\n- Комиссия с покупок: {v3}%',
-            )
+            .t('ADMIN_REFERRALS_UI_007')
             .format(
                 v0=settings.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
                 v1=settings.format_price(settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS),
@@ -95,41 +92,26 @@ async def _program_rules_block(db: AsyncSession, language: str = 'ru') -> str:
     tariff_names = await _reward_tariff_names(db)
     tier_mode = settings.is_referral_tier_levels()
     header = (
-        get_texts(language).t('ADMIN_REFERRALS_UI_008', 'уровни за приглашённых')
+        get_texts(language).t('ADMIN_REFERRALS_UI_008')
         if tier_mode
-        else get_texts(language).t('ADMIN_REFERRALS_UI_009', 'уровни по цепочке')
+        else get_texts(language).t('ADMIN_REFERRALS_UI_009')
     )
-    lines = [
-        get_texts(language)
-        .t('ADMIN_REFERRALS_UI_010', '<b>Правила программы (многоуровневая схема, {v0}):</b>')
-        .format(v0=header)
-    ]
+    lines = [get_texts(language).t('ADMIN_REFERRALS_UI_010').format(v0=header)]
     level_lines = await describe_active_levels(db, tariff_names=tariff_names, language=language)
     if level_lines:
         lines.extend(f'- {line}' for line in level_lines)
     else:
-        lines.append(
-            get_texts(language).t('ADMIN_REFERRALS_UI_043', '- ⚠️ Ни один уровень не настроен — награды не начисляются')
-        )
+        lines.append(get_texts(language).t('ADMIN_REFERRALS_UI_043'))
 
     referee_bonus = await describe_referee_bonus(db, tariff_names=tariff_names, language=language)
     if referee_bonus:
-        lines.append(get_texts(language).t('ADMIN_REFERRALS_UI_044', '- Приглашённому: {v0}').format(v0=referee_bonus))
+        lines.append(get_texts(language).t('ADMIN_REFERRALS_UI_044').format(v0=referee_bonus))
     if tier_mode:
         # Про глубину здесь писать нечего: цепочка не обходится. Зато admin
         # обязан видеть главное отличие режима — платят одному и по одному правилу.
-        lines.append(
-            get_texts(language).t(
-                'ADMIN_REFERRALS_UI_045',
-                '- Платят только прямому пригласившему, применяется один уровень — старший из достигнутых',
-            )
-        )
+        lines.append(get_texts(language).t('ADMIN_REFERRALS_UI_045'))
     else:
-        lines.append(
-            get_texts(language)
-            .t('ADMIN_REFERRALS_UI_046', '- Глубина цепочки: до {v0} уровней')
-            .format(v0=settings.get_referral_max_level_depth())
-        )
+        lines.append(get_texts(language).t('ADMIN_REFERRALS_UI_046').format(v0=settings.get_referral_max_level_depth()))
     return '\n'.join(lines)
 
 
@@ -168,10 +150,7 @@ async def show_referral_statistics(callback: types.CallbackQuery, db_user: User,
 
         text = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_REFERRALS_UI_011',
-                '\n🤝 <b>Реферальная статистика</b>\n\n<b>Общие показатели:</b>\n- Пользователей с рефералами: {v0}\n- Активных рефереров: {v1}\n- Выплачено всего: {v2}\n\n<b>За период:</b>\n- Сегодня: {v3}\n- За неделю: {v4}\n- За месяц: {v5}\n\n<b>Средние показатели:</b>\n- На одного реферера: {v6}\n',
-            )
+            .t('ADMIN_REFERRALS_UI_011')
             .format(
                 v0=stats.get('users_with_referrals', 0),
                 v1=stats.get('active_referrers', 0),
@@ -196,7 +175,7 @@ async def show_referral_statistics(callback: types.CallbackQuery, db_user: User,
         )
 
         text += _levels_breakdown_block(stats.get('by_level') or [], language=db_user.language)
-        text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_012', '\n<b>Топ-5 рефереров:</b>\n')
+        text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_012')
 
         top_referrers = stats.get('top_referrers', [])
         if top_referrers:
@@ -209,22 +188,22 @@ async def show_referral_statistics(callback: types.CallbackQuery, db_user: User,
                 if count > 0:
                     text += (
                         get_texts(db_user.language)
-                        .t('ADMIN_REFERRALS_UI_103', '{v0}. ID {v1}: {v2} ({v3} реф.)\n')
+                        .t('ADMIN_REFERRALS_UI_103')
                         .format(v0=i, v1=user_id, v2=_paid_line(earned, days, language=db_user.language), v3=count)
                     )
                 else:
                     logger.warning('Реферер имеет рефералов, но есть в топе', user_id=user_id, count=count)
         else:
-            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_047', 'Нет данных\n')
+            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_047')
 
         text += f'\n{await _program_rules_block(db, language=db_user.language)}'
         text += (
             get_texts(db_user.language)
-            .t('ADMIN_REFERRALS_UI_013', '\n- Уведомления: {v0}\n\n<i>🕐 Обновлено: {v1}</i>\n')
+            .t('ADMIN_REFERRALS_UI_013')
             .format(
-                v0=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_074', '✅ Включены')
+                v0=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_074')
                 if settings.REFERRAL_NOTIFICATIONS_ENABLED
-                else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_075', '❌ Отключены'),
+                else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_075'),
                 v1=current_time,
             )
         )
@@ -232,19 +211,19 @@ async def show_referral_statistics(callback: types.CallbackQuery, db_user: User,
         keyboard_rows = [
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_131', '🔄 Обновить'),
+                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_131'),
                     callback_data='admin_referrals',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_132', '👥 Топ рефереров'),
+                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_132'),
                     callback_data='admin_referrals_top',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_133', '🔍 Диагностика логов'),
+                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_133'),
                     callback_data='admin_referral_diagnostics',
                 )
             ],
@@ -255,7 +234,7 @@ async def show_referral_statistics(callback: types.CallbackQuery, db_user: User,
             keyboard_rows.append(
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_145', '💸 Заявки на вывод'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_145'),
                         callback_data='admin_withdrawal_requests',
                     )
                 ]
@@ -265,13 +244,13 @@ async def show_referral_statistics(callback: types.CallbackQuery, db_user: User,
             [
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_146', '⚙️ Настройки'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_146'),
                         callback_data='admin_referrals_settings',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_109', '⬅️ Назад'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_109'),
                         callback_data='admin_panel',
                     )
                 ],
@@ -282,13 +261,13 @@ async def show_referral_statistics(callback: types.CallbackQuery, db_user: User,
 
         try:
             await callback.message.edit_text(text, reply_markup=keyboard)
-            await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_104', 'Обновлено'))
+            await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_104'))
         except Exception as edit_error:
             if 'message is not modified' in str(edit_error):
-                await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_147', 'Данные актуальны'))
+                await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_147'))
             else:
                 logger.error('Ошибка редактирования сообщения', edit_error=edit_error)
-                await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_148', 'Ошибка обновления'))
+                await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_148'))
 
     except Exception as e:
         logger.error('Ошибка в show_referral_statistics', error=e, exc_info=True)
@@ -296,10 +275,7 @@ async def show_referral_statistics(callback: types.CallbackQuery, db_user: User,
         current_time = format_local_datetime(datetime.now(UTC), '%H:%M:%S')
         text = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_REFERRALS_UI_048',
-                '\n🤝 <b>Реферальная статистика</b>\n\n❌ <b>Ошибка загрузки данных</b>\n\n<b>Текущие настройки:</b>\n- Минимальное пополнение: {v0}\n- Бонус за первое пополнение: {v1}\n- Бонус пригласившему: {v2}\n- Комиссия с покупок: {v3}%\n\n<i>🕐 Время: {v4}</i>\n',
-            )
+            .t('ADMIN_REFERRALS_UI_048')
             .format(
                 v0=settings.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
                 v1=settings.format_price(settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS),
@@ -313,13 +289,13 @@ async def show_referral_statistics(callback: types.CallbackQuery, db_user: User,
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_157', '🔄 Повторить'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_157'),
                         callback_data='admin_referrals',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_109', '⬅️ Назад'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_109'),
                         callback_data='admin_panel',
                     )
                 ],
@@ -330,32 +306,30 @@ async def show_referral_statistics(callback: types.CallbackQuery, db_user: User,
             await callback.message.edit_text(text, reply_markup=keyboard)
         except:
             pass
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_105', 'Произошла ошибка при загрузке статистики')
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_105'))
 
 
 def _get_top_keyboard(period: str, sort_by: str, language: str = 'ru') -> types.InlineKeyboardMarkup:
     """Создаёт клавиатуру для выбора периода и сортировки."""
     period_week = (
-        get_texts(language).t('ADMIN_REFERRALS_UI_014', '✅ Неделя')
+        get_texts(language).t('ADMIN_REFERRALS_UI_014')
         if period == 'week'
-        else get_texts(language).t('ADMIN_REFERRALS_UI_015', 'Неделя')
+        else get_texts(language).t('ADMIN_REFERRALS_UI_015')
     )
     period_month = (
-        get_texts(language).t('ADMIN_REFERRALS_UI_016', '✅ Месяц')
+        get_texts(language).t('ADMIN_REFERRALS_UI_016')
         if period == 'month'
-        else get_texts(language).t('ADMIN_REFERRALS_UI_017', 'Месяц')
+        else get_texts(language).t('ADMIN_REFERRALS_UI_017')
     )
     sort_earnings = (
-        get_texts(language).t('ADMIN_REFERRALS_UI_018', '✅ По заработку')
+        get_texts(language).t('ADMIN_REFERRALS_UI_018')
         if sort_by == 'earnings'
-        else get_texts(language).t('ADMIN_REFERRALS_UI_019', 'По заработку')
+        else get_texts(language).t('ADMIN_REFERRALS_UI_019')
     )
     sort_invited = (
-        get_texts(language).t('ADMIN_REFERRALS_UI_020', '✅ По приглашённым')
+        get_texts(language).t('ADMIN_REFERRALS_UI_020')
         if sort_by == 'invited'
-        else get_texts(language).t('ADMIN_REFERRALS_UI_021', 'По приглашённым')
+        else get_texts(language).t('ADMIN_REFERRALS_UI_021')
     )
 
     return types.InlineKeyboardMarkup(
@@ -370,13 +344,13 @@ def _get_top_keyboard(period: str, sort_by: str, language: str = 'ru') -> types.
             ],
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_REFERRALS_UI_131', '🔄 Обновить'),
+                    text=get_texts(language).t('ADMIN_REFERRALS_UI_131'),
                     callback_data=f'admin_top_ref:{period}:{sort_by}',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_REFERRALS_UI_143', '⬅️ К статистике'),
+                    text=get_texts(language).t('ADMIN_REFERRALS_UI_143'),
                     callback_data='admin_referrals',
                 )
             ],
@@ -398,7 +372,7 @@ async def show_top_referrers_filtered(callback: types.CallbackQuery, db_user: Us
     # Парсим callback_data: admin_top_ref:period:sort_by
     parts = callback.data.split(':')
     if len(parts) != 3:
-        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_073', 'Ошибка параметров'))
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_073'))
         return
 
     period = parts[1]  # week или month
@@ -420,18 +394,18 @@ async def _show_top_referrers_filtered(
         top_referrers = await get_top_referrers_by_period(db, period=period, sort_by=sort_by)
 
         period_text = (
-            get_texts(language).t('ADMIN_REFERRALS_UI_049', 'за неделю')
+            get_texts(language).t('ADMIN_REFERRALS_UI_049')
             if period == 'week'
-            else get_texts(language).t('ADMIN_REFERRALS_UI_050', 'за месяц')
+            else get_texts(language).t('ADMIN_REFERRALS_UI_050')
         )
         sort_text = (
-            get_texts(language).t('ADMIN_REFERRALS_UI_051', 'по заработку')
+            get_texts(language).t('ADMIN_REFERRALS_UI_051')
             if sort_by == 'earnings'
-            else get_texts(language).t('ADMIN_REFERRALS_UI_052', 'по приглашённым')
+            else get_texts(language).t('ADMIN_REFERRALS_UI_052')
         )
 
-        text = get_texts(language).t('ADMIN_REFERRALS_UI_022', '🏆 <b>Топ рефереров {v0}</b>\n').format(v0=period_text)
-        text += get_texts(language).t('ADMIN_REFERRALS_UI_023', '<i>Сортировка: {v0}</i>\n\n').format(v0=sort_text)
+        text = get_texts(language).t('ADMIN_REFERRALS_UI_022').format(v0=period_text)
+        text += get_texts(language).t('ADMIN_REFERRALS_UI_023').format(v0=sort_text)
 
         if top_referrers:
             for i, referrer in enumerate(top_referrers[:20], 1):
@@ -464,20 +438,12 @@ async def _show_top_referrers_filtered(
                 # Выделяем основную метрику в зависимости от сортировки
                 if sort_by == 'invited':
                     text += f'{emoji}{i}. {display_text}\n'
-                    text += (
-                        get_texts(language)
-                        .t('ADMIN_REFERRALS_UI_106', '   👥 <b>{v0} приглашённых</b> | 💰 {v1}\n\n')
-                        .format(v0=count, v1=earned)
-                    )
+                    text += get_texts(language).t('ADMIN_REFERRALS_UI_106').format(v0=count, v1=earned)
                 else:
                     text += f'{emoji}{i}. {display_text}\n'
-                    text += (
-                        get_texts(language)
-                        .t('ADMIN_REFERRALS_UI_107', '   💰 <b>{v0}</b> | 👥 {v1} приглашённых\n\n')
-                        .format(v0=earned, v1=count)
-                    )
+                    text += get_texts(language).t('ADMIN_REFERRALS_UI_107').format(v0=earned, v1=count)
         else:
-            text += get_texts(language).t('ADMIN_REFERRALS_UI_053', 'Нет данных за выбранный период\n')
+            text += get_texts(language).t('ADMIN_REFERRALS_UI_053')
 
         keyboard = _get_top_keyboard(period, sort_by, language=language)
 
@@ -486,13 +452,13 @@ async def _show_top_referrers_filtered(
             await callback.answer()
         except Exception as edit_error:
             if 'message is not modified' in str(edit_error):
-                await callback.answer(get_texts(language).t('ADMIN_REFERRALS_UI_147', 'Данные актуальны'))
+                await callback.answer(get_texts(language).t('ADMIN_REFERRALS_UI_147'))
             else:
                 raise
 
     except Exception as e:
         logger.error('Ошибка в show_top_referrers_filtered', error=e, exc_info=True)
-        await callback.answer(get_texts(language).t('ADMIN_REFERRALS_UI_108', 'Ошибка загрузки топа рефереров'))
+        await callback.answer(get_texts(language).t('ADMIN_REFERRALS_UI_108'))
 
 
 def _settings_hint(language: str = 'ru') -> str:
@@ -505,18 +471,9 @@ def _settings_hint(language: str = 'ru') -> str:
     """
     locked = sorted(key for key in ENV_OVERRIDE_KEYS if key.startswith('REFERRAL_'))
     if not locked:
-        return get_texts(language).t(
-            'ADMIN_REFERRALS_UI_024', '<i>💡 Настройки меняются здесь и в кабинете, раздел «Реферальная программа».</i>'
-        )
+        return get_texts(language).t('ADMIN_REFERRALS_UI_024')
     listed = ', '.join(locked[:5]) + ('…' if len(locked) > 5 else '')
-    return (
-        get_texts(language)
-        .t(
-            'ADMIN_REFERRALS_UI_000',
-            '<i>⚠️ Часть настроек задана в .env и поэтому не меняется из админки: {v0}. Уберите эти строки из .env и перезапустите бота, чтобы управлять программой отсюда.</i>',
-        )
-        .format(v0=listed)
-    )
+    return get_texts(language).t('ADMIN_REFERRALS_UI_000').format(v0=listed)
 
 
 @admin_required
@@ -525,15 +482,12 @@ async def show_referral_settings(callback: types.CallbackQuery, db_user: User, d
     if settings.is_referral_levels_scheme():
         text = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_REFERRALS_UI_025',
-                '\n⚙️ <b>Настройки реферальной системы</b>\n\n{v0}\n\n<b>Уведомления:</b>\n• Статус: {v1}\n\n{v2}\n',
-            )
+            .t('ADMIN_REFERRALS_UI_025')
             .format(
                 v0=await _program_rules_block(db, language=db_user.language),
-                v1=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_074', '✅ Включены')
+                v1=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_074')
                 if settings.REFERRAL_NOTIFICATIONS_ENABLED
-                else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_075', '❌ Отключены'),
+                else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_075'),
                 v2=_settings_hint(language=db_user.language),
             )
         )
@@ -543,13 +497,13 @@ async def show_referral_settings(callback: types.CallbackQuery, db_user: User, d
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_149', '🪜 Уровни наград'),
+                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_149'),
                             callback_data='admin_ref_levels',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_143', '⬅️ К статистике'),
+                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_143'),
                             callback_data='admin_referrals',
                         )
                     ],
@@ -561,18 +515,15 @@ async def show_referral_settings(callback: types.CallbackQuery, db_user: User, d
 
     text = (
         get_texts(db_user.language)
-        .t(
-            'ADMIN_REFERRALS_UI_001',
-            '\n⚙️ <b>Настройки реферальной системы</b>\n\n<b>Бонусы и награды:</b>\n• Минимальная сумма пополнения для участия: {v0}\n• Бонус за первое пополнение реферала: {v1}\n• Бонус пригласившему за первое пополнение: {v2}\n\n<b>Комиссионные:</b>\n• Процент с каждой покупки реферала: {v3}%\n\n<b>Уведомления:</b>\n• Статус: {v4}\n\n{v6}\n',
-        )
+        .t('ADMIN_REFERRALS_UI_001')
         .format(
             v0=settings.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
             v1=settings.format_price(settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS),
             v2=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS),
             v3=settings.REFERRAL_COMMISSION_PERCENT,
-            v4=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_074', '✅ Включены')
+            v4=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_074')
             if settings.REFERRAL_NOTIFICATIONS_ENABLED
-            else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_075', '❌ Отключены'),
+            else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_075'),
             v6=_settings_hint(language=db_user.language),
         )
     )
@@ -581,13 +532,13 @@ async def show_referral_settings(callback: types.CallbackQuery, db_user: User, d
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_149', '🪜 Уровни наград'),
+                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_149'),
                     callback_data='admin_ref_levels',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_143', '⬅️ К статистике'),
+                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_143'),
                     callback_data='admin_referrals',
                 )
             ],
@@ -605,9 +556,7 @@ async def show_pending_withdrawal_requests(callback: types.CallbackQuery, db_use
     requests = await referral_withdrawal_service.get_pending_requests(db)
 
     if not requests:
-        text = get_texts(db_user.language).t(
-            'ADMIN_REFERRALS_UI_026', '📋 <b>Заявки на вывод</b>\n\nНет ожидающих заявок.'
-        )
+        text = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_026')
 
         keyboard_rows = []
         # Кнопка тестового начисления (только в тестовом режиме)
@@ -615,7 +564,7 @@ async def show_pending_withdrawal_requests(callback: types.CallbackQuery, db_use
             keyboard_rows.append(
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_134', '🧪 Тестовое начисление'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_134'),
                         callback_data='admin_test_referral_earning',
                     )
                 ]
@@ -623,7 +572,7 @@ async def show_pending_withdrawal_requests(callback: types.CallbackQuery, db_use
         keyboard_rows.append(
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_109', '⬅️ Назад'),
+                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_109'),
                     callback_data='admin_referrals',
                 )
             ]
@@ -633,18 +582,14 @@ async def show_pending_withdrawal_requests(callback: types.CallbackQuery, db_use
         await callback.answer()
         return
 
-    text = (
-        get_texts(db_user.language)
-        .t('ADMIN_REFERRALS_UI_002', '📋 <b>Заявки на вывод ({v0})</b>\n\n')
-        .format(v0=len(requests))
-    )
+    text = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_002').format(v0=len(requests))
 
     for req in requests[:10]:
         user = await get_user_by_id(db, req.user_id)
         user_name = (
             html.escape(user.full_name)
             if user and user.full_name
-            else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_028', 'Неизвестно')
+            else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_028')
         )
         user_tg_id = user.telegram_id if user else 'N/A'
 
@@ -655,7 +600,7 @@ async def show_pending_withdrawal_requests(callback: types.CallbackQuery, db_use
         text += f'<b>#{req.id}</b> — {user_name} (ID{user_tg_id})\n'
         text += (
             get_texts(db_user.language)
-            .t('ADMIN_REFERRALS_UI_027', '💰 {v0:.0f}₽ | {v1} Риск: {v2}/100\n')
+            .t('ADMIN_REFERRALS_UI_027')
             .format(v0=req.amount_kopeks / 100, v1=risk_emoji, v2=req.risk_score)
         )
         text += f'📅 {format_local_datetime(req.created_at, "%d.%m.%Y %H:%M")}\n\n'
@@ -675,7 +620,7 @@ async def show_pending_withdrawal_requests(callback: types.CallbackQuery, db_use
         keyboard_rows.append(
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_134', '🧪 Тестовое начисление'),
+                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_134'),
                     callback_data='admin_test_referral_earning',
                 )
             ]
@@ -684,7 +629,7 @@ async def show_pending_withdrawal_requests(callback: types.CallbackQuery, db_use
     keyboard_rows.append(
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_109', '⬅️ Назад'), callback_data='admin_referrals'
+                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_109'), callback_data='admin_referrals'
             )
         ]
     )
@@ -703,37 +648,30 @@ async def view_withdrawal_request(callback: types.CallbackQuery, db_user: User, 
     request = result.scalar_one_or_none()
 
     if not request:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_076', 'Заявка не найдена'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_076'), show_alert=True)
         return
 
     user = await get_user_by_id(db, request.user_id)
     user_name = (
         html.escape(user.full_name)
         if user and user.full_name
-        else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_028', 'Неизвестно')
+        else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_028')
     )
     user_tg_id = (user.telegram_id or user.email or f'#{user.id}') if user else 'N/A'
 
     analysis = json.loads(request.risk_analysis) if request.risk_analysis else {}
 
     status_text = {
-        WithdrawalRequestStatus.PENDING.value: get_texts(db_user.language).t('ADMIN_REFERRALS_UI_077', '⏳ Ожидает'),
-        WithdrawalRequestStatus.APPROVED.value: get_texts(db_user.language).t('ADMIN_REFERRALS_UI_078', '✅ Одобрена'),
-        WithdrawalRequestStatus.REJECTED.value: get_texts(db_user.language).t('ADMIN_REFERRALS_UI_079', '❌ Отклонена'),
-        WithdrawalRequestStatus.COMPLETED.value: get_texts(db_user.language).t(
-            'ADMIN_REFERRALS_UI_080', '✅ Выполнена'
-        ),
-        WithdrawalRequestStatus.CANCELLED.value: get_texts(db_user.language).t('ADMIN_REFERRALS_UI_081', '🚫 Отменена'),
+        WithdrawalRequestStatus.PENDING.value: get_texts(db_user.language).t('ADMIN_REFERRALS_UI_077'),
+        WithdrawalRequestStatus.APPROVED.value: get_texts(db_user.language).t('ADMIN_REFERRALS_UI_078'),
+        WithdrawalRequestStatus.REJECTED.value: get_texts(db_user.language).t('ADMIN_REFERRALS_UI_079'),
+        WithdrawalRequestStatus.COMPLETED.value: get_texts(db_user.language).t('ADMIN_REFERRALS_UI_080'),
+        WithdrawalRequestStatus.CANCELLED.value: get_texts(db_user.language).t('ADMIN_REFERRALS_UI_081'),
     }.get(request.status, request.status)
 
     text = (
         get_texts(db_user.language)
-        .t(
-            'ADMIN_REFERRALS_UI_003',
-            '\n📋 <b>Заявка #{v0}</b>\n\n👤 Пользователь: {v1}\n🆔 ID: <code>{v2}</code>\n💰 Сумма: <b>{v3:.0f}₽</b>\n📊 Статус: {v4}\n\n💳 <b>Реквизиты:</b>\n<code>{v5}</code>\n\n📅 Создана: {v6}\n\n{v7}\n',
-        )
+        .t('ADMIN_REFERRALS_UI_003')
         .format(
             v0=request.id,
             v1=user_name,
@@ -772,9 +710,7 @@ async def approve_withdrawal_request(callback: types.CallbackQuery, db_user: Use
     request = result.scalar_one_or_none()
 
     if not request:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_076', 'Заявка не найдена'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_076'), show_alert=True)
         return
 
     success, error = await referral_withdrawal_service.approve_request(db, request_id, db_user.id)
@@ -787,20 +723,14 @@ async def approve_withdrawal_request(callback: types.CallbackQuery, db_user: Use
                 texts = get_texts(user.language)
                 await callback.bot.send_message(
                     user.telegram_id,
-                    texts.t(
-                        'REFERRAL_WITHDRAWAL_APPROVED',
-                        '✅ <b>Заявка на вывод #{id} одобрена!</b>\n\n'
-                        'Сумма: <b>{amount}</b>\n'
-                        'Средства списаны с баланса.\n\n'
-                        'Ожидайте перевод на указанные реквизиты.',
-                    ).format(id=request.id, amount=texts.format_price(request.amount_kopeks)),
+                    texts.t('REFERRAL_WITHDRAWAL_APPROVED').format(
+                        id=request.id, amount=texts.format_price(request.amount_kopeks)
+                    ),
                 )
             except Exception as e:
                 logger.error('Ошибка отправки уведомления пользователю', error=e)
 
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_082', '✅ Заявка одобрена, средства списаны с баланса')
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_082'))
 
         # Обновляем отображение
         await view_withdrawal_request(callback, db_user, db)
@@ -818,9 +748,7 @@ async def reject_withdrawal_request(callback: types.CallbackQuery, db_user: User
     request = result.scalar_one_or_none()
 
     if not request:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_076', 'Заявка не найдена'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_076'), show_alert=True)
         return
 
     success, _error = await referral_withdrawal_service.reject_request(
@@ -835,24 +763,19 @@ async def reject_withdrawal_request(callback: types.CallbackQuery, db_user: User
                 texts = get_texts(user.language)
                 await callback.bot.send_message(
                     user.telegram_id,
-                    texts.t(
-                        'REFERRAL_WITHDRAWAL_REJECTED',
-                        '❌ <b>Заявка на вывод #{id} отклонена</b>\n\n'
-                        'Сумма: <b>{amount}</b>\n\n'
-                        'Если у вас есть вопросы, обратитесь в поддержку.',
-                    ).format(id=request.id, amount=texts.format_price(request.amount_kopeks)),
+                    texts.t('REFERRAL_WITHDRAWAL_REJECTED').format(
+                        id=request.id, amount=texts.format_price(request.amount_kopeks)
+                    ),
                 )
             except Exception as e:
                 logger.error('Ошибка отправки уведомления пользователю', error=e)
 
-        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_083', '❌ Заявка отклонена'))
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_083'))
 
         # Обновляем отображение
         await view_withdrawal_request(callback, db_user, db)
     else:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_084', '❌ Ошибка отклонения'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_084'), show_alert=True)
 
 
 @admin_required
@@ -865,9 +788,7 @@ async def complete_withdrawal_request(callback: types.CallbackQuery, db_user: Us
     request = result.scalar_one_or_none()
 
     if not request:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_076', 'Заявка не найдена'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_076'), show_alert=True)
         return
 
     success, _error = await referral_withdrawal_service.complete_request(db, request_id, db_user.id, 'Перевод выполнен')
@@ -880,24 +801,19 @@ async def complete_withdrawal_request(callback: types.CallbackQuery, db_user: Us
                 texts = get_texts(user.language)
                 await callback.bot.send_message(
                     user.telegram_id,
-                    texts.t(
-                        'REFERRAL_WITHDRAWAL_COMPLETED',
-                        '💸 <b>Выплата по заявке #{id} выполнена!</b>\n\n'
-                        'Сумма: <b>{amount}</b>\n\n'
-                        'Деньги отправлены на указанные реквизиты.',
-                    ).format(id=request.id, amount=texts.format_price(request.amount_kopeks)),
+                    texts.t('REFERRAL_WITHDRAWAL_COMPLETED').format(
+                        id=request.id, amount=texts.format_price(request.amount_kopeks)
+                    ),
                 )
             except Exception as e:
                 logger.error('Ошибка отправки уведомления пользователю', error=e)
 
-        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_085', '✅ Заявка выполнена'))
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_085'))
 
         # Обновляем отображение
         await view_withdrawal_request(callback, db_user, db)
     else:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_086', '❌ Ошибка выполнения'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_086'), show_alert=True)
 
 
 @admin_required
@@ -907,23 +823,18 @@ async def start_test_referral_earning(
 ):
     """Начинает процесс тестового начисления реферального дохода."""
     if not settings.REFERRAL_WITHDRAWAL_TEST_MODE:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_087', 'Тестовый режим отключён'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_087'), show_alert=True)
         return
 
     await state.set_state(AdminStates.test_referral_earning_input)
 
-    text = get_texts(db_user.language).t(
-        'ADMIN_REFERRALS_UI_004',
-        '\n🧪 <b>Тестовое начисление реферального дохода</b>\n\nВведите данные в формате:\n<code>telegram_id сумма_в_рублях</code>\n\nПримеры:\n• <code>123456789 500</code> — начислит 500₽ пользователю 123456789\n• <code>987654321 1000</code> — начислит 1000₽ пользователю 987654321\n\n⚠️ Это создаст реальную запись ReferralEarning, как будто пользователь заработал с реферала.\n',
-    )
+    text = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_004')
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_150', '❌ Отмена'),
+                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_150'),
                     callback_data='admin_withdrawal_requests',
                 )
             ]
@@ -939,7 +850,7 @@ async def start_test_referral_earning(
 async def process_test_referral_earning(message: types.Message, db_user: User, db: AsyncSession, state: FSMContext):
     """Обрабатывает ввод тестового начисления."""
     if not settings.REFERRAL_WITHDRAWAL_TEST_MODE:
-        await message.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_088', '❌ Тестовый режим отключён'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_088'))
         await state.clear()
         return
 
@@ -947,12 +858,7 @@ async def process_test_referral_earning(message: types.Message, db_user: User, d
     parts = text_input.split()
 
     if len(parts) != 2:
-        await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_REFERRALS_UI_089',
-                '❌ Неверный формат. Введите: <code>telegram_id сумма</code>\n\nНапример: <code>123456789 500</code>',
-            )
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_089'))
         return
 
     try:
@@ -961,36 +867,21 @@ async def process_test_referral_earning(message: types.Message, db_user: User, d
         amount_kopeks = int(amount_rubles * 100)
 
         if amount_kopeks <= 0:
-            await message.answer(
-                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_110', '❌ Сумма должна быть положительной')
-            )
+            await message.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_110'))
             return
 
         if amount_kopeks > 10000000:  # Лимит 100 000₽
-            await message.answer(
-                get_texts(db_user.language).t(
-                    'ADMIN_REFERRALS_UI_111', '❌ Максимальная сумма тестового начисления: 100 000₽'
-                )
-            )
+            await message.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_111'))
             return
 
     except ValueError:
-        await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_REFERRALS_UI_112',
-                '❌ Неверный формат чисел. Введите: <code>telegram_id сумма</code>\n\nНапример: <code>123456789 500</code>',
-            )
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_112'))
         return
 
     # Ищем целевого пользователя
     target_user = await get_user_by_telegram_id(db, target_telegram_id)
     if not target_user:
-        await message.answer(
-            get_texts(db_user.language)
-            .t('ADMIN_REFERRALS_UI_090', '❌ Пользователь с ID {v0} не найден в базе')
-            .format(v0=target_telegram_id)
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_090').format(v0=target_telegram_id))
         return
 
     # Создаём тестовое начисление
@@ -1013,14 +904,11 @@ async def process_test_referral_earning(message: types.Message, db_user: User, d
 
     await message.answer(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_REFERRALS_UI_056',
-            '✅ <b>Тестовое начисление создано!</b>\n\n👤 Пользователь: {v0}\n🆔 ID: <code>{v1}</code>\n💰 Сумма: <b>{v2:.0f}₽</b>\n💳 Новый баланс: <b>{v3:.0f}₽</b>\n\nНачисление добавлено как реферальный доход.',
-        )
+        .t('ADMIN_REFERRALS_UI_056')
         .format(
             v0=html.escape(target_user.full_name)
             if target_user.full_name
-            else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_135', 'Без имени'),
+            else get_texts(db_user.language).t('ADMIN_REFERRALS_UI_135'),
             v1=target_telegram_id,
             v2=amount_rubles,
             v3=target_user.balance_kopeks / 100,
@@ -1029,13 +917,13 @@ async def process_test_referral_earning(message: types.Message, db_user: User, d
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_159', '📋 К заявкам'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_159'),
                         callback_data='admin_withdrawal_requests',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_160', '👤 Профиль'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_160'),
                         callback_data=f'admin_user_manage_{target_user.id}',
                     )
                 ],
@@ -1069,12 +957,12 @@ def _get_period_dates(period: str) -> tuple[datetime, datetime]:
 def _get_period_display_name(period: str, language: str = 'ru') -> str:
     """Возвращает человекочитаемое название периода."""
     names = {
-        'today': get_texts(language).t('ADMIN_REFERRALS_UI_029', 'сегодня'),
-        'yesterday': get_texts(language).t('ADMIN_REFERRALS_UI_030', 'вчера'),
-        'week': get_texts(language).t('ADMIN_REFERRALS_UI_031', '7 дней'),
-        'month': get_texts(language).t('ADMIN_REFERRALS_UI_032', '30 дней'),
+        'today': get_texts(language).t('ADMIN_REFERRALS_UI_029'),
+        'yesterday': get_texts(language).t('ADMIN_REFERRALS_UI_030'),
+        'week': get_texts(language).t('ADMIN_REFERRALS_UI_031'),
+        'month': get_texts(language).t('ADMIN_REFERRALS_UI_032'),
     }
-    return names.get(period, get_texts(language).t('ADMIN_REFERRALS_UI_029', 'сегодня'))
+    return names.get(period, get_texts(language).t('ADMIN_REFERRALS_UI_029'))
 
 
 async def _show_diagnostics_for_period(
@@ -1082,7 +970,7 @@ async def _show_diagnostics_for_period(
 ):
     """Внутренняя функция для отображения диагностики за указанный период."""
     try:
-        await callback.answer(get_texts(language).t('ADMIN_REFERRALS_UI_091', 'Анализирую логи...'))
+        await callback.answer(get_texts(language).t('ADMIN_REFERRALS_UI_091'))
 
         from app.services.referral_diagnostics_service import referral_diagnostics_service
 
@@ -1103,10 +991,7 @@ async def _show_diagnostics_for_period(
 
         text = (
             get_texts(language)
-            .t(
-                'ADMIN_REFERRALS_UI_033',
-                '\n🔍 <b>Диагностика рефералов — {v0}</b>\n\n<b>📊 Статистика переходов:</b>\n• Всего кликов по реф-ссылкам: {v1}\n• Уникальных пользователей: {v2}\n• Потерянных рефералов: {v3}\n',
-            )
+            .t('ADMIN_REFERRALS_UI_033')
             .format(
                 v0=period_display,
                 v1=report.total_ref_clicks,
@@ -1116,23 +1001,17 @@ async def _show_diagnostics_for_period(
         )
 
         if report.lost_referrals:
-            text += get_texts(language).t('ADMIN_REFERRALS_UI_057', '\n<b>❌ Потерянные рефералы:</b>\n')
-            text += get_texts(language).t(
-                'ADMIN_REFERRALS_UI_058', '<i>(пришли по ссылке, но реферер не засчитался)</i>\n\n'
-            )
+            text += get_texts(language).t('ADMIN_REFERRALS_UI_057')
+            text += get_texts(language).t('ADMIN_REFERRALS_UI_058')
 
             for i, lost in enumerate(report.lost_referrals[:15], 1):
                 # Статус пользователя
                 if not lost.registered:
-                    status = get_texts(language).t('ADMIN_REFERRALS_UI_113', '⚠️ Не в БД')
+                    status = get_texts(language).t('ADMIN_REFERRALS_UI_113')
                 elif not lost.has_referrer:
-                    status = get_texts(language).t('ADMIN_REFERRALS_UI_136', '❌ Без реферера')
+                    status = get_texts(language).t('ADMIN_REFERRALS_UI_136')
                 else:
-                    status = (
-                        get_texts(language)
-                        .t('ADMIN_REFERRALS_UI_137', '⚡ Другой реферер (ID{v0})')
-                        .format(v0=lost.current_referrer_id)
-                    )
+                    status = get_texts(language).t('ADMIN_REFERRALS_UI_137').format(v0=lost.current_referrer_id)
 
                 # Имя или ID
                 if lost.username:
@@ -1156,13 +1035,9 @@ async def _show_diagnostics_for_period(
                 text += f'   <code>{html.escape(lost.referral_code)}</code>{referrer_info} ({time_str})\n'
 
             if len(report.lost_referrals) > 15:
-                text += (
-                    get_texts(language)
-                    .t('ADMIN_REFERRALS_UI_063', '\n<i>... и ещё {v0}</i>\n')
-                    .format(v0=len(report.lost_referrals) - 15)
-                )
+                text += get_texts(language).t('ADMIN_REFERRALS_UI_063').format(v0=len(report.lost_referrals) - 15)
         else:
-            text += get_texts(language).t('ADMIN_REFERRALS_UI_059', '\n✅ <b>Все рефералы засчитаны!</b>\n')
+            text += get_texts(language).t('ADMIN_REFERRALS_UI_059')
 
         # Информация о логах
         log_path = referral_diagnostics_service.log_path
@@ -1172,34 +1047,34 @@ async def _show_diagnostics_for_period(
         text += f'\n<i>📂 {log_path.name}'
         if log_exists:
             text += f' ({log_size / 1024:.0f} KB)'
-            text += get_texts(language).t('ADMIN_REFERRALS_UI_060', ' | Строк: {v0}').format(v0=report.lines_in_period)
+            text += get_texts(language).t('ADMIN_REFERRALS_UI_060').format(v0=report.lines_in_period)
         else:
-            text += get_texts(language).t('ADMIN_REFERRALS_UI_061', ' (не найден!)')
+            text += get_texts(language).t('ADMIN_REFERRALS_UI_061')
         text += '</i>'
 
         # Кнопки: только "Сегодня" (текущий лог) и "Загрузить файл" (старые логи)
         keyboard_rows = [
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_REFERRALS_UI_138', '📅 Сегодня (текущий лог)'),
+                    text=get_texts(language).t('ADMIN_REFERRALS_UI_138'),
                     callback_data='admin_ref_diag:today',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_REFERRALS_UI_139', '📤 Загрузить лог-файл'),
+                    text=get_texts(language).t('ADMIN_REFERRALS_UI_139'),
                     callback_data='admin_ref_diag_upload',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_REFERRALS_UI_140', '🔍 Проверить бонусы (по БД)'),
+                    text=get_texts(language).t('ADMIN_REFERRALS_UI_140'),
                     callback_data='admin_ref_check_bonuses',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_REFERRALS_UI_141', '🏆 Синхронизировать с конкурсом'),
+                    text=get_texts(language).t('ADMIN_REFERRALS_UI_141'),
                     callback_data='admin_ref_sync_contest',
                 )
             ],
@@ -1210,7 +1085,7 @@ async def _show_diagnostics_for_period(
             keyboard_rows.append(
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(language).t('ADMIN_REFERRALS_UI_151', '📋 Предпросмотр исправлений'),
+                        text=get_texts(language).t('ADMIN_REFERRALS_UI_151'),
                         callback_data='admin_ref_fix_preview',
                     )
                 ]
@@ -1220,13 +1095,13 @@ async def _show_diagnostics_for_period(
             [
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(language).t('ADMIN_REFERRALS_UI_131', '🔄 Обновить'),
+                        text=get_texts(language).t('ADMIN_REFERRALS_UI_131'),
                         callback_data=f'admin_ref_diag:{period}',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(language).t('ADMIN_REFERRALS_UI_143', '⬅️ К статистике'),
+                        text=get_texts(language).t('ADMIN_REFERRALS_UI_143'),
                         callback_data='admin_referrals',
                     )
                 ],
@@ -1239,9 +1114,7 @@ async def _show_diagnostics_for_period(
 
     except Exception as e:
         logger.error('Ошибка в _show_diagnostics_for_period', error=e, exc_info=True)
-        await callback.answer(
-            get_texts(language).t('ADMIN_REFERRALS_UI_114', 'Ошибка при анализе логов'), show_alert=True
-        )
+        await callback.answer(get_texts(language).t('ADMIN_REFERRALS_UI_114'), show_alert=True)
 
 
 @admin_required
@@ -1262,7 +1135,7 @@ async def show_referral_diagnostics(callback: types.CallbackQuery, db_user: User
 async def preview_referral_fixes(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     """Показывает предпросмотр исправлений потерянных рефералов."""
     try:
-        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_092', 'Анализирую...'))
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_092'))
 
         # Получаем период из state
         state_data = await state.get_data()
@@ -1276,12 +1149,12 @@ async def preview_referral_fixes(callback: types.CallbackQuery, db_user: User, d
             report_data = state_data.get('uploaded_file_report')
             if not report_data:
                 await callback.answer(
-                    get_texts(db_user.language).t('ADMIN_REFERRALS_UI_142', 'Отчёт загруженного файла не найден'),
+                    get_texts(db_user.language).t('ADMIN_REFERRALS_UI_142'),
                     show_alert=True,
                 )
                 return
             report = DiagnosticReport.from_dict(report_data)
-            period_display = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_062', 'загруженный файл')
+            period_display = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_062')
         else:
             # Получаем даты периода
             start_date, end_date = _get_period_dates(period)
@@ -1292,7 +1165,7 @@ async def preview_referral_fixes(callback: types.CallbackQuery, db_user: User, d
 
         if not report.lost_referrals:
             await callback.answer(
-                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_115', 'Нет потерянных рефералов для исправления'),
+                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_115'),
                 show_alert=True,
             )
             return
@@ -1303,10 +1176,7 @@ async def preview_referral_fixes(callback: types.CallbackQuery, db_user: User, d
         # Формируем отчёт
         text = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_REFERRALS_UI_034',
-                '\n📋 <b>Предпросмотр исправлений — {v0}</b>\n\n<b>📊 Что будет сделано:</b>\n• Исправлено рефералов: {v1}\n• Бонусов рефералам: {v2}\n• Бонусов рефереам: {v3}\n• Ошибок: {v4}\n\n<b>🔍 Детали:</b>\n',
-            )
+            .t('ADMIN_REFERRALS_UI_034')
             .format(
                 v0=period_display,
                 v1=fix_report.users_fixed,
@@ -1335,51 +1205,40 @@ async def preview_referral_fixes(callback: types.CallbackQuery, db_user: User, d
                     referrer_display = (
                         html.escape(detail.referrer_name) if detail.referrer_name else f'ID{detail.referrer_id}'
                     )
-                    text += (
-                        get_texts(db_user.language)
-                        .t('ADMIN_REFERRALS_UI_116', '   • Реферер: {v0}\n')
-                        .format(v0=referrer_display)
-                    )
+                    text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_116').format(v0=referrer_display)
                 if detail.had_first_topup:
                     text += (
                         get_texts(db_user.language)
-                        .t('ADMIN_REFERRALS_UI_117', '   • Первое пополнение: {v0}\n')
+                        .t('ADMIN_REFERRALS_UI_117')
                         .format(v0=settings.format_price(detail.topup_amount_kopeks))
                     )
                 if detail.bonus_to_referral_kopeks > 0:
                     text += (
                         get_texts(db_user.language)
-                        .t('ADMIN_REFERRALS_UI_118', '   • Бонус рефералу: {v0}\n')
+                        .t('ADMIN_REFERRALS_UI_118')
                         .format(v0=settings.format_price(detail.bonus_to_referral_kopeks))
                     )
                 if detail.bonus_to_referrer_kopeks > 0:
                     text += (
                         get_texts(db_user.language)
-                        .t('ADMIN_REFERRALS_UI_119', '   • Бонус рефереру: {v0}\n')
+                        .t('ADMIN_REFERRALS_UI_119')
                         .format(v0=settings.format_price(detail.bonus_to_referrer_kopeks))
                     )
 
         if len(fix_report.details) > 10:
-            text += (
-                get_texts(db_user.language)
-                .t('ADMIN_REFERRALS_UI_063', '\n<i>... и ещё {v0}</i>\n')
-                .format(v0=len(fix_report.details) - 10)
-            )
+            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_063').format(v0=len(fix_report.details) - 10)
 
-        text += get_texts(db_user.language).t(
-            'ADMIN_REFERRALS_UI_035',
-            '\n⚠️ <b>Внимание!</b> Это только предпросмотр. Нажмите "Применить", чтобы выполнить исправления.',
-        )
+        text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_035')
 
         # Кнопка назад зависит от источника
-        back_button_text = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036', '⬅️ К диагностике')
+        back_button_text = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036')
         back_button_callback = f'admin_ref_diag:{period}' if period != 'uploaded_file' else 'admin_referral_diagnostics'
 
         keyboard = types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_154', '✅ Применить исправления'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_154'),
                         callback_data='admin_ref_fix_apply',
                     )
                 ],
@@ -1392,7 +1251,7 @@ async def preview_referral_fixes(callback: types.CallbackQuery, db_user: User, d
     except Exception as e:
         logger.error('Ошибка в preview_referral_fixes', error=e, exc_info=True)
         await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_120', 'Ошибка при создании предпросмотра'),
+            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_120'),
             show_alert=True,
         )
 
@@ -1402,7 +1261,7 @@ async def preview_referral_fixes(callback: types.CallbackQuery, db_user: User, d
 async def apply_referral_fixes(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     """Применяет исправления потерянных рефералов."""
     try:
-        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_093', 'Применяю исправления...'))
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_093'))
 
         # Получаем период из state
         state_data = await state.get_data()
@@ -1416,12 +1275,12 @@ async def apply_referral_fixes(callback: types.CallbackQuery, db_user: User, db:
             report_data = state_data.get('uploaded_file_report')
             if not report_data:
                 await callback.answer(
-                    get_texts(db_user.language).t('ADMIN_REFERRALS_UI_142', 'Отчёт загруженного файла не найден'),
+                    get_texts(db_user.language).t('ADMIN_REFERRALS_UI_142'),
                     show_alert=True,
                 )
                 return
             report = DiagnosticReport.from_dict(report_data)
-            period_display = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_062', 'загруженный файл')
+            period_display = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_062')
         else:
             # Получаем даты периода
             start_date, end_date = _get_period_dates(period)
@@ -1432,7 +1291,7 @@ async def apply_referral_fixes(callback: types.CallbackQuery, db_user: User, db:
 
         if not report.lost_referrals:
             await callback.answer(
-                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_115', 'Нет потерянных рефералов для исправления'),
+                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_115'),
                 show_alert=True,
             )
             return
@@ -1443,10 +1302,7 @@ async def apply_referral_fixes(callback: types.CallbackQuery, db_user: User, db:
         # Формируем отчёт
         text = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_REFERRALS_UI_037',
-                '\n✅ <b>Исправления применены — {v0}</b>\n\n<b>📊 Результаты:</b>\n• Исправлено рефералов: {v1}\n• Бонусов рефералам: {v2}\n• Бонусов рефереам: {v3}\n• Ошибок: {v4}\n\n<b>🔍 Детали:</b>\n',
-            )
+            .t('ADMIN_REFERRALS_UI_037')
             .format(
                 v0=period_display,
                 v1=fix_report.users_fixed,
@@ -1473,34 +1329,26 @@ async def apply_referral_fixes(callback: types.CallbackQuery, db_user: User, db:
                     referrer_display = (
                         html.escape(detail.referrer_name) if detail.referrer_name else f'ID{detail.referrer_id}'
                     )
-                    text += (
-                        get_texts(db_user.language)
-                        .t('ADMIN_REFERRALS_UI_116', '   • Реферер: {v0}\n')
-                        .format(v0=referrer_display)
-                    )
+                    text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_116').format(v0=referrer_display)
                 if detail.bonus_to_referral_kopeks > 0:
                     text += (
                         get_texts(db_user.language)
-                        .t('ADMIN_REFERRALS_UI_118', '   • Бонус рефералу: {v0}\n')
+                        .t('ADMIN_REFERRALS_UI_118')
                         .format(v0=settings.format_price(detail.bonus_to_referral_kopeks))
                     )
                 if detail.bonus_to_referrer_kopeks > 0:
                     text += (
                         get_texts(db_user.language)
-                        .t('ADMIN_REFERRALS_UI_119', '   • Бонус рефереру: {v0}\n')
+                        .t('ADMIN_REFERRALS_UI_119')
                         .format(v0=settings.format_price(detail.bonus_to_referrer_kopeks))
                     )
 
         if fix_report.users_fixed > 10:
-            text += (
-                get_texts(db_user.language)
-                .t('ADMIN_REFERRALS_UI_064', '\n<i>... и ещё {v0} исправлений</i>\n')
-                .format(v0=fix_report.users_fixed - 10)
-            )
+            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_064').format(v0=fix_report.users_fixed - 10)
 
         # Показываем ошибки
         if fix_report.errors > 0:
-            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_065', '\n<b>❌ Ошибки:</b>\n')
+            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_065')
             error_count = 0
             for detail in fix_report.details:
                 if detail.error and error_count < 5:
@@ -1515,11 +1363,7 @@ async def apply_referral_fixes(callback: types.CallbackQuery, db_user: User, db:
                         f'• {user_name}: {html.escape(_localize_diagnostic_error(detail.error, db_user.language))}\n'
                     )
             if fix_report.errors > 5:
-                text += (
-                    get_texts(db_user.language)
-                    .t('ADMIN_REFERRALS_UI_094', '<i>... и ещё {v0} ошибок</i>\n')
-                    .format(v0=fix_report.errors - 5)
-                )
+                text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_094').format(v0=fix_report.errors - 5)
 
         # Кнопки зависят от источника
         keyboard_rows = []
@@ -1527,7 +1371,7 @@ async def apply_referral_fixes(callback: types.CallbackQuery, db_user: User, db:
             keyboard_rows.append(
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_152', '🔄 Обновить диагностику'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_152'),
                         callback_data=f'admin_ref_diag:{period}',
                     )
                 ]
@@ -1535,7 +1379,7 @@ async def apply_referral_fixes(callback: types.CallbackQuery, db_user: User, db:
         keyboard_rows.append(
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_143', '⬅️ К статистике'),
+                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_143'),
                     callback_data='admin_referrals',
                 )
             ]
@@ -1552,7 +1396,7 @@ async def apply_referral_fixes(callback: types.CallbackQuery, db_user: User, db:
     except Exception as e:
         logger.error('Ошибка в apply_referral_fixes', error=e, exc_info=True)
         await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_121', 'Ошибка при применении исправлений'),
+            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_121'),
             show_alert=True,
         )
 
@@ -1570,7 +1414,7 @@ async def check_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
         referral_diagnostics_service,
     )
 
-    await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_066', '🔍 Проверяю бонусы...'))
+    await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_066'))
 
     try:
         report = await referral_diagnostics_service.check_missing_bonuses(db)
@@ -1582,21 +1426,18 @@ async def check_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
         # который не выполнялся.
         if report.unsupported_scheme:
             await callback.message.edit_text(
-                get_texts(db_user.language).t(
-                    'ADMIN_REFERRALS_UI_122',
-                    '🔍 <b>Проверка бонусов по БД</b>\n\n⚠️ Проверка недоступна: включена многоуровневая схема наград.\n\nДетектор ищет пропущенные бонусы по правилам классической схемы и считает суммы по настройкам REFERRAL_*. В многоуровневой схеме награда могла быть выдана по другому поводу или днями подписки — такая пара выглядела бы «пропущенной», и доначисление заплатило бы второй раз поверх уже выданного.',
-                ),
+                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_122'),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_149', '🪜 Уровни наград'),
+                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_149'),
                                 callback_data='admin_ref_levels',
                             )
                         ],
                         [
                             types.InlineKeyboardButton(
-                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036', '⬅️ К диагностике'),
+                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036'),
                                 callback_data='admin_referral_diagnostics',
                             )
                         ],
@@ -1610,20 +1451,14 @@ async def check_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
 
         text = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_REFERRALS_UI_038',
-                '\n🔍 <b>Проверка бонусов по БД</b>\n\n📊 <b>Статистика:</b>\n• Всего рефералов: {v0}\n• С пополнением ≥ минимума: {v1}\n• <b>Без бонусов: {v2}</b>\n',
-            )
+            .t('ADMIN_REFERRALS_UI_038')
             .format(v0=report.total_referrals_checked, v1=report.referrals_with_topup, v2=len(report.missing_bonuses))
         )
 
         if report.missing_bonuses:
             text += (
                 get_texts(db_user.language)
-                .t(
-                    'ADMIN_REFERRALS_UI_067',
-                    '\n💰 <b>Требуется начислить:</b>\n• Рефералам: {v0:.0f}₽\n• Рефереерам: {v1:.0f}₽\n• <b>Итого: {v2:.0f}₽</b>\n\n👤 <b>Список ({v3} чел.):</b>\n',
-                )
+                .t('ADMIN_REFERRALS_UI_067')
                 .format(
                     v0=report.total_missing_to_referrals / 100,
                     v1=report.total_missing_to_referrers / 100,
@@ -1639,64 +1474,58 @@ async def check_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
                     mb.referrer_full_name or mb.referrer_username or str(mb.referrer_telegram_id)
                 )
                 text += f'\n{i}. <b>{referral_name}</b>'
+                text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_095').format(v0=referrer_name)
                 text += (
                     get_texts(db_user.language)
-                    .t('ADMIN_REFERRALS_UI_095', '\n   └ Пригласил: {v0}')
-                    .format(v0=referrer_name)
-                )
-                text += (
-                    get_texts(db_user.language)
-                    .t('ADMIN_REFERRALS_UI_096', '\n   └ Пополнение: {v0:.0f}₽')
+                    .t('ADMIN_REFERRALS_UI_096')
                     .format(v0=mb.first_topup_amount_kopeks / 100)
                 )
                 text += (
                     get_texts(db_user.language)
-                    .t('ADMIN_REFERRALS_UI_097', '\n   └ Бонусы: {v0:.0f}₽ + {v1:.0f}₽')
+                    .t('ADMIN_REFERRALS_UI_097')
                     .format(v0=mb.referral_bonus_amount / 100, v1=mb.referrer_bonus_amount / 100)
                 )
 
             if len(report.missing_bonuses) > 15:
                 text += (
-                    get_texts(db_user.language)
-                    .t('ADMIN_REFERRALS_UI_098', '\n\n<i>... и ещё {v0} чел.</i>')
-                    .format(v0=len(report.missing_bonuses) - 15)
+                    get_texts(db_user.language).t('ADMIN_REFERRALS_UI_098').format(v0=len(report.missing_bonuses) - 15)
                 )
 
             keyboard = types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_158', '✅ Начислить все бонусы'),
+                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_158'),
                             callback_data='admin_ref_bonus_apply',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_131', '🔄 Обновить'),
+                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_131'),
                             callback_data='admin_ref_check_bonuses',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036', '⬅️ К диагностике'),
+                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036'),
                             callback_data='admin_referral_diagnostics',
                         )
                     ],
                 ]
             )
         else:
-            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_068', '\n✅ <b>Все бонусы начислены!</b>')
+            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_068')
             keyboard = types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_131', '🔄 Обновить'),
+                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_131'),
                             callback_data='admin_ref_check_bonuses',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036', '⬅️ К диагностике'),
+                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036'),
                             callback_data='admin_referral_diagnostics',
                         )
                     ],
@@ -1707,9 +1536,7 @@ async def check_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
 
     except Exception as e:
         logger.error('Ошибка в check_missing_bonuses', error=e, exc_info=True)
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_123', 'Ошибка при проверке бонусов'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_123'), show_alert=True)
 
 
 @admin_required
@@ -1721,7 +1548,7 @@ async def apply_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
         referral_diagnostics_service,
     )
 
-    await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_069', '💰 Начисляю бонусы...'))
+    await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_069'))
 
     try:
         # Получаем сохранённый отчёт
@@ -1730,7 +1557,7 @@ async def apply_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
 
         if not report_dict:
             await callback.answer(
-                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_124', '❌ Отчёт не найден. Обновите проверку.'),
+                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_124'),
                 show_alert=True,
             )
             return
@@ -1739,7 +1566,7 @@ async def apply_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
 
         if not report.missing_bonuses:
             await callback.answer(
-                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_125', '✅ Нет бонусов для начисления'),
+                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_125'),
                 show_alert=True,
             )
             return
@@ -1749,10 +1576,7 @@ async def apply_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
 
         text = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_REFERRALS_UI_039',
-                '\n✅ <b>Бонусы начислены!</b>\n\n📊 <b>Результат:</b>\n• Обработано: {v0} пользователей\n• Начислено рефералам: {v1:.0f}₽\n• Начислено рефереерам: {v2:.0f}₽\n• <b>Итого: {v3:.0f}₽</b>\n',
-            )
+            .t('ADMIN_REFERRALS_UI_039')
             .format(
                 v0=fix_report.users_fixed,
                 v1=fix_report.bonuses_to_referrals / 100,
@@ -1762,9 +1586,7 @@ async def apply_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
         )
 
         if fix_report.errors > 0:
-            text += (
-                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_070', '\n⚠️ Ошибок: {v0}').format(v0=fix_report.errors)
-            )
+            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_070').format(v0=fix_report.errors)
 
         # Очищаем отчёт из state
         await state.update_data(missing_bonuses_report=None)
@@ -1773,13 +1595,13 @@ async def apply_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_155', '🔍 Проверить снова'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_155'),
                         callback_data='admin_ref_check_bonuses',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036', '⬅️ К диагностике'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036'),
                         callback_data='admin_referral_diagnostics',
                     )
                 ],
@@ -1790,9 +1612,7 @@ async def apply_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
 
     except Exception as e:
         logger.error('Ошибка в apply_missing_bonuses', error=e, exc_info=True)
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_126', 'Ошибка при начислении бонусов'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_126'), show_alert=True)
 
 
 @admin_required
@@ -1804,7 +1624,7 @@ async def sync_referrals_with_contest(
     from app.database.crud.referral_contest import get_contests_for_events
     from app.services.referral_contest_service import referral_contest_service
 
-    await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_071', '🏆 Синхронизирую с конкурсами...'))
+    await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_071'))
 
     try:
         now_utc = datetime.now(UTC)
@@ -1817,15 +1637,12 @@ async def sync_referrals_with_contest(
 
         if not all_contests:
             await callback.message.edit_text(
-                get_texts(db_user.language).t(
-                    'ADMIN_REFERRALS_UI_127',
-                    '❌ <b>Нет активных конкурсов рефералов</b>\n\nСоздайте конкурс в разделе "Конкурсы" для синхронизации.',
-                ),
+                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_127'),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036', '⬅️ К диагностике'),
+                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036'),
                                 callback_data='admin_referral_diagnostics',
                             )
                         ]
@@ -1848,22 +1665,17 @@ async def sync_referrals_with_contest(
                 total_skipped += stats.get('skipped', 0)
                 contest_results.append(
                     get_texts(db_user.language)
-                    .t('ADMIN_REFERRALS_UI_128', '• {v0}: +{v1} новых')
+                    .t('ADMIN_REFERRALS_UI_128')
                     .format(v0=html.escape(contest.title), v1=stats.get('created', 0))
                 )
             else:
                 contest_results.append(
-                    get_texts(db_user.language)
-                    .t('ADMIN_REFERRALS_UI_129', '• {v0}: ошибка')
-                    .format(v0=html.escape(contest.title))
+                    get_texts(db_user.language).t('ADMIN_REFERRALS_UI_129').format(v0=html.escape(contest.title))
                 )
 
         text = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_REFERRALS_UI_040',
-                '\n🏆 <b>Синхронизация с конкурсами завершена!</b>\n\n📊 <b>Результат:</b>\n• Конкурсов обработано: {v0}\n• Новых событий добавлено: {v1}\n• Обновлено: {v2}\n• Пропущено (уже есть): {v3}\n\n📋 <b>По конкурсам:</b>\n',
-            )
+            .t('ADMIN_REFERRALS_UI_040')
             .format(v0=len(all_contests), v1=total_created, v2=total_updated, v3=total_skipped)
         )
         text += '\n'.join(contest_results)
@@ -1872,13 +1684,13 @@ async def sync_referrals_with_contest(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_156', '🔄 Синхронизировать снова'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_156'),
                         callback_data='admin_ref_sync_contest',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036', '⬅️ К диагностике'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036'),
                         callback_data='admin_referral_diagnostics',
                     )
                 ],
@@ -1889,9 +1701,7 @@ async def sync_referrals_with_contest(
 
     except Exception as e:
         logger.error('Ошибка в sync_referrals_with_contest', error=e, exc_info=True)
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_130', 'Ошибка при синхронизации'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_130'), show_alert=True)
 
 
 @admin_required
@@ -1900,16 +1710,13 @@ async def request_log_file_upload(callback: types.CallbackQuery, db_user: User, 
     """Запрашивает загрузку лог-файла для анализа."""
     await state.set_state(AdminStates.waiting_for_log_file)
 
-    text = get_texts(db_user.language).t(
-        'ADMIN_REFERRALS_UI_005',
-        '\n📤 <b>Загрузка лог-файла для анализа</b>\n\nОтправьте файл лога (расширение .log или .txt).\n\nФайл будет проанализирован на наличие потерянных рефералов за ВСЕ время, записанное в логе.\n\n⚠️ <b>Важно:</b>\n• Файл должен быть текстовым (.log, .txt)\n• Максимальный размер: 50 MB\n• После анализа файл будет автоматически удалён\n\nЕсли ротация логов удалила старые данные — загрузите резервную копию.\n',
-    )
+    text = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_005')
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_150', '❌ Отмена'),
+                    text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_150'),
                     callback_data='admin_referral_diagnostics',
                 )
             ]
@@ -1929,12 +1736,12 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
 
     if not message.document:
         await message.answer(
-            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_099', '❌ Пожалуйста, отправьте файл документом.'),
+            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_099'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_150', '❌ Отмена'),
+                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_150'),
                             callback_data='admin_referral_diagnostics',
                         )
                     ]
@@ -1949,17 +1756,12 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
 
     if file_ext not in ['.log', '.txt']:
         await message.answer(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_REFERRALS_UI_100',
-                '❌ Неверный формат файла: {v0}\n\nПоддерживаются только текстовые файлы (.log, .txt)',
-            )
-            .format(v0=html.escape(file_ext)),
+            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_100').format(v0=html.escape(file_ext)),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_150', '❌ Отмена'),
+                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_150'),
                             callback_data='admin_referral_diagnostics',
                         )
                     ]
@@ -1972,14 +1774,12 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
     max_size = 50 * 1024 * 1024  # 50 MB
     if message.document.file_size > max_size:
         await message.answer(
-            get_texts(db_user.language)
-            .t('ADMIN_REFERRALS_UI_101', '❌ Файл слишком большой: {v0:.1f} MB\n\nМаксимальный размер: 50 MB')
-            .format(v0=message.document.file_size / 1024 / 1024),
+            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_101').format(v0=message.document.file_size / 1024 / 1024),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_150', '❌ Отмена'),
+                            text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_150'),
                             callback_data='admin_referral_diagnostics',
                         )
                     ]
@@ -1991,7 +1791,7 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
     # Информируем о начале загрузки
     status_message = await message.answer(
         get_texts(db_user.language)
-        .t('ADMIN_REFERRALS_UI_072', '📥 Загружаю файл {v0} ({v1:.1f} MB)...')
+        .t('ADMIN_REFERRALS_UI_072')
         .format(v0=html.escape(file_name), v1=message.document.file_size / 1024 / 1024)
     )
 
@@ -2010,9 +1810,7 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
 
         # Обновляем статус
         await status_message.edit_text(
-            get_texts(db_user.language)
-            .t('ADMIN_REFERRALS_UI_102', '🔍 Анализирую файл {v0}...\n\nЭто может занять некоторое время.')
-            .format(v0=html.escape(file_name))
+            get_texts(db_user.language).t('ADMIN_REFERRALS_UI_102').format(v0=html.escape(file_name))
         )
 
         # Анализируем файл
@@ -2023,10 +1821,7 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
         # Формируем отчёт
         text = (
             get_texts(db_user.language)
-            .t(
-                'ADMIN_REFERRALS_UI_041',
-                '\n🔍 <b>Анализ лог-файла: {v0}</b>\n\n<b>📊 Статистика переходов:</b>\n• Всего кликов по реф-ссылкам: {v1}\n• Уникальных пользователей: {v2}\n• Потерянных рефералов: {v3}\n• Строк в файле: {v4}\n',
-            )
+            .t('ADMIN_REFERRALS_UI_041')
             .format(
                 v0=html.escape(file_name),
                 v1=report.total_ref_clicks,
@@ -2037,23 +1832,17 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
         )
 
         if report.lost_referrals:
-            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_057', '\n<b>❌ Потерянные рефералы:</b>\n')
-            text += get_texts(db_user.language).t(
-                'ADMIN_REFERRALS_UI_058', '<i>(пришли по ссылке, но реферер не засчитался)</i>\n\n'
-            )
+            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_057')
+            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_058')
 
             for i, lost in enumerate(report.lost_referrals[:15], 1):
                 # Статус пользователя
                 if not lost.registered:
-                    status = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_113', '⚠️ Не в БД')
+                    status = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_113')
                 elif not lost.has_referrer:
-                    status = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_136', '❌ Без реферера')
+                    status = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_136')
                 else:
-                    status = (
-                        get_texts(db_user.language)
-                        .t('ADMIN_REFERRALS_UI_137', '⚡ Другой реферер (ID{v0})')
-                        .format(v0=lost.current_referrer_id)
-                    )
+                    status = get_texts(db_user.language).t('ADMIN_REFERRALS_UI_137').format(v0=lost.current_referrer_id)
 
                 # Имя или ID
                 if lost.username:
@@ -2078,12 +1867,10 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
 
             if len(report.lost_referrals) > 15:
                 text += (
-                    get_texts(db_user.language)
-                    .t('ADMIN_REFERRALS_UI_063', '\n<i>... и ещё {v0}</i>\n')
-                    .format(v0=len(report.lost_referrals) - 15)
+                    get_texts(db_user.language).t('ADMIN_REFERRALS_UI_063').format(v0=len(report.lost_referrals) - 15)
                 )
         else:
-            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_059', '\n✅ <b>Все рефералы засчитаны!</b>\n')
+            text += get_texts(db_user.language).t('ADMIN_REFERRALS_UI_059')
 
         # Сохраняем отчёт в state для дальнейшего использования (сериализуем в dict)
         await state.update_data(
@@ -2098,7 +1885,7 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
             keyboard_rows.append(
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_151', '📋 Предпросмотр исправлений'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_151'),
                         callback_data='admin_ref_fix_preview',
                     )
                 ]
@@ -2108,13 +1895,13 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
             [
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036', '⬅️ К диагностике'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036'),
                         callback_data='admin_referral_diagnostics',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_143', '⬅️ К статистике'),
+                        text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_143'),
                         callback_data='admin_referrals',
                     )
                 ],
@@ -2138,22 +1925,19 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
         try:
             await status_message.edit_text(
                 get_texts(db_user.language)
-                .t(
-                    'ADMIN_REFERRALS_UI_144',
-                    '❌ <b>Ошибка при анализе файла</b>\n\nФайл: {v0}\nОшибка: {v1}\n\nПроверьте, что файл является текстовым логом бота.',
-                )
+                .t('ADMIN_REFERRALS_UI_144')
                 .format(v0=html.escape(file_name), v1=html.escape(str(e))),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_161', '🔄 Попробовать снова'),
+                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_161'),
                                 callback_data='admin_ref_diag_upload',
                             )
                         ],
                         [
                             types.InlineKeyboardButton(
-                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036', '⬅️ К диагностике'),
+                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_036'),
                                 callback_data='admin_referral_diagnostics',
                             )
                         ],
@@ -2162,14 +1946,12 @@ async def receive_log_file(message: types.Message, db_user: User, db: AsyncSessi
             )
         except:
             await message.answer(
-                get_texts(db_user.language)
-                .t('ADMIN_REFERRALS_UI_153', '❌ Ошибка при анализе файла: {v0}')
-                .format(v0=html.escape(str(e))),
+                get_texts(db_user.language).t('ADMIN_REFERRALS_UI_153').format(v0=html.escape(str(e))),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_109', '⬅️ Назад'),
+                                text=get_texts(db_user.language).t('ADMIN_REFERRALS_UI_109'),
                                 callback_data='admin_referral_diagnostics',
                             )
                         ]

@@ -36,7 +36,7 @@ async def _render_question_text(
     language: str,
 ) -> str:
     texts = get_texts(language)
-    header = texts.t('POLL_QUESTION_HEADER', '<b>Вопрос {current}/{total}</b>').format(
+    header = texts.t('POLL_QUESTION_HEADER').format(
         current=current_index,
         total=total,
     )
@@ -107,11 +107,11 @@ async def handle_poll_start(
     texts = get_texts(db_user.language)
 
     if response.completed_at:
-        await callback.answer(texts.t('POLL_ALREADY_COMPLETED', 'Вы уже прошли этот опрос.'), show_alert=True)
+        await callback.answer(texts.t('POLL_ALREADY_COMPLETED'), show_alert=True)
         return
 
     if not response.poll or not response.poll.questions:
-        await callback.answer(texts.t('POLL_EMPTY', 'Опрос пока недоступен.'), show_alert=True)
+        await callback.answer(texts.t('POLL_EMPTY'), show_alert=True)
         return
 
     if not response.started_at:
@@ -120,7 +120,7 @@ async def handle_poll_start(
 
     index, question = await get_next_question(response)
     if not question:
-        await callback.answer(texts.t('POLL_ERROR', 'Не удалось загрузить вопросы.'), show_alert=True)
+        await callback.answer(texts.t('POLL_ERROR'), show_alert=True)
         return
 
     question_text = await _render_question_text(
@@ -136,7 +136,7 @@ async def handle_poll_start(
         question_text,
         reply_markup=_build_options_keyboard(response.id, question),
     ):
-        await callback.answer(texts.t('POLL_ERROR', 'Не удалось показать вопрос.'), show_alert=True)
+        await callback.answer(texts.t('POLL_ERROR'), show_alert=True)
         return
     await callback.answer()
 
@@ -164,21 +164,21 @@ async def handle_poll_answer(
         return
 
     if not response.poll:
-        await callback.answer(texts.t('POLL_ERROR', 'Опрос недоступен.'), show_alert=True)
+        await callback.answer(texts.t('POLL_ERROR'), show_alert=True)
         return
 
     if response.completed_at:
-        await callback.answer(texts.t('POLL_ALREADY_COMPLETED', 'Вы уже прошли этот опрос.'), show_alert=True)
+        await callback.answer(texts.t('POLL_ALREADY_COMPLETED'), show_alert=True)
         return
 
     question = next((q for q in response.poll.questions if q.id == question_id), None)
     if not question:
-        await callback.answer(texts.t('POLL_ERROR', 'Вопрос не найден.'), show_alert=True)
+        await callback.answer(texts.t('POLL_ERROR'), show_alert=True)
         return
 
     option = await get_question_option(question, option_id)
     if not option:
-        await callback.answer(texts.t('POLL_ERROR', 'Вариант ответа не найден.'), show_alert=True)
+        await callback.answer(texts.t('POLL_ERROR'), show_alert=True)
         return
 
     await record_poll_answer(
@@ -194,7 +194,7 @@ async def handle_poll_answer(
         logger.debug('Не удалось обновить локальные ответы опроса', response_id=response.id, error=error)
         response = await get_poll_response_by_id(db, response.id)
         if not response:
-            await callback.answer(texts.t('POLL_ERROR', 'Опрос недоступен.'), show_alert=True)
+            await callback.answer(texts.t('POLL_ERROR'), show_alert=True)
             return
     index, next_question = await get_next_question(response)
 
@@ -211,7 +211,7 @@ async def handle_poll_answer(
             question_text,
             reply_markup=_build_options_keyboard(response.id, next_question),
         ):
-            await callback.answer(texts.t('POLL_ERROR', 'Не удалось показать вопрос.'), show_alert=True)
+            await callback.answer(texts.t('POLL_ERROR'), show_alert=True)
             return
         await callback.answer()
         return
@@ -221,20 +221,15 @@ async def handle_poll_answer(
 
     reward_amount = await reward_user_for_poll(db, response)
 
-    thanks_lines = [texts.t('POLL_COMPLETED', '🙏 Спасибо за участие в опросе!')]
+    thanks_lines = [texts.t('POLL_COMPLETED')]
     if reward_amount:
-        thanks_lines.append(
-            texts.t(
-                'POLL_REWARD_GRANTED',
-                'Награда {amount} зачислена на ваш баланс.',
-            ).format(amount=settings.format_price(reward_amount))
-        )
+        thanks_lines.append(texts.t('POLL_REWARD_GRANTED').format(amount=settings.format_price(reward_amount)))
 
     if not await _update_poll_message(
         callback.message,
         '\n\n'.join(thanks_lines),
     ):
-        await callback.answer(texts.t('POLL_COMPLETED', '🙏 Спасибо за участие в опросе!'))
+        await callback.answer(texts.t('POLL_COMPLETED'))
         return
     asyncio.create_task(_delete_message_later(callback.bot, callback.message.chat.id, callback.message.message_id))
     await callback.answer()

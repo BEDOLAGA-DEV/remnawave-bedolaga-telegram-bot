@@ -26,9 +26,7 @@ def _display_maintenance_reason(texts: Texts, reason: str | None) -> str:
     }
     match = re.fullmatch(r'Автоматическое включение после (\d+) неудачных проверок API', reason or '')
     if match:
-        return texts.t('MAINT_REASON_FAILURES', 'Автоматическое включение после {count} неудачных проверок API').format(
-            count=match.group(1)
-        )
+        return texts.t('MAINT_REASON_FAILURES').format(count=match.group(1))
     return html.escape(texts.t(known[reason], reason) if reason in known else (reason or ''))
 
 
@@ -69,16 +67,13 @@ class MaintenanceService:
         texts = get_texts(language or settings.DEFAULT_LANGUAGE)
         if self._status.auto_enabled:
             last_check_display = format_local_datetime(
-                self._status.last_check, '%H:%M:%S', texts.t('MAINT_UNKNOWN_TIME', 'неизвестно')
+                self._status.last_check, '%H:%M:%S', texts.t('MAINT_UNKNOWN_TIME')
             )
-            return texts.t(
-                'MAINT_AUTO_MESSAGE',
-                '\n🔧 Технические работы!\n\nСервис временно недоступен из-за проблем с подключением к серверам.\n\n⏰ Мы работаем над восстановлением. Попробуйте через несколько минут.\n\n🔄 Последняя проверка: {time}\n',
-            ).format(time=last_check_display)
+            return texts.t('MAINT_AUTO_MESSAGE').format(time=last_check_display)
         message = settings.get_maintenance_message()
         default_message = type(settings).model_fields['MAINTENANCE_MESSAGE'].default
         if message == default_message:
-            return texts.t('MAINT_DEFAULT_MESSAGE', default_message)
+            return texts.t('MAINT_DEFAULT_MESSAGE')
         return message
 
     async def _send_admin_notification(self, message: str | Callable[[Texts], str], alert_type: str = 'info'):
@@ -101,9 +96,7 @@ class MaintenanceService:
             timestamp = format_local_datetime(datetime.now(UTC), '%d.%m.%Y %H:%M:%S %Z')
             texts = await notification_service._notification_texts()
             body = message(texts) if callable(message) else message
-            formatted_message = texts.t(
-                'MAINT_ADMIN_WRAPPER', '{emoji} <b>ТЕХНИЧЕСКИЕ РАБОТЫ</b>\n\n{message}\n\n⏰ <i>{time}</i>'
-            ).format(emoji=emoji, message=body, time=timestamp)
+            formatted_message = texts.t('MAINT_ADMIN_WRAPPER').format(emoji=emoji, message=body, time=timestamp)
 
             return await notification_service.send_admin_notification(
                 formatted_message, category=NotificationCategory.INFRASTRUCTURE
@@ -152,9 +145,7 @@ class MaintenanceService:
                 except Exception:
                     logger.debug('Не удалось определить язык администратора техработ')
                 body = message(texts) if callable(message) else message
-                formatted_message = texts.t(
-                    'MAINT_ADMIN_DIRECT_WRAPPER', '{emoji} <b>Служба технических работ</b>\n\n{message}'
-                ).format(emoji=emoji, message=body)
+                formatted_message = texts.t('MAINT_ADMIN_DIRECT_WRAPPER').format(emoji=emoji, message=body)
                 await self._bot.send_message(chat_id=admin_id, text=formatted_message, parse_mode='HTML')
                 success_count += 1
                 await asyncio.sleep(0.1)
@@ -185,10 +176,7 @@ class MaintenanceService:
             enabled_time = format_local_datetime(self._status.enabled_at, '%d.%m.%Y %H:%M:%S %Z')
 
             def notification_msg(texts: Texts) -> str:
-                return texts.t(
-                    'MAINT_NOTICE_149',
-                    'Режим технических работ ВКЛЮЧЕН\n\n📋 <b>Причина:</b> {value1}\n🤖 <b>Автоматически:</b> {value2}\n🕐 <b>Время:</b> {value3}\n\nОбычные пользователи временно не смогут использовать бота.',
-                ).format(
+                return texts.t('MAINT_NOTICE_149').format(
                     value1=_display_maintenance_reason(texts, notification_reason),
                     value2=texts.t('YES' if auto else 'NO', ''),
                     value3=html.escape(str(enabled_time)),
@@ -229,23 +217,18 @@ class MaintenanceService:
                 if hours > 0:
 
                     def duration_str(texts: Texts) -> str:
-                        return texts.t('MAINT_DURATION_190', '\n⏱️ <b>Длительность:</b> {value1}ч {value2}мин').format(
+                        return texts.t('MAINT_DURATION_190').format(
                             value1=html.escape(str(hours)), value2=html.escape(str(minutes))
                         )
                 else:
 
                     def duration_str(texts: Texts) -> str:
-                        return texts.t('MAINT_DURATION_192', '\n⏱️ <b>Длительность:</b> {value1}мин').format(
-                            value1=html.escape(str(minutes))
-                        )
+                        return texts.t('MAINT_DURATION_192').format(value1=html.escape(str(minutes)))
 
             notification_time = format_local_datetime(datetime.now(UTC), '%d.%m.%Y %H:%M:%S %Z')
 
             def notification_msg(texts: Texts) -> str:
-                return texts.t(
-                    'MAINT_NOTICE_195',
-                    'Режим технических работ ВЫКЛЮЧЕН\n\n🤖 <b>Автоматически:</b> {value1}\n🕐 <b>Время:</b> {value2}\n{value3}\n\nСервис снова доступен для пользователей.',
-                ).format(
+                return texts.t('MAINT_NOTICE_195').format(
                     value1=texts.t('YES' if was_auto else 'NO', ''),
                     value2=html.escape(str(notification_time)),
                     value3=duration_str(texts) if callable(duration_str) else duration_str,
@@ -298,9 +281,7 @@ class MaintenanceService:
                 except asyncio.CancelledError:
                     pass
 
-            await self._notify_admins(
-                lambda texts: texts.t('MAINT_NOTICE_250', 'Мониторинг технических работ остановлен'), 'info'
-            )
+            await self._notify_admins(lambda texts: texts.t('MAINT_NOTICE_250'), 'info')
             logger.info('ℹ️ Мониторинг API остановлен')
             return True
 
@@ -360,10 +341,7 @@ class MaintenanceService:
                         if not self._status.api_status:
                             recovery_time = format_local_datetime(self._status.last_check, '%H:%M:%S %Z')
                             await self._notify_admins(
-                                lambda texts: texts.t(
-                                    'MAINT_NOTICE_309',
-                                    'API Remnawave восстановлено!\n\n✅ <b>Статус:</b> Доступно\n🕐 <b>Время восстановления:</b> {value1}\n🔄 <b>Неудачных попыток было:</b> {value2}\n\nAPI снова отвечает на запросы.',
-                                ).format(
+                                lambda texts: texts.t('MAINT_NOTICE_309').format(
                                     value1=html.escape(str(recovery_time)),
                                     value2=html.escape(str(self._status.consecutive_failures)),
                                 ),
@@ -390,10 +368,7 @@ class MaintenanceService:
                 if was_available:
                     detection_time = format_local_datetime(self._status.last_check, '%H:%M:%S %Z')
                     await self._notify_admins(
-                        lambda texts: texts.t(
-                            'MAINT_NOTICE_339',
-                            'API Remnawave недоступно!\n\n❌ <b>Статус:</b> Недоступно\n🕐 <b>Время обнаружения:</b> {value1}\n🔄 <b>Попытка:</b> {value2}\n\nНачалась серия неудачных проверок API.',
-                        ).format(
+                        lambda texts: texts.t('MAINT_NOTICE_339').format(
                             value1=html.escape(str(detection_time)),
                             value2=html.escape(str(self._status.consecutive_failures)),
                         ),
@@ -421,10 +396,9 @@ class MaintenanceService:
                 error_time = format_local_datetime(datetime.now(UTC), '%H:%M:%S %Z')
                 escaped_error = html.escape(str(e))
                 await self._notify_admins(
-                    lambda texts: texts.t(
-                        'MAINT_NOTICE_369',
-                        'Ошибка при проверке API Remnawave\n\n❌ <b>Ошибка:</b> {value1}\n🕐 <b>Время:</b> {value2}\n\nНе удалось выполнить проверку доступности API.',
-                    ).format(value1=escaped_error, value2=html.escape(str(error_time))),
+                    lambda texts: texts.t('MAINT_NOTICE_369').format(
+                        value1=escaped_error, value2=html.escape(str(error_time))
+                    ),
                     'error',
                 )
 
@@ -555,10 +529,7 @@ class MaintenanceService:
             emoji = status_emojis.get(status, 'ℹ️')
 
             def message(texts: Texts) -> str:
-                return texts.t(
-                    'MAINT_PANEL_STATUS',
-                    'Статус панели Remnawave изменился\n\n{value1} <b>Статус:</b> {value2}\n🔗 <b>URL:</b> {value3}\n{value4}',
-                ).format(
+                return texts.t('MAINT_PANEL_STATUS').format(
                     value1=html.escape(str(emoji)),
                     value2=html.escape(texts.t('MAINT_STATUS_' + status.upper(), status.upper())),
                     value3=html.escape(str(settings.REMNAWAVE_API_URL)),

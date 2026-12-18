@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database.models import User
 from app.handlers.subscription.purchase import activate_trial
+from app.localization.texts import get_texts
 from app.services.trial_activation_service import TrialPaymentInsufficientFunds
 
 
@@ -64,7 +65,7 @@ async def test_activate_trial_paid_shows_payment_screen_with_trial_price(
         patch(
             'app.handlers.subscription.purchase.get_texts',
             return_value=MagicMock(
-                t=lambda key, default, **kwargs: default,
+                t=lambda key, default=None, **kwargs: get_texts('ru').t(key, default),
             ),
         ),
         patch('app.config.Settings.is_trial_disabled_for_user', return_value=False),
@@ -121,7 +122,7 @@ async def test_activate_free_trial_insufficient_funds_redirects_to_topup(
         patch(
             'app.handlers.subscription.purchase.get_texts',
             return_value=MagicMock(
-                t=lambda key, default, **kwargs: default,
+                t=lambda key, default=None, **kwargs: get_texts('ru').t(key, default),
             ),
         ),
         patch('app.config.Settings.is_trial_disabled_for_user', return_value=False),

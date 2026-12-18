@@ -36,11 +36,11 @@ def _extract_option(payment_method: str) -> str | None:
 
 def _available_options(texts) -> list[tuple[str, str]]:
     options = [
-        ('overpay_fps', texts.t('OVERPAY_OPTION_SBP', '\U0001f4f1 СБП')),
-        ('overpay_card', texts.t('OVERPAY_OPTION_CARD', '\U0001f4b3 Карта')),
+        ('overpay_fps', texts.t('OVERPAY_OPTION_SBP')),
+        ('overpay_card', texts.t('OVERPAY_OPTION_CARD')),
     ]
     if settings.is_overpay_int_enabled():
-        options.append(('overpay_int', texts.t('OVERPAY_OPTION_INT', '\U0001f30d Международная карта (EUR)')))
+        options.append(('overpay_int', texts.t('OVERPAY_OPTION_INT')))
     return options
 
 
@@ -51,9 +51,7 @@ def _check_topup_restriction(db_user: User, texts) -> InlineKeyboardMarkup | Non
     keyboard = []
     support_url = settings.get_support_contact_url()
     if support_url:
-        keyboard.append(
-            [InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url)]
-        )
+        keyboard.append([InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)])
     keyboard.append([InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
@@ -87,10 +85,7 @@ async def _create_overpay_payment_and_respond(
     )
 
     if not result:
-        error_text = texts.t(
-            'PAYMENT_CREATE_ERROR',
-            'Не удалось создать платёж. Попробуйте позже.',
-        )
+        error_text = texts.t('PAYMENT_CREATE_ERROR')
         if edit_message:
             await message_or_callback.edit_text(
                 error_text,
@@ -109,36 +104,20 @@ async def _create_overpay_payment_and_respond(
     amount_eur = result.get('amount_eur')
 
     if amount_eur:
-        pay_button_text = texts.t(
-            'PAY_BUTTON_EUR',
-            '\U0001f4b3 Оплатить {amount}€',
-        ).format(amount=f'{amount_eur:.2f}')
-        response_text = texts.t(
-            'OVERPAY_INT_PAYMENT_CREATED',
-            '\U0001f30d <b>Оплата через {name}</b>\n\n'
-            'Сумма: <b>{amount}₽</b> (≈ <b>{amount_eur}€</b>)\n\n'
-            'Оплата проходит в евро, баланс будет пополнен в рублях.\n'
-            'Нажмите кнопку ниже для оплаты.',
-        ).format(name=display_name, amount=f'{amount_rub:.2f}', amount_eur=f'{amount_eur:.2f}')
+        pay_button_text = texts.t('PAY_BUTTON_EUR').format(amount=f'{amount_eur:.2f}')
+        response_text = texts.t('OVERPAY_INT_PAYMENT_CREATED').format(
+            name=display_name, amount=f'{amount_rub:.2f}', amount_eur=f'{amount_eur:.2f}'
+        )
     else:
-        pay_button_text = texts.t(
-            'PAY_BUTTON',
-            '\U0001f4b3 Оплатить {amount}₽',
-        ).format(amount=f'{amount_rub:.0f}')
-        response_text = texts.t(
-            'OVERPAY_PAYMENT_CREATED',
-            '\U0001f4b3 <b>Оплата через {name}</b>\n\n'
-            'Сумма: <b>{amount}₽</b>\n\n'
-            'Нажмите кнопку ниже для оплаты.\n'
-            'После успешной оплаты баланс будет пополнен автоматически.',
-        ).format(name=display_name, amount=f'{amount_rub:.2f}')
+        pay_button_text = texts.t('PAY_BUTTON').format(amount=f'{amount_rub:.0f}')
+        response_text = texts.t('OVERPAY_PAYMENT_CREATED').format(name=display_name, amount=f'{amount_rub:.2f}')
 
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=pay_button_text, url=payment_url)],
             [
                 InlineKeyboardButton(
-                    text=texts.t('BACK_BUTTON', '◀️ Назад'),
+                    text=texts.t('BACK_BUTTON'),
                     callback_data='menu_balance',
                 )
             ],
@@ -173,14 +152,9 @@ async def process_overpay_payment_amount(
 
     restriction_kb = _check_topup_restriction(db_user, texts)
     if restriction_kb:
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         await message.answer(
-            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT', '🚫 <b>Пополнение ограничено</b>\n\n{reason}').format(
-                reason=reason
-            ),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT').format(reason=reason),
             parse_mode='HTML',
             reply_markup=restriction_kb,
         )
@@ -211,7 +185,7 @@ async def process_overpay_payment_amount(
     if option == 'int':
         if not settings.is_overpay_int_enabled():
             await message.answer(
-                texts.t('OVERPAY_OPTION_UNAVAILABLE', 'Способ оплаты недоступен.'),
+                texts.t('OVERPAY_OPTION_UNAVAILABLE'),
                 reply_markup=get_back_keyboard(db_user.language),
                 parse_mode='HTML',
             )
@@ -222,10 +196,9 @@ async def process_overpay_payment_amount(
         if amount_eur < settings.OVERPAY_INT_MIN_EUR:
             min_rub = math.ceil(settings.OVERPAY_INT_MIN_EUR * settings.OVERPAY_RUB_PER_EUR)
             await message.answer(
-                texts.t(
-                    'OVERPAY_INT_AMOUNT_TOO_LOW',
-                    'Минимальная сумма для оплаты в евро: {min_eur}€ (≈ {min_rub}₽)',
-                ).format(min_eur=f'{settings.OVERPAY_INT_MIN_EUR:g}', min_rub=min_rub)
+                texts.t('OVERPAY_INT_AMOUNT_TOO_LOW').format(
+                    min_eur=f'{settings.OVERPAY_INT_MIN_EUR:g}', min_rub=min_rub
+                )
                 + '\n\n'
                 + format_topup_amount_retry(
                     db_user.language,
@@ -261,14 +234,9 @@ async def start_overpay_topup(
 
     restriction_kb = _check_topup_restriction(db_user, texts)
     if restriction_kb:
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         await callback.message.edit_text(
-            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT', '🚫 <b>Пополнение ограничено</b>\n\n{reason}').format(
-                reason=reason
-            ),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT').format(reason=reason),
             parse_mode='HTML',
             reply_markup=restriction_kb,
         )
@@ -283,17 +251,14 @@ async def start_overpay_topup(
     keyboard_rows.append(
         [
             InlineKeyboardButton(
-                text=texts.t('BACK_BUTTON', '◀️ Назад'),
+                text=texts.t('BACK_BUTTON'),
                 callback_data='menu_balance',
             )
         ]
     )
 
     await callback.message.edit_text(
-        texts.t(
-            'OVERPAY_SELECT_OPTION',
-            '\U0001f4b3 <b>Пополнение через {name}</b>\n\nВыберите способ оплаты:',
-        ).format(name=display_name),
+        texts.t('OVERPAY_SELECT_OPTION').format(name=display_name),
         parse_mode='HTML',
         reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard_rows),
     )
@@ -309,14 +274,9 @@ async def _start_overpay_option_topup_impl(
 
     restriction_kb = _check_topup_restriction(db_user, texts)
     if restriction_kb:
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         await callback.message.edit_text(
-            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT', '🚫 <b>Пополнение ограничено</b>\n\n{reason}').format(
-                reason=reason
-            ),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED_SHORT').format(reason=reason),
             parse_mode='HTML',
             reply_markup=restriction_kb,
         )
@@ -324,7 +284,7 @@ async def _start_overpay_option_topup_impl(
 
     option = _extract_option(payment_method)
     if option == 'int' and not settings.is_overpay_int_enabled():
-        await callback.answer(texts.t('OVERPAY_OPTION_UNAVAILABLE', 'Способ оплаты недоступен.'), show_alert=True)
+        await callback.answer(texts.t('OVERPAY_OPTION_UNAVAILABLE'), show_alert=True)
         return
 
     await state.set_state(BalanceStates.waiting_for_amount)
@@ -347,27 +307,14 @@ async def _start_overpay_option_topup_impl(
 
     if option == 'int':
         min_eur_rub = math.ceil(settings.OVERPAY_INT_MIN_EUR * settings.OVERPAY_RUB_PER_EUR)
-        text = texts.t(
-            'OVERPAY_INT_ENTER_AMOUNT',
-            '\U0001f30d <b>Пополнение через {name} (EUR)</b>\n\n'
-            'Введите сумму пополнения в рублях.\n'
-            'Оплата проходит в евро по курсу {rate}₽ за 1€, баланс пополняется в рублях.\n\n'
-            'Минимум: {min_amount}₽\n'
-            'Максимум: {max_amount}₽',
-        ).format(
+        text = texts.t('OVERPAY_INT_ENTER_AMOUNT').format(
             name=display_name,
             rate=f'{settings.OVERPAY_RUB_PER_EUR:.2f}',
             min_amount=max(min_amount, min_eur_rub),
             max_amount=f'{max_amount:,}'.replace(',', ' '),
         )
     else:
-        text = texts.t(
-            'OVERPAY_ENTER_AMOUNT',
-            '\U0001f4b3 <b>Пополнение через {name}</b>\n\n'
-            'Введите сумму пополнения в рублях.\n\n'
-            'Минимум: {min_amount}₽\n'
-            'Максимум: {max_amount}₽',
-        ).format(
+        text = texts.t('OVERPAY_ENTER_AMOUNT').format(
             name=display_name,
             min_amount=min_amount,
             max_amount=f'{max_amount:,}'.replace(',', ' '),

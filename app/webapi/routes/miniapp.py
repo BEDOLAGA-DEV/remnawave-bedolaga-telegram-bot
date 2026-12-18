@@ -7897,6 +7897,16 @@ async def toggle_daily_subscription_pause_endpoint(
         new_paused_state = not is_currently_paused
     if not new_paused_state and user.restriction_subscription:
         raise HTTPException(status_code=403, detail='Subscription renewal is restricted')
+    if not new_paused_state and subscription.panel_disabled_at is not None:
+        # Отключённую из панели подписку модель держит DISABLED: возобновление
+        # списало бы деньги без доступа. Отказываем до списания.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                'code': 'subscription_disabled_in_panel',
+                'message': 'Subscription was disabled by an administrator and cannot be resumed',
+            },
+        )
     subscription.is_daily_paused = new_paused_state
 
     # Apply group discount to daily price (consistent with DailySubscriptionService and resume-after-topup)

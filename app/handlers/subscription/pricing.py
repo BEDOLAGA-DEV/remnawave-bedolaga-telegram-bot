@@ -143,15 +143,13 @@ async def _prepare_subscription_summary(
 
     if settings.is_traffic_fixed():
         if final_traffic_gb == 0:
-            traffic_display = texts.t('SUBSCRIPTION_UI_UNLIMITED_LABEL', 'Безлимитный')
+            traffic_display = texts.t('SUBSCRIPTION_UI_UNLIMITED_LABEL')
         else:
-            traffic_display = texts.t('SUBSCRIPTION_UI_GB_VALUE', '{amount} ГБ').format(amount=final_traffic_gb)
+            traffic_display = texts.t('SUBSCRIPTION_UI_GB_VALUE').format(amount=final_traffic_gb)
     elif summary_data.get('traffic_gb', 0) == 0:
-        traffic_display = texts.t('SUBSCRIPTION_UI_UNLIMITED_LABEL', 'Безлимитный')
+        traffic_display = texts.t('SUBSCRIPTION_UI_UNLIMITED_LABEL')
     else:
-        traffic_display = texts.t('SUBSCRIPTION_UI_GB_VALUE', '{amount} ГБ').format(
-            amount=summary_data.get('traffic_gb', 0)
-        )
+        traffic_display = texts.t('SUBSCRIPTION_UI_GB_VALUE').format(amount=summary_data.get('traffic_gb', 0))
 
     # Resolve country display names (still needed for the summary text)
     countries = await _get_available_countries(db_user.promo_group_id, language=db_user.language)
@@ -164,10 +162,7 @@ async def _prepare_subscription_summary(
 
     # Добавляем строку базового периода только если цена не равна 0
     if base_discount_total > 0 and base_price > 0:
-        base_line = texts.t(
-            'SUBSCRIPTION_UI_SUMMARY_BASE_DISCOUNT',
-            '- Базовый период: <s>{original}</s> {price} (скидка {percent}%: -{discount})',
-        ).format(
+        base_line = texts.t('SUBSCRIPTION_UI_SUMMARY_BASE_DISCOUNT').format(
             original=texts.format_price(base_price_original),
             price=texts.format_price(base_price),
             percent=period_discount_percent,
@@ -175,53 +170,46 @@ async def _prepare_subscription_summary(
         )
         details_lines.append(base_line)
     elif base_price_original > 0:
-        base_line = texts.t('SUBSCRIPTION_UI_SUMMARY_BASE_PRICE', '- Базовый период: {price}').format(
-            price=texts.format_price(base_price_original)
-        )
+        base_line = texts.t('SUBSCRIPTION_UI_SUMMARY_BASE_PRICE').format(price=texts.format_price(base_price_original))
         details_lines.append(base_line)
 
     if total_traffic_price > 0:
-        traffic_line = texts.t('SUBSCRIPTION_UI_SUMMARY_TRAFFIC', '- Трафик: {price}/мес × {months} = {total}').format(
+        traffic_line = texts.t('SUBSCRIPTION_UI_SUMMARY_TRAFFIC').format(
             price=texts.format_price(traffic_price_per_month),
             months=months_in_period,
             total=texts.format_price(total_traffic_price),
         )
         if traffic_discount_total > 0:
-            traffic_line += texts.t('SUBSCRIPTION_UI_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount})').format(
+            traffic_line += texts.t('SUBSCRIPTION_UI_DISCOUNT_SUFFIX').format(
                 percent=traffic_discount_percent, amount=texts.format_price(traffic_discount_total)
             )
         details_lines.append(traffic_line)
     if total_servers_price > 0:
-        servers_line = texts.t('SUBSCRIPTION_UI_SUMMARY_SERVERS', '- Серверы: {price}/мес × {months} = {total}').format(
+        servers_line = texts.t('SUBSCRIPTION_UI_SUMMARY_SERVERS').format(
             price=texts.format_price(servers_price_per_month),
             months=months_in_period,
             total=texts.format_price(total_servers_price),
         )
         if servers_discount_total > 0:
-            servers_line += texts.t('SUBSCRIPTION_UI_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount})').format(
+            servers_line += texts.t('SUBSCRIPTION_UI_DISCOUNT_SUFFIX').format(
                 percent=servers_discount_percent, amount=texts.format_price(servers_discount_total)
             )
         details_lines.append(servers_line)
     if devices_selection_enabled and total_devices_price > 0:
-        devices_line = texts.t(
-            'SUBSCRIPTION_UI_SUMMARY_DEVICES', '- Доп. устройства: {price}/мес × {months} = {total}'
-        ).format(
+        devices_line = texts.t('SUBSCRIPTION_UI_SUMMARY_DEVICES').format(
             price=texts.format_price(devices_price_per_month),
             months=months_in_period,
             total=texts.format_price(total_devices_price),
         )
         if devices_discount_total > 0:
-            devices_line += texts.t('SUBSCRIPTION_UI_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount})').format(
+            devices_line += texts.t('SUBSCRIPTION_UI_DISCOUNT_SUFFIX').format(
                 percent=devices_discount_percent, amount=texts.format_price(devices_discount_total)
             )
         details_lines.append(devices_line)
 
     if promo_offer_discount > 0:
         details_lines.append(
-            texts.t(
-                'SUBSCRIPTION_SUMMARY_PROMO_DISCOUNT',
-                '- Промо-предложение: -{amount} ({percent}% дополнительно)',
-            ).format(
+            texts.t('SUBSCRIPTION_SUMMARY_PROMO_DISCOUNT').format(
                 amount=texts.format_price(promo_offer_discount),
                 percent=offer_pct,
             )
@@ -230,33 +218,25 @@ async def _prepare_subscription_summary(
     details_text = '\n'.join(details_lines)
 
     summary_lines = [
-        texts.t('SUBSCRIPTION_UI_ORDER_SUMMARY_TITLE', '📋 <b>Сводка заказа</b>'),
+        texts.t('SUBSCRIPTION_UI_ORDER_SUMMARY_TITLE'),
         '',
-        texts.t('SUBSCRIPTION_UI_SUMMARY_PERIOD', '📅 <b>Период:</b> {period}').format(period=period_display),
-        texts.t('SUBSCRIPTION_UI_SUMMARY_TRAFFIC_VALUE', '📊 <b>Трафик:</b> {traffic}').format(traffic=traffic_display),
-        texts.t('SUBSCRIPTION_UI_SUMMARY_COUNTRIES', '🌍 <b>Страны:</b> {countries}').format(
-            countries=', '.join(selected_countries_names)
-        ),
+        texts.t('SUBSCRIPTION_UI_SUMMARY_PERIOD').format(period=period_display),
+        texts.t('SUBSCRIPTION_UI_SUMMARY_TRAFFIC_VALUE').format(traffic=traffic_display),
+        texts.t('SUBSCRIPTION_UI_SUMMARY_COUNTRIES').format(countries=', '.join(selected_countries_names)),
     ]
 
     if devices_selection_enabled:
-        summary_lines.append(
-            texts.t('SUBSCRIPTION_UI_SUMMARY_DEVICES_VALUE', '📱 <b>Устройства:</b> {devices}').format(
-                devices=devices_selected
-            )
-        )
+        summary_lines.append(texts.t('SUBSCRIPTION_UI_SUMMARY_DEVICES_VALUE').format(devices=devices_selected))
 
     summary_lines.extend(
         [
             '',
-            texts.t('SUBSCRIPTION_UI_COST_BREAKDOWN_TITLE', '💰 <b>Детализация стоимости:</b>'),
+            texts.t('SUBSCRIPTION_UI_COST_BREAKDOWN_TITLE'),
             details_text,
             '',
-            texts.t('SUBSCRIPTION_UI_SUMMARY_TOTAL', '💎 <b>Общая стоимость:</b> {amount}').format(
-                amount=texts.format_price(total_price)
-            ),
+            texts.t('SUBSCRIPTION_UI_SUMMARY_TOTAL').format(amount=texts.format_price(total_price)),
             '',
-            texts.t('SUBSCRIPTION_UI_CONFIRM_PURCHASE_QUESTION', 'Подтверждаете покупку?'),
+            texts.t('SUBSCRIPTION_UI_CONFIRM_PURCHASE_QUESTION'),
         ]
     )
 
@@ -321,30 +301,30 @@ async def get_subscription_info_text(subscription, texts, db_user, db: AsyncSess
     else:
         devices_used = 0
     countries_info = await _get_countries_info(subscription.connected_squads, language=texts.language)
-    ', '.join([c['name'] for c in countries_info]) if countries_info else texts.t('SUBSCRIPTION_UI_NONE_LABEL', 'Нет')
+    ', '.join([c['name'] for c in countries_info]) if countries_info else texts.t('SUBSCRIPTION_UI_NONE_LABEL')
 
     subscription_url = get_display_subscription_link(subscription)
 
     if subscription.is_trial:
-        status_text = texts.t('SUBSCRIPTION_UI_TRIAL_GIFT_STATUS', '🎁 Тестовая')
-        type_text = texts.t('SUBSCRIPTION_UI_TRIAL_LABEL', 'Триал')
+        status_text = texts.t('SUBSCRIPTION_UI_TRIAL_GIFT_STATUS')
+        type_text = texts.t('SUBSCRIPTION_UI_TRIAL_LABEL')
     else:
         if subscription.is_active:
-            status_text = texts.t('SUBSCRIPTION_UI_PAID_STATUS', '✅ Оплачена')
+            status_text = texts.t('SUBSCRIPTION_UI_PAID_STATUS')
         else:
-            status_text = texts.t('SUBSCRIPTION_UI_EXPIRED_STATUS', '⌛ Истекла')
-        type_text = texts.t('SUBSCRIPTION_UI_PAID_SUBSCRIPTION_LABEL', 'Платная подписка')
+            status_text = texts.t('SUBSCRIPTION_UI_EXPIRED_STATUS')
+        type_text = texts.t('SUBSCRIPTION_UI_PAID_SUBSCRIPTION_LABEL')
 
     traffic_limit = subscription.traffic_limit_gb or 0
     if traffic_limit == 0:
         if settings.is_traffic_fixed():
-            traffic_text = texts.t('SUBSCRIPTION_UI_UNLIMITED_MATH', '∞ Безлимитный')
+            traffic_text = texts.t('SUBSCRIPTION_UI_UNLIMITED_MATH')
         else:
-            traffic_text = texts.t('SUBSCRIPTION_UI_UNLIMITED_MATH', '∞ Безлимитный')
+            traffic_text = texts.t('SUBSCRIPTION_UI_UNLIMITED_MATH')
     elif settings.is_traffic_fixed():
-        traffic_text = texts.t('SUBSCRIPTION_UI_GB_VALUE', '{amount} ГБ').format(amount=traffic_limit)
+        traffic_text = texts.t('SUBSCRIPTION_UI_GB_VALUE').format(amount=traffic_limit)
     else:
-        traffic_text = texts.t('SUBSCRIPTION_UI_GB_VALUE', '{amount} ГБ').format(amount=traffic_limit)
+        traffic_text = texts.t('SUBSCRIPTION_UI_GB_VALUE').format(amount=traffic_limit)
 
     subscription_cost = await get_subscription_cost(subscription, db)
 
@@ -369,15 +349,13 @@ async def get_subscription_info_text(subscription, texts, db_user, db: AsyncSess
         countries_count=len(subscription.connected_squads or []),
         devices_used=devices_used,
         devices_limit=subscription.device_limit,
-        autopay_status=texts.t('SUBSCRIPTION_UI_ENABLED_STATUS', '✅ Включен')
+        autopay_status=texts.t('SUBSCRIPTION_UI_ENABLED_STATUS')
         if subscription.autopay_enabled
-        else texts.t('SUBSCRIPTION_UI_DISABLED_STATUS', '⌛ Выключен'),
+        else texts.t('SUBSCRIPTION_UI_DISABLED_STATUS'),
     )
 
     if subscription_cost > 0:
-        info_text += texts.t(
-            'SUBSCRIPTION_UI_SUMMARY_MONTHLY', '\n💰 <b>Стоимость подписки в месяц:</b> {amount}'
-        ).format(amount=texts.format_price(subscription_cost))
+        info_text += texts.t('SUBSCRIPTION_UI_SUMMARY_MONTHLY').format(amount=texts.format_price(subscription_cost))
 
     # Отображаем докупленный трафик
     if (subscription.traffic_limit_gb or 0) > 0:  # Только для лимитированных тарифов
@@ -396,7 +374,7 @@ async def get_subscription_info_text(subscription, texts, db_user, db: AsyncSess
         purchases = purchases_result.scalars().all()
 
         if purchases:
-            info_text += texts.t('SUBSCRIPTION_UI_EXTRA_TRAFFIC_TITLE', '\n\n📦 <b>Докупленный трафик:</b>')
+            info_text += texts.t('SUBSCRIPTION_UI_EXTRA_TRAFFIC_TITLE')
 
             for purchase in purchases:
                 time_remaining = purchase.expires_at - now
@@ -419,29 +397,22 @@ async def get_subscription_info_text(subscription, texts, db_user, db: AsyncSess
 
                 # Формируем текст о времени
                 if days_remaining == 0:
-                    time_text = texts.t('SUBSCRIPTION_UI_EXPIRES_TODAY', 'истекает сегодня')
+                    time_text = texts.t('SUBSCRIPTION_UI_EXPIRES_TODAY')
                 elif days_remaining == 1:
-                    time_text = texts.t('SUBSCRIPTION_UI_ONE_DAY_LEFT', 'остался 1 день')
+                    time_text = texts.t('SUBSCRIPTION_UI_ONE_DAY_LEFT')
                 elif days_remaining < 5:
-                    time_text = texts.t('SUBSCRIPTION_UI_DAYS_LEFT_FEW', 'осталось {days} дня').format(
-                        days=days_remaining
-                    )
+                    time_text = texts.t('SUBSCRIPTION_UI_DAYS_LEFT_FEW').format(days=days_remaining)
                 else:
-                    time_text = texts.t('SUBSCRIPTION_UI_DAYS_LEFT_MANY', 'осталось {days} дней').format(
-                        days=days_remaining
-                    )
+                    time_text = texts.t('SUBSCRIPTION_UI_DAYS_LEFT_MANY').format(days=days_remaining)
 
-                info_text += texts.t('SUBSCRIPTION_UI_PACKAGE_LINE_PREFIX', '\n• {traffic} ГБ — {date}').format(
+                info_text += texts.t('SUBSCRIPTION_UI_PACKAGE_LINE_PREFIX').format(
                     traffic=purchase.traffic_gb, date=time_text
                 )
-                info_text += texts.t(
-                    'SUBSCRIPTION_UI_PACKAGE_PROGRESS_PREFIX', '\n  {bar} {percent:.0f}% | до {date}'
-                ).format(bar=bar, percent=progress_percent, date=expire_date)
+                info_text += texts.t('SUBSCRIPTION_UI_PACKAGE_PROGRESS_PREFIX').format(
+                    bar=bar, percent=progress_percent, date=expire_date
+                )
 
     if subscription_url and not settings.should_hide_subscription_link():
-        info_text += texts.t(
-            'SUBSCRIPTION_UI_IMPORT_LINK',
-            '\n\n🔗 <b>Ваша ссылка для импорта в VPN приложениe:</b>\n<code>{link}</code>',
-        ).format(link=html.escape(subscription_url))
+        info_text += texts.t('SUBSCRIPTION_UI_IMPORT_LINK').format(link=html.escape(subscription_url))
 
     return info_text
