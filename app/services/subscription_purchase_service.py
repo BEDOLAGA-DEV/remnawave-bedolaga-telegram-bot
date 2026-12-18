@@ -1087,6 +1087,20 @@ class MiniAppSubscriptionPurchaseService:
                 if subscription is not None:
                     context.subscription = subscription
 
+            # Состав и срок тарифной подписки задаёт тариф — и в режиме classic
+            # тоже (бот ведёт её тарифным flow). Классическая покупка поверх неё
+            # переписала бы трафик, устройства и серверы по классическим ценам.
+            # Пробная подписка с тарифом триала по-прежнему конвертируется.
+            if (
+                subscription is not None
+                and getattr(subscription, 'tariff_id', None) is not None
+                and not getattr(subscription, 'is_trial', False)
+            ):
+                raise PurchaseValidationError(
+                    'This subscription is defined by its tariff. Renew it with the tariff instead.',
+                    code='tariff_subscription',
+                )
+
             description = f'Покупка подписки на {pricing.selection.period.days} дней'
             success = await subtract_user_balance(
                 db,
