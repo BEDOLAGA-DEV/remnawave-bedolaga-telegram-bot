@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database.crud.transaction import create_transaction
+from app.database.crud.transaction import create_transaction, mark_transaction_reversed
 from app.database.crud.user import lock_user_for_pricing, subtract_user_balance
 from app.database.crud.user_device_alias import (
     ALIAS_MAX_LENGTH,
@@ -591,6 +591,7 @@ async def execute_change_devices(
     else:
         price = 0
 
+    charge_transaction = None
     try:
         if price > 0:
             success = await subtract_user_balance(
@@ -605,7 +606,7 @@ async def execute_change_devices(
                 return
 
             charged_days = max(1, math.ceil((subscription.end_date - datetime.now(UTC)).total_seconds() / 86400))
-            await create_transaction(
+            charge_transaction = await create_transaction(
                 db=db,
                 user_id=db_user.id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
@@ -634,6 +635,7 @@ async def execute_change_devices(
                     description='Возврат докупки устройств: подписка стала безлимитной',
                     commit=False,
                 )
+                await mark_transaction_reversed(db, charge_transaction)
                 await db.commit()
             await callback.answer(
                 texts.t('SUBSCRIPTION_UI_DEVICES_UNLIMITED_REFUND'),
@@ -665,6 +667,7 @@ async def execute_change_devices(
                         description='Возврат отменённого изменения устройств',
                         commit=False,
                     )
+                    await mark_transaction_reversed(db, charge_transaction)
                     await db.commit()
                 await callback.answer(
                     (
@@ -693,6 +696,7 @@ async def execute_change_devices(
                     description='Возврат отменённого изменения устройств',
                     commit=False,
                 )
+                await mark_transaction_reversed(db, charge_transaction)
                 await db.commit()
                 await callback.answer(
                     texts.t('SUBSCRIPTION_UI_CHANGE_APPLIED_REFUND'),

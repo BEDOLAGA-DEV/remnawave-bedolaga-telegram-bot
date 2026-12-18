@@ -70,6 +70,66 @@ def _resolve_panel_user_id(subscription: Subscription | None, user: User) -> int
     return user.remnawave_id or (subscription.remnawave_id if subscription is not None else None)
 
 
+async def _charge_and_add_devices(
+    db: AsyncSession,
+    user: User,
+    subscription: Subscription,
+    *,
+    amount_kopeks: int,
+    description: str,
+    devices: int,
+) -> tuple[User, Subscription]:
+    """Debit the balance, record the payment and raise the device limit in one commit.
+
+    The caller already holds ``lock_user_for_pricing`` and the subscription row
+    lock and has validated the limit under them; nothing here commits until all
+    three changes are staged, so the locks span the whole purchase. Transaction
+    side effects (events, promo-group auto-assignment, contests) run after the
+    commit.
+    """
+    from app.database.crud.transaction import create_transaction, emit_transaction_side_effects
+    from app.database.crud.user import subtract_user_balance
+    from app.database.models import PaymentMethod
+
+    charged = await subtract_user_balance(
+        db=db,
+        user=user,
+        amount_kopeks=amount_kopeks,
+        description=description,
+        create_transaction=False,
+        commit=False,
+    )
+    if not charged:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail='Insufficient funds',
+        )
+    transaction = await create_transaction(
+        db,
+        user.id,
+        TransactionType.SUBSCRIPTION_PAYMENT,
+        amount_kopeks,
+        description,
+        payment_method=PaymentMethod.BALANCE,
+        commit=False,
+    )
+    subscription.device_limit = (subscription.device_limit or 1) + devices
+    await db.commit()
+    await db.refresh(subscription)
+    await db.refresh(user)
+    await emit_transaction_side_effects(
+        db,
+        transaction,
+        amount_kopeks=amount_kopeks,
+        user_id=user.id,
+        type=TransactionType.SUBSCRIPTION_PAYMENT,
+        payment_method=PaymentMethod.BALANCE,
+        description=description,
+    )
+    return user, subscription
+
+
 @router.post('/devices')
 async def purchase_devices_legacy(
     request: DevicePurchaseRequest,
@@ -227,8 +287,6 @@ async def purchase_devices_legacy(
         )
 
     # Deduct balance and create transaction
-    from app.database.crud.user import subtract_user_balance
-    from app.database.models import PaymentMethod
 
     # Build description with discount info
     if devices_discount_percent > 0:
@@ -236,67 +294,18 @@ async def purchase_devices_legacy(
     else:
         description = f'Покупка {request.devices} доп. устройств'
 
-    success = await subtract_user_balance(
-        db=db,
-        user=user,
+    # Charge, transaction and the new limit in ONE commit while the user and
+    # subscription row locks taken above are still held. Committing the charge
+    # first released the locks, let parallel requests pass the limit check, and
+    # left every refunded charge counted as "spent" (promo-group thresholds).
+    user, subscription = await _charge_and_add_devices(
+        db,
+        user,
+        subscription,
         amount_kopeks=total_price,
         description=description,
-        create_transaction=True,
-        payment_method=PaymentMethod.BALANCE,
-        transaction_type=TransactionType.SUBSCRIPTION_PAYMENT,
+        devices=request.devices,
     )
-    if not success:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail='Insufficient funds',
-        )
-
-    # Re-lock subscription after subtract_user_balance committed (which released all locks).
-    # Re-validate max device limit to prevent concurrent purchases exceeding the limit.
-    user = await lock_user_for_pricing(db, user.id)
-    relock_result = await db.execute(
-        select(Subscription)
-        .where(Subscription.id == subscription.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    subscription = relock_result.scalar_one()
-
-    actual_current = subscription.device_limit or 1
-    actual_new = actual_current + request.devices
-    if subscription.device_limit == 0 or (max_device_limit and actual_new > max_device_limit):
-        # Concurrent purchase already exceeded limit — refund balance
-        user_refund = await db.execute(
-            select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True)
-        )
-        refund_user = user_refund.scalar_one()
-        refund_user.balance_kopeks += total_price
-        from app.database.crud.transaction import create_transaction
-
-        await create_transaction(
-            db,
-            user.id,
-            TransactionType.REFUND,
-            total_price,
-            'Возврат отменённой докупки устройств: условия подписки изменились',
-            payment_method=PaymentMethod.BALANCE,
-            commit=False,
-        )
-        await db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                'У подписки теперь безлимит устройств. Баланс возвращён.'
-                if subscription.device_limit == 0
-                else f'Максимальное количество устройств: {max_device_limit}. Баланс возвращён.'
-            ),
-        )
-
-    # Add devices (under lock)
-    subscription.device_limit = actual_new
-    await db.commit()
-    await db.refresh(subscription)
-    await db.refresh(user)
 
     # Sync with RemnaWave (time-bounded — see REMNAWAVE_SYNC_TIMEOUT; product is
     # already committed, defer slow syncs to remnawave_retry_queue).
@@ -334,7 +343,7 @@ async def purchase_devices_legacy(
                     subscription=subscription,
                     update_type='devices',
                     old_value=current_devices,
-                    new_value=actual_new,
+                    new_value=subscription.device_limit,
                     price_paid=total_price,
                 )
             finally:
@@ -345,7 +354,7 @@ async def purchase_devices_legacy(
     response: dict[str, Any] = {
         'message': 'Devices added successfully',
         'devices_added': request.devices,
-        'new_device_limit': actual_new,
+        'new_device_limit': subscription.device_limit,
         'amount_paid_kopeks': total_price,
     }
 
@@ -522,8 +531,6 @@ async def purchase_devices(
             )
 
         # Deduct balance and create transaction
-        from app.database.crud.user import subtract_user_balance
-        from app.database.models import PaymentMethod
 
         # Build description with discount info
         if devices_discount_percent > 0:
@@ -531,66 +538,15 @@ async def purchase_devices(
         else:
             description = f'Покупка {request.devices} доп. устройств'
 
-        success = await subtract_user_balance(
-            db=db,
-            user=user,
+        # One commit under the locks taken above (see purchase_devices_legacy).
+        user, subscription = await _charge_and_add_devices(
+            db,
+            user,
+            subscription,
             amount_kopeks=price_kopeks,
             description=description,
-            create_transaction=True,
-            payment_method=PaymentMethod.BALANCE,
-            transaction_type=TransactionType.SUBSCRIPTION_PAYMENT,
+            devices=request.devices,
         )
-        if not success:
-            raise HTTPException(
-                status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail='Insufficient funds',
-            )
-
-        # Re-lock subscription after subtract_user_balance committed (which released all locks).
-        # Re-validate max device limit to prevent concurrent purchases exceeding the limit.
-        user = await lock_user_for_pricing(db, user.id)
-        relock_result = await db.execute(
-            select(Subscription)
-            .where(Subscription.id == subscription.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        subscription = relock_result.scalar_one()
-
-        actual_current = subscription.device_limit or 1
-        actual_new = actual_current + request.devices
-        if subscription.device_limit == 0 or (max_device_limit and actual_new > max_device_limit):
-            # Concurrent purchase already exceeded limit — refund balance
-            user_refund = await db.execute(
-                select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True)
-            )
-            refund_user = user_refund.scalar_one()
-            refund_user.balance_kopeks += price_kopeks
-            from app.database.crud.transaction import create_transaction
-
-            await create_transaction(
-                db,
-                user.id,
-                TransactionType.REFUND,
-                price_kopeks,
-                'Возврат отменённой докупки устройств: условия подписки изменились',
-                payment_method=PaymentMethod.BALANCE,
-                commit=False,
-            )
-            await db.commit()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    'У подписки теперь безлимит устройств. Баланс возвращён.'
-                    if subscription.device_limit == 0
-                    else f'Максимальное количество устройств: {max_device_limit}. Баланс возвращён.'
-                ),
-            )
-
-        # Increase device limit (under lock)
-        subscription.device_limit = actual_new
-        await db.commit()
-        await db.refresh(subscription)
 
         # Sync with RemnaWave (time-bounded — see REMNAWAVE_SYNC_TIMEOUT; product is
         # already committed, defer slow syncs to remnawave_retry_queue).

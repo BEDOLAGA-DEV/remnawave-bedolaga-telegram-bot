@@ -294,10 +294,27 @@ async def get_user_transactions_count(
     return result.scalar()
 
 
+async def mark_transaction_reversed(db: AsyncSession, transaction: Transaction | None) -> None:
+    """Mark a charge as reversed in the caller's transaction (no commit).
+
+    Call it next to the REFUND that returns the money, before the same commit.
+    A reversed charge is no longer completed, so it stops counting as spent
+    (``get_user_total_spent_kopeks``: promo-group thresholds, revenue stats):
+    otherwise every charge-then-refund cycle inflated the total.
+    """
+    if transaction is None:
+        return
+    transaction.is_completed = False
+    transaction.completed_at = None
+    db.add(transaction)
+
+
 async def get_user_total_spent_kopeks(db: AsyncSession, user_id: int) -> int:
     """Sum of personal spending for promo group auto-assignment.
 
-    Only counts SUBSCRIPTION_PAYMENT (user's own subscriptions).
+    Only counts completed SUBSCRIPTION_PAYMENT (user's own subscriptions), so
+    it is net of refunds: a refunded charge is marked reversed
+    (``mark_transaction_reversed``) in the same commit as its REFUND.
     GIFT_PAYMENT is excluded — buying a gift for someone else is not personal spending.
     """
     result = await db.execute(
