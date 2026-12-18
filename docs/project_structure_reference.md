@@ -2395,7 +2395,7 @@
   Функции: `is_registration_process`
 - `app/utils/client_ip.py` — Python-модуль
   Классы: нет
-  Функции: `parse_ip_candidate` — Адрес из значения заголовка: допускает ``[v6]:port``, ``v4:port`` и zone id., `split_header_values` — Элементы списочных заголовков (``a, b, c``) в исходном порядке, без пустых., `forwarded_for_hops` — Разобранные хопы ``X-Forwarded-For`` слева направо; мусорные значения отброшены., `first_untrusted_hop` — Первый справа хоп, который не является доверенным прокси., `rate_limit_ip_key` — Ключ лимита для адреса: IPv4 как есть, IPv6 — его /64.
+  Функции: `parse_ip_candidate` — Адрес из значения заголовка: допускает ``[v6]:port``, ``v4:port`` и zone id., `split_header_values` — Элементы списочных заголовков (``a, b, c``) в исходном порядке, без пустых., `is_cloudflare_ip`, `forwarded_for_hops` — Хопы ``X-Forwarded-For`` слева направо; на месте нераспознанного значения — ``None``., `first_untrusted_hop` — Первый справа хоп, который не является доверенным прокси., `rate_limit_ip_key` — Ключ лимита для адреса: IPv4 как есть, IPv6 — его /64.
 - `app/utils/currency_converter.py` — Python-модуль
   Классы: `CurrencyConverter` (8 методов)
   Функции: нет
@@ -3710,7 +3710,7 @@
   Функции: `test_email_login_does_not_return_account_deleted_code` — REGRESSION: /email/login must not expose `code: account_deleted`., `test_email_login_returns_generic_401_for_deleted_users` — The DELETED branch in /email/login must raise 401 with 'Invalid email or password'., `test_email_login_status_check_runs_before_email_verification_gate` — REGRESSION: status check must come before the email-verification gate.
 - `tests/cabinet/test_email_login_per_account_lockout.py` — Python-модуль
   Классы: нет
-  Функции: `email_auth_on`, `test_wrong_passwords_from_many_ips_lock_the_account`, `test_lock_expires_and_grows_on_further_failures`, `test_unknown_and_passwordless_accounts_answer_like_a_wrong_password`, `test_successful_login_clears_the_failure_counter`
+  Функции: `email_auth_on`, `test_wrong_passwords_from_many_ips_lock_the_account`, `test_lock_expires_and_grows_on_further_failures`, `test_failure_counter_always_expires`, `test_email_lock_is_capped_at_fifteen_minutes`, `test_unknown_and_passwordless_accounts_answer_like_a_wrong_password`, `test_successful_login_clears_the_failure_counter`
 - `tests/cabinet/test_email_merge_otp_flow.py` — Python-модуль
   Классы: нет
   Функции: `test_email_conflict_sends_code_not_token` — Knowing the victim's email mails a code to THEM — no merge token is issued., `test_verify_wrong_code_rejected`, `test_verify_correct_code_issues_token`, `test_execute_rejects_non_initiator` — A leaked token can't be executed by anyone but the authenticated initiator.
@@ -3776,7 +3776,7 @@
   Функции: `test_current_oauth_provider_must_be_trusted_for_admin_email_recovery`
 - `tests/cabinet/test_ip_utils_xff_rightmost.py` — Python-модуль
   Классы: нет
-  Функции: `trusted_docker_net`, `test_client_chosen_leftmost_forwarded_for_is_ignored`, `test_trusted_hops_are_skipped_from_the_right`, `test_several_forwarded_for_lines_form_one_chain`, `test_without_trusted_proxies_the_peer_is_used`, `test_untrusted_peer_headers_are_ignored`, `test_real_ip_header_is_used_only_without_forwarded_for`, `test_forwarded_for_of_only_trusted_hops_keeps_the_leftmost`, `test_ipv6_rate_limit_key_is_the_64_network`, `test_ip_rate_limit_counts_one_ipv6_subscriber_network_together`, `test_support_websocket_ignores_forwarded_for_from_a_public_peer`, `test_support_websocket_reads_the_chain_from_a_trusted_proxy`, `test_freekassa_sender_is_not_taken_from_client_supplied_forwarded_for`, `test_freekassa_sender_from_a_public_peer_ignores_headers`, `test_freekassa_route_passes_the_resolved_sender`, `test_docker_without_trusted_proxies_warns_at_startup`, `test_trusted_proxies_key_is_documented_commented_in_env_example`
+  Функции: `trusted_docker_net`, `test_client_chosen_leftmost_forwarded_for_is_ignored`, `test_trusted_hops_are_skipped_from_the_right`, `test_several_forwarded_for_lines_form_one_chain`, `test_without_trusted_proxies_the_peer_is_used`, `test_untrusted_peer_headers_are_ignored`, `test_real_ip_header_is_used_only_without_forwarded_for`, `test_forwarded_for_of_only_trusted_hops_keeps_the_leftmost`, `test_clients_behind_cloudflare_keep_their_own_address`, `test_value_sent_to_cloudflare_by_the_client_is_ignored`, `test_cloudflare_address_claimed_by_a_direct_client_is_not_skipped`, `test_unparsable_hop_stops_the_walk_at_the_peer`, `test_unparsable_hop_after_trusted_hops_stops_the_walk`, `test_webhook_sender_behind_an_unparsable_hop_is_not_resolved`, `test_ipv6_rate_limit_key_is_the_64_network`, `test_ip_rate_limit_counts_one_ipv6_subscriber_network_together`, `test_support_websocket_ignores_forwarded_for_from_a_public_peer`, `test_support_websocket_reads_the_chain_from_a_trusted_proxy`, `test_freekassa_sender_is_not_taken_from_client_supplied_forwarded_for`, `test_freekassa_sender_from_a_public_peer_ignores_headers`, `test_freekassa_route_passes_the_resolved_sender`, `test_aiohttp_freekassa_handler_ignores_forwarded_for_from_a_public_peer`, `test_aiohttp_freekassa_handler_reads_the_chain_from_the_right`, `test_docker_without_trusted_proxies_warns_at_startup`, `test_trusted_proxies_key_is_documented_commented_in_env_example`
 - `tests/cabinet/test_landing_activate_endpoint.py` — Python-модуль
   Классы: нет
   Функции: `open_gate` — Пропускаем рейт-лимит и определение IP — проверяется не они., `test_activation_reaches_the_service`, `test_service_error_becomes_its_own_http_status` — Отказ сервиса должен доезжать до клиента своим кодом, а не пятисоткой.
@@ -4669,7 +4669,7 @@
   Классы: нет
   Функции: `use_timezone` — Переключить settings.TIMEZONE на ``name`` и вернуть саму зону., `zone_where_local_date_differs_from_utc` — Зона, в которой прямо сейчас другая календарная дата, чем в UTC., `reset_local_timezone_cache` — Сбросить кэш зоны после теста, чтобы подмена не утекла в соседей.
 - `tests/fixtures/memory_redis.py` — Python-модуль
-  Классы: `MemoryRedis` (10 методов)
+  Классы: `MemoryRedis` (11 методов)
   Функции: `memory_redis` — Point the shared cache at a fresh MemoryRedis for the duration of a test.
 - `tests/fixtures/paid_reset_panel.py` — Python-модуль
   Классы: `PaidResetPanelMixin` (5 методов)
