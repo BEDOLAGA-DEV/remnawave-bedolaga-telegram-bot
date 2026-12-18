@@ -258,6 +258,9 @@ class Settings(BaseSettings):
     DATABASE_POOL_TIMEOUT: int = 30
 
     REDIS_URL: str = 'redis://localhost:6379/0'
+    # Пароль Redis (AUTH), если в REDIS_URL его нет. docker-compose поднимает Redis
+    # с паролем из этой же переменной, поэтому REDIS_URL переписывать не нужно.
+    REDIS_PASSWORD: str = ''
     # Размер пула соединений КАЖДОГО клиента Redis (FSM aiogram, кэш, корзины…).
     # redis-py 8 по умолчанию даёт 100, и всплеск параллельных апдейтов его выбирал:
     # «MaxConnectionsError: Too many connections». Держите ниже maxclients Redis.
@@ -4362,9 +4365,10 @@ class Settings(BaseSettings):
         return bool(self.WEB_API_ENABLED)
 
     def get_web_api_allowed_origins(self) -> list[str]:
+        # Пустое значение — «дополнительных доменов нет», а не «все»: раньше оно
+        # превращалось в '*' и открывало CORS всего сервера. Все домены — явная '*'.
         raw = (self.WEB_API_ALLOWED_ORIGINS or '').split(',')
-        origins = [origin.strip() for origin in raw if origin.strip()]
-        return origins or ['*']
+        return [origin.strip() for origin in raw if origin.strip()]
 
     def get_web_api_docs_config(self) -> dict[str, str | None]:
         if self.WEB_API_DOCS_ENABLED:

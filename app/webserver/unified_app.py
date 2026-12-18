@@ -18,10 +18,11 @@ from app.config import settings
 from app.services.disposable_email_service import disposable_email_service
 from app.services.payment_service import PaymentService
 from app.webapi.dependencies import has_valid_api_token
-from app.webapi.docs import add_redoc_endpoint
+from app.webapi.docs import add_docs_endpoints
 
 from . import payments, telegram
 from .body_limit import RequestBodyLimitMiddleware
+from .security_headers import SecurityHeadersMiddleware
 
 
 logger = structlog.get_logger(__name__)
@@ -57,14 +58,15 @@ def _create_base_app(lifespan: Any = None) -> FastAPI:
         app = FastAPI(
             title='Bedolaga Unified Server',
             version=settings.WEB_API_VERSION,
-            docs_url=docs_config.get('docs_url'),
+            docs_url=None,
             redoc_url=None,
             openapi_url=docs_config.get('openapi_url'),
             lifespan=lifespan,
         )
 
-        add_redoc_endpoint(
+        add_docs_endpoints(
             app,
+            docs_url=docs_config.get('docs_url'),
             redoc_url=docs_config.get('redoc_url'),
             openapi_url=docs_config.get('openapi_url'),
             title='Bedolaga Unified Server',
@@ -205,6 +207,8 @@ def create_unified_app(
                     )
 
     app = _create_base_app(lifespan=lifespan)
+    # Добавлен после CORS, поэтому оборачивает его: заголовки получают все ответы, включая статику.
+    app.add_middleware(SecurityHeadersMiddleware)
 
     app.state.bot = bot
     app.state.dispatcher = dispatcher

@@ -46,6 +46,8 @@
 - `.github/assets/`
 - `.github/codeql/`
 - `.github/dependabot.yml` — файл
+- `.github/pip-audit-allowlist.txt` — файл
+- `.github/trivyignore` — файл
 - `.github/workflows/`
 
 ### .github/ISSUE_TEMPLATE
@@ -1513,6 +1515,9 @@
 - `app/services/autopay_period.py` — Python-модуль
   Классы: нет
   Функции: `resolve_autopay_period_candidate` — Return ``candidate`` only if it is a valid renewal period for ``tariff``.
+- `app/services/backup_restore_safety.py` — Python-модуль
+  Классы: `UnsafeBackupError`
+  Функции: `resolve_archive_member` — Путь внутри распакованного архива; всё, что уводит наружу, — ошибка., `validate_psql_script_lines` — Отвергает SQL-дамп, в котором ``psql`` выполнил бы мета-команду., `validate_psql_script` — Проверяет файл дампа построчно, не читая его в память целиком.
 - `app/services/backup_service.py` — Python-модуль
   Классы: `BackupMetadata`, `BackupSettings`, `BackupService` (54 методов)
   Функции: нет
@@ -2576,7 +2581,7 @@
   Функции: `get_db_session`, `has_valid_api_token` — True when the request carries a valid Web API key, never raises., `require_api_token`
 - `app/webapi/docs.py` — Python-модуль
   Классы: нет
-  Функции: `add_redoc_endpoint` — Attach a ReDoc endpoint if docs are enabled.
+  Функции: `add_docs_endpoints` — Регистрирует /docs и /redoc с локальными ассетами, если документация включена.
 - `app/webapi/middleware.py` — Python-модуль
   Классы: `RequestLoggingMiddleware` (1 методов), `RequestPathContextMiddleware` (1 методов)
   Функции: нет
@@ -2585,6 +2590,7 @@
 - `app/webapi/server.py` — Python-модуль
   Классы: `WebAPIServer` (3 методов)
   Функции: нет
+- `app/webapi/static/`
 
 #### app/webapi/background
 
@@ -2799,6 +2805,27 @@
   Классы: `WelcomeTextResponse`, `WelcomeTextCreateRequest`, `WelcomeTextUpdateRequest` (1 методов), `WelcomeTextListResponse`
   Функции: нет
 
+#### app/webapi/static
+
+- `app/webapi/static/docs/`
+
+##### app/webapi/static/docs
+
+- `app/webapi/static/docs/redoc/`
+- `app/webapi/static/docs/swagger-ui/`
+
+###### app/webapi/static/docs/redoc
+
+- `app/webapi/static/docs/redoc/LICENSE` — файл
+- `app/webapi/static/docs/redoc/redoc.standalone.js` — файл
+- `app/webapi/static/docs/redoc/redoc.standalone.js.LICENSE.txt` — файл
+
+###### app/webapi/static/docs/swagger-ui
+
+- `app/webapi/static/docs/swagger-ui/LICENSE` — файл
+- `app/webapi/static/docs/swagger-ui/swagger-ui-bundle.js` — файл
+- `app/webapi/static/docs/swagger-ui/swagger-ui.css` — файл
+
 ### app/webserver
 
 - `app/webserver/__init__.py` — Python-модуль
@@ -2825,6 +2852,9 @@
 - `app/webserver/remnawave_webhook.py` — Python-модуль
   Классы: нет
   Функции: `create_remnawave_webhook_router` — Build the FastAPI router for RemnaWave webhooks.
+- `app/webserver/security_headers.py` — Python-модуль
+  Классы: `SecurityHeadersMiddleware` (2 методов)
+  Функции: нет
 - `app/webserver/telegram.py` — Python-модуль
   Классы: `TelegramWebhookProcessorError`, `TelegramWebhookProcessorNotRunningError`, `TelegramWebhookOverloadedError`, `TelegramWebhookProcessor` (7 методов)
   Функции: `create_telegram_router`
@@ -3378,6 +3408,9 @@
 - `tests/test_compose_postgres_service.py` — Python-модуль
   Классы: нет
   Функции: `test_postgres_18_with_new_volume_at_the_18_mount_point`, `test_guard_is_the_entrypoint_and_sees_the_old_volume_read_only`, `test_compose_files_agree_on_the_postgres_service`, `test_initdb_args_and_healthcheck_preserved`, `guard_env` — Окружение как в контейнере: PGDATA нового кластера, старый том, подставной entrypoint., `test_guard_starts_a_fresh_install`, `test_guard_refuses_empty_18_while_15_data_exists`, `test_guard_starts_after_migration_even_if_old_volume_remains`
+- `tests/test_compose_redis_service.py` — Python-модуль
+  Классы: нет
+  Функции: `test_redis_without_password_starts_as_before`, `test_redis_password_is_enabled_from_env`, `test_redis_gets_password_from_dotenv_and_healthcheck_authenticates`, `test_data_stores_stay_off_the_panel_network`, `test_bot_keeps_panel_network_in_local_compose`
 - `tests/test_config_languages.py` — Python-модуль
   Классы: нет
   Функции: `test_available_languages_default_contains_fa`, `test_available_languages_normalizes_and_deduplicates`
@@ -3393,6 +3426,9 @@
 - `tests/test_device_limit_resolution.py` — Python-модуль
   Классы: `DummySubscription` (1 методов), `StubSettings` (4 методов)
   Функции: `test_resolve_hwid_device_limit_disabled_mode`, `test_resolve_hwid_device_limit_enabled_mode`, `test_resolve_hwid_device_limit_enabled_ignores_non_positive`, `test_resolve_hwid_device_limit_for_payload_returns_subscription_limit`, `test_resolve_hwid_device_limit_for_payload_explicitly_removes_limit`, `test_resolve_hwid_device_limit_for_payload_prefers_forced_limit`, `test_resolve_hwid_device_limit_for_payload_handles_zero`, `test_resolve_simple_subscription_device_limit`, `test_coerce_panel_device_limit_preserves_zero_and_rejects_invalid`, `test_coerce_panel_device_limit_honors_default`, `test_device_limit_needs_heal_preserves_zero`, `test_zero_device_limit_is_not_a_warning` — Ноль = «без ограничения» (HWID выключен) — штатное состояние, не повод для warning.
+- `tests/test_dockerignore.py` — Python-модуль
+  Классы: нет
+  Функции: `test_host_data_and_secrets_are_excluded`, `test_env_example_is_the_only_env_file_kept`
 - `tests/test_expired_sub_tariff_button.py` — Python-модуль
   Классы: нет
   Функции: `test_expired_sub_offers_buy_not_switch`, `test_disabled_sub_offers_buy_not_switch`, `test_active_sub_keeps_change_tariff`, `test_limited_sub_keeps_change_tariff` — 'limited' = traffic exhausted but time remaining (end_date>now) — switch still valid.
@@ -4002,12 +4038,18 @@
 - `tests/ci/__init__.py` — Python-модуль
   Классы: нет
   Функции: нет
+- `tests/ci/test_docker_base_images.py` — Python-модуль
+  Классы: нет
+  Функции: `test_every_base_image_is_pinned_by_digest`, `test_pinned_images_keep_a_readable_tag` — Тег перед digest нужен Dependabot и человеку: по нему видно, что обновлять., `test_dependabot_watches_the_dockerfile`
 - `tests/ci/test_release_versions.py` — Python-модуль
   Классы: нет
   Функции: `test_repository_versions_match`, `test_release_metadata_mismatch_is_rejected`
+- `tests/ci/test_security_gates.py` — Python-модуль
+  Классы: нет
+  Функции: `test_pip_audit_blocks_and_reads_the_allowlist`, `test_allowlist_entries_are_ids_with_a_reason` — Каждая запись — идентификатор и причина в комментарии на той же строке., `test_trivy_gate_runs_before_the_image_is_pushed`, `test_docker_hub_publishes_only_after_the_same_gate`
 - `tests/ci/test_workflow_versions.py` — Python-модуль
   Классы: нет
-  Функции: `test_every_action_is_pinned_to_a_single_version` — Одно действие — одна версия во всём репозитории., `test_all_actions_are_pinned` — Плавающих ссылок вроде @main или @master быть не должно., `test_python_version_is_the_same_everywhere` — Тесты, линтер и аудит обязаны идти на одной версии Python., `test_python_version_matches_pyproject` — CI не должен проверять код на версии, которую проект не поддерживает., `test_postgres_image_matches_production_compose` — Тестовая база должна быть той же версии, что и боевая.
+  Функции: `test_every_action_is_pinned_to_a_single_version` — Одно действие — одна версия во всём репозитории., `test_all_actions_are_pinned` — Плавающих ссылок вроде @main или @master быть не должно., `test_actions_are_pinned_to_commit_sha_with_version_comment` — Каждое действие — полный SHA коммита и комментарий вида ``# v7.0.1``., `test_same_sha_carries_the_same_version_comment` — Комментарий — единственное, что читает человек; он не должен врать., `test_every_workflow_limits_the_token` — Без блока permissions GITHUB_TOKEN получает права по умолчанию репозитория., `test_python_version_is_the_same_everywhere` — Тесты, линтер и аудит обязаны идти на одной версии Python., `test_python_version_matches_pyproject` — CI не должен проверять код на версии, которую проект не поддерживает., `test_postgres_image_matches_production_compose` — Тестовая база должна быть той же версии, что и боевая.
 
 ### tests/contracts
 
@@ -5351,12 +5393,18 @@
 - `tests/services/test_backup_covers_all_payments.py` — Python-модуль
   Классы: нет
   Функции: `test_every_payment_table_is_exported`, `test_export_list_has_no_phantom_payment_tables` — Обратная сторона: модель в списке, а таблицы уже нет., `test_payment_table_is_cleared_on_restore` — Восстановление «с заменой» должно чистить и таблицы платежей.
+- `tests/services/test_backup_restore_safety.py` — Python-модуль
+  Классы: нет
+  Функции: `test_plain_pg_dump_is_accepted`, `test_meta_commands_are_rejected`, `test_copy_lookalikes_do_not_open_a_data_block`, `test_restrict_must_stand_alone`, `test_archive_member_outside_is_rejected`, `test_archive_member_inside_is_resolved`, `test_absolute_database_path_is_not_restored`, `test_parent_database_path_is_not_restored`, `test_psql_runs_without_psqlrc_and_stops_on_error`, `test_unsafe_dump_is_rejected_before_schema_is_dropped`
 - `tests/services/test_backup_schedule_skip.py` — Python-модуль
   Классы: нет
   Функции: `test_skips_all_missed_hourly_slots_in_one_step`, `test_skips_missed_15min_slots`, `test_future_next_run_advances_by_one_interval`
 - `tests/services/test_backup_scheduler.py` — Python-модуль
   Классы: нет
   Функции: `service`, `test_backup_time_interpreted_in_configured_timezone`, `test_backup_time_rolls_to_next_day_by_local_clock`, `test_utc_timezone_keeps_legacy_behavior`, `test_naive_reference_is_treated_as_utc` — Naive reference не должен интерпретироваться в системной зоне хоста —, `test_format_local_renders_next_run_in_configured_timezone` — Лог-время запуска выводится в settings.TIMEZONE (с меткой зоны), чтобы, `test_invalid_timezone_falls_back_to_utc`, `test_concurrent_starts_leave_exactly_one_loop` — РЕГРЕССИЯ #3030: 6 конкурентных start_auto_backup (холодный старт) не, `test_stop_without_running_task_is_noop`
+- `tests/services/test_backup_send_requires_encryption.py` — Python-модуль
+  Классы: нет
+  Функции: `service`, `backup_file`, `test_without_password_nothing_is_sent`, `test_encryption_failure_does_not_fall_back_to_plaintext`, `test_encrypted_archive_is_sent`
 - `tests/services/test_backup_service_list.py` — Python-модуль
   Классы: нет
   Функции: `backup_dir` — Isolated backup directory under pytest's tmp_path., `service` — A minimally-mocked BackupService bound to a temp backup dir., `test_get_backup_list_skips_empty_tar_gz` — Empty .tar.gz must not raise — it's marked corrupted and listing continues., `test_get_backup_list_recovers_other_files_when_one_is_empty` — One bad file doesn't poison the rest of the listing., `test_get_backup_list_handles_truncated_gzip` — Truncated/corrupted gzip → caught as known-corruption, not as bare Exception., `test_get_backup_list_handles_garbage_json` — Non-archive JSON backup with garbage content → corrupted entry, not crash., `test_get_backup_list_corrupted_entries_do_not_log_as_error` — Known corruption logs as warning, not error — TelegramNotifierProcessor
@@ -6506,7 +6554,7 @@
   Функции: `test_takes_scheme_and_host_from_proxy_headers`, `test_without_proxy_headers_link_is_unchanged`, `test_first_value_of_chained_headers_and_host_fallback`, `test_unknown_scheme_in_header_is_not_trusted`
 - `tests/utils/test_redis_client.py` — Python-модуль
   Классы: нет
-  Функции: `from_url` — Вызовы ``BlockingConnectionPool.from_url`` — через него фабрика строит пул., `test_factory_disables_maintenance_notifications`, `test_factory_defaults_to_settings_url_and_keeps_explicit_kwargs`, `test_factory_skips_config_on_old_redis_py` — redis-py без модуля maint_notifications: лишний kwarg уронил бы from_url., `test_factory_sizes_pool_from_settings_and_keeps_explicit_override` — «MaxConnectionsError: Too many connections»: у redis-py 8 пул по умолчанию на 100,, `test_every_redis_client_in_app_goes_through_factory` — Сторож: прямой ``from_url``/``Redis(`` в app/ вернул бы шум и обошёл общие настройки.
+  Функции: `from_url` — Вызовы ``BlockingConnectionPool.from_url`` — через него фабрика строит пул., `test_factory_disables_maintenance_notifications`, `test_factory_defaults_to_settings_url_and_keeps_explicit_kwargs`, `test_factory_skips_config_on_old_redis_py` — redis-py без модуля maint_notifications: лишний kwarg уронил бы from_url., `test_factory_sizes_pool_from_settings_and_keeps_explicit_override` — «MaxConnectionsError: Too many connections»: у redis-py 8 пул по умолчанию на 100,, `test_every_redis_client_in_app_goes_through_factory` — Сторож: прямой ``from_url``/``Redis(`` в app/ вернул бы шум и обошёл общие настройки., `test_factory_passes_redis_password_when_url_has_none` — REDIS_PASSWORD из .env включает AUTH, не требуя переписывать REDIS_URL., `test_factory_keeps_password_from_url`, `test_factory_without_password_sends_no_auth`
 - `tests/utils/test_remnawave_auto_sync.py` — Python-модуль
   Классы: нет
   Функции: `test_parse_daily_time_list`, `test_calculate_next_run_same_day_in_configured_timezone` — REMNAWAVE_AUTO_SYNC_TIMES — локальное время оператора (.env.example так и обещает: «по МСК»),, `test_calculate_next_run_rollover_in_configured_timezone`, `test_perform_sync_rebuilds_service_on_each_run`
@@ -6549,12 +6597,18 @@
 - `tests/utils/test_ticket_text.py` — Python-модуль
   Классы: нет
   Функции: `test_short_ticket_stays_on_one_page`, `test_long_message_is_fully_visible_across_pages`, `test_no_page_exceeds_telegram_limit`, `test_split_never_breaks_html_entities`, `test_long_header_still_leaves_room_for_content`, `test_every_page_repeats_header`, `test_empty_ticket_returns_header_page`, `test_preview_marks_cut_text`, `test_bot_limit_matches_cabinet_and_webapi` — Ровно это расхождение и породило баг: бот резал 500, кабинет принимал 4000.
+- `tests/utils/test_token_replay_cache_fail_closed.py` — Python-модуль
+  Классы: нет
+  Функции: `test_unavailable_redis_counts_as_replay`, `test_redis_error_counts_as_replay`, `test_first_use_passes_and_second_is_replay`
 - `tests/utils/test_validators_basic.py` — Python-модуль
   Классы: нет
   Функции: `test_validate_email_handles_expected_patterns` — Проверяем типичные корректные и некорректные адреса., `test_validate_phone_strips_formatting_and_checks_pattern` — Телефон должен соответствовать стандарту E.164 после очистки., `test_validate_telegram_username_enforces_length` — Telegram-логин должен быть 5-32 символов и содержать допустимые символы., `test_validate_amount_returns_float_within_bounds` — Числа должны конвертироваться с уважением к диапазону., `test_validate_positive_integer_enforces_upper_bound` — Положительное целое число выходит за пределы — возвращаем None., `test_validate_traffic_amount_supports_units` — Валидатор трафика распознаёт разные единицы измерения и особые значения., `test_validate_subscription_period_accepts_reasonable_range` — Диапазон допустимой длительности от 1 до 3650 дней., `test_validate_uuid_detects_standard_format` — UUID должен соответствовать HEX шаблону версии 4/5., `test_validate_url_recognises_https_links` — Валидатор URL допускает http/https ссылки и отклоняет произвольные строки., `test_validate_html_tags_rejects_unknown_tags` — Неизвестные HTML теги должны приводить к отказу., `test_validate_html_structure_detects_wrong_nesting` — Неправильная вложенность тегов должна сообщаться пользователю., `test_fix_html_tags_repairs_missing_quotes` — Автоисправление должно добавлять кавычки у ссылок., `test_validate_rules_content_detects_structure_error` — При нарушении структуры должны вернуться сообщение и отсутствие подсказки., `test_validate_rules_content_accepts_supported_markup` — Корректный HTML должен проходить проверку без сообщений.
 
 ### tests/webapi
 
+- `tests/webapi/test_backup_routes_paths.py` — Python-модуль
+  Классы: нет
+  Функции: `backup_dir`, `sibling_file`, `test_download_rejects_sibling_directory`, `test_download_does_not_reveal_existence_outside` — Путь наружу отклоняется до проверки существования: ответ не зависит от файла., `test_download_rejects_backup_dir_itself`, `test_download_serves_file_inside`, `test_restore_rejects_sibling_directory`, `test_delete_rejects_sibling_directory`
 - `tests/webapi/test_ban_notification_schema.py` — Python-модуль
   Классы: нет
   Функции: `test_typed_ban_notification_types_are_accepted`, `test_unknown_typed_ban_notification_is_rejected`, `test_invalid_numeric_values_are_rejected`, `test_invalid_typed_ban_template_uses_fallback`, `test_unknown_typed_ban_type_returns_safe_error`, `test_external_values_are_escaped_before_html_send` — Имя ноды и тип сети приходят снаружи и уезжают в сообщение с parse_mode=HTML., `test_typed_ban_reason_is_escaped` — Причина бана тоже приходит снаружи — экранируем., `test_warning_text_is_escaped` — Текст предупреждения приходит по API и не должен ломать разметку., `test_revoke_uses_its_own_template` — revoke — это сброс ключей, а не бан: текст должен отличаться от punishment., `test_unexpected_error_returns_500_not_typeerror` — Неожиданная ошибка обязана превращаться в 500, а не в TypeError.
@@ -6603,6 +6657,9 @@
 - `tests/webapi/test_user_notify_endpoint.py` — Python-модуль
   Классы: нет
   Функции: `email_service`, `test_email_goes_to_verified_address`, `test_unverified_email_is_skipped`, `test_plain_text_is_escaped_in_email`, `test_blank_text_is_rejected`
+- `tests/webapi/test_web_api_allowed_origins.py` — Python-модуль
+  Классы: нет
+  Функции: `test_allowed_origins_parsing`, `test_empty_setting_keeps_only_cabinet_origins`, `test_explicit_wildcard_still_allows_any_origin`
 
 ### tests/webserver
 
@@ -6624,6 +6681,9 @@
 - `tests/webserver/test_cloudpayments_webhook_auth.py` — Python-модуль
   Классы: нет
   Функции: `cloudpayments_configured`, `process_mock`, `test_blank_credentials_mount_no_endpoint` — Ровно конфиг из `.env.example`: ключи есть, но пустые, платёжка выключена., `test_unsigned_pay_notification_is_rejected`, `test_wrong_signature_is_rejected`, `test_secret_cleared_at_runtime_fails_closed` — Маршрут смонтирован при старте, потом секрет стёрли из админки., `test_signed_pay_notification_is_processed`, `test_pay_for_unknown_invoice_credits_nothing` — Уведомление о счёте, которого мы не выставляли, не создаёт платёж.
+- `tests/webserver/test_docs_self_hosted.py` — Python-модуль
+  Классы: нет
+  Функции: `test_docs_pages_use_local_assets`, `test_assets_are_served`, `test_assets_are_not_served_when_docs_are_disabled`
 - `tests/webserver/test_dpichecker_webhook.py` — Python-модуль
   Классы: `FakeService` (3 методов)
   Функции: `test_good_signature_dispatches_event`, `test_bad_signature_rejected_after_one_secret_refresh`, `test_rotated_secret_accepted_after_refresh`, `test_missing_signature_401`, `test_empty_body_400`, `test_oversized_body_413`
@@ -6663,6 +6723,9 @@
 - `tests/webserver/test_riopay_webhook_blank_secret.py` — Python-модуль
   Классы: нет
   Функции: `riopay_as_in_env_example`, `test_riopay_rejects_signature_made_with_empty_key`, `test_control_configured_riopay_checks_signature`
+- `tests/webserver/test_security_headers.py` — Python-модуль
+  Классы: нет
+  Функции: `test_default_headers`, `test_route_headers_are_not_overridden`, `test_miniapp_can_be_framed_by_telegram_web` — Telegram Web открывает мини-приложение во фрейме web.telegram.org., `test_unified_app_sends_security_headers`
 - `tests/webserver/test_tabpay_webhook.py` — Python-модуль
   Классы: `DummyBot`
   Функции: `tabpay_settings`, `test_valid_signature_acks_200_and_processes`, `test_response_does_not_wait_for_slow_processing` — Обработка уходит в фон: 200 отдаётся, не дожидаясь зачисления., `test_invalid_signature_is_rejected_without_processing` — Товар не выдаётся: обработчик не вызывается вовсе., `test_stale_timestamp_is_rejected` — Перехваченный вебхук нельзя переиграть позже: метка вне окна., `test_reserialized_body_breaks_signature` — Подпись обязана считаться по сырым байтам: пробелы меняют результат., `test_legacy_v1_signature_is_not_accepted` — Принимаем только v2: подпись от одного тела не проходит., `test_broken_json_with_valid_signature_is_rejected`, `test_route_absent_without_credentials` — Ненастроенный провайдер не должен держать открытый эндпоинт.

@@ -37,13 +37,23 @@ services:
     image: redis:7-alpine
     container_name: remnawave_bot_redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    # Пароль включается, только если в .env задан REDIS_PASSWORD: без него Redis
+    # стартует как раньше, и обновление не ломает существующие установки. Бот берёт
+    # тот же REDIS_PASSWORD из .env и шлёт AUTH сам — REDIS_URL менять не нужно.
+    # volatile-lru: при нехватке памяти вытесняются ключи с TTL (кэш), а не
+    # состояния FSM и служебные ключи без срока жизни.
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - exec redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy volatile-lru $${REDIS_PASSWORD:+--requirepass "$$REDIS_PASSWORD"}
     volumes:
       - redis_data:/data
     networks:
       - bot_network
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
+      test: ['CMD-SHELL', '[ -z "$$REDIS_PASSWORD" ] || export REDISCLI_AUTH="$$REDIS_PASSWORD"; redis-cli ping | grep -q PONG']
       interval: 30s
       timeout: 10s
       retries: 3
