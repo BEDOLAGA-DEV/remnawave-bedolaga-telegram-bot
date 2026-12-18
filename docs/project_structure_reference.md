@@ -133,7 +133,7 @@
   Функции: `get_cabinet_db` — Get database session for cabinet operations., `get_current_cabinet_user` — Get current authenticated cabinet user from JWT token., `get_optional_cabinet_user` — Optionally get current authenticated cabinet user., `get_current_admin_user` — Get current authenticated admin user., `require_permission` — FastAPI dependency factory for RBAC permission checks.
 - `app/cabinet/ip_utils.py` — Python-модуль
   Классы: нет
-  Функции: `get_client_ip` — Extract real client IP, trusting proxy headers only from known proxies.
+  Функции: `resolve_client_ip` — Client address for a request that arrived from ``peer_ip`` with ``headers``., `get_client_ip` — Extract real client IP, trusting proxy headers only from known proxies.
 - `app/cabinet/routes/`
 - `app/cabinet/schemas/`
 - `app/cabinet/services/`
@@ -156,6 +156,9 @@
 - `app/cabinet/auth/jwt_handler.py` — Python-модуль
   Классы: нет
   Функции: `create_access_token` — Create a short-lived access token., `create_refresh_token` — Create a long-lived refresh token., `decode_token` — Decode and validate a JWT token., `get_token_payload` — Decode token and verify its type., `create_auto_login_token` — Short-lived JWT for auto-login from guest purchase success page., `get_refresh_token_expires_at` — Get the expiration datetime for a new refresh token.
+- `app/cabinet/auth/login_throttle.py` — Python-модуль
+  Классы: нет
+  Функции: `ensure_email_login_not_locked`, `reject_email_login` — Учитывает неудачный вход и возвращает единый 401 для raise., `clear_email_login_failures`
 - `app/cabinet/auth/merge_service.py` — Python-модуль
   Классы: нет
   Функции: `store_email_merge_otp` — Store a pending email-merge code for the initiator (overwrites any prior)., `get_email_merge_otp` — Read the pending email-merge code without consuming it., `clear_email_merge_otp` — Drop the pending email-merge code., `create_merge_token` — Generate a merge token and store its payload in Redis., `get_merge_token_data` — Read merge token payload *without* consuming it., `consume_merge_token` — Atomically read and delete a merge token (GETDEL)., `restore_merge_token` — Re-store a consumed merge token so the user can retry after a DB failure.
@@ -164,7 +167,7 @@
   Функции: `generate_oauth_state` — Generate a CSRF state token for OAuth flow., `validate_oauth_state` — Validate and consume a CSRF state token from Redis., `resolve_oauth_redirect_uri` — Pick the OAuth redirect_uri for the request's origin., `get_provider` — Get an OAuth provider instance if enabled.
 - `app/cabinet/auth/password_utils.py` — Python-модуль
   Классы: нет
-  Функции: `hash_password` — Hash a password using bcrypt., `verify_password` — Verify a password against its hash.
+  Функции: `password_fits_bcrypt`, `hash_password` — Hash a password using bcrypt., `verify_password` — Verify a password against its hash., `hash_password_async` — hash_password in a worker thread, at most MAX_CONCURRENT_HASHES at a time., `verify_password_async` — verify_password in a worker thread, at most MAX_CONCURRENT_HASHES at a time.
 - `app/cabinet/auth/registration_access.py` — Python-модуль
   Классы: нет
   Функции: `evaluate_public_registration`, `raise_for_registration_decision`, `is_env_admin_recovery` — True when a non-ACTIVE account must be restored because env names it as admin.
@@ -955,7 +958,7 @@
   Функции: нет
 - `app/external/yookassa_webhook.py` — Python-модуль
   Классы: `YooKassaWebhookHandler` (5 методов)
-  Функции: `collect_yookassa_ip_candidates`, `resolve_webhook_client_ip` — Адрес отправителя вебхука без доверия к заголовкам, которые мог выставить сам клиент., `is_yookassa_ip_allowed`, `create_yookassa_webhook_app`, `start_yookassa_webhook_server`
+  Функции: `collect_yookassa_ip_candidates`, `resolve_webhook_client_ip` — Адрес отправителя вебхука без доверия к заголовкам, которые мог выставить сам клиент., `resolve_webhook_sender_ip` — Адрес отправителя вебхука строкой для IP-allowlist провайдера; пусто, если не определён., `is_yookassa_ip_allowed`, `create_yookassa_webhook_app`, `start_yookassa_webhook_server`
 
 ### app/handlers
 
@@ -1809,6 +1812,9 @@
 - `app/services/promo_offer_service.py` — Python-модуль
   Классы: `PromoOfferService` (3 методов)
   Функции: нет
+- `app/services/promocode_attempt_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `public_promocode_error` — Код ошибки для клиента: ошибки поиска кода неразличимы между собой., `promocode_retry_after` — Секунды до следующей разрешённой попытки; 0 — можно пробовать., `record_promocode_result` — Учитывает результат активации: неудачный поиск кода копится до блокировки.
 - `app/services/promocode_service.py` — Python-модуль
   Классы: `PromoCodeService` (8 методов)
   Функции: нет
@@ -2387,6 +2393,9 @@
 - `app/utils/check_reg_process.py` — Python-модуль
   Классы: нет
   Функции: `is_registration_process`
+- `app/utils/client_ip.py` — Python-модуль
+  Классы: нет
+  Функции: `parse_ip_candidate` — Адрес из значения заголовка: допускает ``[v6]:port``, ``v4:port`` и zone id., `split_header_values` — Элементы списочных заголовков (``a, b, c``) в исходном порядке, без пустых., `forwarded_for_hops` — Разобранные хопы ``X-Forwarded-For`` слева направо; мусорные значения отброшены., `first_untrusted_hop` — Первый справа хоп, который не является доверенным прокси., `rate_limit_ip_key` — Ключ лимита для адреса: IPv4 как есть, IPv6 — его /64.
 - `app/utils/currency_converter.py` — Python-модуль
   Классы: `CurrencyConverter` (8 методов)
   Функции: нет
@@ -2399,6 +2408,9 @@
 - `app/utils/email_alias.py` — Python-модуль
   Классы: нет
   Функции: `canonical_email` — Вид адреса для сравнения: тот же ящик — та же строка., `is_email_alias_of` — Оба адреса ведут в один ящик, но записаны по-разному., `email_domain` — Домен адреса с учётом слияния доменов-близнецов (ya.ru → yandex.ru)., `has_alias_forms` — У этого адреса вообще бывают алиасы — есть ли смысл искать двойников., `sibling_domains` — Домены, письма с которых попадают в тот же ящик, включая сам домен., `alias_match_clause` — SQLAlchemy-условие: колонка хранит адрес того же ящика, что и ``email``.
+- `app/utils/failure_lockout.py` — Python-модуль
+  Классы: `FailureLockout` (6 методов)
+  Функции: `subject_digest` — Ключ субъекта без исходного значения (email и т. п. не должны попадать в Redis).
 - `app/utils/formatters.py` — Python-модуль
   Классы: нет
   Функции: `format_datetime` — Момент в часовом поясе оператора (settings.TIMEZONE); без зоны — считается UTC., `format_date`, `format_time_ago`, `format_days_declension`, `format_duration`, `format_bytes`, `format_percentage`, `format_number`, `format_price_range`, `truncate_text`, `format_username`, `format_username_link` — Telegram-логин явной ссылкой — для rich-сообщений., `format_subscription_status`, `format_traffic_usage`, `format_boolean`
@@ -3696,6 +3708,9 @@
 - `tests/cabinet/test_email_login_deleted_oracle.py` — Python-модуль
   Классы: нет
   Функции: `test_email_login_does_not_return_account_deleted_code` — REGRESSION: /email/login must not expose `code: account_deleted`., `test_email_login_returns_generic_401_for_deleted_users` — The DELETED branch in /email/login must raise 401 with 'Invalid email or password'., `test_email_login_status_check_runs_before_email_verification_gate` — REGRESSION: status check must come before the email-verification gate.
+- `tests/cabinet/test_email_login_per_account_lockout.py` — Python-модуль
+  Классы: нет
+  Функции: `email_auth_on`, `test_wrong_passwords_from_many_ips_lock_the_account`, `test_lock_expires_and_grows_on_further_failures`, `test_unknown_and_passwordless_accounts_answer_like_a_wrong_password`, `test_successful_login_clears_the_failure_counter`
 - `tests/cabinet/test_email_merge_otp_flow.py` — Python-модуль
   Классы: нет
   Функции: `test_email_conflict_sends_code_not_token` — Knowing the victim's email mails a code to THEM — no merge token is issued., `test_verify_wrong_code_rejected`, `test_verify_correct_code_issues_token`, `test_execute_rejects_non_initiator` — A leaked token can't be executed by anyone but the authenticated initiator.
@@ -3759,6 +3774,9 @@
 - `tests/cabinet/test_invite_only_oauth.py` — Python-модуль
   Классы: нет
   Функции: `test_current_oauth_provider_must_be_trusted_for_admin_email_recovery`
+- `tests/cabinet/test_ip_utils_xff_rightmost.py` — Python-модуль
+  Классы: нет
+  Функции: `trusted_docker_net`, `test_client_chosen_leftmost_forwarded_for_is_ignored`, `test_trusted_hops_are_skipped_from_the_right`, `test_several_forwarded_for_lines_form_one_chain`, `test_without_trusted_proxies_the_peer_is_used`, `test_untrusted_peer_headers_are_ignored`, `test_real_ip_header_is_used_only_without_forwarded_for`, `test_forwarded_for_of_only_trusted_hops_keeps_the_leftmost`, `test_ipv6_rate_limit_key_is_the_64_network`, `test_ip_rate_limit_counts_one_ipv6_subscriber_network_together`, `test_support_websocket_ignores_forwarded_for_from_a_public_peer`, `test_support_websocket_reads_the_chain_from_a_trusted_proxy`, `test_freekassa_sender_is_not_taken_from_client_supplied_forwarded_for`, `test_freekassa_sender_from_a_public_peer_ignores_headers`, `test_freekassa_route_passes_the_resolved_sender`, `test_docker_without_trusted_proxies_warns_at_startup`, `test_trusted_proxies_key_is_documented_commented_in_env_example`
 - `tests/cabinet/test_landing_activate_endpoint.py` — Python-модуль
   Классы: нет
   Функции: `open_gate` — Пропускаем рейт-лимит и определение IP — проверяется не они., `test_activation_reaches_the_service`, `test_service_error_becomes_its_own_http_status` — Отказ сервиса должен доезжать до клиента своим кодом, а не пятисоткой.
@@ -3810,6 +3828,9 @@
 - `tests/cabinet/test_panel_user_id_single_mode_fallback.py` — Python-модуль
   Классы: нет
   Функции: `test_single_mode_falls_back_to_subscription_account`, `test_single_mode_prefers_user_account_when_present`, `test_multi_mode_never_falls_back_to_user_account`
+- `tests/cabinet/test_password_hash_offloop.py` — Python-модуль
+  Классы: нет
+  Функции: `test_password_check_does_not_block_the_event_loop`, `test_concurrent_hashes_are_bounded`, `test_missing_hash_still_costs_a_bcrypt_check`, `test_passwords_longer_than_72_bytes_are_rejected_by_the_schema`, `test_request_paths_use_the_async_password_helpers`
 - `tests/cabinet/test_payhot_recurrent_routes.py` — Python-модуль
   Классы: нет
   Функции: `api`, `test_quote_custom_period_and_unlimited_devices`, `test_invalid_requests_do_not_dispatch`, `test_existing_status_and_cancel_available_when_disabled`, `test_safe_errors`, `test_admin_permissions_and_owner_dispatch`, `test_purchase_preserves_idempotency_ids_and_authenticated_owner`, `test_purchase_options_publish_policy_in_both_modes`
@@ -3833,7 +3854,10 @@
   Функции: `test_send_promo_offer_email_skips_when_smtp_not_configured`, `test_send_promo_offer_email_renders_template_and_sends`, `test_send_promo_offer_email_prefers_db_override`, `test_promo_offer_email_template_registered` — Дефолтный шаблон promo_offer должен резолвиться из EmailNotificationTemplates., `test_email_fanout_counts_sent_and_failed` — Фан-аут работает на скалярных таргетах (email, language, username) и, `test_email_fanout_empty_targets_noop`
 - `tests/cabinet/test_promocode_error_contract.py` — Python-модуль
   Классы: нет
-  Функции: `test_activate_returns_structured_error_code` — Every error code must reach the client as ``detail.code`` verbatim., `test_unknown_error_code_falls_back_to_server_error` — An unmapped code degrades to a stable ``server_error`` code, not prose.
+  Функции: `test_activate_returns_structured_error_code` — Every error code must reach the client as ``detail.code`` verbatim., `test_unknown_error_code_falls_back_to_server_error` — An unmapped code degrades to a stable ``server_error`` code, not prose., `test_promocode_lookup_errors_share_one_code` — Missing, expired, inactive, not yet valid and used-up codes look the same to the client.
+- `tests/cabinet/test_promocode_rate_limit.py` — Python-модуль
+  Классы: нет
+  Функции: `test_cabinet_locks_a_user_after_repeated_misses`, `test_cabinet_locks_an_address_used_by_many_accounts`, `test_cabinet_request_rate_is_capped_per_user`, `test_miniapp_locks_a_user_after_repeated_misses`, `test_miniapp_lookup_errors_share_one_code`, `test_bot_subscription_choice_respects_the_promo_limiter`, `test_bot_subscription_choice_counts_misses`
 - `tests/cabinet/test_promocode_traffic_roundtrip.py` — Python-модуль
   Классы: нет
   Функции: `test_traffic_survives_create` — Указанный при создании трафик попадает в строку и в ответ., `test_traffic_is_updatable` — Правка меняет трафик, а не отвечает 200 со старым значением.
@@ -4644,6 +4668,9 @@
 - `tests/fixtures/local_day.py` — Python-модуль
   Классы: нет
   Функции: `use_timezone` — Переключить settings.TIMEZONE на ``name`` и вернуть саму зону., `zone_where_local_date_differs_from_utc` — Зона, в которой прямо сейчас другая календарная дата, чем в UTC., `reset_local_timezone_cache` — Сбросить кэш зоны после теста, чтобы подмена не утекла в соседей.
+- `tests/fixtures/memory_redis.py` — Python-модуль
+  Классы: `MemoryRedis` (10 методов)
+  Функции: `memory_redis` — Point the shared cache at a fresh MemoryRedis for the duration of a test.
 - `tests/fixtures/paid_reset_panel.py` — Python-модуль
   Классы: `PaidResetPanelMixin` (5 методов)
   Функции: нет
@@ -6477,6 +6504,9 @@
 
 ### tests/webapi
 
+- `tests/webapi/test_api_key_failure_throttle.py` — Python-модуль
+  Классы: нет
+  Функции: `test_repeated_wrong_keys_lock_the_address`, `test_oauth_authorize_is_rate_limited_per_ip`
 - `tests/webapi/test_ban_notification_schema.py` — Python-модуль
   Классы: нет
   Функции: `test_typed_ban_notification_types_are_accepted`, `test_unknown_typed_ban_notification_is_rejected`, `test_invalid_numeric_values_are_rejected`, `test_invalid_typed_ban_template_uses_fallback`, `test_unknown_typed_ban_type_returns_safe_error`, `test_external_values_are_escaped_before_html_send` — Имя ноды и тип сети приходят снаружи и уезжают в сообщение с parse_mode=HTML., `test_typed_ban_reason_is_escaped` — Причина бана тоже приходит снаружи — экранируем., `test_warning_text_is_escaped` — Текст предупреждения приходит по API и не должен ломать разметку., `test_revoke_uses_its_own_template` — revoke — это сброс ключей, а не бан: текст должен отличаться от punishment., `test_unexpected_error_returns_500_not_typeerror` — Неожиданная ошибка обязана превращаться в 500, а не в TypeError.
