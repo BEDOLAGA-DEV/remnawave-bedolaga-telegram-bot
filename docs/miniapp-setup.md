@@ -18,17 +18,16 @@
    WEB_API_HOST=0.0.0.0
    WEB_API_PORT=8080
    WEB_API_ALLOWED_ORIGINS=https://miniapp.example.com
-   WEB_API_DEFAULT_TOKEN=super-secret-token
+   WEB_API_DEFAULT_TOKEN=<вывод openssl rand -hex 32>
    ```
    - `WEB_API_ALLOWED_ORIGINS` должен содержать домен, с которого будет открываться мини-приложение.
-   - `WEB_API_DEFAULT_TOKEN` создаёт bootstrap-токен для запросов от страницы. Его можно заменить на токен, созданный через `POST /tokens`.
+   - `WEB_API_DEFAULT_TOKEN` — bootstrap-токен **административного** API: он даёт полный доступ к пользователям, настройкам и бекапам. Сгенерируйте случайное значение (`openssl rand -hex 32`) и храните его только на сервере. Странице мини-приложения токен не нужен и в неё не кладётся: запросы `/miniapp/*` авторизуются по Telegram `initData`.
 
 ## 3. Запуск административного API
 
-После старта проверьте доступность:
+После старта проверьте доступность с самого сервера (токен — значение `WEB_API_DEFAULT_TOKEN`; не передавайте его через внешний домен):
 ```bash
-curl -H "X-API-Key: super-secret-token" https://miniapp.example.com/miniapp/health || \
-curl -H "X-API-Key: super-secret-token" http://127.0.0.1:8080/health
+curl -H "X-API-Key: $WEB_API_DEFAULT_TOKEN" http://127.0.0.1:8080/health
 ```
 
 ## 4. Подготовка статических файлов

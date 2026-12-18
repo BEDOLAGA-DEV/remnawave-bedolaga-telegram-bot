@@ -24,7 +24,7 @@ API разворачивается вместе с ботом, использу�
 | `WEB_API_DOCS_ENABLED` | Включить `/docs`, `/doc` (редирект), `/redoc` и `/openapi.json`. В проде лучше `false`. | `false`
 | `WEB_API_WORKERS` | Количество воркеров uvicorn. В embed-режиме всегда приводится к `1`. | `1`
 | `WEB_API_REQUEST_LOGGING` | Логировать каждый запрос API. | `true`
-| `WEB_API_DEFAULT_TOKEN` | Бутстрап-токен, который будет создан при миграции. | `super-secret-token`
+| `WEB_API_DEFAULT_TOKEN` | Бутстрап-токен, который будет создан при миграции. Даёт полный доступ к API: только случайное значение (`openssl rand -hex 32`). | `<openssl rand -hex 32>`
 | `WEB_API_DEFAULT_TOKEN_NAME` | Отображаемое имя созданного токена. | `Bootstrap Token`
 | `WEB_API_TOKEN_HASH_ALGORITHM` | Алгоритм хеширования токенов (`sha256`, `sha512`, ...). | `sha256`
 
@@ -87,7 +87,7 @@ Authorization: Bearer <ваш_токен>
 
 ```bash
 curl -X POST "http://127.0.0.1:8080/tokens" \
-  -H "X-API-Key: super-secret-token" \
+  -H "X-API-Key: $WEB_API_DEFAULT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name": "Web admin", "description": "UI token"}'
 ```
