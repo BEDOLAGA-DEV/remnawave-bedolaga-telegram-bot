@@ -191,12 +191,17 @@ async def find_tariff_purchase_conflict(
     """
     if as_copy:
         return None
-    if target is None:
-        return await get_subscription_by_user_and_tariff(db, user_id, tariff_id)
-    if getattr(target, 'copy_key', None) is not None:
+    if target is not None and (
+        getattr(target, 'copy_key', None) is not None
+        or (target.tariff_id == tariff_id and target.status in ALIVE_SUBSCRIPTION_STATUSES)
+    ):
         return None
-    if target.tariff_id == tariff_id and target.status in ALIVE_SUBSCRIPTION_STATUSES:
-        return None
+    latest = await get_subscription_by_user_and_tariff(db, user_id, tariff_id)
+    if latest is None or target is None:
+        return latest
+    if latest.copy_key is None:
+        return latest if latest.id != target.id else None
+    # Позже всех кончается копия — ищем живую обычную строку тарифа отдельно.
     result = await db.execute(
         select(Subscription)
         .where(
