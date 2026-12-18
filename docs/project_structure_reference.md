@@ -4309,6 +4309,9 @@
 - `tests/database/test_paid_reset_migration_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_reset_intent_migration_upgrade_downgrade_and_safety`
+- `tests/database/test_paid_trial_checkout_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `paid_trial`, `admin_notices` — Records trial notices only when the call matches the real method signature., `test_yookassa_paid_trial_webhook_notifies_admins`, `test_yookassa_paid_trial_is_completed_by_status_check`, `test_stars_paid_trial_notifies_admins`
 - `tests/database/test_paid_trial_renewal_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_cabinet_trial_renewal_applies_paid_terms`, `test_trial_activation_then_tariff_purchase`, `test_expired_same_tariff_revival_applies_conversion_defaults`, `test_saved_tariff_trial_purchase_rolls_back_without_refund`
