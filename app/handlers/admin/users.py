@@ -107,6 +107,25 @@ USER_FILTER_CONFIGS: dict[UserFilterType, UserFilterConfig] = {
     ),
 }
 
+# Страница списка, с которой открыли карточку пользователя: «Назад» из карточки
+# возвращает на неё, а не на первую страницу. Хранится в данных FSM вместе с
+# префиксом пагинации, чтобы страница одного списка не открылась в другом.
+_USERS_LIST_RETURN_KEY = 'admin_users_list_return'
+
+
+async def _remember_users_list_page(state: FSMContext, list_prefix: str, page: int) -> None:
+    await state.update_data({_USERS_LIST_RETURN_KEY: {'list': list_prefix, 'page': page}})
+
+
+async def _users_list_return_callback(state: FSMContext, list_prefix: str, list_callback: str) -> str:
+    """Куда ведёт «Назад» из карточки: на запомненную страницу этого списка или в его начало."""
+    remembered = (await state.get_data()).get(_USERS_LIST_RETURN_KEY)
+    if isinstance(remembered, dict) and remembered.get('list') == list_prefix:
+        page = remembered.get('page')
+        if isinstance(page, int) and page > 1:
+            return f'{list_prefix}_page_{page}'
+    return list_callback
+
 
 def _get_user_status_emoji(user: User) -> str:
     """Возвращает эмодзи статуса пользователя."""
@@ -235,6 +254,8 @@ async def _show_users_list_filtered(
         await callback.answer()
         return
 
+    await _remember_users_list_page(state, config.pagination_prefix, users_data.get('current_page', page))
+
     # Формируем текст заголовка
     text = texts.t('ADMIN_USERS_LIST_000', '{value1} (стр. {value2}/{value3})\n\n').format(
         value1=config_title, value2=page, value3=users_data['total_pages']
@@ -335,6 +356,8 @@ async def show_users_list(
         )
         await callback.answer()
         return
+
+    await _remember_users_list_page(state, 'admin_users_list', users_data['current_page'])
 
     text = texts.t('ADMIN_USERS_LIST_004', '👥 <b>Список пользователей</b> (стр. {value1}/{value2})\n\n').format(
         value1=page, value2=users_data['total_pages']
@@ -461,6 +484,8 @@ async def show_users_ready_to_renew(
         )
         await callback.answer()
         return
+
+    await _remember_users_list_page(state, 'admin_users_ready_to_renew_list', users_data.get('current_page', page))
 
     text = f'{header}\n\n{description}\n\n'
     text += texts.t('ADMIN_USERS_LIST_001', 'Нажмите на пользователя для управления:')
@@ -593,6 +618,8 @@ async def show_potential_customers(
         )
         await callback.answer()
         return
+
+    await _remember_users_list_page(state, 'admin_users_potential_customers_list', users_data.get('current_page', page))
 
     text = f'{header}\n\n{description}\n\n'
     text += texts.t('ADMIN_USERS_LIST_001', 'Нажмите на пользователя для управления:')
@@ -1576,14 +1603,20 @@ async def show_user_management(callback: types.CallbackQuery, db_user: User, db:
 
     # Проверяем состояние, чтобы определить, откуда пришел пользователь
     current_state = await state.get_state()
+    list_prefix = 'admin_users_list'
     if current_state == AdminStates.viewing_user_from_balance_list:
         back_callback = 'admin_users_balance_filter'
+        list_prefix = 'admin_users_balance_list'
     elif current_state == AdminStates.viewing_user_from_campaign_list:
         back_callback = 'admin_users_campaign_filter'
+        list_prefix = 'admin_users_campaign_list'
     elif current_state == AdminStates.viewing_user_from_ready_to_renew_list:
         back_callback = 'admin_users_ready_to_renew_filter'
+        list_prefix = 'admin_users_ready_to_renew_list'
     elif current_state == AdminStates.viewing_user_from_potential_customers_list:
         back_callback = 'admin_users_potential_customers_filter'
+        list_prefix = 'admin_users_potential_customers_list'
+    back_callback = await _users_list_return_callback(state, list_prefix, back_callback)
 
     # Базовая клавиатура профиля
     kb = get_user_management_keyboard(user.id, user.status, db_user.language, back_callback)
