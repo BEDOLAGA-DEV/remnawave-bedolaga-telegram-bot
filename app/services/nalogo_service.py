@@ -894,7 +894,7 @@ async def send_nalogo_receipt_notifications(
     context_label: str | None = None,
     user_email: str | None = None,
 ) -> None:
-    """Отправляет созданный чек NaloGO в настроенный админский топик.
+    """Отправляет чек NaloGO покупателю и дублирует его в админский топик чеков.
 
     Отправка покупателю зависит от settings.NALOGO_SEND_RECEIPT_TO_USER.
 
