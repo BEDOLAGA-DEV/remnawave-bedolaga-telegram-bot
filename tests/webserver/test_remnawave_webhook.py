@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -76,7 +77,7 @@ async def test_remnawave_webhook_accepts_event_without_scope(monkeypatch: pytest
     payload = {
         'event': 'user.modified',
         'data': {'id': 123, 'shortUuid': 'abc123'},
-        'timestamp': '2026-03-30T12:00:00.000Z',
+        'timestamp': datetime.now(UTC).isoformat().replace('+00:00', 'Z'),
     }
     raw_body = json.dumps(payload).encode('utf-8')
 
