@@ -2524,6 +2524,7 @@
   "SUBSCRIPTION_UI_TRAFFIC_RETRY": "Could not renew traffic. Try again later.",
   "SUBSCRIPTION_UI_PAYMENT_SAVED_RETRY": "Payment is recorded. The access update will be retried.",
   "SUBSCRIPTION_UI_PACKAGE_PRICE_MISSING": "⚠️ No price is configured for this package",
+  "TRAFFIC_PACKAGE_UNAVAILABLE": "⚠️ This traffic package is no longer available. Please open the menu again.",
   "SUBSCRIPTION_UI_TARIFF_TRAFFIC_UNAVAILABLE": "⚠️ Extra traffic is unavailable on your plan",
   "SUBSCRIPTION_UI_ACCOUNTING_UNAVAILABLE": "⚠️ Traffic accounting is temporarily unavailable. Try later.",
   "SUBSCRIPTION_UI_DEBIT_WARNING_EMOJI": "⚠️ Could not debit funds",

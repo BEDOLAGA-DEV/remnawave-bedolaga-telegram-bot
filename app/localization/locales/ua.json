@@ -2524,6 +2524,7 @@
   "SUBSCRIPTION_UI_TRAFFIC_RETRY": "Не вдалося оновити трафік. Спробуйте пізніше.",
   "SUBSCRIPTION_UI_PAYMENT_SAVED_RETRY": "Оплату збережено. Оновлення доступу буде повторено.",
   "SUBSCRIPTION_UI_PACKAGE_PRICE_MISSING": "⚠️ Ціну цього пакета не налаштовано",
+  "TRAFFIC_PACKAGE_UNAVAILABLE": "⚠️ Цей пакет трафіку зараз недоступний. Відкрийте меню заново.",
   "SUBSCRIPTION_UI_TARIFF_TRAFFIC_UNAVAILABLE": "⚠️ Докупівля трафіку недоступна на вашому тарифі",
   "SUBSCRIPTION_UI_ACCOUNTING_UNAVAILABLE": "⚠️ Облік трафіку тимчасово недоступний. Спробуйте пізніше.",
   "SUBSCRIPTION_UI_DEBIT_WARNING_EMOJI": "⚠️ Помилка списання коштів",
