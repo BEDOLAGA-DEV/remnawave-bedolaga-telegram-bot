@@ -373,12 +373,12 @@ async def test_concurrent_purchases_do_not_convert_same_trial_twice(postgres_dat
             nonlocal entries, observed
             entries += 1
             if entries == 1:
-                await original_lock(db, subscription)
+                changed = await original_lock(db, subscription)
                 holder_ready.set()
                 observed = await lock_waiter_appeared(observer)
-            else:
-                await holder_ready.wait()
-                await original_lock(db, subscription)
+                return changed
+            await holder_ready.wait()
+            return await original_lock(db, subscription)
 
         monkeypatch.setattr(crud, '_lock_subscription_row', lock)
 
