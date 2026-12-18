@@ -179,6 +179,21 @@ async def test_upload_still_works_without_redis(monkeypatch, redis_down):
     assert result.file_id == OWN_FID
 
 
+@pytest.mark.asyncio
+async def test_registry_works_when_startup_connect_flag_is_stale(monkeypatch, user_routes):
+    """Флаг подключения ставится один раз при старте; живой клиент важнее него."""
+    monkeypatch.setattr(cache, '_connected', False)
+    monkeypatch.setattr(cache, 'redis_client', _FakeRedis())
+
+    await _upload(monkeypatch)
+    assert await media_upload_registry.uploaded_by(USER_ID, [OWN_FID]) is True
+
+    db = _db()
+    with pytest.raises(_Stored):
+        await _reply(db, media_type='photo', media_file_id=OWN_FID)
+    assert _stored_message(db).media_file_id == OWN_FID
+
+
 # --------------------------------------------------------------------------
 # Пользователь: создание тикета и ответ
 # --------------------------------------------------------------------------

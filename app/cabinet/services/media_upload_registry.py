@@ -31,9 +31,13 @@ def _key(user_id: int, file_id: str) -> str:
 
 
 def _client():
-    if not cache._connected or cache.redis_client is None:
-        raise UploadRegistryUnavailable('Redis is not connected')
-    return cache.redis_client
+    # Не флаг ``cache._connected``: он выставляется один раз при старте и не
+    # обновляется. Клиент redis-py сам переподключается, поэтому доступность
+    # определяет ошибка конкретной команды.
+    client = cache.redis_client
+    if client is None:
+        raise UploadRegistryUnavailable('Redis client is not configured')
+    return client
 
 
 async def record_upload(user_id: int, file_id: str) -> None:
