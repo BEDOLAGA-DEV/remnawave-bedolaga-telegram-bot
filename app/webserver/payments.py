@@ -907,9 +907,15 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
             if not merchant_id and not secret and not raw_body.strip():
                 logger.info('Platega webhook verification ping (no auth headers, empty body)')
                 return JSONResponse({'status': 'ok'})
+            expected_merchant_id = settings.PLATEGA_MERCHANT_ID or ''
+            expected_secret = settings.PLATEGA_SECRET or ''
+            # Пустые креды не аутентифицируют ничего: compare_digest('', '') — True,
+            # и запрос без заголовков прошёл бы проверку.
             if not (
-                hmac.compare_digest(merchant_id, settings.PLATEGA_MERCHANT_ID or '')
-                and hmac.compare_digest(secret, settings.PLATEGA_SECRET or '')
+                expected_merchant_id.strip()
+                and expected_secret.strip()
+                and hmac.compare_digest(merchant_id, expected_merchant_id)
+                and hmac.compare_digest(secret, expected_secret)
             ):
                 return JSONResponse(
                     {'status': 'error', 'reason': 'unauthorized'},
@@ -983,6 +989,26 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
 
         cloudpayments_service = CloudPaymentsService()
 
+        def _cloudpayments_signature_valid(request: Request, raw_body: bytes) -> bool:
+            """Подпись уведомления верна. Без секрета — отказ, а не пропуск проверки.
+
+            Уведомление Pay зачисляет деньги, поэтому неподписанное или подписанное
+            пустым ключом не принимается ни при каких настройках: секрет могли
+            стереть из админки уже после того, как маршрут смонтировался.
+            """
+            secret = settings.CLOUDPAYMENTS_API_SECRET or ''
+            if not secret.strip():
+                logger.warning('CloudPayments webhook: API secret is not configured, rejecting')
+                return False
+            signature = request.headers.get('X-Content-HMAC') or request.headers.get('Content-HMAC') or ''
+            if not signature:
+                logger.warning('CloudPayments webhook: signature header missing, rejecting')
+                return False
+            if not cloudpayments_service.verify_webhook_signature(raw_body, signature, secret):
+                logger.warning('CloudPayments webhook: invalid signature')
+                return False
+            return True
+
         @router.options(settings.CLOUDPAYMENTS_WEBHOOK_PATH)
         async def cloudpayments_options() -> Response:
             return Response(
@@ -1018,18 +1044,8 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                     headers=dict(request.headers),
                 )
 
-                # Проверяем подпись если API_SECRET настроен
-                # CloudPayments использует заголовок X-Content-HMAC или Content-HMAC
-                signature = request.headers.get('X-Content-HMAC') or request.headers.get('Content-HMAC') or ''
-                if settings.CLOUDPAYMENTS_API_SECRET:
-                    if not signature:
-                        logger.warning('CloudPayments webhook: signature header missing, rejecting')
-                        return JSONResponse({'code': 13})
-                    if not cloudpayments_service.verify_webhook_signature(
-                        raw_body, signature, settings.CLOUDPAYMENTS_API_SECRET
-                    ):
-                        logger.warning('CloudPayments webhook: invalid signature')
-                        return JSONResponse({'code': 13})
+                if not _cloudpayments_signature_valid(request, raw_body):
+                    return JSONResponse({'code': 13})
 
                 # Разрешаем платёж
                 logger.info('CloudPayments check webhook: allowing payment, returning code=0')
@@ -1045,17 +1061,8 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
             """Pay webhook - вызывается после успешной оплаты."""
             raw_body = await request.body()
 
-            # Проверяем подпись если API_SECRET настроен
-            signature = request.headers.get('X-Content-HMAC') or request.headers.get('Content-HMAC') or ''
-            if settings.CLOUDPAYMENTS_API_SECRET:
-                if not signature:
-                    logger.warning('CloudPayments webhook: signature header missing, rejecting')
-                    return JSONResponse({'code': 13})
-                if not cloudpayments_service.verify_webhook_signature(
-                    raw_body, signature, settings.CLOUDPAYMENTS_API_SECRET
-                ):
-                    logger.warning('CloudPayments webhook: invalid signature')
-                    return JSONResponse({'code': 13})
+            if not _cloudpayments_signature_valid(request, raw_body):
+                return JSONResponse({'code': 13})
 
             # Парсим данные формы
             try:
@@ -1080,17 +1087,8 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
             """Fail webhook - вызывается при неуспешной оплате."""
             raw_body = await request.body()
 
-            # Проверяем подпись если API_SECRET настроен
-            signature = request.headers.get('X-Content-HMAC') or request.headers.get('Content-HMAC') or ''
-            if settings.CLOUDPAYMENTS_API_SECRET:
-                if not signature:
-                    logger.warning('CloudPayments webhook: signature header missing, rejecting')
-                    return JSONResponse({'code': 13})
-                if not cloudpayments_service.verify_webhook_signature(
-                    raw_body, signature, settings.CLOUDPAYMENTS_API_SECRET
-                ):
-                    logger.warning('CloudPayments webhook: invalid signature')
-                    return JSONResponse({'code': 13})
+            if not _cloudpayments_signature_valid(request, raw_body):
+                return JSONResponse({'code': 13})
 
             # Парсим данные формы
             try:
@@ -1123,17 +1121,8 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                     headers=dict(request.headers),
                 )
 
-                # Проверяем подпись если API_SECRET настроен
-                signature = request.headers.get('X-Content-HMAC') or request.headers.get('Content-HMAC') or ''
-                if settings.CLOUDPAYMENTS_API_SECRET:
-                    if not signature:
-                        logger.warning('CloudPayments webhook: signature header missing, rejecting')
-                        return JSONResponse({'code': 13})
-                    if not cloudpayments_service.verify_webhook_signature(
-                        raw_body, signature, settings.CLOUDPAYMENTS_API_SECRET
-                    ):
-                        logger.warning('CloudPayments webhook: invalid signature')
-                        return JSONResponse({'code': 13})
+                if not _cloudpayments_signature_valid(request, raw_body):
+                    return JSONResponse({'code': 13})
 
                 # Парсим данные формы
                 try:

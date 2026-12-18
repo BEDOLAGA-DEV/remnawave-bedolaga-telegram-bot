@@ -17,13 +17,23 @@ from app.keyboards.inline import (
     get_admin_tickets_keyboard,
 )
 from app.localization.texts import get_texts
+from app.middlewares.ticket_album import TICKET_ALBUM_FLAG
 from app.services.notification_delivery_service import notification_delivery_service
 from app.services.support_settings_service import SupportSettingsService
 from app.states import AdminTicketStates
 from app.utils.cache import RateLimitCache
 from app.utils.chat_scope import callback_from_group
 from app.utils.photo_message import safe_edit_or_resend
-from app.utils.ticket_media import get_ticket_media, ticket_media_chunks
+from app.utils.ticket_media import (
+    CAPTIONLESS_MEDIA_TYPES,
+    TICKET_MEDIA_TYPES,
+    collect_ticket_input,
+    deliver_ticket_attachments,
+    get_ticket_media,
+    primary_ticket_media,
+    send_ticket_media,
+    ticket_media_label,
+)
 from app.utils.ticket_text import (
     TICKET_MESSAGE_MAX_LENGTH,
     TICKET_PAGE_MAX_LEN,
@@ -266,13 +276,8 @@ async def view_admin_ticket(
             )
             block = f'{sender} ({format_local_datetime(msg.created_at, "%d.%m %H:%M")}):\n{html.escape(msg.message_text or "")}\n\n'
             for item in get_ticket_media(msg):
-                label = {
-                    'photo': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_011', 'фото'),
-                    'video': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_012', 'видео'),
-                    'document': texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_013', 'файл'),
-                }[item['type']]
                 block += texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_014', '📎 Вложение: {value1}\n\n').format(
-                    value1=label
+                    value1=ticket_media_label(item['type'], texts)
                 )
             message_blocks.append(block)
 
@@ -389,7 +394,13 @@ async def reply_to_admin_ticket(callback: types.CallbackQuery, state: FSMContext
     await callback.answer()
 
 
-async def handle_admin_ticket_reply(message: types.Message, state: FSMContext, db_user: User, db: AsyncSession):
+async def handle_admin_ticket_reply(
+    message: types.Message,
+    state: FSMContext,
+    db_user: User,
+    db: AsyncSession,
+    album: list[types.Message] | None = None,
+):
     texts = get_texts(db_user.language)
     if not (settings.is_admin(message.from_user.id) or SupportSettingsService.is_moderator(message.from_user.id)):
         texts = get_texts(db_user.language)
@@ -423,25 +434,15 @@ async def handle_admin_ticket_reply(message: types.Message, state: FSMContext, d
         pass
 
     """Обработать ответ админа на тикет"""
-    # Фото и видео в ответе админа сохраняются даже без подписи.
-    reply_text = (message.text or message.caption or '').strip()
-    media_type = None
-    media_file_id = None
-    media_caption = None
-    if message.photo:
-        media_type = 'photo'
-        media_file_id = message.photo[-1].file_id
-        media_caption = message.caption
-    elif message.video:
-        media_type = 'video'
-        media_file_id = message.video.file_id
-        media_caption = message.caption
+    # Файл любого типа в ответе админа сохраняется даже без подписи; альбом — целиком.
+    reply_text, media_items = collect_ticket_input(album or [message])
+    media_type, media_file_id, media_caption = primary_ticket_media(media_items)
+    gallery = media_items if len(media_items) > 1 else None
 
+    # Ответ поддержки может быть любой длины; отвергается только сообщение без текста и без файла.
     if len(reply_text) < 1 and not media_file_id:
         texts = get_texts(db_user.language)
-        await message.answer(
-            texts.t('TICKET_REPLY_TOO_SHORT', 'Ответ должен содержать минимум 5 символов. Попробуйте еще раз:')
-        )
+        await message.answer(texts.t('ADMIN_TICKET_REPLY_EMPTY'))
         return
 
     data = await state.get_data()
@@ -513,6 +514,7 @@ async def handle_admin_ticket_reply(message: types.Message, state: FSMContext, d
             media_type=media_type,
             media_file_id=media_file_id,
             media_caption=media_caption,
+            media_items=gallery,
         )
 
         texts = get_texts(db_user.language)
@@ -933,14 +935,10 @@ async def handle_admin_block_duration_input(message: types.Message, state: FSMCo
                     )
                     ticket_text += f'{sender} ({format_local_datetime(msg.created_at, "%d.%m %H:%M")}):\n'
                     ticket_text += f'{html.escape(msg.message_text)}\n\n'
-                    if getattr(msg, 'has_media', False) and getattr(msg, 'media_type', None) in {'photo', 'video'}:
+                    for item in get_ticket_media(msg):
                         ticket_text += texts.t(
                             'ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_014', '📎 Вложение: {value1}\n\n'
-                        ).format(
-                            value1=texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_012', 'видео')
-                            if msg.media_type == 'video'
-                            else texts.t('ADMIN_TICKETS_UI_VIEW_ADMIN_TICKET_011', 'фото')
-                        )
+                        ).format(value1=ticket_media_label(item['type'], texts))
 
             kb = get_admin_ticket_view_keyboard(
                 updated.id, updated.is_closed, db_user.language, is_user_blocked=updated.is_user_reply_blocked
@@ -977,10 +975,7 @@ async def handle_admin_block_duration_input(message: types.Message, state: FSMCo
                         kb.inline_keyboard.insert(0, buttons_row)
             except Exception:
                 pass
-            has_attachments = any(
-                getattr(m, 'has_media', False) and getattr(m, 'media_type', None) in {'photo', 'video'}
-                for m in updated.messages or []
-            )
+            has_attachments = any(get_ticket_media(m) for m in updated.messages or [])
             if has_attachments:
                 try:
                     kb.inline_keyboard.insert(
@@ -1184,18 +1179,15 @@ async def _notify_ticket_reply_by_email(user: User, ticket: Ticket, reply_text: 
 
     try:
         last_message = await TicketMessageCRUD.get_last_message(db, ticket.id)
-        has_photo = bool(
-            last_message
-            and last_message.has_media
-            and last_message.media_type == 'photo'
-            and last_message.is_from_admin
-        )
+        has_attachment = bool(last_message and last_message.has_media and last_message.is_from_admin)
+        has_photo = has_attachment and last_message.media_type == 'photo'
 
         await notification_delivery_service.notify_ticket_reply(
             user=user,
             ticket_id=ticket.id,
             reply_preview=preview_text(reply_text),
             has_photo=has_photo,
+            has_attachment=has_attachment,
         )
     except Exception as error:
         logger.error('Не удалось отправить email об ответе в тикете', ticket_id=ticket.id, error=error)
@@ -1255,24 +1247,34 @@ async def notify_user_about_ticket_reply(bot: Bot, ticket: Ticket, reply_text: s
             ]
         )
 
-        # Прикладываем фото или видео из последнего ответа админа.
+        # Прикладываем файлы из последнего ответа админа.
         last_message = await TicketMessageCRUD.get_last_message(db, ticket.id)
+        gallery = get_ticket_media(last_message) if last_message and last_message.is_from_admin else []
+        if len(gallery) > 1:
+            # Несколько файлов (альбом из Telegram, галерея из кабинета): текст с кнопками, затем все файлы.
+            await bot.send_message(chat_id=chat_id, text=base_text, reply_markup=keyboard)
+            await deliver_ticket_attachments(bot, chat_id, gallery)
+            return
         if (
             last_message
             and last_message.has_media
-            and last_message.media_type in {'photo', 'video'}
+            and last_message.media_type in TICKET_MEDIA_TYPES
             and last_message.is_from_admin
         ):
-            caption = base_text
             try:
-                sender = bot.send_video if last_message.media_type == 'video' else bot.send_photo
-                await sender(
-                    chat_id=chat_id,
-                    **{last_message.media_type: last_message.media_file_id},
-                    caption=caption,
-                    reply_markup=keyboard,
-                )
-                return
+                if last_message.media_type in CAPTIONLESS_MEDIA_TYPES:
+                    # Подпись этим типам Telegram не даёт: файл, затем текст с кнопками ниже.
+                    await send_ticket_media(bot, chat_id, last_message.media_type, last_message.media_file_id)
+                else:
+                    await send_ticket_media(
+                        bot,
+                        chat_id,
+                        last_message.media_type,
+                        last_message.media_file_id,
+                        caption=base_text,
+                        reply_markup=keyboard,
+                    )
+                    return
             except TelegramBadRequest as media_error:
                 logger.error(
                     'Не удалось отправить медиа-уведомление пользователю для тикета',
@@ -1310,7 +1312,7 @@ def register_handlers(dp: Dispatcher):
     # Ответы на тикеты
     dp.callback_query.register(reply_to_admin_ticket, F.data.startswith('admin_reply_ticket_'))
 
-    dp.message.register(handle_admin_ticket_reply, AdminTicketStates.waiting_for_reply)
+    dp.message.register(handle_admin_ticket_reply, AdminTicketStates.waiting_for_reply, flags={TICKET_ALBUM_FLAG: True})
     dp.message.register(handle_admin_block_duration_input, AdminTicketStates.waiting_for_block_duration)
 
     # Управление статусами: явная кнопка больше не используется (статус меняется автоматически)
@@ -1349,28 +1351,7 @@ def register_handlers(dp: Dispatcher):
         if not attachments:
             await callback.answer(texts.t('NO_ATTACHMENTS', 'Вложений нет.'), show_alert=True)
             return
-        from aiogram.types import InputMediaDocument, InputMediaPhoto, InputMediaVideo
-
-        chunks = ticket_media_chunks(attachments)
-        last_group_message = None
-        for chunk in chunks:
-            media = [
-                {'photo': InputMediaPhoto, 'video': InputMediaVideo, 'document': InputMediaDocument}[m['type']](
-                    media=m['file_id']
-                )
-                for m in chunk
-            ]
-            try:
-                if len(media) == 1:
-                    item = media[0]
-                    sender = getattr(callback.message.bot, f'send_{item.type.value}')
-                    messages = [await sender(chat_id=callback.from_user.id, **{item.type: item.media})]
-                else:
-                    messages = await callback.message.bot.send_media_group(chat_id=callback.from_user.id, media=media)
-                if messages:
-                    last_group_message = messages[-1]
-            except Exception:
-                pass
+        last_group_message = await deliver_ticket_attachments(callback.message.bot, callback.from_user.id, attachments)
         # После отправки добавим кнопку удалить под последним сообщением группы
         if last_group_message:
             try:

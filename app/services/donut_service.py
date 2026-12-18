@@ -232,6 +232,10 @@ class DonutService:
     def verify_callback_signature(self, payload: dict[str, Any]) -> bool:
         """Верификация подписи callback (HMAC-SHA256, hex)."""
         try:
+            if not self.secret.strip():
+                # Пустой ключ подписи — отказ: HMAC с ключом b'' посчитает кто угодно.
+                logger.warning('Donut webhook: секрет подписи не задан, отклоняем')
+                return False
             received = (payload.get('signature') or '').strip()
             if not received:
                 logger.warning('Donut callback: отсутствует signature')
