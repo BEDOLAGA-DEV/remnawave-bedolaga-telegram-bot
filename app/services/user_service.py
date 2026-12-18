@@ -222,11 +222,15 @@ class UserService:
                 subscription = await get_subscription_by_user_id(db, user_id)
             transactions_count = await get_user_transactions_count(db, user_id)
 
+            from app.services.rbac_bootstrap_service import is_user_admin_by_env
+
             return {
                 'user': user,
                 'subscription': subscription,
                 'transactions_count': transactions_count,
-                'is_admin': settings.is_admin(user.telegram_id, user.email),
+                # Same rule as admin access: an ADMIN_EMAILS match needs a verified,
+                # trusted email source, not just an equal address.
+                'is_admin': is_user_admin_by_env(user).is_admin,
                 'registration_days': (datetime.now(UTC) - user.created_at).days,
             }
 
