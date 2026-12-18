@@ -2564,7 +2564,7 @@
 - `app/webapi/background/`
 - `app/webapi/dependencies.py` — Python-модуль
   Классы: нет
-  Функции: `get_db_session`, `require_api_token`
+  Функции: `get_db_session`, `has_valid_api_token` — True when the request carries a valid Web API key, never raises., `require_api_token`
 - `app/webapi/docs.py` — Python-модуль
   Классы: нет
   Функции: `add_redoc_endpoint` — Attach a ReDoc endpoint if docs are enabled.
@@ -2623,7 +2623,7 @@
   Функции: `list_main_menu_buttons`, `create_main_menu_button_endpoint`, `update_main_menu_button_endpoint`, `delete_main_menu_button_endpoint`
 - `app/webapi/routes/media.py` — Python-модуль
   Классы: нет
-  Функции: `upload_media`, `download_media`
+  Функции: `max_media_upload_bytes` — Largest file the Web API accepts for upload to Telegram., `upload_media`, `download_media`
 - `app/webapi/routes/menu_layout.py` — Python-модуль
   Классы: нет
   Функции: `get_menu_layout` — Получить текущую конфигурацию меню., `update_menu_layout` — Обновить конфигурацию меню полностью., `reset_menu_layout` — Сбросить конфигурацию к дефолтной., `list_builtin_buttons` — Получить список встроенных кнопок., `update_button` — Обновить конфигурацию отдельной кнопки., `reorder_rows` — Изменить порядок строк., `add_row` — Добавить новую строку., `delete_row` — Удалить строку., `add_custom_button` — Добавить кастомную кнопку (URL, MiniApp или callback)., `delete_custom_button` — Удалить кастомную кнопку., `preview_menu` — Предпросмотр меню для указанного контекста пользователя., `move_button_up` — Переместить кнопку вверх (в предыдущую строку или на позицию выше в текущей строке)., `move_button_down` — Переместить кнопку вниз (в следующую строку или на позицию ниже в текущей строке)., `move_button_to_row` — Переместить кнопку в указанную строку., `reorder_buttons_in_row` — Изменить порядок кнопок в строке., `swap_buttons` — Обменять местами две кнопки (даже из разных строк)., `list_available_callbacks` — Получить список всех доступных callback_data для создания кнопок., `list_dynamic_placeholders` — Получить список доступных динамических плейсхолдеров для текста кнопок., `export_menu_layout` — Экспортировать конфигурацию меню., `import_menu_layout` — Импортировать конфигурацию меню., `validate_menu_layout` — Валидировать конфигурацию меню без сохранения., `get_menu_layout_history` — Получить историю изменений меню., `get_history_entry` — Получить конкретную запись истории с полной конфигурацией., `rollback_to_history` — Откатить конфигурацию к записи из истории., `get_menu_click_stats` — Получить общую статистику кликов по всем кнопкам., `get_button_click_stats` — Получить статистику кликов по конкретной кнопке., `log_button_click` — Записать клик по кнопке (для внешней интеграции)., `get_stats_by_button_type` — Получить статистику кликов по типам кнопок (builtin, callback, url, mini_app)., `get_clicks_by_hour` — Получить статистику кликов по часам дня (0-23)., `get_clicks_by_weekday` — Получить статистику кликов по дням недели., `get_top_users` — Получить топ пользователей по количеству кликов., `get_period_comparison` — Сравнить статистику текущего и предыдущего периода., `get_user_click_sequences` — Получить последовательности кликов пользователя.
@@ -2718,7 +2718,7 @@
   Классы: `ContestTemplateResponse`, `ContestTemplateListResponse`, `ContestTemplateUpdateRequest`, `StartRoundRequest`, `ContestRoundResponse`, `ContestRoundListResponse`, `ContestAttemptUser`, `ContestAttemptResponse`, `ContestAttemptListResponse`, `ReferralContestResponse`, `ReferralContestListResponse`, `ReferralContestCreateRequest`, `ReferralContestUpdateRequest`, `ReferralContestLeaderboardItem`, `ReferralContestDetailResponse`, `ReferralContestEventUser`, `ReferralContestEventResponse`, `ReferralContestEventListResponse`, `ReferralContestParticipant`, `ReferralContestDetailedStatsResponse`
   Функции: нет
 - `app/webapi/schemas/health.py` — Python-модуль
-  Классы: `HealthFeatureFlags`, `HealthCheckResponse`
+  Классы: `HealthFeatureFlags`, `HealthCheckResponse`, `HealthStatusResponse`
   Функции: нет
 - `app/webapi/schemas/logs.py` — Python-модуль
   Классы: `MonitoringLogEntry`, `MonitoringLogListResponse`, `MonitoringLogTypeListResponse`, `SupportAuditLogEntry`, `SupportAuditLogListResponse`, `SupportAuditActionsResponse`, `SystemLogPreviewResponse`, `SystemLogFullResponse`
@@ -2801,6 +2801,9 @@
 - `app/webserver/apple_iap.py` — Python-модуль
   Классы: нет
   Функции: `create_apple_iap_router`
+- `app/webserver/body_limit.py` — Python-модуль
+  Классы: `RequestBodyTooLarge` (1 методов), `RequestBodyLimitMiddleware` (2 методов)
+  Функции: `resolve_body_limit` — Body budget in bytes for a request path., `read_body_limited` — Read the request body, or return ``None`` once it exceeds ``max_bytes``.
 - `app/webserver/dpichecker_webhook.py` — Python-модуль
   Классы: нет
   Функции: `create_dpichecker_webhook_router`
@@ -5357,6 +5360,9 @@
 - `tests/services/test_cispay_wiring.py` — Python-модуль
   Классы: нет
   Функции: `configured`, `test_crypto_is_optin_and_not_in_default_options`, `test_explicit_methods_limit_options`, `test_effective_policy_respects_database_options_and_limits`, `test_default_is_explicit_fiat_and_card_minimum`, `test_guest_metadata_exists_before_create`, `test_telegram_accepts_effective_sbp_minimum`, `test_crypto_disabled_rejected_even_if_requested`, `test_guest_recovery_excludes_sandbox`, `test_sandbox_does_not_appear_as_credited_in_cabinet`, `test_non_ruble_config_cannot_create_new_payments`, `test_guest_cannot_bypass_database_group_restriction`, `test_crypto_only_configuration_requires_explicit_selection`
+- `tests/services/test_cloudpayments_fail_keeps_paid.py` — Python-модуль
+  Классы: нет
+  Функции: `test_fail_notification_keeps_paid_payment_completed`, `test_fail_notification_marks_pending_payment_failed`
 - `tests/services/test_combo_promocode.py` — Python-модуль
   Классы: нет
   Функции: `test_combo_applies_both_days_and_balance` — Оба эффекта применяются: подписка продлена И баланс пополнен., `test_combo_days_failure_prevents_balance_credit` — Нет подписки → блок дней падает ДО начисления баланса: add_user_balance, `test_single_balance_type_untouched` — Одиночный BALANCE-код по-прежнему только пополняет баланс., `test_cabinet_bonus_set_requires_at_least_one_component` — Кабинетная валидация: в наборе должна быть хотя бы одна составляющая., `test_webapi_bonus_set_requires_at_least_one_component`, `test_combo_grants_traffic` — Трафик из набора начисляется той же подписке, что и дни., `test_combo_without_traffic_does_not_touch_it` — traffic_gb=0 — начисления нет, старые коды ведут себя как прежде., `test_traffic_reactivates_limited_subscription` — Трафик чаще всего дарят тому, у кого он кончился, — подписка в LIMITED., `test_traffic_not_granted_on_unlimited_subscription` — Безлимит: Subscription.add_traffic ничего не делает — и обещать нечего., `test_target_subscription_picked_once_per_activation` — Дни и трафик обязаны попасть в ОДНУ подписку — выбор делается один раз., `test_traffic_only_applies_to_the_bonus_set_type` — Трафик — составляющая набора. Код другого типа его не раздаёт., `test_traffic_only_on_unlimited_does_not_burn_the_code` — Трафик — единственная составляющая, а подписка безлимитная: попытка не сгорает., `test_unlimited_subscription_keeps_other_bonuses` — Если в наборе есть что-то ещё — оно начисляется, а код не откатывается.
@@ -6513,6 +6519,9 @@
 - `tests/webserver/test_apple_iap_webhook.py` — Python-модуль
   Классы: нет
   Функции: `test_apple_iap_webhook_rejects_unsupported_media_type`, `test_apple_iap_webhook_rejects_body_larger_than_256kb`, `test_apple_iap_webhook_maps_invalid_signature_to_403`, `test_apple_iap_webhook_maps_configuration_error_to_503`, `test_apple_iap_webhook_returns_ok_for_processed_notification`
+- `tests/webserver/test_body_limit.py` — Python-модуль
+  Классы: нет
+  Функции: `test_declared_oversized_body_gets_413_before_auth_and_unread`, `test_chunked_oversized_body_is_cut_off_with_413_before_auth`, `test_small_body_reaches_the_route`, `test_unified_app_caps_bodies_on_every_route`, `test_upload_routes_keep_room_for_their_file_limits`, `test_read_body_limited_refuses_declared_length_without_reading`, `test_read_body_limited_stops_streamed_body_at_limit`, `test_read_body_limited_returns_body_within_limit`
 - `tests/webserver/test_cashera_webhook.py` — Python-модуль
   Классы: `DummyBot`
   Функции: `test_foreign_credentials_get_401_and_are_not_processed`, `test_processed_event_gets_200`, `test_retryable_failure_gets_500`, `test_route_is_not_registered_without_credentials`
@@ -6552,6 +6561,9 @@
 - `tests/webserver/test_platega_webhook_blank_credentials.py` — Python-модуль
   Классы: нет
   Функции: `platega_as_in_env_example`, `recorded`, `test_platega_rejects_headerless_callback_when_credentials_are_empty`, `test_control_configured_platega_accepts_correct_headers`
+- `tests/webserver/test_public_health_minimal.py` — Python-модуль
+  Классы: нет
+  Функции: `unified_app`, `test_webapi_health_without_key_returns_status_only`, `test_webapi_health_with_key_returns_details`, `test_unified_health_without_key_returns_status_only`, `test_unified_health_with_key_reports_derived_webhook_secret`, `test_telegram_webhook_health_without_key_returns_status_only`, `test_payment_webhooks_health_without_key_returns_status_only`, `test_api_key_check_without_key_skips_database`, `test_api_key_check_treats_database_error_as_anonymous`, `test_api_key_check_accepts_bearer_token`, `test_webapi_health_serializes_through_route`, `test_apple_iap_health_without_key_returns_status_only`
 - `tests/webserver/test_remnawave_webhook.py` — Python-модуль
   Классы: нет
   Функции: `reset_remnawave_webhook_settings`, `test_remnawave_webhook_accepts_event_without_scope`, `test_remnawave_webhook_rejects_payload_without_event`, `test_intentional_panel_deletion_guard_marks_and_detects` — Verify that mark + is_intentional round-trip works correctly., `test_intentional_panel_deletion_guard_respects_hard_cap` — Verify that the guard stops accepting entries after hitting the cap.
@@ -6570,6 +6582,9 @@
 - `tests/webserver/test_unified_app.py` — Python-модуль
   Классы: нет
   Функции: `test_unified_app_health_reports_features`, `test_unified_app_apple_iap_only_mounts_only_apple_cabinet_routes`, `test_unified_app_health_path_without_admin`, `test_unified_app_docs_disabled`, `test_unified_app_docs_enabled_with_alias`
+- `tests/webserver/test_upload_reads_bounded.py` — Python-модуль
+  Классы: нет
+  Функции: `test_cabinet_media_upload_reads_at_most_limit_plus_one`, `test_branding_logo_upload_reads_at_most_limit_plus_one`, `test_webapi_media_upload_reads_at_most_limit_plus_one`, `test_dpichecker_webhook_refuses_declared_oversize_before_reading`, `test_remnawave_webhook_refuses_declared_oversize_before_reading`
 - `tests/webserver/test_webhook_bg_tasks_drain.py` — Python-модуль
   Классы: нет
   Функции: `test_spawned_task_is_held_until_it_finishes` — Ссылка на задачу живёт, пока та работает, и снимается после., `test_drain_waits_for_unfinished_processing` — Дренаж не отпускает остановку, пока платёж дорабатывается., `test_drain_returns_immediately_without_tasks` — Пустой набор — выкат не задерживается., `test_drain_gives_up_by_timeout_and_shouts` — Застрявшая задача не держит выкат вечно, но и не уходит молча., `test_drain_is_registered_before_the_other_shutdowns` — Дренаж обязан идти раньше остановки telegram-процессора и БД., `test_webhook_acks_before_processing_finishes` — Ответ 200 уходит НЕ дожидаясь обработки платежа.
