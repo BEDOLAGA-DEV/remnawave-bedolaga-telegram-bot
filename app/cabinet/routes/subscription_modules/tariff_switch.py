@@ -23,6 +23,8 @@ from app.services.remnawave_service import RemnaWaveService
 from app.services.subscription_service import SubscriptionService
 from app.services.tariff_switch_policy import (
     lift_traffic_limit_after_switch,
+    paid_to_free_switch_blocked,
+    paid_to_free_switch_error,
     remaining_days_for_switch,
     should_reset_used_traffic,
 )
@@ -146,6 +148,12 @@ async def preview_tariff_switch(
                 'message': 'Free-tariff subscriptions cannot switch tariffs. Please purchase a tariff instead.',
                 'use_purchase_flow': True,
             },
+        )
+
+    if paid_to_free_switch_blocked(subscription, current_tariff, new_tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
         )
 
     # Check tariff availability for user's promo group
@@ -335,6 +343,12 @@ async def switch_tariff(
                 'message': 'Free-tariff subscriptions cannot switch tariffs. Please purchase a tariff instead.',
                 'use_purchase_flow': True,
             },
+        )
+
+    if paid_to_free_switch_blocked(subscription, current_tariff, new_tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
         )
 
     # Check tariff availability

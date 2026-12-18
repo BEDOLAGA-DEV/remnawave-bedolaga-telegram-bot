@@ -583,7 +583,7 @@ async def get_gift_purchase_status(
     if len(clean_token) >= 64:
         token_filter = GuestPurchase.token == clean_token
     else:
-        token_filter = GuestPurchase.token.startswith(clean_token)
+        token_filter = GuestPurchase.token.startswith(clean_token, autoescape=True)
 
     result = await db.execute(select(GuestPurchase).options(selectinload(GuestPurchase.tariff)).where(token_filter))
     purchase = result.scalars().first()

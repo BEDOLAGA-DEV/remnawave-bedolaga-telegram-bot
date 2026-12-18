@@ -2127,6 +2127,8 @@ class EmailNotificationTemplates:
         # поддержки вполне может содержать угловые скобки («откройте <config>»).
         preview = html.escape(str(context.get('reply_preview', '') or '')).replace('\n', '<br>')
         has_photo = bool(context.get('has_photo'))
+        # Фото описывает отдельная строка; о файле другого типа письмо тоже говорит.
+        has_attachment = bool(context.get('has_attachment'))
 
         subjects = {
             'ru': f'Ответ по тикету #{ticket_id}',
@@ -2143,7 +2145,19 @@ class EmailNotificationTemplates:
             'zh': '<p>回复包含图片，可在个人中心查看。</p>',
             'fa': '<p>پاسخ شامل تصویر است؛ آن را در پنل کاربری مشاهده کنید.</p>',
         }
-        photo_note = photo_notes.get(language, photo_notes['ru']) if has_photo else ''
+        attachment_notes = {
+            'ru': '<p>К ответу приложен файл — он доступен в кабинете.</p>',
+            'en': '<p>The reply includes an attachment — it is available in your dashboard.</p>',
+            'ua': '<p>До відповіді додано файл — він доступний у кабінеті.</p>',
+            'zh': '<p>回复包含附件，可在个人中心查看。</p>',
+            'fa': '<p>پاسخ شامل پیوست است؛ آن را در پنل کاربری مشاهده کنید.</p>',
+        }
+        if has_photo:
+            photo_note = photo_notes.get(language, photo_notes['ru'])
+        elif has_attachment:
+            photo_note = attachment_notes.get(language, attachment_notes['ru'])
+        else:
+            photo_note = ''
 
         bodies = {
             'ru': f"""

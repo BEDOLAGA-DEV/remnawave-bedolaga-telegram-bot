@@ -18,7 +18,7 @@ from app.database.crud.ticket_notification import TicketNotificationCRUD
 from app.database.models import Ticket, TicketMessage, User
 
 from ..dependencies import get_cabinet_db, require_permission
-from ..schemas.tickets import TicketMediaItem, TicketMessageResponse, _validate_media_bundle
+from ..schemas.tickets import TicketMediaItem, TicketMediaItemResponse, TicketMessageResponse, _validate_media_bundle
 from .settings_form import env_locked_fields, form_updates, save_settings_form
 
 
@@ -174,7 +174,7 @@ def _message_to_response(message: TicketMessage) -> TicketMessageResponse:
     items = None
     if raw_items:
         try:
-            items = [TicketMediaItem(**it) for it in raw_items]
+            items = [TicketMediaItemResponse(**it) for it in raw_items]
             for it in items:
                 it.token = make_media_token(it.file_id)
         except (TypeError, KeyError, ValueError) as exc:

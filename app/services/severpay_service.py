@@ -179,6 +179,10 @@ class SeverPayService:
         Из body убираем sign, сортируем оставшиеся ключи, считаем HMAC-SHA256.
         """
         try:
+            if not self.token.strip():
+                # Пустой ключ подписи — отказ: HMAC с ключом b'' посчитает кто угодно.
+                logger.warning('SeverPay webhook: секрет подписи не задан, отклоняем')
+                return False
             payload = json.loads(raw_body)
             received_sign = payload.get('sign')
             if not received_sign:
