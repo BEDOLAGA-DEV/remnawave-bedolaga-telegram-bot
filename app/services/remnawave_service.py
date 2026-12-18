@@ -778,7 +778,8 @@ class RemnaWaveService:
                     result=result['system']['total_users'],
                     total_user_traffic=total_user_traffic,
                 )
-                await SystemCache.set_system_stats(result, expire=60)
+                if system_stats:
+                    await SystemCache.set_system_stats(result, expire=60)
                 return result
 
         except RemnaWaveAPIError as e:
