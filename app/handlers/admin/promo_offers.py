@@ -2143,26 +2143,32 @@ async def send_offer_to_user(callback: CallbackQuery, db_user: User, db: AsyncSe
     )
 
 
+@admin_required
 async def process_edit_message_text(message: Message, state: FSMContext, db: AsyncSession, db_user: User):
     await _handle_edit_field(message, state, db, db_user, 'message_text')
 
 
+@admin_required
 async def process_edit_button_text(message: Message, state: FSMContext, db: AsyncSession, db_user: User):
     await _handle_edit_field(message, state, db, db_user, 'button_text')
 
 
+@admin_required
 async def process_edit_valid_hours(message: Message, state: FSMContext, db: AsyncSession, db_user: User):
     await _handle_edit_field(message, state, db, db_user, 'valid_hours')
 
 
+@admin_required
 async def process_edit_active_duration_hours(message: Message, state: FSMContext, db: AsyncSession, db_user: User):
     await _handle_edit_field(message, state, db, db_user, 'active_discount_hours')
 
 
+@admin_required
 async def process_edit_discount_percent(message: Message, state: FSMContext, db: AsyncSession, db_user: User):
     await _handle_edit_field(message, state, db, db_user, 'discount_percent')
 
 
+@admin_required
 async def process_edit_test_duration(message: Message, state: FSMContext, db: AsyncSession, db_user: User):
     await _handle_edit_field(message, state, db, db_user, 'test_duration_hours')
 

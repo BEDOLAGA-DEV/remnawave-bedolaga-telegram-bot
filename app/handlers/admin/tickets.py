@@ -1270,6 +1270,10 @@ def register_handlers(dp: Dispatcher):
     dp.callback_query.register(send_admin_ticket_attachments, F.data.startswith('admin_ticket_attachments_'))
 
     async def admin_delete_message(callback: types.CallbackQuery):
+        # Same gate as the attachments view that renders this button.
+        if not (settings.is_admin(callback.from_user.id) or SupportSettingsService.is_moderator(callback.from_user.id)):
+            await callback.answer('❌')
+            return
         try:
             msg_id = int(callback.data.replace('admin_delete_message_', ''))
         except ValueError:
