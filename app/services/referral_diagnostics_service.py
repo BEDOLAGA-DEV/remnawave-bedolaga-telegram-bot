@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database.crud.referral import create_referral_earning, get_user_campaign_id
+from app.database.crud.referral import get_user_campaign_id
 from app.database.crud.user import add_user_balance
 from app.database.models import ReferralEarning, User
 from app.utils.timezone import local_date, local_day_bounds
@@ -588,6 +588,62 @@ class ReferralDiagnosticsService:
         logger.info('🔍 Найдено потерянных рефералов', lost_count=len(lost))
         return lost
 
+    @staticmethod
+    async def _first_topup(db: AsyncSession, user_id: int):
+        """Первое пополнение пользователя — то, с которого считается бонус."""
+        from app.database.models import Transaction, TransactionType
+
+        result = await db.execute(
+            select(Transaction)
+            .where(Transaction.user_id == user_id, Transaction.type == TransactionType.DEPOSIT.value)
+            .order_by(Transaction.created_at.asc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    @staticmethod
+    async def _bonus_gate(db: AsyncSession, first_topup) -> str | None:
+        """Почему бонус за это пополнение не восстанавливается; ``None`` — восстанавливается.
+
+        Те же правила, что при обычном начислении: программа выключена, платёж
+        тестовый или оспорен — наград нет.
+        """
+        from app.services.referral_commission_ledger import is_payment_disputed, is_test_payment_transaction
+
+        if not settings.is_referral_program_enabled():
+            return 'Реферальная программа выключена'
+        if await is_payment_disputed(db, first_topup.id):
+            return 'Пополнение оспорено'
+        if await is_test_payment_transaction(db, first_topup.id):
+            return 'Тестовый платёж'
+        return None
+
+    async def _credit_restored_inviter_bonus(
+        self, db: AsyncSession, *, referrer: User, referral: User, amount_kopeks: int, first_topup
+    ) -> bool:
+        """Бонус пригласившему: деньги, транзакция и строка начисления — одним commit.
+
+        Начисление ссылается на первое пополнение: при его возврате или оспаривании
+        бонус сторнируется, как обычная комиссия. Изменения, сделанные до этого
+        (привязка реферала, бонус приглашённому), фиксируются отдельно заранее —
+        неудачное зачисление откатывает только себя.
+        """
+        from app.services.referral_commission_ledger import credit_referral_commission
+
+        campaign_id = await get_user_campaign_id(db, referral.id)
+        name = referral.full_name or referral.username or referral.telegram_id
+        await db.commit()
+        return await credit_referral_commission(
+            db,
+            recipient=referrer,
+            referral_id=referral.id,
+            amount_kopeks=amount_kopeks,
+            description=f'Восстановленный бонус за реферала {name}',
+            reason='referral_first_topup',
+            campaign_id=campaign_id,
+            source_transaction_id=first_topup.id,
+        )
+
     async def _add_to_active_contests(
         self,
         db: AsyncSession,
@@ -741,16 +797,9 @@ class ReferralDiagnosticsService:
                     report.users_fixed += 1
 
                 # 2. Проверяем первое пополнение
-                # Ищем первое пополнение пользователя
-                from app.database.models import Transaction, TransactionType
+                from app.database.models import TransactionType
 
-                first_topup_result = await db.execute(
-                    select(Transaction)
-                    .where(Transaction.user_id == user.id, Transaction.type == TransactionType.DEPOSIT.value)
-                    .order_by(Transaction.created_at.asc())
-                    .limit(1)
-                )
-                first_topup = first_topup_result.scalar_one_or_none()
+                first_topup = await self._first_topup(db, user.id)
 
                 # Восстановление ПРИВЯЗКИ реферала выше безопасно при любой схеме.
                 # Доначисление бонусов — нет: ниже суммы считаются по легаси-ключам
@@ -776,8 +825,11 @@ class ReferralDiagnosticsService:
                         .limit(1)
                     )
                     existing_bonus = existing_bonus_result.scalar_one_or_none()
+                    gate = await self._bonus_gate(db, first_topup)
 
-                    if not existing_bonus:
+                    if gate:
+                        detail.error = gate
+                    elif not existing_bonus:
                         # 3. Начисляем бонус рефералу (приглашённому)
                         # Не проверяем has_made_first_topup — это восстановление потерянного реферала,
                         # он мог пополнить баланс, но бонус не получил т.к. не было referred_by_id
@@ -812,27 +864,17 @@ class ReferralDiagnosticsService:
                             detail.bonus_to_referrer_kopeks = inviter_bonus
                             report.bonuses_to_referrers += inviter_bonus
 
-                            if apply:
-                                await add_user_balance(
-                                    db,
-                                    referrer,
-                                    inviter_bonus,
-                                    f'Восстановленный бонус за реферала {user.full_name or user.username or user.telegram_id}',
-                                    create_transaction=True,
-                                    transaction_type=TransactionType.REFERRAL_REWARD,
-                                )
-
-                                # Создаём запись ReferralEarning
-                                campaign_id = await get_user_campaign_id(db, user.id)
-                                await create_referral_earning(
-                                    db=db,
-                                    user_id=referrer.id,
-                                    referral_id=user.id,
-                                    amount_kopeks=inviter_bonus,
-                                    reason='referral_first_topup',
-                                    campaign_id=campaign_id,
-                                )
-
+                            if apply and not await self._credit_restored_inviter_bonus(
+                                db,
+                                referrer=referrer,
+                                referral=user,
+                                amount_kopeks=inviter_bonus,
+                                first_topup=first_topup,
+                            ):
+                                detail.bonus_to_referrer_kopeks = 0
+                                report.bonuses_to_referrers -= inviter_bonus
+                                detail.error = 'Не удалось начислить бонус пригласившему'
+                            elif apply:
                                 logger.info(
                                     '💰 Начислен бонус рефереру ₽',
                                     telegram_id=referrer.telegram_id or referrer.id,
@@ -1042,6 +1084,13 @@ class ReferralDiagnosticsService:
                 report.details.append(detail)
                 continue
 
+            first_topup = await self._first_topup(db, referral.id)
+            gate = await self._bonus_gate(db, first_topup) if first_topup else 'Пополнение не найдено'
+            if gate:
+                detail.error = gate
+                report.details.append(detail)
+                continue
+
             try:
                 # Начисляем бонус рефералу
                 if missing.missing_referral_bonus and missing.referral_bonus_amount > 0:
@@ -1071,26 +1120,17 @@ class ReferralDiagnosticsService:
                     detail.bonus_to_referrer_kopeks = missing.referrer_bonus_amount
                     report.bonuses_to_referrers += missing.referrer_bonus_amount
 
-                    if apply:
-                        await add_user_balance(
-                            db,
-                            referrer,
-                            missing.referrer_bonus_amount,
-                            f'Восстановленный бонус за реферала {referral.full_name or referral.username or referral.telegram_id}',
-                            create_transaction=True,
-                            transaction_type=TransactionType.REFERRAL_REWARD,
-                        )
-
-                        # Создаём ReferralEarning чтобы не начислять повторно
-                        campaign_id = await get_user_campaign_id(db, referral.id)
-                        await create_referral_earning(
-                            db=db,
-                            user_id=referrer.id,
-                            referral_id=referral.id,
-                            amount_kopeks=missing.referrer_bonus_amount,
-                            reason='referral_first_topup',
-                            campaign_id=campaign_id,
-                        )
+                    if apply and not await self._credit_restored_inviter_bonus(
+                        db,
+                        referrer=referrer,
+                        referral=referral,
+                        amount_kopeks=missing.referrer_bonus_amount,
+                        first_topup=first_topup,
+                    ):
+                        detail.bonus_to_referrer_kopeks = 0
+                        report.bonuses_to_referrers -= missing.referrer_bonus_amount
+                        detail.error = 'Не удалось начислить бонус пригласившему'
+                    elif apply:
                         logger.info(
                             '💰 Начислен бонус рефереру ₽',
                             telegram_id=referrer.telegram_id,
