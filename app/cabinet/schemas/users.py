@@ -229,6 +229,9 @@ class UserDetailResponse(BaseModel):
     # Email (cabinet)
     email: str | None = None
     email_verified: bool = False
+    # Владение адресом подтверждено (письмо, Google/Discord, админ). Только такой
+    # адрес даёт подписку из панели по email и права из ADMIN_EMAILS.
+    email_proven: bool = False
 
     # Dates
     created_at: datetime
@@ -704,6 +707,10 @@ class SyncFromPanelRequest(BaseModel):
     create_if_missing: bool = Field(
         default=False, description='Create subscription if user exists in panel but not in bot'
     )
+    allow_unconfirmed_email: bool = Field(
+        default=False,
+        description='Bind a panel account found only by an email the user has not confirmed',
+    )
 
 
 class SyncFromPanelResponse(BaseModel):
@@ -714,6 +721,8 @@ class SyncFromPanelResponse(BaseModel):
     panel_user: PanelUserInfo | None = None
     changes: dict[str, Any] = {}
     errors: list[str] = []
+    # Аккаунт панели найден только по неподтверждённому адресу пользователя.
+    matched_by_unconfirmed_email: bool = False
 
 
 class SyncToPanelRequest(BaseModel):
@@ -771,6 +780,10 @@ class PanelSyncStatusResponse(BaseModel):
     # расхождением это не считается.
     grace_open: bool = False
     grace_until: datetime | None = None
+
+    # Аккаунт панели найден только по неподтверждённому адресу пользователя: это
+    # может быть чужой аккаунт с тем же email.
+    matched_by_unconfirmed_email: bool = False
 
     # Differences
     has_differences: bool = False

@@ -37,6 +37,18 @@ def normalize_admin_email(value: str) -> str:
 _normalize_email = normalize_admin_email
 
 
+def is_admin_contact_email(value: str | None) -> bool:
+    """Адрес из ADMIN_EMAILS (после NFKC-нормализации обеих сторон).
+
+    Такой адрес нельзя привязать к аккаунту без подтверждения ящика: регистрацией,
+    сменой адреса, входом через соцсеть, покупкой на лендинге или подарком.
+    """
+    if not value or '@' not in value:
+        return False
+    admin_emails = {normalize_admin_email(email) for email in (settings.get_admin_emails() or []) if email}
+    return normalize_admin_email(value) in admin_emails
+
+
 def _mask_email(value: str | None) -> str:
     """Маскинг email для логов: `admin@example.com` → `a***@e***.com`."""
     if not value or '@' not in value:
@@ -55,11 +67,32 @@ def _mask_email(value: str | None) -> str:
 # - admin_override: установлено вручную через admin UI / migrations.
 # VK / Yandex отсутствуют — их `email_verified=True` обусловлен лишь наличием
 # email в OAuth-ответе, но провайдер не выдаёт cryptographic proof of ownership.
-# Email используется для UX (recovery, linking, panel sync), но не доверяется
-# для match с ADMIN_EMAILS.
+# Email используется для UX (recovery, linking), но не доверяется ни для match
+# с ADMIN_EMAILS, ни для привязки подписки из панели по email (has_proven_email).
 TRUSTED_EMAIL_VERIFICATION_SOURCES: 'frozenset[str]' = frozenset(
     {'cabinet', 'oauth_google', 'oauth_discord', 'admin_override'}
 )
+
+
+def has_proven_email(user: object) -> bool:
+    """Владение адресом подтверждено: email отмечен и источник отметки из доверенных.
+
+    ``email_verified`` сам по себе этого не значит: при выключенной верификации
+    кабинет ставит его сразу при регистрации, а VK и Yandex — по одному наличию
+    адреса в ответе провайдера. Всё, что выдаётся по адресу, а не по аккаунту
+    (подписка из панели с тем же email, бонус кампании и реферальная регистрация
+    email-аккаунта), опирается на этот предикат.
+
+    Пустой источник — адрес, отмеченный без проверки: регистрация при выключенной
+    верификации, старые аккаунты с лендинга. Миграция 0079 когда-то проставила
+    'cabinet' всем отмеченным строкам, включая отмеченные без письма; миграция 0145
+    сняла эту отметку у аккаунтов, заведённых покупкой или подарком, у аккаунтов,
+    чей адрес отметила доставка покупки, и у Telegram-аккаунтов. Такой адрес
+    подтверждают заново из кабинета.
+    """
+    if not getattr(user, 'email', None) or not getattr(user, 'email_verified', False):
+        return False
+    return getattr(user, 'email_verification_source', None) in TRUSTED_EMAIL_VERIFICATION_SOURCES
 
 
 @dataclass(frozen=True)
@@ -93,8 +126,7 @@ def is_user_admin_by_env(user: User) -> AdminEnvCheck:
     Включает:
     - фильтр положительных telegram_id (id=0 в ADMIN_IDS не повышает sentinel-юзера),
     - NFKC-нормализацию email с обеих сторон,
-    - проверку email_verified (для email-пути),
-    - проверку email_verification_source против trusted-провайдеров (если поле есть).
+    - для email-пути — подтверждённое владение адресом (``has_proven_email``).
 
     Не делает SQL-запросов — чистая функция от User-row + settings.
     """
@@ -108,24 +140,10 @@ def is_user_admin_by_env(user: User) -> AdminEnvCheck:
     is_telegram_admin = telegram_id_int is not None and telegram_id_int > 0 and telegram_id_int in admin_ids
 
     user_email = getattr(user, 'email', None)
-    email_verified = bool(getattr(user, 'email_verified', False))
-    # Trust guard: для admin escalation нужен НЕ просто verified email, но и
-    # верификация через trusted источник. VK/Yandex выставляют email_verified=True
-    # для UX (recovery, linking), но их source='oauth_vk'/'oauth_yandex' НЕ в
-    # TRUSTED_EMAIL_VERIFICATION_SOURCES — значит admin escalation для них закрыта.
-    # NULL (legacy строки до миграции 0079, не успевшие пройти backfill) трактуется
-    # как trusted-'cabinet' equivalent — backward-compat.
-    verification_source = getattr(user, 'email_verification_source', None)
-    verification_ok = email_verified and (
-        verification_source is None or verification_source in TRUSTED_EMAIL_VERIFICATION_SOURCES
-    )
-
-    is_email_admin = (
-        user_email is not None
-        and bool(user_email)
-        and verification_ok
-        and normalize_admin_email(user_email) in admin_emails
-    )
+    # Права из ADMIN_EMAILS даёт только подтверждённый ящик. Адрес, отмеченный без
+    # проверки (VK, Yandex, покупка на лендинге, выключенная верификация — источник
+    # пустой), админом не делает, пока владелец его не подтвердит.
+    is_email_admin = bool(user_email) and has_proven_email(user) and normalize_admin_email(user_email) in admin_emails
 
     return AdminEnvCheck(is_telegram_admin=is_telegram_admin, is_email_admin=is_email_admin)
 
@@ -413,10 +431,10 @@ async def _revoke_stale_superadmins(
             continue
 
         # Check if user is still in env config.
-        # email_verified is required — symmetric with _ensure_role_by_email.
+        # Подтверждённый ящик обязателен — как в _ensure_role_by_email и is_user_admin_by_env.
         in_env_by_id = user.telegram_id is not None and user.telegram_id in admin_ids_set
         in_env_by_email = (
-            user.email is not None and user.email_verified and normalize_admin_email(user.email) in admin_emails_set
+            user.email is not None and has_proven_email(user) and normalize_admin_email(user.email) in admin_emails_set
         )
 
         if not in_env_by_id and not in_env_by_email:
@@ -629,8 +647,13 @@ async def _ensure_role_by_email(
         )
     )
     candidates = result.scalars().all()
+    # Роль даёт только подтверждённый ящик — тот же предикат, что у is_user_admin_by_env.
     user = next(
-        (u for u in candidates if u.email is not None and normalize_admin_email(u.email) == target),
+        (
+            u
+            for u in candidates
+            if u.email is not None and has_proven_email(u) and normalize_admin_email(u.email) == target
+        ),
         None,
     )
 

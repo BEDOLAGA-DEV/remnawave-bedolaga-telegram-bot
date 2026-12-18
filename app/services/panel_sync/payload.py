@@ -160,6 +160,36 @@ def _end_date_ahead(subscription, *, now: datetime) -> bool:
     return end_date > now
 
 
+def panel_username_for(user, subscription, *, multi_tariff: bool) -> str:
+    """Имя аккаунта панели, которое бот даёт этой подписке.
+
+    Имя детерминировано: в нём id пользователя бота (или Telegram id), а в
+    мультитарифе ещё и суффикс подписки. Совпадение имени найденного аккаунта с
+    этим значением показывает, что аккаунт заводил сам бот для этого человека.
+    """
+    if multi_tariff:
+        # Суффикс ОБЯЗАН быть уникален на подписку: одинаковое имя вернёт из
+        # панели одного и того же пользователя, и лимит устройств станет общим
+        # на два тарифа. На пустом short_id (дефолт колонки у старых строк)
+        # падаем на детерминированный суффикс по id подписки.
+        suffix = getattr(subscription, 'remnawave_short_id', None) or f'sub{subscription.id}'
+        return settings.build_remnawave_subscription_username(
+            full_name=user.full_name,
+            username=user.username,
+            telegram_id=user.telegram_id,
+            email=user.email,
+            user_id=user.id,
+            suffix=f'_{suffix}',
+        )
+    return settings.format_remnawave_username(
+        full_name=user.full_name,
+        username=user.username,
+        telegram_id=user.telegram_id,
+        email=user.email,
+        user_id=user.id,
+    )
+
+
 def build_panel_payload(
     user,
     subscription,
@@ -180,28 +210,7 @@ def build_panel_payload(
     is_live = is_subscription_live(user, subscription, now=moment)
     tariff = getattr(subscription, 'tariff', None)
 
-    if multi_tariff:
-        # Суффикс ОБЯЗАН быть уникален на подписку: одинаковое имя вернёт из
-        # панели одного и того же пользователя, и лимит устройств станет общим
-        # на два тарифа. На пустом short_id (дефолт колонки у старых строк)
-        # падаем на детерминированный суффикс по id подписки.
-        suffix = getattr(subscription, 'remnawave_short_id', None) or f'sub{subscription.id}'
-        username = settings.build_remnawave_subscription_username(
-            full_name=user.full_name,
-            username=user.username,
-            telegram_id=user.telegram_id,
-            email=user.email,
-            user_id=user.id,
-            suffix=f'_{suffix}',
-        )
-    else:
-        username = settings.format_remnawave_username(
-            full_name=user.full_name,
-            username=user.username,
-            telegram_id=user.telegram_id,
-            email=user.email,
-            user_id=user.id,
-        )
+    username = panel_username_for(user, subscription, multi_tariff=multi_tariff)
 
     traffic_limit_gb = getattr(subscription, 'traffic_limit_gb', 0) or 0
     return PanelPayload(

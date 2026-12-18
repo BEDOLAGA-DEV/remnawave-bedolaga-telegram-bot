@@ -42,6 +42,7 @@ from app.services.panel_sync import (
     read_panel_user,
 )
 from app.services.panel_sync.db_session import release_transaction, rollback_quietly
+from app.services.rbac_bootstrap_service import has_proven_email
 from app.utils.subscription_utils import (
     coerce_panel_device_limit,
     device_limit_needs_heal,
@@ -1485,8 +1486,9 @@ class RemnaWaveService:
                 _user_panel_id = _normalize_panel_user_id(getattr(user, 'remnawave_id', None))
                 if _user_panel_id is not None:
                     bot_users_by_panel_id[_user_panel_id] = user
-            # Index users by email for email-only sync
-            bot_users_by_email = {user.email.lower(): user for user in bot_users if user.email and user.email_verified}
+            # Аккаунт панели с почтой, но без Telegram, сопоставляем только с пользователем,
+            # чьё владение этим адресом подтверждено (has_proven_email).
+            bot_users_by_email = {user.email.lower(): user for user in bot_users if has_proven_email(user)}
             # Also index email-only users by their remnawave_id for sync
             email_users_count = sum(1 for u in bot_users if u.telegram_id is None)
             if email_users_count > 0:
@@ -1754,6 +1756,22 @@ class RemnaWaveService:
                         # Если не нашли по email, ищем по панельному id
                         if not db_user and panel_user_id is not None:
                             db_user = bot_users_by_panel_id.get(panel_user_id)
+
+                        if (
+                            db_user
+                            and not settings.is_multi_tariff_enabled()
+                            and db_user.remnawave_id
+                            and panel_user_id is not None
+                            and _normalize_panel_user_id(db_user.remnawave_id) != panel_user_id
+                        ):
+                            # У пользователя свой аккаунт панели: второй аккаунт с тем же
+                            # адресом на его единственную подписку не переносим.
+                            logger.info(
+                                '📧 Аккаунт панели с тем же email не основной у пользователя, пропускаем',
+                                user_id=db_user.id,
+                                panel_user_id=panel_user_id,
+                            )
+                            continue
 
                         if db_user:
                             # Обновляем существующего пользователя
@@ -2097,7 +2115,12 @@ class RemnaWaveService:
             )
             _all_users = all_users_result.scalars().all()
             bot_users_by_tg = {u.telegram_id: u for u in _all_users if u.telegram_id}
-            bot_users_by_email = {u.email.lower(): u for u in _all_users if u.email and u.email_verified}
+            bot_users_by_email = {u.email.lower(): u for u in _all_users if has_proven_email(u)}
+            # Почта без подтверждения не даёт забрать аккаунт панели: по ней разрешено
+            # лишь перепривязать собственную подписку, опознанную по shortUuid или
+            # суффиксу имени (аккаунт пересоздан с новым id). Новую подписку из такого
+            # аккаунта пользователю не заводим.
+            unproven_users_by_email = {u.email.lower(): u for u in _all_users if u.email and not has_proven_email(u)}
 
             logger.info(
                 '📊 [multi-tariff] Подписок с remnawave_id',
@@ -2117,7 +2140,7 @@ class RemnaWaveService:
                 _id for _id in (_normalize_panel_user_id(pu.get('id')) for pu in panel_users) if _id is not None
             }
 
-            def resolve_owner(panel_user):
+            def resolve_owner_without_email(panel_user):
                 panel_id = _normalize_panel_user_id(panel_user.get('id'))
                 existing = subs_by_panel_id.get(panel_id)
                 if existing is not None:
@@ -2125,10 +2148,20 @@ class RemnaWaveService:
                 legacy = users_by_panel_id.get(panel_id)
                 if legacy is not None:
                     return legacy
-                tg_owner = bot_users_by_tg.get(panel_user.get('telegramId'))
-                if tg_owner is not None:
-                    return tg_owner
-                return bot_users_by_email.get((panel_user.get('email') or '').lower().strip())
+                return bot_users_by_tg.get(panel_user.get('telegramId'))
+
+            def resolve_owner(panel_user):
+                owner = resolve_owner_without_email(panel_user)
+                if owner is not None:
+                    return owner
+                panel_email = (panel_user.get('email') or '').lower().strip()
+                return bot_users_by_email.get(panel_email) or unproven_users_by_email.get(panel_email)
+
+            def owner_only_by_unproven_email(panel_user) -> bool:
+                if resolve_owner_without_email(panel_user) is not None:
+                    return False
+                panel_email = (panel_user.get('email') or '').lower().strip()
+                return bot_users_by_email.get(panel_email) is None and panel_email in unproven_users_by_email
 
             # Row locks live until the bulk commit: all importers must visit
             # owners in the same order, including differently ordered API pages.
@@ -2156,6 +2189,7 @@ class RemnaWaveService:
                     if not panel_user.get('telegramId') and not panel_user.get('email'):
                         foreign_accounts_count += 1
                     continue
+                relink_only = owner_only_by_unproven_email(panel_user)
 
                 # Refresh the collection only after acquiring the owner lock:
                 # a second import must see the first import before checking the cap.
@@ -2182,6 +2216,13 @@ class RemnaWaveService:
                     subscription = _relink_existing_subscription(
                         _user_subs, panel_user, panel_user_id, live_panel_ids=live_panel_ids
                     )
+                if subscription is None and relink_only:
+                    logger.info(
+                        '[multi-tariff] Panel account matches only an unconfirmed email; not imported',
+                        user_id=_bot_user.id,
+                        panel_user_id=panel_user_id,
+                    )
+                    continue
                 if subscription is None and users_by_panel_id.get(panel_user_id) is not None:
                     legacy_candidates = [
                         s for s in _user_subs if s.status in ('active', 'trial') and not s.remnawave_id
@@ -2228,7 +2269,7 @@ class RemnaWaveService:
                             (current_tg and current_tg == _bot_user.telegram_id)
                             or (
                                 current_email
-                                and _bot_user.email_verified
+                                and has_proven_email(_bot_user)
                                 and current_email == (_bot_user.email or '').lower()
                             )
                         ):

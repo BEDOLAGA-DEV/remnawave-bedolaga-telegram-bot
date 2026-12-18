@@ -7,7 +7,9 @@
 2. ``shortUuid`` — тоже точный ключ, он переживает апгрейд панели до 3.0.0, где
    исчез старый ``uuid``;
 3. ``telegramId``;
-4. ``email``.
+4. ``email`` — при подтверждённом адресе (``has_proven_email``); без подтверждения
+   в одиночном режиме подходит лишь аккаунт с именем, которое бот даёт этому
+   пользователю (``panel_username_for``).
 
 Первые два адресуют аккаунт однозначно, последние два отдают список, из которого
 без дополнительной проверки берётся первый попавшийся. Поэтому порядок здесь не
@@ -29,13 +31,17 @@ Telegram бывают у двух записей одного человека, 
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 import structlog
 from sqlalchemy import or_, select
 
+from app.config import settings
 from app.database.models import Subscription, User, UserStatus
 from app.external.remnawave_api import RemnaWaveUser
+from app.services.panel_sync.payload import panel_username_for
+from app.services.rbac_bootstrap_service import has_proven_email
 
 
 logger = structlog.get_logger(__name__)
@@ -310,7 +316,22 @@ async def resolve_panel_identity(
 
     email = getattr(user, 'email', None)
     if email:
-        chosen = await pick_own(await api.find_users_by_email(email))
+        candidates = await api.find_users_by_email(email)
+        # Аккаунт панели с этой почтой достаётся пользователю, если владение адресом
+        # подтверждено. Без подтверждения — только аккаунт, заведённый ботом для
+        # него самого: его имя совпадает с тем, что бот даёт этой подписке. Так
+        # находится свой аккаунт, чья запись в базу не дошла (таймаут ответа панели,
+        # сбой коммита). В мультитарифе выбор и так идёт по суффиксу подписки в имени.
+        if not multi_tariff and not has_proven_email(user):
+            own_username = panel_username_for(user, subscription, multi_tariff=False)
+            if not _username_carries_bot_id(user, own_username):
+                # Имя собрано из того, что задаёт сам пользователь (имя, @username,
+                # часть адреса): совпадение ничего не доказывает.
+                candidates = []
+            candidates = [
+                candidate for candidate in candidates or [] if getattr(candidate, 'username', None) == own_username
+            ]
+        chosen = await pick_own(candidates)
         if chosen is not None:
             return PanelIdentity(panel_user=chosen, source='email', dead_recorded_ids=tuple(dead_recorded))
 
@@ -321,6 +342,25 @@ async def resolve_panel_identity(
         panel_id, owner = foreign[0]
         return PanelIdentity(foreign_owner=owner, foreign_panel_id=panel_id, dead_recorded_ids=tuple(dead_recorded))
     return PanelIdentity(dead_recorded_ids=tuple(dead_recorded))
+
+
+_BOT_ID_PLACEHOLDERS = ('{telegram_id}', '{identifier}', '{user_id}')
+
+
+def _username_carries_bot_id(user, username: str) -> bool:
+    """Имя аккаунта панели содержит id, который пользователю выдали бот или Telegram.
+
+    Только такое имя отличает аккаунт, заведённый ботом для этого человека: шаблон
+    имени настраивается, и без id в нём имя собирается из того, что пользователь
+    задаёт сам.
+    """
+    template = settings.REMNAWAVE_USER_USERNAME_TEMPLATE or 'user_{telegram_id}'
+    if not any(placeholder in template for placeholder in _BOT_ID_PLACEHOLDERS):
+        return False
+    ids = [str(value) for value in (getattr(user, 'id', None), getattr(user, 'telegram_id', None)) if value]
+    # id должен стоять в имени отдельным числом: цифры, приклеенные к нему из имени
+    # пользователя, дали бы чужое число (``alice1`` + ``5`` = ``alice15``).
+    return any(re.search(rf'(?<![0-9]){value}(?![0-9])', username) for value in ids)
 
 
 async def panel_id_is_free_for(db, subscription, panel_id: int | None) -> bool:
