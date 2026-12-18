@@ -14,6 +14,7 @@ from app.cabinet.utils.device_ownership import verify_hwid_belongs_to_user
 from app.config import settings
 from app.database.crud.campaign import get_campaign_registration_by_user
 from app.database.crud.subscription import (
+    SubscriptionChangedUnderLock,
     extend_subscription,
 )
 from app.database.crud.subscription_segments import segment_condition, subscription_segment
@@ -1410,7 +1411,14 @@ async def update_user_subscription(
                 detail='Days must be a positive integer',
             )
 
-        await extend_subscription(db, subscription, request.days)
+        try:
+            await extend_subscription(db, subscription, request.days)
+        except SubscriptionChangedUnderLock:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail='Subscription changed while it was being extended; reload it and try again',
+            ) from None
         await db.refresh(subscription)
 
         # Sync to Remnawave panel
