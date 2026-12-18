@@ -330,7 +330,11 @@ async def test_public_activate_route_answers_login_required(monkeypatch, open_ga
 
     assert refused.value.status_code == 403
     assert refused.value.detail['code'] == 'account_login_required'
-    assert landing.activate_guest_purchase.await_args.kwargs == {'by_link_only': True}
+    assert landing.activate_guest_purchase.await_args.kwargs == {
+        'by_link_only': True,
+        'as_copy': False,
+        'ask_tariff_choice': False,
+    }
 
 
 @pytest.mark.asyncio
@@ -341,10 +345,62 @@ async def test_owner_activation_route_returns_the_owner_view(monkeypatch, open_g
 
     response = await landing.activate_my_purchase('t' * 64, user=SimpleNamespace(id=42), db=AsyncMock())
 
-    assert activate.await_args.kwargs == {'owner_user_id': 42}
+    assert activate.await_args.kwargs == {
+        'owner_user_id': 42,
+        'target_subscription_id': None,
+        'as_copy': False,
+        'ask_tariff_choice': False,
+    }
     assert response.subscription_url == 'https://panel.example/sub/owner'
     assert response.account_login_required is False
     assert response.auto_login_token is None
+
+
+@pytest.mark.asyncio
+async def test_owner_activation_route_passes_the_chosen_subscription(monkeypatch, open_gate) -> None:
+    activate = AsyncMock(return_value=_purchase(recipient_warning=EXISTING))
+    monkeypatch.setattr(landing, 'activate_guest_purchase', activate)
+
+    await landing.activate_my_purchase(
+        't' * 64,
+        body=landing.ActivateMyPurchaseRequest(target_subscription_id=7, ask_tariff_choice=True),
+        user=SimpleNamespace(id=42),
+        db=AsyncMock(),
+    )
+
+    assert activate.await_args.kwargs == {
+        'owner_user_id': 42,
+        'target_subscription_id': 7,
+        'as_copy': False,
+        'ask_tariff_choice': True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_owner_activation_question_lists_the_owners_subscriptions(monkeypatch, open_gate) -> None:
+    live = SimpleNamespace(id=7, end_date=datetime(2027, 1, 1, tzinfo=UTC), tariff_id=3)
+    monkeypatch.setattr(
+        landing,
+        'activate_guest_purchase',
+        AsyncMock(side_effect=service.TariffChoiceRequiredError(purchase_id=5, subscriptions=[live])),
+    )
+
+    with pytest.raises(HTTPException) as asked:
+        await landing.activate_my_purchase(
+            't' * 64,
+            body=landing.ActivateMyPurchaseRequest(ask_tariff_choice=True),
+            user=SimpleNamespace(id=42),
+            db=AsyncMock(),
+        )
+
+    assert asked.value.status_code == 409
+    assert asked.value.detail['code'] == 'tariff_choice_required'
+    assert asked.value.detail['subscriptions']
+
+
+def test_owner_activation_choice_is_one_of_extend_or_copy() -> None:
+    with pytest.raises(ValueError):
+        landing.ActivateMyPurchaseRequest(target_subscription_id=7, as_copy=True)
 
 
 @pytest.mark.asyncio

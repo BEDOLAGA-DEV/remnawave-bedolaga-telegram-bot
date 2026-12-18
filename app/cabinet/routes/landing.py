@@ -762,9 +762,27 @@ async def list_my_pending_purchases(
     ]
 
 
+class ActivateMyPurchaseRequest(BaseModel):
+    """Выбор при активации своей покупки: владелец вошёл, поэтому можно назвать подписку."""
+
+    # Мультитариф, тариф покупки у владельца уже жив: куда добавить дни
+    # (id живой подписки этого тарифа) или активировать отдельной копией.
+    target_subscription_id: int | None = Field(default=None, ge=1, strict=True)
+    as_copy: bool = Field(default=False, strict=True)
+    # Клиент умеет показать выбор; без флага — прежнее правило без вопроса.
+    ask_tariff_choice: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_tariff_choice(self) -> 'ActivateMyPurchaseRequest':
+        if self.as_copy and self.target_subscription_id is not None:
+            raise ValueError('as_copy and target_subscription_id are mutually exclusive')
+        return self
+
+
 @router.post('/purchase/{token}/activate', response_model=PurchaseStatusResponse)
 async def activate_my_purchase(
     token: str,
+    body: ActivateMyPurchaseRequest | None = None,
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
@@ -772,8 +790,18 @@ async def activate_my_purchase(
     if await RateLimitCache.is_rate_limited(user.id, 'landing_owner_activate', limit=10, window=60):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='Too many requests')
 
+    choice = body or ActivateMyPurchaseRequest()
     try:
-        purchase = await activate_guest_purchase(db, token, owner_user_id=user.id)
+        purchase = await activate_guest_purchase(
+            db,
+            token,
+            owner_user_id=user.id,
+            target_subscription_id=choice.target_subscription_id,
+            as_copy=choice.as_copy,
+            ask_tariff_choice=choice.ask_tariff_choice,
+        )
+    except TariffChoiceRequiredError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.as_detail()) from exc
     except GuestPurchaseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
