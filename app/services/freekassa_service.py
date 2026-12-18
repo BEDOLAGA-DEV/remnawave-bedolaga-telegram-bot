@@ -186,6 +186,10 @@ class FreekassaService:
         Проверяет подпись webhook уведомления.
         Формат: MD5(shop_id:amount:secret2:order_id)
         """
+        if not self.secret2.strip():
+            # Пустое секретное слово — отказ: MD5 по известным полям посчитает кто угодно.
+            logger.warning('Freekassa webhook: секретное слово 2 не задано, отклоняем')
+            return False
         # Приводим amount к int, если это целое число
         final_amount = int(amount) if float(amount).is_integer() else amount
         expected_sign = hashlib.md5(f'{shop_id}:{final_amount}:{self.secret2}:{order_id}'.encode()).hexdigest()

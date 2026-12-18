@@ -206,7 +206,7 @@ async def test_webhook_setup_retries_with_same_parameters_and_obeys_stop(stop):
             'dp': SimpleNamespace(resolve_used_update_types=lambda: ['message', 'callback_query']),
             'settings': SimpleNamespace(
                 get_telegram_webhook_url=lambda: 'https://bot.example/webhook',
-                WEBHOOK_SECRET_TOKEN='test-secret',
+                get_telegram_webhook_secret=lambda: 'test-secret',
                 WEBHOOK_IP='203.0.113.1',
             ),
             'timeline': SimpleNamespace(stage=stage),

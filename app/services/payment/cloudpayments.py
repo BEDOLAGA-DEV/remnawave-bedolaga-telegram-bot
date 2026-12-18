@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from datetime import UTC, datetime
 from importlib import import_module
 from typing import Any
@@ -167,38 +168,18 @@ class CloudPaymentsPaymentMixin:
         payment = await payment_module.get_cloudpayments_payment_by_invoice_id(db, invoice_id)
 
         if not payment:
-            logger.warning('CloudPayments платёж не найден: invoice создаём новый', invoice_id=invoice_id)
-            # Try to extract user_id from account_id (we now use user_id as AccountId)
-            try:
-                user_id = int(account_id) if account_id else None
-            except ValueError:
-                user_id = None
-
-            if not user_id:
-                logger.error('Не удалось определить user_id из account_id', account_id=account_id)
-                return False
-
-            # Get user by ID
-            from app.database.crud.user import get_user_by_id
-
-            user = await get_user_by_id(db, user_id)
-            if not user:
-                logger.error('Пользователь не найден: id', user_id=user_id)
-                return False
-
-            # Create payment record
-            payment = await payment_module.create_cloudpayments_payment(
-                db=db,
-                user_id=user.id,
+            # Каждый наш счёт сохраняется локально до того, как пользователь получит
+            # ссылку на оплату (create_cloudpayments_payment). Уведомление о чужом
+            # InvoiceId — аномалия: сумма и AccountId в нём ничем не подтверждены,
+            # поэтому платёж по нему не заводим и ничего не зачисляем.
+            logger.warning(
+                'CloudPayments: уведомление по неизвестному счёту отклонено',
                 invoice_id=invoice_id,
+                account_id=account_id,
                 amount_kopeks=amount_kopeks,
-                description=settings.CLOUDPAYMENTS_DESCRIPTION,
-                test_mode=test_mode,
+                transaction_id_cp=transaction_id_cp,
             )
-
-            if not payment:
-                logger.error('Не удалось создать запись платежа')
-                return False
+            return False
 
         # Lock payment row to prevent concurrent double-processing
         from app.database.crud.cloudpayments import get_cloudpayments_payment_by_id_for_update
@@ -522,7 +503,12 @@ class CloudPaymentsPaymentMixin:
 
         from app.bot_factory import create_bot
 
-        text = get_texts(language).t('PAYMENT_NOTICE_020', '❌ <b>Оплата не прошла</b>\n\n{v0}').format(v0=message)
+        # CardHolderMessage приходит в теле уведомления — в HTML-сообщение только экранированным.
+        text = (
+            get_texts(language)
+            .t('PAYMENT_NOTICE_020', '❌ <b>Оплата не прошла</b>\n\n{v0}')
+            .format(v0=html.escape(message or ''))
+        )
 
         async with create_bot() as bot:
             try:

@@ -170,6 +170,10 @@ class EtoplatezhiService:
         вычисляем подпись по оставшимся данным и сравниваем.
         """
         try:
+            if not self.secret_key.strip():
+                # Пустой ключ подписи — отказ: HMAC с ключом b'' посчитает кто угодно.
+                logger.warning('Etoplatezhi webhook: секрет подписи не задан, отклоняем')
+                return False
             received_signature = payload.get('signature')
             if not received_signature:
                 logger.warning('Etoplatezhi callback: отсутствует signature в payload')

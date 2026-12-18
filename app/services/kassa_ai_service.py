@@ -118,6 +118,10 @@ class KassaAiService:
         Формат: MD5(shop_id:amount:secret2:order_id)
         """
         try:
+            if not self.secret2.strip():
+                # Пустое секретное слово — отказ: MD5 по известным полям посчитает кто угодно.
+                logger.warning('KassaAI webhook: секретное слово 2 не задано, отклоняем')
+                return False
             # Приводим amount к строке без лишних нулей
             if isinstance(amount, float) and amount.is_integer():
                 amount_str = str(int(amount))

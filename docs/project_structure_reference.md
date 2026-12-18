@@ -89,7 +89,7 @@
   Функции: `create_bot` — Create a Bot instance with SOCKS5 proxy and/or custom Telegram API server.
 - `app/cabinet/`
 - `app/config.py` — Python-модуль
-  Классы: `Settings` (423 методов)
+  Классы: `Settings` (424 методов)
   Функции: `transliterate_cyrillic` — Заменяет кириллические буквы латинскими, сохраняя регистр («Шмель» → «Shmel»)., `set_period_prices_from_db` — Устанавливает периоды/цены из БД., `get_db_period_prices` — Возвращает периоды/цены из БД если они загружены., `clear_db_period_prices` — Очищает кеш цен из тарифов (при переключении в classic mode)., `refresh_period_prices` — Rebuild cached period price mapping., `refresh_classic_period_prices` — Rebuild CLASSIC_PERIOD_PRICES from current settings., `get_traffic_prices`, `refresh_traffic_prices`
 - `app/database/`
 - `app/external/`
@@ -3519,6 +3519,9 @@
 - `tests/cabinet/test_abuse_api_service.py` — Python-модуль
   Классы: нет
   Функции: `test_disabled_service_is_not_configured`, `test_missing_key_is_not_configured`, `test_unconfigured_service_answers_nothing` — Не настроен — вопросов к клиенту нет, а не «неизвестно, подозрительный»., `test_unreachable_service_does_not_block_anyone` — Сеть легла — клиент остаётся чистым, экраны кабинета работают., `test_limited_level_is_recognised`, `test_warned_customer_is_not_limited` — «Замечен» — повод написать человеку, а не отказывать ему в триале., `test_client_response_cannot_carry_detection_details` — Схема клиентского ответа не содержит полей со скорингом и видами., `test_malformed_notice_does_not_break_dashboard` — Поле не того типа от чужого сервиса — молчание, а не 500 на главной., `test_malformed_violations_do_not_break_admin_card`
+- `tests/cabinet/test_admin_check_trust_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `test_cabinet_never_checks_admin_by_email_through_settings`, `admin_email`, `test_ws_does_not_make_untrusted_email_an_admin`, `test_ws_keeps_trusted_email_admin`
 - `tests/cabinet/test_admin_create_update_schema_parity.py` — Python-модуль
   Классы: нет
   Функции: `test_schema_pairs_are_discovered` — Пустой список сделал бы сторож ниже бессмысленно зелёным., `test_shared_fields_share_constraints`, `test_create_tariff_accepts_zero_as_no_highlight`, `test_create_tariff_keeps_marked_period`, `test_create_tariff_rejects_negative_highlight`, `test_pinned_message_can_be_media_only`, `test_news_update_enforces_same_lengths_as_create`, `test_update_tariff_zero_clears_highlight`, `test_update_tariff_moves_highlight_to_another_period`, `test_update_tariff_without_the_field_keeps_highlight`
@@ -4483,6 +4486,9 @@
 - `tests/database/test_telegram_user_filters_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_traffic_filter_returns_exact_people_for_every_sort`, `test_api_total_matches_filters_and_ignores_pagination`, `test_empty_api_tables_have_zero_total`, `test_traffic_filter_excludes_overdue_subscription_before_status_update`, `test_traffic_row_ignores_stale_subscription_with_higher_usage`
+- `tests/database/test_ticket_messages_order_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_ticket_messages_load_oldest_first_whatever_the_row_placement`
 - `tests/database/test_topup_classic_cart_postgres.py` — Python-модуль
   Классы: `CartStorage` (6 методов)
   Функции: `cart_service`, `test_topup_finalizer_purchases_selected_classic`
@@ -5390,6 +5396,9 @@
 - `tests/services/test_device_limit_overflow.py` — Python-модуль
   Классы: `DictCache` (3 методов)
   Функции: `overflow_settings`, `fake_cache`, `test_reports_only_subscriptions_above_their_limit`, `test_unlimited_subscription_is_not_checked`, `test_active_devices_counted_by_last_update`, `test_multi_tariff_uses_subscription_panel_user`, `test_largest_overflow_first`, `test_case_is_reported_once_until_it_changes`, `test_check_sends_unreported_and_remembers_them`, `test_check_is_skipped_when_addons_notifications_are_off`, `test_failed_send_is_not_marked_reported`, `test_short_summary_is_one_message`, `test_every_case_reaches_admins_in_parts` — 30 случаев с самыми длинными именами — все доходят до админа, каждая часть в лимите Telegram., `test_long_names_fit_plain_send_when_rich_is_unavailable` — Обычная отправка (rich выключен или недоступен) — Telegram отклоняет текст длиннее 4096., `test_undelivered_part_stays_a_candidate` — Сбой одной из частей: её случаи не помечаются показанными и приходят в следующей проверке.
+- `tests/services/test_discount_offer_claim_notification.py` — Python-модуль
+  Классы: нет
+  Функции: `test_text_names_user_discount_source_and_deadline`, `test_discount_without_deadline_lasts_until_first_purchase`, `test_source_is_html_escaped`, `test_nothing_is_sent_when_notifications_are_off`, `test_send_failure_does_not_raise`, `test_bot_discount_claim_notifies_admins`, `test_bot_test_access_claim_does_not_notify`, `test_bot_expired_offer_does_not_notify`, `test_cabinet_discount_claim_notifies_admins`, `test_cabinet_test_access_claim_does_not_notify`, `test_cabinet_expired_offer_does_not_notify`, `test_miniapp_discount_claim_notifies_admins`, `test_miniapp_test_access_claim_does_not_notify`, `test_miniapp_expired_offer_does_not_notify`
 - `tests/services/test_disposable_email_service.py` — Python-модуль
   Классы: нет
   Функции: `test_parse_extra_domains_tolerates_separators_case_and_at_sign`, `test_operator_extra_domains_block_even_without_fetched_list`, `test_parent_domain_matches_for_both_lists`, `test_disabled_flag_and_malformed_email`
@@ -5450,6 +5459,9 @@
 - `tests/services/test_gift_selection_identity.py` — Python-модуль
   Классы: нет
   Функции: `test_period_selection_uses_its_own_checkout_and_preserves_newer_fsm`
+- `tests/services/test_gift_token_prefix_is_literal.py` — Python-модуль
+  Классы: нет
+  Функции: `test_cabinet_code_of_underscores_must_not_match_foreign_gift`, `test_bot_gift_code_of_underscores_must_not_match_foreign_gift`, `test_invite_gift_lookup_of_underscores_must_not_match_foreign_gift`
 - `tests/services/test_gift_token_prefix_threshold.py` — Python-модуль
   Классы: нет
   Функции: `test_generated_token_is_64_chars`, `test_threshold_accepts_every_legitimate_truncation`, `test_threshold_rejects_the_old_short_floor`, `test_canonical_bot_gift_claim_link_meets_threshold` — Canonical build_bot_gift_claim_link produces links accepted by the threshold., `test_legacy_12_char_slice_is_rejected_by_threshold` — Legacy 12-char slice is strictly rejected by the 48-char security threshold.
@@ -5630,6 +5642,9 @@
 - `tests/services/test_overpay_settings.py` — Python-модуль
   Классы: нет
   Функции: `test_new_settings_exist_with_safe_defaults`, `test_new_keys_resolve_to_overpay_category`, `test_terminal_id_falls_back_to_project_id`, `test_int_enabled_requires_flag_and_rate`, `test_sbp_direct_qr_requires_server_ip`
+- `tests/services/test_overpay_webhook_cross_check.py` — Python-модуль
+  Классы: нет
+  Функции: `test_forged_charged_is_not_credited_when_api_cannot_confirm`, `test_forged_charged_is_not_credited_when_api_reply_has_no_status`, `test_control_api_says_unpaid_is_rejected` — Контроль: API отвечает 'new' — начисления нет.
 - `tests/services/test_paid_daily_reset_worker_budget.py` — Python-модуль
   Классы: нет
   Функции: `test_reset_recovery_wall_budget_preserves_expiry_queue_progress`
@@ -5689,7 +5704,7 @@
   Функции: `test_provider_actual_notice_expressions_preserve_payload_and_precision` — Execute the expressions used by senders, with deterministic payment snapshots., `test_common_notice_uses_account_language_and_preserves_custom_method`, `test_cloudpayments_failure_localizes_wrapper_but_preserves_provider_detail`, `test_cloudpayments_failure_call_passes_resolved_recipient_language`, `test_lightweight_user_without_language_uses_configured_default`
 - `tests/services/test_payment_provider_configured.py` — Python-модуль
   Классы: нет
-  Функции: `test_every_listed_provider_has_both_predicates` — Список ниже — контракт с create_payment_router, а не украшение., `test_enabled_is_flag_and_configured`, `test_enabled_is_flag_when_credentials_are_present` — С заполненными кредами включение решает только флаг., `test_missing_credential_disables_the_provider` — Убрали любую креду — провайдер не настроен и не включён., `test_tribute_has_a_configured_predicate` — У Tribute нет is_*_enabled, но маршруту нужен тот же признак.
+  Функции: `test_every_listed_provider_has_both_predicates` — Список ниже — контракт с create_payment_router, а не украшение., `test_enabled_is_flag_and_configured`, `test_enabled_is_flag_when_credentials_are_present` — С заполненными кредами включение решает только флаг., `test_missing_credential_disables_the_provider` — Убрали любую креду — провайдер не настроен и не включён., `test_tribute_has_a_configured_predicate` — У Tribute нет is_*_enabled, но маршруту нужен тот же признак., `test_blank_credential_disables_the_provider` — Пустая строка в креде — это «не настроен», а не «настроен».
 - `tests/services/test_payment_residual_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_stars_invoice_preserves_exact_price_payload_and_operator_description`, `test_known_recurring_errors_and_unknown_passthrough`, `test_cabinet_direct_invoices_keep_amount_and_payload`, `test_receipt_source_uses_admin_locale_and_custom_labels_are_preserved`, `test_monitoring_known_error_localized_unknown_preserved`, `test_recurring_handlers_show_localized_own_errors`, `test_stars_optional_language_uses_configured_default`
@@ -6092,6 +6107,9 @@
 - `tests/services/test_webhook_sibling_expiry.py` — Python-модуль
   Классы: нет
   Функции: `test_pre_multitariff_sibling_with_future_end_date_not_expired`, `test_sibling_alive_in_panel_via_user_panel_id_fallback_not_expired`, `test_sibling_not_expired_on_transient_api_error`, `test_sibling_not_expired_on_panel_validation_400` — 400 VALIDATION — не «пользователя нет»., `test_sibling_not_expired_when_local_panel_id_is_unusable` — Битый локальный идентификатор — баг данных бота, а не «юзера нет»., `test_sibling_genuinely_gone_is_still_expired` — Don't break legitimate expiry: panel says gone (None == 404) + past end_date -> expire., `test_intentional_panel_deletion_suppresses_sibling_sweep`, `test_single_tariff_sibling_with_its_own_live_account_is_not_expired` — Однотарифный режим не покрывался ни одним тестом., `test_single_tariff_sibling_without_any_live_account_is_expired` — А если и его собственный ключ панель не знает — истекаем, это и есть смысл цикла.
+- `tests/services/test_webhook_signature_blank_secret.py` — Python-модуль
+  Классы: нет
+  Функции: `test_md5_signature_with_blank_secret_word_is_rejected`, `test_md5_signature_with_real_secret_word_is_accepted`, `test_severpay_signature_with_blank_token_is_rejected`, `test_severpay_signature_with_real_token_is_accepted`
 - `tests/services/test_webhook_user_modified_fields.py` — Python-модуль
   Классы: нет
   Функции: `service`, `test_panel_date_wins_for_a_live_subscription`, `test_disabled_subscription_does_not_get_its_days_back` — Обнуление админом: старая дата из панели вернула бы списанные дни., `test_panel_disabled_disables_the_subscription`, `test_webhook_never_declares_a_subscription_expired` — Истечение объявляет мониторинг: у него буфер и уведомления., `test_traffic_limit_and_nested_usage_are_synced` — Расширенная схема панели прячет расход в userTraffic, плоского поля там нет., `test_device_limit_is_never_taken_from_a_webhook` — Лимит устройств задаёт тариф в боте., `test_a_link_that_fails_validation_is_not_stored`, `test_a_valid_link_replaces_the_stored_one`, `test_every_event_stamps_the_subscription` — Метка защищает свежие данные от затирания медленным полным проходом., `test_open_grace_freezes_the_billing_fields`
@@ -6492,6 +6510,9 @@
 - `tests/webserver/test_cispay_current_webhook.py` — Python-модуль
   Классы: нет
   Функции: `test_current_webhook_envelope`
+- `tests/webserver/test_cloudpayments_webhook_auth.py` — Python-модуль
+  Классы: нет
+  Функции: `cloudpayments_configured`, `process_mock`, `test_blank_credentials_mount_no_endpoint` — Ровно конфиг из `.env.example`: ключи есть, но пустые, платёжка выключена., `test_unsigned_pay_notification_is_rejected`, `test_wrong_signature_is_rejected`, `test_secret_cleared_at_runtime_fails_closed` — Маршрут смонтирован при старте, потом секрет стёрли из админки., `test_signed_pay_notification_is_processed`, `test_pay_for_unknown_invoice_credits_nothing` — Уведомление о счёте, которого мы не выставляли, не создаёт платёж.
 - `tests/webserver/test_dpichecker_webhook.py` — Python-модуль
   Классы: `FakeService` (3 методов)
   Функции: `test_good_signature_dispatches_event`, `test_bad_signature_rejected_after_one_secret_refresh`, `test_rotated_secret_accepted_after_refresh`, `test_missing_signature_401`, `test_empty_body_400`, `test_oversized_body_413`
@@ -6519,18 +6540,30 @@
 - `tests/webserver/test_platega_subscription_webhook.py` — Python-модуль
   Классы: `DummyBot`
   Функции: `reset_settings`, `test_platega_subscription_payload_routes_and_always_returns_200`, `test_platega_subscription_status_prefix_routes_to_subscription_handler`, `test_platega_one_off_payload_routes_to_legacy_handler`, `test_platega_wrong_secret_rejected_before_dispatch`, `test_platega_camel_case_charge_routes_to_subscription_handler` — Форма из продового лога: списание по подписке в camelCase., `test_platega_camel_case_one_off_still_uses_legacy_handler` — Обратная сторона: обычное пополнение не должно уехать в подписки.
+- `tests/webserver/test_platega_webhook_blank_credentials.py` — Python-модуль
+  Классы: нет
+  Функции: `platega_as_in_env_example`, `recorded`, `test_platega_rejects_headerless_callback_when_credentials_are_empty`, `test_control_configured_platega_accepts_correct_headers`
 - `tests/webserver/test_remnawave_webhook.py` — Python-модуль
   Классы: нет
   Функции: `reset_remnawave_webhook_settings`, `test_remnawave_webhook_accepts_event_without_scope`, `test_remnawave_webhook_rejects_payload_without_event`, `test_intentional_panel_deletion_guard_marks_and_detects` — Verify that mark + is_intentional round-trip works correctly., `test_intentional_panel_deletion_guard_respects_hard_cap` — Verify that the guard stops accepting entries after hitting the cap.
+- `tests/webserver/test_riopay_webhook_blank_secret.py` — Python-модуль
+  Классы: нет
+  Функции: `riopay_as_in_env_example`, `test_riopay_rejects_signature_made_with_empty_key`, `test_control_configured_riopay_checks_signature`
 - `tests/webserver/test_tabpay_webhook.py` — Python-модуль
   Классы: `DummyBot`
   Функции: `tabpay_settings`, `test_valid_signature_acks_200_and_processes`, `test_response_does_not_wait_for_slow_processing` — Обработка уходит в фон: 200 отдаётся, не дожидаясь зачисления., `test_invalid_signature_is_rejected_without_processing` — Товар не выдаётся: обработчик не вызывается вовсе., `test_stale_timestamp_is_rejected` — Перехваченный вебхук нельзя переиграть позже: метка вне окна., `test_reserialized_body_breaks_signature` — Подпись обязана считаться по сырым байтам: пробелы меняют результат., `test_legacy_v1_signature_is_not_accepted` — Принимаем только v2: подпись от одного тела не проходит., `test_broken_json_with_valid_signature_is_rejected`, `test_route_absent_without_credentials` — Ненастроенный провайдер не должен держать открытый эндпоинт.
 - `tests/webserver/test_telegram.py` — Python-модуль
   Классы: нет
-  Функции: `reset_webhook_settings`, `test_webhook_without_secret`, `test_webhook_with_secret`, `test_webhook_secret_mismatch`, `test_webhook_invalid_payload`, `test_webhook_invalid_content_type`, `test_webhook_uses_processor`, `test_webhook_processor_overloaded`, `test_webhook_processor_not_running`, `test_webhook_path_normalization`, `test_health_endpoint`
+  Функции: `reset_webhook_settings`, `test_webhook_without_secret_header_is_rejected` — Пустой WEBHOOK_SECRET_TOKEN не отключает проверку: иначе любой POST — апдейт., `test_derived_secret_is_stable_valid_and_secret` — Выведенный секрет одинаков между вызовами, годится для setWebhook и зависит от токена., `test_webhook_without_configured_secret_accepts_derived_one`, `test_webhook_with_secret`, `test_webhook_secret_mismatch`, `test_webhook_invalid_payload`, `test_webhook_invalid_content_type`, `test_webhook_uses_processor`, `test_webhook_processor_overloaded`, `test_webhook_processor_not_running`, `test_webhook_path_normalization`, `test_health_endpoint`
+- `tests/webserver/test_telegram_webhook_requires_secret.py` — Python-модуль
+  Классы: нет
+  Функции: `env_example_webhook_settings`, `test_forged_payload_is_a_valid_successful_payment_update` — Тело ниже — валидный aiogram Update с successful_payment, иначе тест ничего не проверяет., `test_forged_successful_payment_without_secret_never_reaches_dispatcher`
 - `tests/webserver/test_unified_app.py` — Python-модуль
   Классы: нет
   Функции: `test_unified_app_health_reports_features`, `test_unified_app_apple_iap_only_mounts_only_apple_cabinet_routes`, `test_unified_app_health_path_without_admin`, `test_unified_app_docs_disabled`, `test_unified_app_docs_enabled_with_alias`
 - `tests/webserver/test_webhook_bg_tasks_drain.py` — Python-модуль
   Классы: нет
   Функции: `test_spawned_task_is_held_until_it_finishes` — Ссылка на задачу живёт, пока та работает, и снимается после., `test_drain_waits_for_unfinished_processing` — Дренаж не отпускает остановку, пока платёж дорабатывается., `test_drain_returns_immediately_without_tasks` — Пустой набор — выкат не задерживается., `test_drain_gives_up_by_timeout_and_shouts` — Застрявшая задача не держит выкат вечно, но и не уходит молча., `test_drain_is_registered_before_the_other_shutdowns` — Дренаж обязан идти раньше остановки telegram-процессора и БД., `test_webhook_acks_before_processing_finishes` — Ответ 200 уходит НЕ дожидаясь обработки платежа.
+- `tests/webserver/test_webhook_blank_secret_hmac.py` — Python-модуль
+  Классы: нет
+  Функции: `test_empty_credentials_do_not_mount_webhook`, `test_signature_forged_with_empty_key_is_rejected`, `test_rollypay_forged_post_never_reaches_credit_handler`

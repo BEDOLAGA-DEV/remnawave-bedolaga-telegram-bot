@@ -2251,7 +2251,7 @@ async def check_is_admin(
 ):
     """Check if current user is an admin (legacy config or RBAC)."""
     # Legacy check: config-based admin list
-    is_admin = settings.is_admin(telegram_id=user.telegram_id, email=user.email if user.email_verified else None)
+    is_admin = is_user_admin_by_env(user).is_admin
 
     if not is_admin:
         # RBAC check: user has any active role with level > 0
