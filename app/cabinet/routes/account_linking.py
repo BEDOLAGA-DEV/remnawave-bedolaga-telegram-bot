@@ -58,8 +58,13 @@ from ..auth.telegram_auth import (
 )
 from ..dependencies import get_cabinet_db, get_current_cabinet_user
 from ..ip_utils import get_client_ip
-from ..schemas.auth import UserResponse
-from .auth import _create_auth_response, _store_refresh_token, _user_to_response
+from ..schemas.auth import TokenResponse, UserResponse
+from .auth import (
+    _create_auth_response,
+    _reissue_session_after_revocation,
+    _store_refresh_token,
+    _user_to_response,
+)
 
 
 logger = structlog.get_logger(__name__)
@@ -132,6 +137,8 @@ class LinkCallbackResponse(BaseModel):
 
 class UnlinkResponse(BaseModel):
     success: bool
+    # Unlinking ends every session; the client continues with this new one.
+    session: TokenResponse | None = None
 
 
 class LinkTelegramRequest(BaseModel):
@@ -526,7 +533,8 @@ async def unlink_provider(
 
     await clear_user_oauth_provider_id(db, user, provider)
     await db.commit()
-    return UnlinkResponse(success=True)
+    session = await _reissue_session_after_revocation(db, user, reason=f'unlink_{provider}')
+    return UnlinkResponse(success=True, session=session)
 
 
 @router.post('/link/telegram', response_model=LinkCallbackResponse)

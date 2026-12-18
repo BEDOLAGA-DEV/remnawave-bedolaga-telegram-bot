@@ -70,6 +70,7 @@ from app.utils.subscription_time import local_days_until
 from app.utils.subscription_utils import coerce_panel_device_limit
 from app.utils.timezone import local_day_start, panel_datetime_to_utc
 
+from ..auth.session_lifecycle import revoke_all_cabinet_sessions
 from ..dependencies import get_cabinet_db, require_permission
 from ..schemas.users import (
     AdminUserGiftItem,
@@ -3442,6 +3443,7 @@ async def disable_user(
     # Block user account
     user.status = UserStatus.BLOCKED.value
     user.updated_at = datetime.now(UTC)
+    await revoke_all_cabinet_sessions(db, user, reason='admin_disable')
     await db.commit()
 
     reason_text = f' (reason: {request.reason})' if request.reason else ''

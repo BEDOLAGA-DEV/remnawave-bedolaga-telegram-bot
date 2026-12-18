@@ -1,6 +1,7 @@
 """JWT token handling for cabinet authentication."""
 
 import hashlib
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -76,24 +77,28 @@ def create_access_token(
     return jwt.encode(payload, secret, algorithm=JWT_ALGORITHM)
 
 
-def create_refresh_token(user_id: int) -> str:
+def create_refresh_token(user_id: int, *, expires_at: datetime | None = None) -> str:
     """
     Create a long-lived refresh token.
 
     Args:
         user_id: Database user ID
+        expires_at: Absolute expiry; rotation passes the session's own so that
+            refreshing never extends a login
 
     Returns:
         Encoded JWT refresh token
     """
-    expire_days = settings.get_cabinet_refresh_token_expire_days()
-    expires = datetime.now(UTC) + timedelta(days=expire_days)
+    if expires_at is None:
+        expires_at = datetime.now(UTC) + timedelta(days=settings.get_cabinet_refresh_token_expire_days())
 
     payload = {
         'sub': str(user_id),
         'type': 'refresh',
-        'exp': expires,
+        'exp': expires_at,
         'iat': datetime.now(UTC),
+        # Unique per token: two rotations in the same second must not collide.
+        'jti': secrets.token_urlsafe(16),
     }
 
     secret = settings.get_cabinet_jwt_secret()

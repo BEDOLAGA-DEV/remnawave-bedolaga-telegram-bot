@@ -93,6 +93,7 @@ from ..auth.merge_service import (
     get_email_merge_otp,
     store_email_merge_otp,
 )
+from ..auth.session_lifecycle import RefreshTokenRejected, revoke_all_cabinet_sessions, rotate_refresh_token
 from ..auth.telegram_auth import LOGIN_INIT_DATA_MAX_AGE_SECONDS
 from ..dependencies import get_cabinet_db, get_current_cabinet_user
 from ..ip_utils import get_client_ip
@@ -1941,28 +1942,6 @@ async def refresh_token(
             detail='Invalid token payload',
         ) from e
 
-    # Verify token exists in database and is not revoked
-    token_hash = hashlib.sha256(request.refresh_token.encode()).hexdigest()
-    result = await db.execute(
-        select(CabinetRefreshToken).where(
-            CabinetRefreshToken.token_hash == token_hash,
-            CabinetRefreshToken.revoked_at.is_(None),
-        )
-    )
-    token_record = result.scalar_one_or_none()
-
-    if not token_record:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Refresh token not found or revoked',
-        )
-
-    if not token_record.is_valid:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Refresh token is no longer valid',
-        )
-
     user = await get_user_by_id(db, user_id)
 
     if not user or user.status != 'active':
@@ -1970,6 +1949,16 @@ async def refresh_token(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail='User not found or inactive',
         )
+
+    # Every refresh hands out a new refresh token; a replaced one presented again
+    # ends all sessions of the user (see session_lifecycle).
+    try:
+        rotated = await rotate_refresh_token(db, request.refresh_token, user)
+    except RefreshTokenRejected as rejected:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=rejected.detail,
+        ) from None
 
     user_permissions, user_role_names, user_role_level = await UserRoleCRUD.get_user_permissions(db, user.id)
     access_token = create_access_token(
@@ -1980,10 +1969,11 @@ async def refresh_token(
         role_level=user_role_level,
     )
     expires_in = settings.get_cabinet_access_token_expire_minutes() * 60
+    await db.commit()
 
     return TokenResponse(
         access_token=access_token,
-        refresh_token=request.refresh_token,
+        refresh_token=rotated.token,
         token_type='bearer',
         expires_in=expires_in,
     )
@@ -2009,6 +1999,31 @@ async def logout(
         await db.commit()
 
     return {'message': 'Logged out successfully'}
+
+
+@router.post('/logout/all')
+async def logout_all_sessions(
+    user: User = Depends(get_current_cabinet_user),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Sign out every cabinet session of the current user, this one included."""
+    revoked = await revoke_all_cabinet_sessions(db, user, reason='user_logout_all')
+    await db.commit()
+    return {'message': 'All sessions signed out', 'revoked_sessions': revoked}
+
+
+async def _reissue_session_after_revocation(db: AsyncSession, user: User, *, reason: str) -> TokenResponse:
+    """End every session of ``user`` and open a new one for the current client. Commits."""
+    await revoke_all_cabinet_sessions(db, user, reason=reason)
+    await db.commit()
+    response = await _create_auth_response(user, db)
+    await _store_refresh_token(db, user.id, response.refresh_token)
+    return TokenResponse(
+        access_token=response.access_token,
+        refresh_token=response.refresh_token,
+        token_type=response.token_type,
+        expires_in=response.expires_in,
+    )
 
 
 @router.post('/login/auto', response_model=AuthResponse)
@@ -2489,9 +2504,13 @@ async def verify_email_change(
             detail=message,
         )
 
+    # Sessions opened under the old address end; this client gets a new one.
+    session = await _reissue_session_after_revocation(db, user, reason='email_change')
+
     return {
         'message': message,
         'new_email': user.email,
+        'session': session,
     }
 
 
