@@ -42,6 +42,7 @@ async def test_activation_reaches_the_service(monkeypatch, open_gate):
         activated_at=None,
         amount_kopeks=0,
         is_gift=False,
+        auto_login_token=None,
     )
     called: list[str] = []
 

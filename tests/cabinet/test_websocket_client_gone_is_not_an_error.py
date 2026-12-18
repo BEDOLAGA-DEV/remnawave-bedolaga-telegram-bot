@@ -33,6 +33,7 @@ class _Socket:
         self.error = error
         self.client = type('C', (), {'host': '1.2.3.4'})()
         self.query_params: dict[str, str] = {}
+        self.headers: dict[str, str] = {}
 
     async def accept(self, *args, **kwargs):
         raise self.error
@@ -121,7 +122,7 @@ async def test_webapi_socket_stays_quiet_when_client_is_gone() -> None:
     from app.webapi.routes import websocket as ws_route
 
     socket = _Socket(_client_disconnected())
-    socket.query_params = {'token': 'good'}
+    socket.headers = {'x-api-key': 'good'}
 
     with (
         patch.object(ws_route, 'verify_websocket_token', AsyncMock(return_value=True)),
