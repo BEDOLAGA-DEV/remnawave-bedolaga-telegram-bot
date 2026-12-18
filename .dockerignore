@@ -21,10 +21,13 @@ tests/
 .mypy_cache/
 .ruff_cache/
 
-# Environment files
-.env
-.env.local
-.env.*.local
+# Environment files: любые .env* (копии, .env.prod, .env.bak) — секреты хоста
+.env*
+!.env.example
+
+# Данные установки: том ./data (SQLite, дампы в data/backups), загрузки пользователей
+data/
+uploads/
 
 # Logs
 *.log
@@ -51,6 +54,7 @@ Thumbs.db
 
 # Дампы базы (scripts/pg-upgrade.sh) не должны попадать в образ
 backups/
+**/backups/
 
 # Local agent context and archived artifacts
 .codex/
