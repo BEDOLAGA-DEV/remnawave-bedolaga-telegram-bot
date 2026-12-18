@@ -29,15 +29,23 @@ _SECONDS_IN_HOUR = 3600
 
 
 class _Texts(Protocol):
-    def t(self, key: str, default: str) -> str:
+    def t(self, key: str, default: str | None = None) -> str:
         """Текст по ключу локализации; ``default`` — если ключа нет."""
 
 
 class _DefaultTexts:
-    """Русские тексты по умолчанию — для админских экранов без локализации."""
+    """Тексты языка по умолчанию — для вызовов без переданной локализации.
 
-    def t(self, key: str, default: str) -> str:
-        return default
+    Недостающий ключ не роняет экран: возвращается ``default``, а без него — сам ключ.
+    """
+
+    def t(self, key: str, default: str | None = None) -> str:
+        from app.localization.texts import get_texts
+
+        try:
+            return get_texts().t(key, default)
+        except KeyError:
+            return key if default is None else default
 
 
 def _aware(moment: datetime) -> datetime:

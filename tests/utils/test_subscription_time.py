@@ -125,3 +125,17 @@ def test_expiry_warning(moscow, end, expected):
 )
 def test_days_left_rounded_up(delta, expected):
     assert days_left_rounded_up(NOW + delta, NOW) == expected
+
+
+def test_format_time_left_without_texts_uses_default_locale():
+    """Без переданных текстов остаток берётся из локали по умолчанию, а не падает."""
+    expected = get_texts().t('SUBSCRIPTION_TIME_LEFT_DAYS_HOURS').format(days=1, hours=23)
+
+    assert format_time_left(None, END, NOW) == expected
+
+
+def test_default_texts_never_raise_on_missing_key():
+    from app.utils.subscription_time import _DefaultTexts
+
+    assert _DefaultTexts().t('SYNTHETIC_MISSING_KEY') == 'SYNTHETIC_MISSING_KEY'
+    assert _DefaultTexts().t('SYNTHETIC_MISSING_KEY', 'запасной') == 'запасной'
