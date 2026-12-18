@@ -1,9 +1,14 @@
 """Support tickets schemas for cabinet."""
 
+import re
 from datetime import datetime
 
 from pydantic import BaseModel, Field, model_validator
 
+from .media import TELEGRAM_FILE_ID_PATTERN
+
+
+_FILE_ID_RE = re.compile(TELEGRAM_FILE_ID_PATTERN)
 
 ALLOWED_MEDIA_TYPES = {'photo', 'video', 'document'}
 MAX_MEDIA_ITEMS = 10
@@ -45,6 +50,13 @@ def _validate_media_bundle(
     media_items: list[TicketMediaItem] | None,
 ) -> None:
     """Shared validator for media-attached request bodies."""
+    # Attachments are Telegram file_ids returned by /cabinet/media/upload; any other
+    # string would be stored and later signed as a download subject.
+    file_ids = [media_file_id] if media_file_id else []
+    file_ids += [item.file_id for item in media_items or []]
+    if any(not _FILE_ID_RE.match(file_id) for file_id in file_ids):
+        raise ValueError('file_id must be a Telegram file_id returned by media upload')
+
     if media_items is not None:
         if len(media_items) == 0:
             raise ValueError('media_items must not be empty (send null instead)')

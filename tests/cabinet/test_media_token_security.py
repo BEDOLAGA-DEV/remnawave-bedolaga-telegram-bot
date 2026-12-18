@@ -13,6 +13,7 @@ import pytest
 from fastapi import HTTPException, status
 
 from app.cabinet.routes.media import (
+    MEDIA_DOWNLOAD_PURPOSE,
     _media_signature,
     _verify_media_token,
     download_media,
@@ -22,27 +23,28 @@ from app.cabinet.routes.media import (
 
 FID = 'BAADAgADabcdef_-1234567890'
 OTHER = 'BQADdifferent_-9876543210zy'
+P = MEDIA_DOWNLOAD_PURPOSE
 
 
 def test_token_roundtrip() -> None:
-    assert _verify_media_token(FID, make_media_token(FID)) is True
+    assert _verify_media_token(FID, make_media_token(FID, purpose=P), purpose=P) is True
 
 
 def test_token_is_bound_to_file_id() -> None:
-    assert _verify_media_token(OTHER, make_media_token(FID)) is False
+    assert _verify_media_token(OTHER, make_media_token(FID, purpose=P), purpose=P) is False
 
 
 def test_token_rejects_tampered_and_garbage() -> None:
-    tok = make_media_token(FID)
+    tok = make_media_token(FID, purpose=P)
     exp, _, sig = tok.partition('.')
-    assert _verify_media_token(FID, f'{exp}.{sig[:-1]}{"0" if sig[-1] != "0" else "1"}') is False
-    assert _verify_media_token(FID, '') is False
-    assert _verify_media_token(FID, 'notatoken') is False
+    assert _verify_media_token(FID, f'{exp}.{sig[:-1]}{"0" if sig[-1] != "0" else "1"}', purpose=P) is False
+    assert _verify_media_token(FID, '', purpose=P) is False
+    assert _verify_media_token(FID, 'notatoken', purpose=P) is False
 
 
 def test_token_rejects_expired() -> None:
     exp = int(time.time()) - 10
-    assert _verify_media_token(FID, f'{exp}.{_media_signature(FID, exp)}') is False
+    assert _verify_media_token(FID, f'{exp}.{_media_signature(FID, exp, purpose=P)}', purpose=P) is False
 
 
 @pytest.mark.asyncio
@@ -54,10 +56,10 @@ async def test_download_rejects_missing_token() -> None:
 
 
 def test_token_lifetime_can_be_shortened() -> None:
-    tok = make_media_token(FID, ttl_seconds=300)
+    tok = make_media_token(FID, purpose=P, ttl_seconds=300)
     assert int(tok.split('.')[0]) - time.time() <= 300
-    assert _verify_media_token(FID, tok) is True
-    assert _verify_media_token(FID, make_media_token(FID, ttl_seconds=-1)) is False
+    assert _verify_media_token(FID, tok, purpose=P) is True
+    assert _verify_media_token(FID, make_media_token(FID, purpose=P, ttl_seconds=-1), purpose=P) is False
 
 
 def test_signed_media_url_is_https_behind_proxy() -> None:
