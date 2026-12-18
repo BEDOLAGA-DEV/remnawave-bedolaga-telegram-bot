@@ -364,7 +364,7 @@ async def handle_gift_catalog(
         if has_history:
             text = texts.t(
                 'GIFT_FEATURE_DISABLED_WITH_HISTORY',
-                '🎁 <b>Подарки</b>\n\nПокупка новых подарков временно недоступна, но вы можете просмотреть свои подарки или активировать код.',
+                '🎁 <b>Подарки</b>\n\nПокупка новых подарков недоступна, но вы можете просмотреть свои подарки или активировать код.',
             )
             back_kb = InlineKeyboardMarkup(
                 inline_keyboard=[
@@ -396,7 +396,7 @@ async def handle_gift_catalog(
 
         text = texts.t(
             'GIFT_FEATURE_DISABLED_NO_HISTORY',
-            '🎁 <b>Подарки</b>\n\nПокупка новых подарков временно недоступна, но вы можете активировать полученный подарочный код.',
+            '🎁 <b>Подарки</b>\n\nПокупка новых подарков недоступна, но вы можете активировать полученный подарочный код.',
         )
         back_kb = InlineKeyboardMarkup(
             inline_keyboard=[
@@ -497,7 +497,7 @@ async def _render_and_show_periods(
     entry_state = await state.get_state() if expected_data is None else expected_state
     if not await is_gift_enabled(db):
         await callback.answer(
-            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков временно недоступна.'),
+            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков недоступна.'),
             show_alert=True,
         )
         return
@@ -617,7 +617,7 @@ async def handle_gift_period_select(
         quote = await quote_gift_purchase(db, buyer=db_user, tariff_id=tariff_id, period_days=period_days)
     except GiftFeatureDisabledError:
         await callback.answer(
-            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков временно недоступна.'), show_alert=True
+            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков недоступна.'), show_alert=True
         )
         return
     except GiftTariffUnavailableError:
@@ -859,7 +859,7 @@ async def handle_gift_confirm(
         await callback.answer(
             texts.t(
                 'GIFT_NO_CLAIM_CHANNEL_ERROR',
-                '❌ Сервис подарков временно недоступен: не настроен канал выдачи ссылки.',
+                '❌ Сервис подарков недоступен: не настроен канал выдачи ссылки.',
             ),
             show_alert=True,
         )
@@ -968,7 +968,7 @@ async def handle_gift_confirm(
             await callback.answer()
             return
         await callback.answer(
-            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков временно недоступна.'),
+            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков недоступна.'),
             show_alert=True,
         )
         return
@@ -1137,7 +1137,7 @@ async def handle_return_to_gift_cart(
             await callback.answer()
             return
         await callback.answer(
-            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков временно недоступна.'),
+            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков недоступна.'),
             show_alert=True,
         )
         return
