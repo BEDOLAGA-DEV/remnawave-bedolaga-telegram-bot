@@ -20,7 +20,7 @@ from app.services.anore_service import (
     anore_service,
     parse_rubles_to_kopeks,
 )
-from app.services.payment.payer_identity import guest_payer_id
+from app.services.payment.payer_identity import guest_email_payer_id, guest_payer_id
 
 
 logger = structlog.get_logger(__name__)
@@ -83,9 +83,10 @@ def anore_user_identity(
     """user_identity Anore: один идентификатор покупателя, который уже известен магазину.
 
     Аккаунт с Telegram — его ID (username не передаётся). Аккаунт без Telegram —
-    подтверждённая почта, иначе внутренний ``user-<id>``. Гость — почта, на
-    которую доставляется покупка, иначе непрозрачный id покупки: введённый
-    гостем Telegram username не подтверждён и в идентичность не попадает.
+    подтверждённая почта, иначе внутренний ``user-<id>``. Контакты гостя не
+    подтверждены, поэтому как email или username не передаются: гость с почтой
+    получает стабильный хэш от неё (как ``userId`` Platega), остальные —
+    непрозрачный id покупки.
     """
     if payer is not None:
         if payer.telegram_id and payer.telegram_id > 0:
@@ -93,8 +94,8 @@ def anore_user_identity(
         if payer.email_verified and (email := _identity_email(payer.email)):
             return {'type': 'email', 'value': email}
         return {'type': 'external_id', 'value': f'user-{payer.id}'}
-    if purchase is not None and purchase.contact_type == 'email' and (email := _identity_email(purchase.contact_value)):
-        return {'type': 'email', 'value': email}
+    if purchase is not None and purchase.contact_type == 'email' and purchase.contact_value:
+        return {'type': 'external_id', 'value': guest_email_payer_id(purchase.contact_value)}
     if purchase_token:
         return {'type': 'external_id', 'value': guest_payer_id(purchase_token)}
     return None

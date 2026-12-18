@@ -10,7 +10,7 @@ import pytest
 
 from app.database.models import GuestPurchase, User
 from app.services.payment.anore import anore_user_identity
-from app.services.payment.payer_identity import guest_payer_id
+from app.services.payment.payer_identity import guest_email_payer_id, guest_payer_id, payer_from_guest
 
 
 def _user(**values) -> User:
@@ -49,14 +49,22 @@ def test_gift_buyer_account_wins_over_guest_contact():
     assert identity == {'type': 'telegram_id', 'value': '123456789'}
 
 
-def test_guest_email_contact_is_the_identity():
-    identity = anore_user_identity(None, _purchase('email', 'contact@example.com'), 'guest-token')
+@pytest.mark.parametrize('contact_value', ['contact@example.com', 'bad address'])
+def test_guest_email_contact_is_sent_as_stable_hash_not_as_email(contact_value):
+    """Почту гость не подтверждал: в Anore уходит хэш от неё, тот же, что userId в Platega."""
+    identity = anore_user_identity(None, _purchase('email', contact_value), 'guest-token')
+    next_purchase = anore_user_identity(None, _purchase('email', contact_value), 'another-guest-token')
 
-    assert identity == {'type': 'email', 'value': 'contact@example.com'}
+    assert identity == {'type': 'external_id', 'value': guest_email_payer_id(contact_value)}
+    assert next_purchase == identity
+    assert (
+        identity['value'] == payer_from_guest('guest-token', contact_type='email', contact_value=contact_value).user_id
+    )
+    assert contact_value.split('@')[0] not in identity['value']
 
 
-@pytest.mark.parametrize('contact_type,contact_value', [('telegram', '@typed_username'), ('email', 'bad address')])
-def test_guest_without_usable_email_gets_opaque_purchase_id(contact_type, contact_value):
+@pytest.mark.parametrize('contact_type,contact_value', [('telegram', '@typed_username'), ('email', '')])
+def test_guest_without_email_gets_opaque_purchase_id(contact_type, contact_value):
     identity = anore_user_identity(None, _purchase(contact_type, contact_value), 'guest-token')
 
     assert identity == {'type': 'external_id', 'value': guest_payer_id('guest-token')}

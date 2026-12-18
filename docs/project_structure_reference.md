@@ -2221,7 +2221,7 @@
   Функции: `resolve_paritypay_method` — Определяет поле ``service`` для API ParityPay.
 - `app/services/payment/payer_identity.py` — Python-модуль
   Классы: `PayerIdentity` (1 методов), `PayerRecord`
-  Функции: `payer_from_user` — Плательщик-пользователь., `guest_payer_id` — Идентификатор гостя: сам токен покупки наружу не отдаём — по нему забирают подписку., `payer_from_guest` — Гость лендинга: аккаунта нет, есть контакт, который он оставил (почта или Telegram)., `resolve_user_payer` — Плательщик по id пользователя. Точечный select — это горячий путь оплаты., `resolve_guest_payer` — Плательщик-гость по токену покупки лендинга.
+  Функции: `payer_from_user` — Плательщик-пользователь., `guest_payer_id` — Идентификатор гостя: сам токен покупки наружу не отдаём — по нему забирают подписку., `guest_email_payer_id` — Идентификатор гостя по оставленной почте: стабилен между покупками, саму почту не раскрывает., `payer_from_guest` — Гость лендинга: аккаунта нет, есть контакт, который он оставил (почта или Telegram)., `resolve_user_payer` — Плательщик по id пользователя. Точечный select — это горячий путь оплаты., `resolve_guest_payer` — Плательщик-гость по токену покупки лендинга.
 - `app/services/payment/payhot.py` — Python-модуль
   Классы: `PayHotPaymentMixin` (6 методов)
   Функции: нет
@@ -5281,7 +5281,7 @@
   Функции: `anore_http`, `test_create_signs_exact_wire_bytes_and_uses_ruble_units`, `test_get_uses_saved_id_and_snapshot_credentials`, `test_invoice_transmits_email_in_signed_json`, `test_invoice_transmits_user_identity_in_signed_json`, `test_invalid_user_identity_is_not_sent`, `test_errors_are_safe_and_creation_is_never_retried`, `test_invalid_responses_are_rejected`, `test_exact_ruble_conversion`, `test_invalid_money_rejected`, `test_invalid_local_amount_does_not_send`, `test_signature_is_over_raw_bytes_and_missing_secret_fails_closed`, `test_snapshot_does_not_expose_secrets_and_test_mode_is_explicit`, `test_chunked_json_is_read_completely`, `test_timeout_does_not_retry_create`, `test_response_preserves_fractional_kopeks_before_validation`
 - `tests/services/test_anore_user_identity.py` — Python-модуль
   Классы: нет
-  Функции: `test_account_identity`, `test_gift_buyer_account_wins_over_guest_contact`, `test_guest_email_contact_is_the_identity`, `test_guest_without_usable_email_gets_opaque_purchase_id`, `test_no_buyer_and_no_purchase_sends_nothing`
+  Функции: `test_account_identity`, `test_gift_buyer_account_wins_over_guest_contact`, `test_guest_email_contact_is_sent_as_stable_hash_not_as_email` — Почту гость не подтверждал: в Anore уходит хэш от неё, тот же, что userId в Platega., `test_guest_without_email_gets_opaque_purchase_id`, `test_no_buyer_and_no_purchase_sends_nothing`
 - `tests/services/test_anore_wiring.py` — Python-модуль
   Классы: нет
   Функции: `test_anore_public_options_follow_live_settings`, `test_anore_disabled_hides_all_topup_methods`, `test_guest_invoice_receives_metadata_before_provider_request`, `test_telegram_anore_amount_route_uses_its_database_session`, `test_cabinet_anore_rejects_hidden_option_before_provider`, `test_miniapp_status_checks_ownership_before_provider`, `test_anore_webhook_registered_when_configured_but_disabled`, `test_database_suboptions_all_disabled_hides_anore`, `test_telegram_uses_effective_minimum_for_amount`, `test_miniapp_lists_and_creates_effective_anore_options`, `test_miniapp_sandbox_paid_never_displays_paid`, `test_cabinet_latest_anore_queries_owner_scoped_model`, `test_cabinet_sandbox_status_never_claims_credit`

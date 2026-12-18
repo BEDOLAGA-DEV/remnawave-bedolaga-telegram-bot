@@ -11,7 +11,7 @@ from app.config import settings
 from app.database.models import AnorePayment, Base, GuestPurchase, Transaction, User
 from app.services.anore_service import AnoreAPIError, anore_service
 from app.services.payment.anore import AnorePaymentMixin, AnoreValidationError
-from app.services.payment.payer_identity import guest_payer_id
+from app.services.payment.payer_identity import guest_email_payer_id, guest_payer_id
 from tests.fixtures.postgres_db import postgres_sessions
 
 
@@ -175,8 +175,8 @@ async def test_invoice_resolves_payer_email_in_shared_creation(
         ('verified_web_user', {'type': 'email', 'value': 'buyer@example.com'}),
         ('unverified_web_user', {'type': 'external_id', 'value': 'user-1'}),
         ('gift', {'type': 'telegram_id', 'value': '123'}),
-        ('guest_email', {'type': 'email', 'value': 'contact@example.com'}),
-        ('anonymous_gift', {'type': 'email', 'value': 'contact@example.com'}),
+        ('guest_email', {'type': 'external_id', 'value': guest_email_payer_id('contact@example.com')}),
+        ('anonymous_gift', {'type': 'external_id', 'value': guest_email_payer_id('contact@example.com')}),
         ('guest_telegram', {'type': 'external_id', 'value': guest_payer_id('guest-token')}),
     ],
 )
