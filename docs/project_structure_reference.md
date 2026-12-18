@@ -5234,6 +5234,9 @@
 - `tests/migrations/test_0140_cispay_sqlite.py` — Python-модуль
   Классы: нет
   Функции: `test_cispay_sqlite_upgrade_downgrade_preserves_existing_rows`
+- `tests/migrations/test_0144_channel_pause_sqlite.py` — Python-модуль
+  Классы: нет
+  Функции: `test_channel_pause_and_panel_disable_sqlite_upgrade_downgrade`
 
 ### tests/services
 
@@ -5411,6 +5414,9 @@
 - `tests/services/test_daily_reload_subscription.py` — Python-модуль
   Классы: нет
   Функции: `test_reload_daily_subscription_refetches_and_returns_loaded_object`, `test_reload_query_eager_loads_user_and_tariff` — The re-fetch must carry selectinload options for user AND tariff.
+- `tests/services/test_daily_resume_refuses_panel_disabled.py` — Python-модуль
+  Классы: нет
+  Функции: `test_bot_resume_refuses_panel_disabled`, `test_cabinet_resume_refuses_panel_disabled`, `test_miniapp_resume_refuses_panel_disabled`
 - `tests/services/test_daily_resume_traffic_reset.py` — Python-модуль
   Классы: нет
   Функции: `test_cabinet_resume_resets_traffic` — Возобновление с оплатой обнуляет счётчик, когда выключатель включён., `test_cabinet_resume_keeps_traffic_when_disabled` — Выключатель выключен — счётчик не трогаем., `test_cabinet_resume_leaves_daily_reset_to_panel` — Панель обнуляет сама раз в сутки — свой сброс не добавляем., `test_cabinet_resume_lifts_panel_limit_after_paid_reset` — Подписка была в лимите трафика: после оплаты со сбросом лимит в панели снимается явно., `test_miniapp_resume_resets_traffic` — Кнопка «возобновить» в Mini App живёт по той же политике, что и планировщик., `test_miniapp_resume_keeps_traffic_when_disabled` — Выключатель выключен — счётчик не трогаем., `test_miniapp_resume_lifts_panel_limit_after_paid_reset` — Подписка была в лимите трафика: после оплаты со сбросом лимит в панели снимается явно., `test_cabinet_overdue_active_resumes_instead_of_pausing`
@@ -6146,6 +6152,9 @@
 - `tests/services/test_webhook_signature_blank_secret.py` — Python-модуль
   Классы: нет
   Функции: `test_md5_signature_with_blank_secret_word_is_rejected`, `test_md5_signature_with_real_secret_word_is_accepted`, `test_severpay_signature_with_blank_token_is_rejected`, `test_severpay_signature_with_real_token_is_accepted`
+- `tests/services/test_webhook_user_deleted_clears_panel_disable.py` — Python-модуль
+  Классы: нет
+  Функции: `test_user_deleted_clears_panel_disable_and_expires`, `test_user_deleted_without_resolved_subscription_clears_matched_panel_disable` — Мультитариф: событие сопоставилось с подпиской только по панельному id.
 - `tests/services/test_webhook_user_modified_fields.py` — Python-модуль
   Классы: нет
   Функции: `service`, `test_panel_date_wins_for_a_live_subscription`, `test_disabled_subscription_does_not_get_its_days_back` — Обнуление админом: старая дата из панели вернула бы списанные дни., `test_panel_disabled_disables_the_subscription`, `test_webhook_never_declares_a_subscription_expired` — Истечение объявляет мониторинг: у него буфер и уведомления., `test_traffic_limit_and_nested_usage_are_synced` — Расширенная схема панели прячет расход в userTraffic, плоского поля там нет., `test_device_limit_is_never_taken_from_a_webhook` — Лимит устройств задаёт тариф в боте., `test_a_link_that_fails_validation_is_not_stored`, `test_a_valid_link_replaces_the_stored_one`, `test_every_event_stamps_the_subscription` — Метка защищает свежие данные от затирания медленным полным проходом., `test_open_grace_freezes_the_billing_fields`
