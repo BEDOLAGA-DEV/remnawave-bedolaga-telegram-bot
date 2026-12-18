@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import User
+from app.services import settings_access_policy
 from app.services.system_settings_service import (
     ReadOnlySettingError,
     bot_configuration_service,
@@ -28,6 +29,29 @@ _ENV_LOCKED_DETAIL = (
     "Setting '{key}' is fixed in the environment (.env) and cannot be changed here. "
     'Remove it from .env (and restart) to manage it from the cabinet.'
 )
+
+# Returned (HTTP 403) when a delegated admin targets an infrastructure/trust key.
+_CRITICAL_DETAIL = (
+    "Setting '{key}' controls infrastructure or trust and can only be changed by an owner listed in "
+    'ADMIN_IDS/ADMIN_EMAILS.'
+)
+
+
+def _ensure_can_edit(admin: User, key: str) -> None:
+    if not settings_access_policy.can_edit_setting(admin, key):
+        logger.warning('Refused critical setting change', user_id=getattr(admin, 'id', None), key=key)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _CRITICAL_DETAIL.format(key=key))
+
+
+def _is_masked_echo(key: str, value: Any) -> bool:
+    """The client sent back the masked form of the current value (field left untouched)."""
+    if bot_configuration_service.is_secret_key(key) and value == bot_configuration_service.SECRET_MASK:
+        return True
+    if not isinstance(value, str):
+        return False
+    current = bot_configuration_service.get_current_value(key)
+    masked = bot_configuration_service.mask_secret_value(key, current)
+    return masked != current and value == masked
 
 
 async def _sync_maintenance_mode_if_needed(key: str) -> None:
@@ -94,6 +118,9 @@ class SettingDefinition(BaseModel):
     # True when the key is pinned in .env: its value shadows the DB, so it can be
     # viewed but not changed from the cabinet (edits would be silently discarded).
     env_locked: bool = Field(default=False)
+    # True for infrastructure/trust keys that only owners from ADMIN_IDS/ADMIN_EMAILS
+    # may change; for everyone else such a key is also reported as read_only.
+    critical: bool = Field(default=False)
     choices: list[SettingChoice] = Field(default_factory=list)
     hint: SettingHint | None = None
 
@@ -157,7 +184,12 @@ def _coerce_value(key: str, value: Any) -> Any:
     return normalized
 
 
-def _serialize_definition(definition, include_choices: bool = True, language: str | None = None) -> SettingDefinition:
+def _serialize_definition(
+    definition,
+    include_choices: bool = True,
+    language: str | None = None,
+    viewer: User | None = None,
+) -> SettingDefinition:
     """Serialize setting definition to response model."""
     raw_current = bot_configuration_service.get_current_value(definition.key)
     # SECURITY: never echo plaintext secrets (payment keys, SMTP/panel passwords, API
@@ -170,6 +202,7 @@ def _serialize_definition(definition, include_choices: bool = True, language: st
         definition.key, bot_configuration_service.get_original_value(definition.key)
     )
     has_override = bot_configuration_service.has_override(definition.key)
+    critical = settings_access_policy.is_critical_setting(definition.key)
 
     choices: list[SettingChoice] = []
     if include_choices:
@@ -203,9 +236,11 @@ def _serialize_definition(definition, include_choices: bool = True, language: st
         current=current,
         original=original,
         has_override=has_override,
-        read_only=bot_configuration_service.is_read_only(definition.key),
+        read_only=bot_configuration_service.is_read_only(definition.key)
+        or (critical and not settings_access_policy.is_env_admin(viewer)),
         is_secret=is_secret,
         env_locked=bot_configuration_service.is_env_locked(definition.key),
+        critical=critical,
         choices=choices,
         hint=hint,
     )
@@ -249,7 +284,9 @@ async def list_settings(
         definitions = bot_configuration_service.get_settings_for_category(category)
         items.extend(
             _serialize_definition(
-                defn, language=normalize_settings_language(language, getattr(admin, 'language', None))
+                defn,
+                language=normalize_settings_language(language, getattr(admin, 'language', None)),
+                viewer=admin,
             )
             for defn in definitions
         )
@@ -259,7 +296,9 @@ async def list_settings(
         definitions = bot_configuration_service.get_settings_for_category(category_key)
         items.extend(
             _serialize_definition(
-                defn, language=normalize_settings_language(language, getattr(admin, 'language', None))
+                defn,
+                language=normalize_settings_language(language, getattr(admin, 'language', None)),
+                viewer=admin,
             )
             for defn in definitions
         )
@@ -280,7 +319,9 @@ async def get_setting(
         raise HTTPException(status.HTTP_404_NOT_FOUND, 'Setting not found') from error
 
     return _serialize_definition(
-        definition, language=normalize_settings_language(language, getattr(admin, 'language', None))
+        definition,
+        language=normalize_settings_language(language, getattr(admin, 'language', None)),
+        viewer=admin,
     )
 
 
@@ -298,18 +339,28 @@ async def update_setting(
     except KeyError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, 'Setting not found') from error
 
+    _ensure_can_edit(admin, key)
+
     if bot_configuration_service.is_env_locked(key):
         raise HTTPException(status.HTTP_409_CONFLICT, _ENV_LOCKED_DETAIL.format(key=key))
 
-    # The masked sentinel is what we return for secrets; if it comes back unchanged the
-    # admin didn't edit the field, so preserve the stored secret instead of overwriting
-    # it with the mask string.
-    if bot_configuration_service.is_secret_key(key) and payload.value == bot_configuration_service.SECRET_MASK:
+    # The masked form is what we return for secrets and credential-bearing URLs; if it
+    # comes back unchanged the admin didn't edit the field, so preserve the stored value
+    # instead of overwriting it with the mask.
+    if _is_masked_echo(key, payload.value):
         return _serialize_definition(
-            definition, language=normalize_settings_language(language, getattr(admin, 'language', None))
+            definition,
+            language=normalize_settings_language(language, getattr(admin, 'language', None)),
+            viewer=admin,
         )
 
     value = _coerce_value(key, payload.value)
+    try:
+        settings_access_policy.validate_critical_value(
+            key, value, original=bot_configuration_service.get_original_value(key)
+        )
+    except settings_access_policy.CriticalSettingValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
     try:
         await bot_configuration_service.set_value(db, key, value)
     except ReadOnlySettingError as error:
@@ -320,10 +371,16 @@ async def update_setting(
     await db.commit()
 
     # Never log secret values in plaintext.
-    log_value = bot_configuration_service.SECRET_MASK if bot_configuration_service.is_secret_key(key) else value
+    log_value = bot_configuration_service.mask_secret_value(key, value)
+    if bot_configuration_service.is_secret_key(key):
+        log_value = bot_configuration_service.SECRET_MASK
     logger.info('Admin updated setting to', telegram_id=admin.telegram_id, key=key, value=log_value)
+    if settings_access_policy.is_critical_setting(key):
+        await settings_access_policy.notify_env_admins_about_critical_change(key, admin, action='update')
     return _serialize_definition(
-        definition, language=normalize_settings_language(language, getattr(admin, 'language', None))
+        definition,
+        language=normalize_settings_language(language, getattr(admin, 'language', None)),
+        viewer=admin,
     )
 
 
@@ -340,6 +397,8 @@ async def reset_setting(
     except KeyError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, 'Setting not found') from error
 
+    _ensure_can_edit(admin, key)
+
     if bot_configuration_service.is_env_locked(key):
         raise HTTPException(status.HTTP_409_CONFLICT, _ENV_LOCKED_DETAIL.format(key=key))
 
@@ -353,6 +412,10 @@ async def reset_setting(
     await db.commit()
 
     logger.info('Admin reset setting', telegram_id=admin.telegram_id, key=key)
+    if settings_access_policy.is_critical_setting(key):
+        await settings_access_policy.notify_env_admins_about_critical_change(key, admin, action='reset')
     return _serialize_definition(
-        definition, language=normalize_settings_language(language, getattr(admin, 'language', None))
+        definition,
+        language=normalize_settings_language(language, getattr(admin, 'language', None)),
+        viewer=admin,
     )

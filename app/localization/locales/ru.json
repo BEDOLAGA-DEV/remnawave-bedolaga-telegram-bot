@@ -7070,5 +7070,7 @@
   "SUBSCRIPTION_MIRROR_MAIN": "Основная",
   "SUBSCRIPTION_MIRROR_SELECTOR": "Ссылка: {label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "Выберите ссылку для подключения:",
-  "SUBSCRIPTION_MIRROR_SELECTED": "Ссылка для этого подключения: {label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "Ссылка для этого подключения: {label}",
+  "ADMIN_CRITICAL_SETTING_CHANGED": "⚠️ <b>Критичная настройка изменена</b>\n\nКлюч: <code>{key}</code>\nКем: {actor}",
+  "ADMIN_CRITICAL_SETTING_RESET": "⚠️ <b>Критичная настройка сброшена</b>\n\nКлюч: <code>{key}</code>\nКем: {actor}"
 }

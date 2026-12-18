@@ -7070,5 +7070,7 @@
   "SUBSCRIPTION_MIRROR_MAIN": "اصلی",
   "SUBSCRIPTION_MIRROR_SELECTOR": "پیوند: {label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "پیوند اتصال را انتخاب کنید:",
-  "SUBSCRIPTION_MIRROR_SELECTED": "پیوند این اتصال: {label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "پیوند این اتصال: {label}",
+  "ADMIN_CRITICAL_SETTING_CHANGED": "⚠️ <b>تنظیم حیاتی تغییر کرد</b>\n\nکلید: <code>{key}</code>\nتوسط: {actor}",
+  "ADMIN_CRITICAL_SETTING_RESET": "⚠️ <b>تنظیم حیاتی بازنشانی شد</b>\n\nکلید: <code>{key}</code>\nتوسط: {actor}"
 }

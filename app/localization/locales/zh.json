@@ -7070,5 +7070,7 @@
   "SUBSCRIPTION_MIRROR_MAIN": "主链接",
   "SUBSCRIPTION_MIRROR_SELECTOR": "链接：{label} ▾",
   "SUBSCRIPTION_MIRROR_CHOOSE": "选择连接链接：",
-  "SUBSCRIPTION_MIRROR_SELECTED": "此次连接的链接：{label}"
+  "SUBSCRIPTION_MIRROR_SELECTED": "此次连接的链接：{label}",
+  "ADMIN_CRITICAL_SETTING_CHANGED": "⚠️ <b>关键设置已更改</b>\n\n键：<code>{key}</code>\n操作者：{actor}",
+  "ADMIN_CRITICAL_SETTING_RESET": "⚠️ <b>关键设置已重置</b>\n\n键：<code>{key}</code>\n操作者：{actor}"
 }

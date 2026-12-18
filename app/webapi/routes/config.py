@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Security, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.settings_access_policy import is_critical_setting
 from app.services.system_settings_service import (
     ReadOnlySettingError,
     bot_configuration_service,
@@ -21,6 +22,16 @@ from ..schemas.config import (
 
 
 router = APIRouter()
+
+# A Web API token is not an owner identity: infrastructure and trust keys (outbound
+# endpoints, file paths, backups, proxy trust) are changed only by ADMIN_IDS owners in
+# the cabinet or the bot.
+_CRITICAL_DETAIL = "Setting '{key}' controls infrastructure or trust and cannot be changed through the Web API."
+
+
+def _ensure_not_critical(key: str) -> None:
+    if is_critical_setting(key):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _CRITICAL_DETAIL.format(key=key))
 
 
 async def _sync_maintenance_mode_if_needed(key: str) -> None:
@@ -116,7 +127,7 @@ def _serialize_definition(definition, include_choices: bool = True) -> SettingDe
         current=current,
         original=original,
         has_override=has_override,
-        read_only=bot_configuration_service.is_read_only(definition.key),
+        read_only=bot_configuration_service.is_read_only(definition.key) or is_critical_setting(definition.key),
         is_secret=is_secret,
         choices=choices,
     )
@@ -173,6 +184,8 @@ async def update_setting(
     except KeyError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, 'Setting not found') from error
 
+    _ensure_not_critical(key)
+
     # Re-sent mask sentinel means the secret was left untouched — don't overwrite it.
     if bot_configuration_service.is_secret_key(key) and payload.value == bot_configuration_service.SECRET_MASK:
         return _serialize_definition(definition)
@@ -198,6 +211,8 @@ async def reset_setting(
         definition = bot_configuration_service.get_definition(key)
     except KeyError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, 'Setting not found') from error
+
+    _ensure_not_critical(key)
 
     try:
         await bot_configuration_service.reset_value(db, key)

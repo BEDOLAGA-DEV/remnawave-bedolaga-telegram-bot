@@ -54,6 +54,24 @@ def _title_from_key(key: str) -> str:
     return ' '.join(part.capitalize() for part in parts)
 
 
+def mask_url_credentials(value: str, *, mask_query: bool = True) -> str:
+    """Скрыть логин и пароль (и query, если ``mask_query``) в URL, оставив схему, хост и путь."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    try:
+        parts = urlsplit(value)
+        has_userinfo = '@' in parts.netloc
+        host = parts.netloc.rsplit('@', 1)[-1]
+    except ValueError:
+        return BotConfigurationService.SECRET_MASK
+    hide_query = mask_query and bool(parts.query)
+    if not has_userinfo and not hide_query:
+        return value
+    netloc = f'***@{host}' if has_userinfo else host
+    query = '***' if hide_query else parts.query
+    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+
+
 def _truncate(value: str, max_len: int = 60) -> str:
     value = value.strip()
     if len(value) <= max_len:
@@ -115,6 +133,10 @@ class BotConfigurationService:
 
     READ_ONLY_KEYS: set[str] = set()
     PLAIN_TEXT_KEYS: set[str] = set()
+    # Секреты, которых не выдаёт имя: ссылки-подписки с ключом в пути и ИНН.
+    EXTRA_SECRET_KEYS: frozenset[str] = frozenset(
+        {'BSCHEK_REFERENCE_SUBSCRIPTION', 'DPICHECKER_REFERENCE_SUBSCRIPTION', 'NALOGO_INN'}
+    )
 
     # Placeholder returned to clients in place of a secret's real value. When this
     # exact sentinel comes back on an update, the write is skipped so the stored
@@ -131,6 +153,8 @@ class BotConfigurationService:
         """
         if key in cls.PLAIN_TEXT_KEYS:
             return False
+        if key in cls.EXTRA_SECRET_KEYS:
+            return True
         return any(keyword in key.upper() for keyword in ('TOKEN', 'SECRET', 'PASSWORD', 'PASSPHRASE', 'KEY'))
 
     @classmethod
@@ -145,9 +169,18 @@ class BotConfigurationService:
 
     @classmethod
     def mask_secret_value(cls, key: str, value: Any) -> Any:
-        """Return ``SECRET_MASK`` for a set secret string value, otherwise the value unchanged."""
+        """Return ``SECRET_MASK`` for a set secret string value, otherwise the value unchanged.
+
+        URL values keep scheme, host and path but lose credentials: DATABASE_URL/REDIS_URL
+        carry passwords, proxy URLs carry logins. Infrastructure URLs also lose the query
+        string (postback URLs carry tokens there); product links keep it.
+        """
         if cls.is_masked_secret(key, value):
             return cls.SECRET_MASK
+        if isinstance(value, str) and '://' in value:
+            from app.services.settings_access_policy import is_critical_setting
+
+            return mask_url_credentials(value, mask_query=is_critical_setting(key))
         return value
 
     CATEGORY_TITLES: dict[str, str] = {
