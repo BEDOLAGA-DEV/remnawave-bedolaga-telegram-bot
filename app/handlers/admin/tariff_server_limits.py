@@ -59,6 +59,11 @@ def render_server_limits(tariff: Tariff, language: str = 'ru') -> str:
     )
 
 
+# Короткий префикс: кнопка несёт id тарифа (до 10 цифр) и полный UUID сквада (36
+# символов), а Telegram отклоняет всю клавиатуру, если callback_data длиннее 64 байт.
+_EDIT_SERVER_LIMIT_PREFIX = 'trf_srvl:'
+
+
 def get_server_limits_keyboard(tariff: Tariff, squads: list, language: str) -> InlineKeyboardMarkup:
     texts = get_texts(language)
     buttons = []
@@ -74,7 +79,11 @@ def get_server_limits_keyboard(tariff: Tariff, squads: list, language: str) -> I
             .format(v0=squad.display_name)
         )
         buttons.append(
-            [InlineKeyboardButton(text=label, callback_data=f'admin_tariff_srv_limit:{tariff.id}:{squad.squad_uuid}')]
+            [
+                InlineKeyboardButton(
+                    text=label, callback_data=f'{_EDIT_SERVER_LIMIT_PREFIX}{tariff.id}:{squad.squad_uuid}'
+                )
+            ]
         )
     buttons.append([InlineKeyboardButton(text=texts.BACK, callback_data=f'admin_tariff_view:{tariff.id}')])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
@@ -186,5 +195,5 @@ async def process_server_limit_input(message: types.Message, db_user: User, db: 
 
 def register_server_limits_handlers(dp: Dispatcher) -> None:
     dp.callback_query.register(show_server_limits, F.data.startswith('admin_tariff_edit_server_limits:'))
-    dp.callback_query.register(start_edit_server_limit, F.data.startswith('admin_tariff_srv_limit:'))
+    dp.callback_query.register(start_edit_server_limit, F.data.startswith(_EDIT_SERVER_LIMIT_PREFIX))
     dp.message.register(process_server_limit_input, AdminStates.editing_tariff_server_limit)
