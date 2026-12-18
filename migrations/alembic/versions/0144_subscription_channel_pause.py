@@ -27,7 +27,7 @@ def upgrade() -> None:
     # lifted every DISABLED one, so they keep that behaviour once: a channel pause
     # in progress must still end when the user comes back. Only disables made
     # after the upgrade are told apart.
-    op.execute(sa.text("UPDATE subscriptions SET channel_paused_at = now() WHERE status = 'disabled'"))
+    op.execute(sa.text("UPDATE subscriptions SET channel_paused_at = CURRENT_TIMESTAMP WHERE status = 'disabled'"))
 
 
 def downgrade() -> None:
