@@ -113,7 +113,7 @@ class PaymentCommonMixin:
                     keyboard_rows.append(
                         [
                             build_miniapp_or_callback_button(
-                                text=texts.t('GIFT_RETURN_TO_CART_BUTTON', '🎁 Вернуться к подарку'),
+                                text=texts.t('GIFT_RETURN_TO_CART_BUTTON'),
                                 callback_data='return_to_gift_cart',
                             )
                         ]
@@ -214,16 +214,13 @@ class PaymentCommonMixin:
         try:
             payment_method = payment_method_title or get_texts(
                 getattr(user_snapshot, 'language', None) or settings.DEFAULT_LANGUAGE
-            ).t('PAYMENT_NOTICE_011', 'Банковская карта (YooKassa)')
+            ).t('PAYMENT_NOTICE_011')
 
             # Стандартное сообщение с полной клавиатурой
             keyboard = await self.build_topup_success_keyboard(user_snapshot)
             message = (
                 get_texts(getattr(user_snapshot, 'language', None) or settings.DEFAULT_LANGUAGE)
-                .t(
-                    'PAYMENT_NOTICE_018',
-                    '✅ <b>Платеж успешно завершен!</b>\n\n💰 Сумма: {v0}\n💳 Способ: {v1}\n\nСредства зачислены на ваш баланс!',
-                )
+                .t('PAYMENT_NOTICE_018')
                 .format(v0=settings.format_price(amount_kopeks), v1=payment_method)
             )
 

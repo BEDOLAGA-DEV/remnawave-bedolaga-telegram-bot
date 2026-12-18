@@ -476,12 +476,26 @@ def project_onto_subscription(
         # истёкшей и попадала в кандидаты грейса. DISABLED и LIMITED — настоящие
         # действия (админ, трафик) и по-прежнему принимаются.
         new_status = subscription.status
+    if (
+        getattr(subscription, 'panel_disabled_at', None) is not None
+        and trust_status
+        and policy.status_mode != 'webhook'
+        and snapshot.status in ('ACTIVE', 'LIMITED')
+    ):
+        # Отключение из панели держится, пока панель его держит: свежий снимок
+        # показывает аккаунт включённым (включили, а событие потерялось).
+        # Событию вебхука здесь не верим — оно бывает старше отключения;
+        # включение по событию решает обработчик user.enabled.
+        subscription.panel_disabled_at = None
+        changed.add('panel_disabled_at')
     if new_status != subscription.status:
         subscription.status = new_status
-        if new_status in (SubscriptionStatus.EXPIRED.value, SubscriptionStatus.LIMITED.value):
-            subscription.grace_candidate_reason = new_status
-            subscription.grace_candidate_at = moment
-        changed.add('status')
+        # Отключённую из панели подписку модель держит в DISABLED — тогда статус не изменился.
+        if subscription.status == new_status:
+            if new_status in (SubscriptionStatus.EXPIRED.value, SubscriptionStatus.LIMITED.value):
+                subscription.grace_candidate_reason = new_status
+                subscription.grace_candidate_at = moment
+            changed.add('status')
 
     # Лимиты — тоже истина панели (правка там приезжает в бота); вебхук берёт
     # только лимит трафика, как и раньше.

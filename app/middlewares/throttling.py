@@ -8,6 +8,8 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
+from app.middlewares.ticket_album import is_ticket_album_part
+
 
 logger = structlog.get_logger(__name__)
 
@@ -93,6 +95,10 @@ class ThrottlingMiddleware(BaseMiddleware):
 
             timestamps.append(now)
             self.start_buckets[user_id] = timestamps
+
+        # Части альбома приходят за доли секунды; в тикет их собирает TicketAlbumMiddleware.
+        if is_ticket_album_part(event, data):
+            return await handler(event, data)
 
         # --- Общий троттлинг (0.5 сек) ---
         last_call = self.user_buckets.get(user_id, 0)

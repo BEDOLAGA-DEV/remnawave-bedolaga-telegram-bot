@@ -22,8 +22,8 @@ def format_traffic(gb: int, language: str = 'ru') -> str:
     """Format traffic, preserving Russian output for existing callers."""
     texts = get_texts(language)
     if gb == 0:
-        return texts.t('FORMAT_TRAFFIC_UNLIMITED', 'Безлимит')
-    return texts.t('FORMAT_TRAFFIC_GB', '{value} ГБ').format(value=gb)
+        return texts.t('FORMAT_TRAFFIC_UNLIMITED')
+    return texts.t('FORMAT_TRAFFIC_GB').format(value=gb)
 
 
 def format_price_kopeks(kopeks: int, compact: bool = False) -> str:

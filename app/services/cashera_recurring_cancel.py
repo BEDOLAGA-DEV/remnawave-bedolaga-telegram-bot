@@ -146,12 +146,10 @@ async def notify_cashera_recurring(db: AsyncSession, record: Any, kind: str, *, 
             return
         texts = get_texts(user.language)
         messages = {
-            'activated': texts.t('CASHERA_RECURRING_NOTIFY_ACTIVATED', '✅ Автопродление через Cashera подключено.'),
-            'confirmed': texts.t('CASHERA_RECURRING_NOTIFY_CONFIRMED', '✅ Подписка продлена автосписанием Cashera.'),
-            'failed': texts.t(
-                'CASHERA_RECURRING_NOTIFY_FAILED', '⚠️ Не удалось списать оплату по автопродлению Cashera.'
-            ),
-            'cancelled': texts.t('CASHERA_RECURRING_NOTIFY_CANCELLED', 'ℹ️ Автопродление Cashera отменено.'),
+            'activated': texts.t('CASHERA_RECURRING_NOTIFY_ACTIVATED'),
+            'confirmed': texts.t('CASHERA_RECURRING_NOTIFY_CONFIRMED'),
+            'failed': texts.t('CASHERA_RECURRING_NOTIFY_FAILED'),
+            'cancelled': texts.t('CASHERA_RECURRING_NOTIFY_CANCELLED'),
         }
         text = messages.get(kind)
         if text:

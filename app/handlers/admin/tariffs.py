@@ -71,7 +71,7 @@ def _parse_period_prices(text: str) -> dict[str, int]:
 def _format_period_prices_display(prices: dict[str, int], highlight: int | None = None, language: str = 'ru') -> str:
     """Форматирует цены периодов для отображения; выделенный период отмечен звездой."""
     if not prices:
-        return get_texts(language).t('ADMIN_TARIFF_PRICES_NOT_SET', 'Не заданы')
+        return get_texts(language).t('ADMIN_TARIFF_PRICES_NOT_SET')
 
     lines = []
     for period_str in sorted(prices.keys(), key=int):
@@ -121,11 +121,7 @@ def get_tariffs_list_keyboard(
 
     # Кнопка создания
     buttons.append(
-        [
-            InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_CREATE', '➕ Создать тариф'), callback_data='admin_tariff_create'
-            )
-        ]
+        [InlineKeyboardButton(text=texts.t('ADMIN_TARIFF_BUTTON_CREATE'), callback_data='admin_tariff_create')]
     )
 
     # Кнопка назад
@@ -146,11 +142,11 @@ def get_tariff_view_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_NAME', '✏️ Название'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_NAME'),
                 callback_data=f'admin_tariff_edit_name:{tariff.id}',
             ),
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_DESCRIPTION', '📝 Описание'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_DESCRIPTION'),
                 callback_data=f'admin_tariff_edit_desc:{tariff.id}',
             ),
         ]
@@ -158,11 +154,11 @@ def get_tariff_view_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_TRAFFIC', '📊 Трафик'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_TRAFFIC'),
                 callback_data=f'admin_tariff_edit_traffic:{tariff.id}',
             ),
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_DEVICES', '📱 Устройства'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_DEVICES'),
                 callback_data=f'admin_tariff_edit_devices:{tariff.id}',
             ),
         ]
@@ -173,11 +169,11 @@ def get_tariff_view_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_TARIFF_BUTTON_PRICES', '💰 Цены'),
+                    text=texts.t('ADMIN_TARIFF_BUTTON_PRICES'),
                     callback_data=f'admin_tariff_edit_prices:{tariff.id}',
                 ),
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_TARIFF_BUTTON_TIER', '🎚️ Уровень'),
+                    text=texts.t('ADMIN_TARIFF_BUTTON_TIER'),
                     callback_data=f'admin_tariff_edit_tier:{tariff.id}',
                 ),
             ]
@@ -187,7 +183,7 @@ def get_tariff_view_keyboard(
             buttons.append(
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_TARIFF_BUTTON_FEATURED_PERIOD', '⭐ Выгодный период'),
+                        text=texts.t('ADMIN_TARIFF_BUTTON_FEATURED_PERIOD'),
                         callback_data=f'admin_tariff_edit_highlight:{tariff.id}',
                     ),
                 ]
@@ -196,7 +192,7 @@ def get_tariff_view_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_TARIFF_BUTTON_TIER', '🎚️ Уровень'),
+                    text=texts.t('ADMIN_TARIFF_BUTTON_TIER'),
                     callback_data=f'admin_tariff_edit_tier:{tariff.id}',
                 ),
             ]
@@ -204,11 +200,11 @@ def get_tariff_view_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_DEVICE_PRICE', '📱💰 Цена за устройство'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_DEVICE_PRICE'),
                 callback_data=f'admin_tariff_edit_device_price:{tariff.id}',
             ),
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_MAX_DEVICES', '📱🔒 Макс. устройств'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_MAX_DEVICES'),
                 callback_data=f'admin_tariff_edit_max_devices:{tariff.id}',
             ),
         ]
@@ -216,7 +212,7 @@ def get_tariff_view_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_TRIAL_DAYS', '⏰ Дни триала'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_TRIAL_DAYS'),
                 callback_data=f'admin_tariff_edit_trial_days:{tariff.id}',
             ),
         ]
@@ -224,11 +220,11 @@ def get_tariff_view_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_CUSTOM_TRAFFIC', '⚙️ Произвольный трафик'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_CUSTOM_TRAFFIC'),
                 callback_data=f'admin_tariff_edit_custom_traffic:{tariff.id}',
             ),
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_CUSTOM_DAYS', '📅 Произвольные дни'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_CUSTOM_DAYS'),
                 callback_data=f'admin_tariff_edit_custom_days:{tariff.id}',
             ),
         ]
@@ -236,7 +232,7 @@ def get_tariff_view_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_TRAFFIC_TOPUP', '📈 Докупка трафика'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_TRAFFIC_TOPUP'),
                 callback_data=f'admin_tariff_edit_traffic_topup:{tariff.id}',
             ),
         ]
@@ -244,7 +240,7 @@ def get_tariff_view_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_TRAFFIC_RESET', '🔄 Сброс трафика'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_TRAFFIC_RESET'),
                 callback_data=f'admin_tariff_edit_reset_mode:{tariff.id}',
             ),
         ]
@@ -252,11 +248,11 @@ def get_tariff_view_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_SERVERS', '🌐 Серверы'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_SERVERS'),
                 callback_data=f'admin_tariff_edit_squads:{tariff.id}',
             ),
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_PROMO_GROUPS', '👥 Промогруппы'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_PROMO_GROUPS'),
                 callback_data=f'admin_tariff_edit_promo:{tariff.id}',
             ),
         ]
@@ -264,11 +260,11 @@ def get_tariff_view_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_SERVER_LIMITS', '🗄️ Лимиты по серверам'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_SERVER_LIMITS'),
                 callback_data=f'admin_tariff_edit_server_limits:{tariff.id}',
             ),
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_MORE', '⚙️ Ещё настройки'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_MORE'),
                 callback_data=f'admin_tariff_edit_more:{tariff.id}',
             ),
         ]
@@ -280,7 +276,7 @@ def get_tariff_view_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_TARIFF_BUTTON_DAILY_PRICE', '💰 Суточная цена'),
+                    text=texts.t('ADMIN_TARIFF_BUTTON_DAILY_PRICE'),
                     callback_data=f'admin_tariff_edit_daily_price:{tariff.id}',
                 ),
             ]
@@ -292,7 +288,7 @@ def get_tariff_view_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_TARIFF_BUTTON_REMOVE_TRIAL', '🎁 ❌ Убрать триал'),
+                    text=texts.t('ADMIN_TARIFF_BUTTON_REMOVE_TRIAL'),
                     callback_data=f'admin_tariff_toggle_trial:{tariff.id}',
                 )
             ]
@@ -301,7 +297,7 @@ def get_tariff_view_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_TARIFF_BUTTON_SET_TRIAL', '🎁 Сделать триальным'),
+                    text=texts.t('ADMIN_TARIFF_BUTTON_SET_TRIAL'),
                     callback_data=f'admin_tariff_toggle_trial:{tariff.id}',
                 )
             ]
@@ -309,9 +305,9 @@ def get_tariff_view_keyboard(
 
     # Переключение активности
     highlight_label = (
-        texts.t('ADMIN_TARIFF_BUTTON_UNHIGHLIGHT', '⭐ ❌ Снять выделение тарифа')
+        texts.t('ADMIN_TARIFF_BUTTON_UNHIGHLIGHT')
         if getattr(tariff, 'is_highlighted', False)
-        else texts.t('ADMIN_TARIFF_BUTTON_HIGHLIGHT', '⭐ Выделить тариф')
+        else texts.t('ADMIN_TARIFF_BUTTON_HIGHLIGHT')
     )
     buttons.append(
         [InlineKeyboardButton(text=highlight_label, callback_data=f'admin_tariff_toggle_highlight:{tariff.id}')]
@@ -321,7 +317,7 @@ def get_tariff_view_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_TARIFF_BUTTON_DEACTIVATE', '❌ Деактивировать'),
+                    text=texts.t('ADMIN_TARIFF_BUTTON_DEACTIVATE'),
                     callback_data=f'admin_tariff_toggle:{tariff.id}',
                 )
             ]
@@ -330,7 +326,7 @@ def get_tariff_view_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_TARIFF_BUTTON_ACTIVATE', '✅ Активировать'),
+                    text=texts.t('ADMIN_TARIFF_BUTTON_ACTIVATE'),
                     callback_data=f'admin_tariff_toggle:{tariff.id}',
                 )
             ]
@@ -340,7 +336,7 @@ def get_tariff_view_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_TARIFF_BUTTON_DELETE', '🗑️ Удалить'),
+                text=texts.t('ADMIN_TARIFF_BUTTON_DELETE'),
                 callback_data=f'admin_tariff_delete:{tariff.id}',
             )
         ]
@@ -355,40 +351,30 @@ def get_tariff_view_keyboard(
 def _format_traffic_reset_mode(mode: str | None, language: str = 'ru') -> str:
     """Форматирует режим сброса трафика для отображения."""
     mode_labels = {
-        'DAY': get_texts(language).t('ADMIN_TARIFF_RESET_DAY', '📅 Ежедневно'),
-        'WEEK': get_texts(language).t('ADMIN_TARIFF_RESET_WEEK', '📆 Еженедельно'),
-        'MONTH': get_texts(language).t('ADMIN_TARIFF_RESET_MONTH', '🗓️ Ежемесячно'),
-        'MONTH_ROLLING': get_texts(language).t('ADMIN_TARIFF_RESET_ROLLING', '🔄 Скользящий месяц'),
-        'NO_RESET': get_texts(language).t('ADMIN_TARIFF_RESET_NEVER', '🚫 Никогда'),
+        'DAY': get_texts(language).t('ADMIN_TARIFF_RESET_DAY'),
+        'WEEK': get_texts(language).t('ADMIN_TARIFF_RESET_WEEK'),
+        'MONTH': get_texts(language).t('ADMIN_TARIFF_RESET_MONTH'),
+        'MONTH_ROLLING': get_texts(language).t('ADMIN_TARIFF_RESET_ROLLING'),
+        'NO_RESET': get_texts(language).t('ADMIN_TARIFF_RESET_NEVER'),
     }
     if mode is None:
-        return (
-            get_texts(language)
-            .t('ADMIN_TARIFF_GLOBAL_MODE', '🌐 Глобальная настройка ({v0})')
-            .format(v0=settings.DEFAULT_TRAFFIC_RESET_STRATEGY)
-        )
-    return mode_labels.get(
-        mode, get_texts(language).t('ADMIN_TARIFF_UNKNOWN_MODE', '⚠️ Неизвестно ({v0})').format(v0=mode)
-    )
+        return get_texts(language).t('ADMIN_TARIFF_GLOBAL_MODE').format(v0=settings.DEFAULT_TRAFFIC_RESET_STRATEGY)
+    return mode_labels.get(mode, get_texts(language).t('ADMIN_TARIFF_UNKNOWN_MODE').format(v0=mode))
 
 
 def _format_traffic_topup_packages(tariff: Tariff, language: str = 'ru') -> str:
     """Форматирует пакеты докупки трафика для отображения."""
     if not getattr(tariff, 'traffic_topup_enabled', False):
-        return get_texts(language).t('ADMIN_TARIFF_DISABLED_STATE', '❌ Отключено')
+        return get_texts(language).t('ADMIN_TARIFF_DISABLED_STATE')
 
     packages = tariff.get_traffic_topup_packages() if hasattr(tariff, 'get_traffic_topup_packages') else {}
     if not packages:
-        return get_texts(language).t('ADMIN_TARIFF_ENABLED_NO_PACKAGES', '✅ Включено, но пакеты не настроены')
+        return get_texts(language).t('ADMIN_TARIFF_ENABLED_NO_PACKAGES')
 
-    lines = [get_texts(language).t('ADMIN_TARIFF_ENABLED_STATE', '✅ Включено')]
+    lines = [get_texts(language).t('ADMIN_TARIFF_ENABLED_STATE')]
     for gb in sorted(packages.keys()):
         price = packages[gb]
-        lines.append(
-            get_texts(language)
-            .t('ADMIN_TARIFF_PACKAGE_LINE', '  • {v0} ГБ: {v1}')
-            .format(v0=gb, v1=format_price_kopeks(price))
-        )
+        lines.append(get_texts(language).t('ADMIN_TARIFF_PACKAGE_LINE').format(v0=gb, v1=format_price_kopeks(price)))
 
     return '\n'.join(lines)
 
@@ -398,12 +384,12 @@ def format_tariff_info(tariff: Tariff, language: str, subs_count: int = 0) -> st
     get_texts(language)
 
     status = (
-        get_texts(language).t('ADMIN_TARIFF_ACTIVE_STATE', '✅ Активен')
+        get_texts(language).t('ADMIN_TARIFF_ACTIVE_STATE')
         if tariff.is_active
-        else get_texts(language).t('ADMIN_TARIFF_INACTIVE_STATE', '❌ Неактивен')
+        else get_texts(language).t('ADMIN_TARIFF_INACTIVE_STATE')
     )
     if getattr(tariff, 'is_highlighted', False):
-        status += get_texts(language).t('ADMIN_TARIFF_HIGHLIGHT_MARK', ' · ⭐ выделен')
+        status += get_texts(language).t('ADMIN_TARIFF_HIGHLIGHT_MARK')
     traffic = format_traffic(tariff.traffic_limit_gb, language=language)
     prices_display = _format_period_prices_display(
         tariff.period_prices or {}, tariff.highlight_period_days, language=language
@@ -412,9 +398,9 @@ def format_tariff_info(tariff: Tariff, language: str, subs_count: int = 0) -> st
     # Форматируем список серверов
     squads_list = tariff.allowed_squads or []
     squads_display = (
-        get_texts(language).t('ADMIN_TARIFF_SERVER_COUNT', '{v0} серверов').format(v0=len(squads_list))
+        get_texts(language).t('ADMIN_TARIFF_SERVER_COUNT').format(v0=len(squads_list))
         if squads_list
-        else get_texts(language).t('ADMIN_TARIFF_ALL_SERVERS', 'Все серверы')
+        else get_texts(language).t('ADMIN_TARIFF_ALL_SERVERS')
     )
 
     # Форматируем промогруппы
@@ -422,40 +408,36 @@ def format_tariff_info(tariff: Tariff, language: str, subs_count: int = 0) -> st
     if promo_groups:
         promo_display = ', '.join(pg.name for pg in promo_groups)
     else:
-        promo_display = get_texts(language).t('ADMIN_TARIFF_AVAILABLE_ALL', 'Доступен всем')
+        promo_display = get_texts(language).t('ADMIN_TARIFF_AVAILABLE_ALL')
 
     trial_status = (
-        get_texts(language).t('ADMIN_TARIFF_YES', '✅ Да')
+        get_texts(language).t('ADMIN_TARIFF_YES')
         if tariff.is_trial_available
-        else get_texts(language).t('ADMIN_TARIFF_NO', '❌ Нет')
+        else get_texts(language).t('ADMIN_TARIFF_NO')
     )
 
     # Форматируем дни триала
     trial_days = getattr(tariff, 'trial_duration_days', None)
     if trial_days:
-        trial_days_display = get_texts(language).t('ADMIN_TARIFF_DAY_COUNT', '{v0} дней').format(v0=trial_days)
+        trial_days_display = get_texts(language).t('ADMIN_TARIFF_DAY_COUNT').format(v0=trial_days)
     else:
         trial_days_display = (
-            get_texts(language)
-            .t('ADMIN_TARIFF_DEFAULT_TRIAL_DAYS', 'По умолчанию ({v0} дней)')
-            .format(v0=settings.TRIAL_DURATION_DAYS)
+            get_texts(language).t('ADMIN_TARIFF_DEFAULT_TRIAL_DAYS').format(v0=settings.TRIAL_DURATION_DAYS)
         )
 
     # Форматируем цену за устройство
     device_price = getattr(tariff, 'device_price_kopeks', None)
     if device_price is not None and device_price > 0:
-        device_price_display = format_price_kopeks(device_price) + get_texts(language).t(
-            'ADMIN_TARIFF_PER_MONTH', '/мес'
-        )
+        device_price_display = format_price_kopeks(device_price) + get_texts(language).t('ADMIN_TARIFF_PER_MONTH')
     else:
-        device_price_display = get_texts(language).t('ADMIN_TARIFF_UNAVAILABLE', 'Недоступно')
+        device_price_display = get_texts(language).t('ADMIN_TARIFF_UNAVAILABLE')
 
     # Форматируем макс. устройств
     max_devices = getattr(tariff, 'max_device_limit', None)
     if max_devices is not None and max_devices > 0:
         max_devices_display = str(max_devices)
     else:
-        max_devices_display = get_texts(language).t('ADMIN_TARIFF_UNLIMITED', '∞ (без лимита)')
+        max_devices_display = get_texts(language).t('ADMIN_TARIFF_UNLIMITED')
 
     # Форматируем произвольный трафик и докупку трафика
     custom_traffic_display = format_custom_traffic_settings(tariff, language=language)
@@ -475,23 +457,16 @@ def format_tariff_info(tariff: Tariff, language: str, subs_count: int = 0) -> st
     # Формируем блок цен в зависимости от типа тарифа
     if is_daily:
         price_block = (
-            get_texts(language)
-            .t('ADMIN_TARIFF_DAILY_PRICE_BLOCK', '<b>💰 Суточная цена:</b> {v0}/день')
-            .format(v0=format_price_kopeks(daily_price_kopeks))
+            get_texts(language).t('ADMIN_TARIFF_DAILY_PRICE_BLOCK').format(v0=format_price_kopeks(daily_price_kopeks))
         )
-        tariff_type = get_texts(language).t('ADMIN_TARIFF_DAILY_TYPE', '🔄 Суточный')
+        tariff_type = get_texts(language).t('ADMIN_TARIFF_DAILY_TYPE')
     else:
-        price_block = (
-            get_texts(language).t('ADMIN_TARIFF_PERIOD_PRICE_BLOCK', '<b>Цены:</b>\n{v0}').format(v0=prices_display)
-        )
-        tariff_type = get_texts(language).t('ADMIN_TARIFF_PERIOD_TYPE', '📅 Периодный')
+        price_block = get_texts(language).t('ADMIN_TARIFF_PERIOD_PRICE_BLOCK').format(v0=prices_display)
+        tariff_type = get_texts(language).t('ADMIN_TARIFF_PERIOD_TYPE')
 
     return (
         get_texts(language)
-        .t(
-            'ADMIN_TARIFF_DETAIL',
-            '📦 <b>Тариф: {v0}</b>\n\n{v1} | {v2}\n🎚️ Уровень: {v3}\n📊 Порядок: {v4}\n\n<b>Параметры:</b>\n• Трафик: {v5}\n• Устройств: {v6}\n• Макс. устройств: {v7}\n• Цена за доп. устройство: {v8}\n• Триал: {v9}\n• Дней триала: {v10}\n\n<b>Произвольный трафик:</b>\n{v11}\n\n<b>Произвольные дни:</b>\n{v12}\n\n<b>Докупка трафика:</b>\n{v13}\n\n<b>Сброс трафика:</b> {v14}\n\n{v15}\n\n<b>Серверы:</b> {v16}\n<b>Лимиты по серверам:</b> {v17}\n<b>Промогруппы:</b> {v18}\n\n<b>Панель и прочее:</b>\n{v19}\n\n📊 Подписок на тарифе: {v20}\n\n{v21}',
-        )
+        .t('ADMIN_TARIFF_DETAIL')
         .format(
             v0=html.escape(tariff.name),
             v1=status,
@@ -534,10 +509,7 @@ async def show_tariffs_list(
     # Проверяем режим продаж
     if not settings.is_tariffs_mode():
         await callback.message.edit_text(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_MODE_DISABLED',
-                '⚠️ <b>Режим тарифов отключен</b>\n\nДля использования тарифов установите:\n<code>SALES_MODE=tariffs</code>\n\nТекущий режим: <code>classic</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_MODE_DISABLED'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[[InlineKeyboardButton(text=texts.BACK, callback_data='admin_panel')]]
             ),
@@ -550,15 +522,12 @@ async def show_tariffs_list(
 
     if not tariffs_data:
         await callback.message.edit_text(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_EMPTY_LIST',
-                '📦 <b>Тарифы</b>\n\nТарифы ещё не созданы.\nСоздайте первый тариф для начала работы.',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_EMPTY_LIST'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_TARIFF_BUTTON_CREATE', '➕ Создать тариф'),
+                            text=get_texts(db_user.language).t('ADMIN_TARIFF_BUTTON_CREATE'),
                             callback_data='admin_tariff_create',
                         )
                     ],
@@ -577,12 +546,7 @@ async def show_tariffs_list(
     active_count = sum(1 for t, _ in tariffs_data if t.is_active)
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_LIST',
-            '📦 <b>Тарифы</b>\n\nВсего: {v0} (активных: {v1})\nПодписок на тарифах: {v2}\n\nВыберите тариф для просмотра и редактирования:',
-        )
-        .format(v0=len(tariffs_data), v1=active_count, v2=total_subs),
+        get_texts(db_user.language).t('ADMIN_TARIFF_LIST').format(v0=len(tariffs_data), v1=active_count, v2=total_subs),
         reply_markup=get_tariffs_list_keyboard(page_data, db_user.language, 0, total_pages),
         parse_mode='HTML',
     )
@@ -612,10 +576,7 @@ async def show_tariffs_page(
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_LIST_PAGE',
-            '📦 <b>Тарифы</b> (стр. {v0}/{v1})\n\nВсего: {v2} (активных: {v3})\nПодписок на тарифах: {v4}\n\nВыберите тариф для просмотра и редактирования:',
-        )
+        .t('ADMIN_TARIFF_LIST_PAGE')
         .format(v0=page + 1, v1=total_pages, v2=len(tariffs_data), v3=active_count, v4=total_subs),
         reply_markup=get_tariffs_list_keyboard(page_data, db_user.language, page, total_pages),
         parse_mode='HTML',
@@ -635,9 +596,7 @@ async def view_tariff(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
@@ -662,18 +621,16 @@ async def toggle_tariff_highlight(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     tariff = await update_tariff(db, tariff, is_highlighted=not getattr(tariff, 'is_highlighted', False))
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
 
     await callback.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_HIGHLIGHTED', 'Тариф выделен')
+        get_texts(db_user.language).t('ADMIN_TARIFF_HIGHLIGHTED')
         if tariff.is_highlighted
-        else get_texts(db_user.language).t('ADMIN_TARIFF_UNHIGHLIGHTED', 'Выделение снято'),
+        else get_texts(db_user.language).t('ADMIN_TARIFF_UNHIGHLIGHTED'),
         show_alert=True,
     )
     await callback.message.edit_text(
@@ -695,21 +652,19 @@ async def toggle_tariff(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     tariff = await update_tariff(db, tariff, is_active=not tariff.is_active)
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
 
     status = (
-        get_texts(db_user.language).t('ADMIN_TARIFF_ACTIVATED', 'активирован')
+        get_texts(db_user.language).t('ADMIN_TARIFF_ACTIVATED')
         if tariff.is_active
-        else get_texts(db_user.language).t('ADMIN_TARIFF_DEACTIVATED', 'деактивирован')
+        else get_texts(db_user.language).t('ADMIN_TARIFF_DEACTIVATED')
     )
     await callback.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_STATUS_CHANGED', 'Тариф {v0}').format(v0=status), show_alert=True
+        get_texts(db_user.language).t('ADMIN_TARIFF_STATUS_CHANGED').format(v0=status), show_alert=True
     )
 
     await callback.message.edit_text(
@@ -733,24 +688,18 @@ async def toggle_trial_tariff(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     if tariff.is_trial_available:
         # Снимаем флаг триала
         await clear_trial_tariff(db)
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_TRIAL_REMOVED', 'Триал снят с тарифа'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_TRIAL_REMOVED'), show_alert=True)
     else:
         # Устанавливаем этот тариф как триальный (снимает флаг с других)
         await set_trial_tariff(db, tariff_id)
         await callback.answer(
-            get_texts(db_user.language)
-            .t('ADMIN_TARIFF_TRIAL_ASSIGNED', 'Тариф «{v0}» установлен как триальный')
-            .format(v0=tariff.name),
+            get_texts(db_user.language).t('ADMIN_TARIFF_TRIAL_ASSIGNED').format(v0=tariff.name),
             show_alert=True,
         )
 
@@ -777,9 +726,7 @@ async def toggle_daily_tariff(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     is_daily = getattr(tariff, 'is_daily', False)
@@ -787,17 +734,12 @@ async def toggle_daily_tariff(
     if is_daily:
         # Отключаем суточный режим
         tariff = await update_tariff(db, tariff, is_daily=False, daily_price_kopeks=0)
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_DAILY_DISABLED', 'Суточный режим отключен'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_DAILY_DISABLED'), show_alert=True)
     else:
         # Включаем суточный режим (с ценой по умолчанию)
         tariff = await update_tariff(db, tariff, is_daily=True, daily_price_kopeks=5000)  # 50 руб по умолчанию
         await callback.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_DAILY_ENABLED_DEFAULT',
-                'Суточный режим включен. Цена: 50 ₽/день\nНастройте цену через кнопку «💰 Суточная цена»',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_DAILY_ENABLED_DEFAULT'),
             show_alert=True,
         )
 
@@ -825,9 +767,7 @@ async def start_edit_daily_price(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     current_price = getattr(tariff, 'daily_price_kopeks', 0)
@@ -838,10 +778,7 @@ async def start_edit_daily_price(
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_DAILY_PRICE',
-            '💰 <b>Редактирование суточной цены</b>\n\nТариф: {v0}\nТекущая цена: {v1}/день\n\nВведите новую цену за день в рублях.\nПример: <code>50</code> или <code>99.90</code>',
-        )
+        .t('ADMIN_TARIFF_EDIT_DAILY_PRICE')
         .format(v0=html.escape(tariff.name), v1=format_price_kopeks(current_price)),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data=f'admin_tariff_view:{tariff_id}')]]
@@ -868,17 +805,12 @@ async def process_daily_price_input(
     try:
         price_rubles = float(message.text.strip().replace(',', '.'))
         if price_rubles <= 0:
-            raise ValueError(
-                get_texts(db_user.language).t('ADMIN_TARIFF_POSITIVE_PRICE', 'Цена должна быть положительной')
-            )
+            raise ValueError(get_texts(db_user.language).t('ADMIN_TARIFF_POSITIVE_PRICE'))
 
         price_kopeks = int(price_rubles * 100)
     except ValueError:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_INVALID_DAILY_PRICE',
-                '❌ Некорректная цена. Введите положительное число.\nПример: <code>50</code> или <code>99.90</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_INVALID_DAILY_PRICE'),
             parse_mode='HTML',
         )
         return
@@ -902,7 +834,7 @@ async def process_daily_price_input(
         await state.clear()
 
         await message.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_DAILY_CREATED', '✅ <b>Суточный тариф создан!</b>\n\n')
+            get_texts(db_user.language).t('ADMIN_TARIFF_DAILY_CREATED')
             + format_tariff_info(tariff, db_user.language, 0),
             reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
             parse_mode='HTML',
@@ -915,7 +847,7 @@ async def process_daily_price_input(
 
         tariff = await get_tariff_by_id(db, tariff_id)
         if not tariff:
-            await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+            await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
             await state.clear()
             return
 
@@ -926,7 +858,7 @@ async def process_daily_price_input(
 
         await message.answer(
             get_texts(db_user.language)
-            .t('ADMIN_TARIFF_DAILY_PRICE_UPDATED', '✅ Суточная цена установлена: {v0}/день\n\n')
+            .t('ADMIN_TARIFF_DAILY_PRICE_UPDATED')
             .format(v0=format_price_kopeks(price_kopeks))
             + format_tariff_info(tariff, db_user.language, subs_count),
             reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
@@ -952,10 +884,7 @@ async def start_create_tariff(
     await state.update_data(language=db_user.language)
 
     await callback.message.edit_text(
-        get_texts(db_user.language).t(
-            'ADMIN_TARIFF_CREATE_START',
-            '📦 <b>Создание тарифа</b>\n\nШаг 1/6: Введите название тарифа\n\nПример: <i>Базовый</i>, <i>Премиум</i>, <i>Бизнес</i>',
-        ),
+        get_texts(db_user.language).t('ADMIN_TARIFF_CREATE_START'),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data='admin_tariffs')]]
         ),
@@ -977,27 +906,18 @@ async def process_tariff_name(
     name = message.text.strip()
 
     if len(name) < 2:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NAME_TOO_SHORT', 'Название должно быть не короче 2 символов')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NAME_TOO_SHORT'))
         return
 
     if len(name) > 50:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NAME_TOO_LONG', 'Название должно быть не длиннее 50 символов')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NAME_TOO_LONG'))
         return
 
     await state.update_data(tariff_name=name)
     await state.set_state(AdminStates.creating_tariff_traffic)
 
     await message.answer(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_CREATE_TRAFFIC',
-            '📦 <b>Создание тарифа</b>\n\nНазвание: <b>{v0}</b>\n\nШаг 2/6: Введите лимит трафика в ГБ\n\nВведите <code>0</code> для безлимитного трафика\nПример: <i>100</i>, <i>500</i>, <i>0</i>',
-        )
-        .format(v0=name),
+        get_texts(db_user.language).t('ADMIN_TARIFF_CREATE_TRAFFIC').format(v0=name),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data='admin_tariffs')]]
         ),
@@ -1021,9 +941,7 @@ async def process_tariff_traffic(
         if traffic < 0:
             raise ValueError
     except ValueError:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NONNEGATIVE_NUMBER', 'Введите корректное число (0 или больше)')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NONNEGATIVE_NUMBER'))
         return
 
     data = await state.get_data()
@@ -1033,12 +951,7 @@ async def process_tariff_traffic(
     traffic_display = format_traffic(traffic, language=db_user.language)
 
     await message.answer(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_CREATE_DEVICES',
-            '📦 <b>Создание тарифа</b>\n\nНазвание: <b>{v0}</b>\nТрафик: <b>{v1}</b>\n\nШаг 3/6: Введите лимит устройств\n\nПример: <i>1</i>, <i>3</i>, <i>5</i>',
-        )
-        .format(v0=data['tariff_name'], v1=traffic_display),
+        get_texts(db_user.language).t('ADMIN_TARIFF_CREATE_DEVICES').format(v0=data['tariff_name'], v1=traffic_display),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data='admin_tariffs')]]
         ),
@@ -1062,9 +975,7 @@ async def process_tariff_devices(
         if devices < 1:
             raise ValueError
     except ValueError:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_POSITIVE_NUMBER', 'Введите корректное число (1 или больше)')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_POSITIVE_NUMBER'))
         return
 
     data = await state.get_data()
@@ -1075,10 +986,7 @@ async def process_tariff_devices(
 
     await message.answer(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_CREATE_TIER',
-            '📦 <b>Создание тарифа</b>\n\nНазвание: <b>{v0}</b>\nТрафик: <b>{v1}</b>\nУстройств: <b>{v2}</b>\n\nШаг 4/6: Введите уровень тарифа (1-10)\n\nУровень используется для визуального отображения\n1 - базовый, 10 - максимальный\nПример: <i>1</i>, <i>2</i>, <i>3</i>',
-        )
+        .t('ADMIN_TARIFF_CREATE_TIER')
         .format(v0=data['tariff_name'], v1=traffic_display, v2=devices),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data='admin_tariffs')]]
@@ -1103,7 +1011,7 @@ async def process_tariff_tier(
         if tier < 1 or tier > 10:
             raise ValueError
     except ValueError:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_TIER_RANGE', 'Введите число от 1 до 10'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_TIER_RANGE'))
         return
 
     data = await state.get_data()
@@ -1114,24 +1022,19 @@ async def process_tariff_tier(
     # Шаг 5/6: Выбор типа тарифа
     await message.answer(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_CREATE_TYPE',
-            '📦 <b>Создание тарифа</b>\n\nНазвание: <b>{v0}</b>\nТрафик: <b>{v1}</b>\nУстройств: <b>{v2}</b>\nУровень: <b>{v3}</b>\n\nШаг 5/6: Выберите тип тарифа',
-        )
+        .t('ADMIN_TARIFF_CREATE_TYPE')
         .format(v0=data['tariff_name'], v1=traffic_display, v2=data['tariff_devices'], v3=tier),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_TARIFF_PERIOD_TYPE_CHOICE', '📅 Периодный (месяцы)'),
+                        text=get_texts(db_user.language).t('ADMIN_TARIFF_PERIOD_TYPE_CHOICE'),
                         callback_data='tariff_type_periodic',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t(
-                            'ADMIN_TARIFF_DAILY_TYPE_CHOICE', '🔄 Суточный (оплата за день)'
-                        ),
+                        text=get_texts(db_user.language).t('ADMIN_TARIFF_DAILY_TYPE_CHOICE'),
                         callback_data='tariff_type_daily',
                     )
                 ],
@@ -1161,10 +1064,7 @@ async def select_tariff_type_periodic(
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_CREATE_PERIOD_PRICES',
-            '📦 <b>Создание тарифа</b>\n\nНазвание: <b>{v0}</b>\nТрафик: <b>{v1}</b>\nУстройств: <b>{v2}</b>\nУровень: <b>{v3}</b>\nТип: <b>📅 Периодный</b>\n\nШаг 6/6: Введите цены на периоды\n\nФормат: <code>дней:цена_в_копейках</code>\nНесколько периодов через запятую\n\nПример:\n<code>30:9900, 90:24900, 180:44900, 360:79900</code>',
-        )
+        .t('ADMIN_TARIFF_CREATE_PERIOD_PRICES')
         .format(v0=data['tariff_name'], v1=traffic_display, v2=data['tariff_devices'], v3=data['tariff_tier']),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data='admin_tariffs')]]
@@ -1195,10 +1095,7 @@ async def select_tariff_type_daily(
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_CREATE_DAILY_PRICE',
-            '📦 <b>Создание суточного тарифа</b>\n\nНазвание: <b>{v0}</b>\nТрафик: <b>{v1}</b>\nУстройств: <b>{v2}</b>\nУровень: <b>{v3}</b>\nТип: <b>🔄 Суточный</b>\n\nШаг 6/6: Введите суточную цену в рублях\n\nПример: <i>50</i> (50 ₽/день), <i>99.90</i> (99.90 ₽/день)',
-        )
+        .t('ADMIN_TARIFF_CREATE_DAILY_PRICE')
         .format(v0=data['tariff_name'], v1=traffic_display, v2=data['tariff_devices'], v3=data['tariff_tier']),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data='admin_tariffs')]]
@@ -1223,10 +1120,7 @@ async def process_tariff_prices(
 
     if not prices:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_INVALID_CREATE_PRICES',
-                'Не удалось распознать цены.\n\nФормат: <code>дней:цена_в_копейках</code>\nПример: <code>30:9900, 90:24900</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_INVALID_CREATE_PRICES'),
             parse_mode='HTML',
         )
         return
@@ -1253,7 +1147,7 @@ async def process_tariff_prices(
     subs_count = 0
 
     await message.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_CREATED', '✅ <b>Тариф создан!</b>\n\n')
+        get_texts(db_user.language).t('ADMIN_TARIFF_CREATED')
         + format_tariff_info(tariff, db_user.language, subs_count),
         reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
         parse_mode='HTML',
@@ -1277,21 +1171,14 @@ async def start_edit_tariff_name(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_tariff_name)
     await state.update_data(tariff_id=tariff_id, language=db_user.language)
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_NAME',
-            '✏️ <b>Редактирование названия</b>\n\nТекущее название: <b>{v0}</b>\n\nВведите новое название:',
-        )
-        .format(v0=html.escape(tariff.name)),
+        get_texts(db_user.language).t('ADMIN_TARIFF_EDIT_NAME').format(v0=html.escape(tariff.name)),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data=f'admin_tariff_view:{tariff_id}')]]
         ),
@@ -1314,15 +1201,13 @@ async def process_edit_tariff_name(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
     name = message.text.strip()
     if len(name) < 2 or len(name) > 50:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NAME_LENGTH', 'Название должно быть от 2 до 50 символов')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NAME_LENGTH'))
         return
 
     tariff = await update_tariff(db, tariff, name=name)
@@ -1331,7 +1216,7 @@ async def process_edit_tariff_name(
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
 
     await message.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_NAME_UPDATED', '✅ Название изменено!\n\n')
+        get_texts(db_user.language).t('ADMIN_TARIFF_NAME_UPDATED')
         + format_tariff_info(tariff, db_user.language, subs_count),
         reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
         parse_mode='HTML',
@@ -1352,23 +1237,16 @@ async def start_edit_tariff_description(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_tariff_description)
     await state.update_data(tariff_id=tariff_id, language=db_user.language)
 
-    current_desc = tariff.description or get_texts(db_user.language).t('ADMIN_TARIFF_DESCRIPTION_NOT_SET', 'Не задано')
+    current_desc = tariff.description or get_texts(db_user.language).t('ADMIN_TARIFF_DESCRIPTION_NOT_SET')
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_DESCRIPTION',
-            '📝 <b>Редактирование описания</b>\n\nТекущее описание:\n{v0}\n\nВведите новое описание (или <code>-</code> для удаления):',
-        )
-        .format(v0=current_desc),
+        get_texts(db_user.language).t('ADMIN_TARIFF_EDIT_DESCRIPTION').format(v0=current_desc),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data=f'admin_tariff_view:{tariff_id}')]]
         ),
@@ -1391,7 +1269,7 @@ async def process_edit_tariff_description(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
@@ -1405,7 +1283,7 @@ async def process_edit_tariff_description(
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
 
     await message.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_DESCRIPTION_UPDATED', '✅ Описание изменено!\n\n')
+        get_texts(db_user.language).t('ADMIN_TARIFF_DESCRIPTION_UPDATED')
         + format_tariff_info(tariff, db_user.language, subs_count),
         reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
         parse_mode='HTML',
@@ -1426,9 +1304,7 @@ async def start_edit_tariff_traffic(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_tariff_traffic)
@@ -1437,12 +1313,7 @@ async def start_edit_tariff_traffic(
     current_traffic = format_traffic(tariff.traffic_limit_gb, language=db_user.language)
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_TRAFFIC',
-            '📊 <b>Редактирование трафика</b>\n\nТекущий лимит: <b>{v0}</b>\n\nВведите новый лимит в ГБ (0 = безлимит):',
-        )
-        .format(v0=current_traffic),
+        get_texts(db_user.language).t('ADMIN_TARIFF_EDIT_TRAFFIC').format(v0=current_traffic),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data=f'admin_tariff_view:{tariff_id}')]]
         ),
@@ -1465,7 +1336,7 @@ async def process_edit_tariff_traffic(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
@@ -1474,9 +1345,7 @@ async def process_edit_tariff_traffic(
         if traffic < 0:
             raise ValueError
     except ValueError:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NONNEGATIVE_NUMBER', 'Введите корректное число (0 или больше)')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NONNEGATIVE_NUMBER'))
         return
 
     tariff = await update_tariff(db, tariff, traffic_limit_gb=traffic)
@@ -1485,7 +1354,7 @@ async def process_edit_tariff_traffic(
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
 
     await message.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_UPDATED', '✅ Трафик изменен!\n\n')
+        get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_UPDATED')
         + format_tariff_info(tariff, db_user.language, subs_count),
         reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
         parse_mode='HTML',
@@ -1506,21 +1375,14 @@ async def start_edit_tariff_devices(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_tariff_devices)
     await state.update_data(tariff_id=tariff_id, language=db_user.language)
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_DEVICES',
-            '📱 <b>Редактирование устройств</b>\n\nТекущий лимит: <b>{v0}</b>\n\nВведите новый лимит устройств:',
-        )
-        .format(v0=tariff.device_limit),
+        get_texts(db_user.language).t('ADMIN_TARIFF_EDIT_DEVICES').format(v0=tariff.device_limit),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data=f'admin_tariff_view:{tariff_id}')]]
         ),
@@ -1543,7 +1405,7 @@ async def process_edit_tariff_devices(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
@@ -1552,9 +1414,7 @@ async def process_edit_tariff_devices(
         if devices < 1:
             raise ValueError
     except ValueError:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_POSITIVE_NUMBER', 'Введите корректное число (1 или больше)')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_POSITIVE_NUMBER'))
         return
 
     tariff = await update_tariff(db, tariff, device_limit=devices)
@@ -1563,7 +1423,7 @@ async def process_edit_tariff_devices(
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
 
     await message.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_DEVICES_UPDATED', '✅ Лимит устройств изменен!\n\n')
+        get_texts(db_user.language).t('ADMIN_TARIFF_DEVICES_UPDATED')
         + format_tariff_info(tariff, db_user.language, subs_count),
         reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
         parse_mode='HTML',
@@ -1584,21 +1444,14 @@ async def start_edit_tariff_tier(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_tariff_tier)
     await state.update_data(tariff_id=tariff_id, language=db_user.language)
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_TIER',
-            '🎚️ <b>Редактирование уровня</b>\n\nТекущий уровень: <b>{v0}</b>\n\nВведите новый уровень (1-10):',
-        )
-        .format(v0=tariff.tier_level),
+        get_texts(db_user.language).t('ADMIN_TARIFF_EDIT_TIER').format(v0=tariff.tier_level),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data=f'admin_tariff_view:{tariff_id}')]]
         ),
@@ -1621,7 +1474,7 @@ async def process_edit_tariff_tier(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
@@ -1630,7 +1483,7 @@ async def process_edit_tariff_tier(
         if tier < 1 or tier > 10:
             raise ValueError
     except ValueError:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_TIER_RANGE', 'Введите число от 1 до 10'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_TIER_RANGE'))
         return
 
     tariff = await update_tariff(db, tariff, tier_level=tier)
@@ -1639,7 +1492,7 @@ async def process_edit_tariff_tier(
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
 
     await message.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_TIER_UPDATED', '✅ Уровень изменен!\n\n')
+        get_texts(db_user.language).t('ADMIN_TARIFF_TIER_UPDATED')
         + format_tariff_info(tariff, db_user.language, subs_count),
         reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
         parse_mode='HTML',
@@ -1660,9 +1513,7 @@ async def start_edit_tariff_prices(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_tariff_prices)
@@ -1672,12 +1523,7 @@ async def start_edit_tariff_prices(
     prices_display = _format_period_prices_display(tariff.period_prices or {}, language=db_user.language)
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_PRICES',
-            '💰 <b>Редактирование цен</b>\n\nТекущие цены:\n{v0}\n\nВведите новые цены в формате:\n<code>{v1}</code>\n\n(дней:цена_в_копейках, через запятую)',
-        )
-        .format(v0=prices_display, v1=current_prices),
+        get_texts(db_user.language).t('ADMIN_TARIFF_EDIT_PRICES').format(v0=prices_display, v1=current_prices),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data=f'admin_tariff_view:{tariff_id}')]]
         ),
@@ -1700,17 +1546,14 @@ async def process_edit_tariff_prices(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
     prices = _parse_period_prices(message.text.strip())
     if not prices:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_INVALID_EDIT_PRICES',
-                'Не удалось распознать цены.\nФормат: <code>дней:цена</code>\nПример: <code>30:9900, 90:24900</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_INVALID_EDIT_PRICES'),
             parse_mode='HTML',
         )
         return
@@ -1721,7 +1564,7 @@ async def process_edit_tariff_prices(
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
 
     await message.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_PRICES_UPDATED', '✅ Цены изменены!\n\n')
+        get_texts(db_user.language).t('ADMIN_TARIFF_PRICES_UPDATED')
         + format_tariff_info(tariff, db_user.language, subs_count),
         reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
         parse_mode='HTML',
@@ -1754,7 +1597,7 @@ def _highlight_keyboard(tariff: Tariff, language: str) -> InlineKeyboardMarkup:
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_TARIFF_REMOVE_HIGHLIGHT_PROMPT', '🚫 Убрать выделение'),
+                    text=get_texts(language).t('ADMIN_TARIFF_REMOVE_HIGHLIGHT_PROMPT'),
                     callback_data=f'admin_tariff_highlight_set:{tariff.id}:0',
                 )
             ]
@@ -1776,25 +1619,18 @@ async def start_edit_tariff_highlight(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     current = tariff.highlight_period_days
     current_display = (
         format_period(int(current), language=db_user.language)
         if current is not None
-        else get_texts(db_user.language).t('ADMIN_TARIFF_PERIOD_NOT_SELECTED', 'не выбран')
+        else get_texts(db_user.language).t('ADMIN_TARIFF_PERIOD_NOT_SELECTED')
     )
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_HIGHLIGHT',
-            '⭐ <b>Выгодный период</b>\n\nСейчас выделен: <b>{v0}</b>\n\nВыделенный период показывается клиенту с отметкой при покупке, продлении и смене тарифа. Выделить можно только один период.',
-        )
-        .format(v0=current_display),
+        get_texts(db_user.language).t('ADMIN_TARIFF_EDIT_HIGHLIGHT').format(v0=current_display),
         reply_markup=_highlight_keyboard(tariff, db_user.language),
         parse_mode='HTML',
     )
@@ -1813,9 +1649,7 @@ async def set_tariff_highlight(
     tariff = await get_tariff_by_id(db, int(tariff_id_raw))
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     period = int(period_raw)
@@ -1831,10 +1665,10 @@ async def set_tariff_highlight(
 
     await callback.message.edit_text(
         (
-            get_texts(db_user.language).t('ADMIN_TARIFF_HIGHLIGHT_REMOVED', '✅ Выделение снято!')
+            get_texts(db_user.language).t('ADMIN_TARIFF_HIGHLIGHT_REMOVED')
             if new_value is None
             else get_texts(db_user.language)
-            .t('ADMIN_TARIFF_PERIOD_HIGHLIGHTED', '✅ Выделен период: {v0}')
+            .t('ADMIN_TARIFF_PERIOD_HIGHLIGHTED')
             .format(v0=format_period(new_value, language=db_user.language))
         )
         + '\n\n'
@@ -1862,9 +1696,7 @@ async def start_edit_tariff_device_price(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_tariff_device_price)
@@ -1872,21 +1704,12 @@ async def start_edit_tariff_device_price(
 
     device_price = getattr(tariff, 'device_price_kopeks', None)
     if device_price is not None and device_price > 0:
-        current_price = format_price_kopeks(device_price) + get_texts(db_user.language).t(
-            'ADMIN_TARIFF_PER_MONTH', '/мес'
-        )
+        current_price = format_price_kopeks(device_price) + get_texts(db_user.language).t('ADMIN_TARIFF_PER_MONTH')
     else:
-        current_price = get_texts(db_user.language).t(
-            'ADMIN_TARIFF_DEVICES_UNAVAILABLE', 'Недоступно (докупка устройств запрещена)'
-        )
+        current_price = get_texts(db_user.language).t('ADMIN_TARIFF_DEVICES_UNAVAILABLE')
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_DEVICE_PRICE',
-            '📱💰 <b>Редактирование цены за устройство</b>\n\nТекущая цена: <b>{v0}</b>\n\nВведите цену в копейках за одно устройство в месяц.\n\n• <code>0</code> или <code>-</code> — докупка устройств недоступна\n• Например: <code>5000</code> = 50₽/мес за устройство',
-        )
-        .format(v0=current_price),
+        get_texts(db_user.language).t('ADMIN_TARIFF_EDIT_DEVICE_PRICE').format(v0=current_price),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data=f'admin_tariff_view:{tariff_id}')]]
         ),
@@ -1909,7 +1732,7 @@ async def process_edit_tariff_device_price(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
@@ -1924,10 +1747,7 @@ async def process_edit_tariff_device_price(
                 raise ValueError
         except ValueError:
             await message.answer(
-                get_texts(db_user.language).t(
-                    'ADMIN_TARIFF_INVALID_DEVICE_PRICE',
-                    'Введите корректное число (0 или больше).\nДля отключения докупки введите <code>0</code> или <code>-</code>',
-                ),
+                get_texts(db_user.language).t('ADMIN_TARIFF_INVALID_DEVICE_PRICE'),
                 parse_mode='HTML',
             )
             return
@@ -1938,7 +1758,7 @@ async def process_edit_tariff_device_price(
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
 
     await message.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_DEVICE_PRICE_UPDATED', '✅ Цена за устройство изменена!\n\n')
+        get_texts(db_user.language).t('ADMIN_TARIFF_DEVICE_PRICE_UPDATED')
         + format_tariff_info(tariff, db_user.language, subs_count),
         reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
         parse_mode='HTML',
@@ -1962,9 +1782,7 @@ async def start_edit_tariff_max_devices(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_tariff_max_devices)
@@ -1974,15 +1792,10 @@ async def start_edit_tariff_max_devices(
     if max_devices is not None and max_devices > 0:
         current_max = str(max_devices)
     else:
-        current_max = get_texts(db_user.language).t('ADMIN_TARIFF_UNLIMITED', '∞ (без лимита)')
+        current_max = get_texts(db_user.language).t('ADMIN_TARIFF_UNLIMITED')
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_MAX_DEVICES',
-            '📱🔒 <b>Редактирование макс. устройств</b>\n\nТекущее значение: <b>{v0}</b>\nБазовое кол-во устройств: <b>{v1}</b>\n\nВведите максимальное количество устройств, которое пользователь может докупить.\n\n• <code>0</code> или <code>-</code> — без ограничений\n• Например: <code>5</code> = максимум 5 устройств на тарифе',
-        )
-        .format(v0=current_max, v1=tariff.device_limit),
+        get_texts(db_user.language).t('ADMIN_TARIFF_EDIT_MAX_DEVICES').format(v0=current_max, v1=tariff.device_limit),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data=f'admin_tariff_view:{tariff_id}')]]
         ),
@@ -2005,7 +1818,7 @@ async def process_edit_tariff_max_devices(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
@@ -2020,10 +1833,7 @@ async def process_edit_tariff_max_devices(
                 raise ValueError
         except ValueError:
             await message.answer(
-                get_texts(db_user.language).t(
-                    'ADMIN_TARIFF_INVALID_MAX_DEVICES',
-                    'Введите корректное число (1 или больше).\nДля снятия ограничения введите <code>0</code> или <code>-</code>',
-                ),
+                get_texts(db_user.language).t('ADMIN_TARIFF_INVALID_MAX_DEVICES'),
                 parse_mode='HTML',
             )
             return
@@ -2034,7 +1844,7 @@ async def process_edit_tariff_max_devices(
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
 
     await message.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_MAX_DEVICES_UPDATED', '✅ Макс. устройств изменено!\n\n')
+        get_texts(db_user.language).t('ADMIN_TARIFF_MAX_DEVICES_UPDATED')
         + format_tariff_info(tariff, db_user.language, subs_count),
         reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
         parse_mode='HTML',
@@ -2058,9 +1868,7 @@ async def start_edit_tariff_trial_days(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_tariff_trial_days)
@@ -2068,20 +1876,15 @@ async def start_edit_tariff_trial_days(
 
     trial_days = getattr(tariff, 'trial_duration_days', None)
     if trial_days:
-        current_days = get_texts(db_user.language).t('ADMIN_TARIFF_DAY_COUNT', '{v0} дней').format(v0=trial_days)
+        current_days = get_texts(db_user.language).t('ADMIN_TARIFF_DAY_COUNT').format(v0=trial_days)
     else:
         current_days = (
-            get_texts(db_user.language)
-            .t('ADMIN_TARIFF_DEFAULT_TRIAL_DAYS', 'По умолчанию ({v0} дней)')
-            .format(v0=settings.TRIAL_DURATION_DAYS)
+            get_texts(db_user.language).t('ADMIN_TARIFF_DEFAULT_TRIAL_DAYS').format(v0=settings.TRIAL_DURATION_DAYS)
         )
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_TRIAL_DAYS',
-            '⏰ <b>Редактирование дней триала</b>\n\nТекущее значение: <b>{v0}</b>\n\nВведите количество дней триала.\n\n• <code>0</code> или <code>-</code> — использовать настройку по умолчанию ({v1} дней)\n• Например: <code>7</code> = 7 дней триала',
-        )
+        .t('ADMIN_TARIFF_EDIT_TRIAL_DAYS')
         .format(v0=current_days, v1=settings.TRIAL_DURATION_DAYS),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text=texts.CANCEL, callback_data=f'admin_tariff_view:{tariff_id}')]]
@@ -2105,7 +1908,7 @@ async def process_edit_tariff_trial_days(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
@@ -2120,10 +1923,7 @@ async def process_edit_tariff_trial_days(
                 raise ValueError
         except ValueError:
             await message.answer(
-                get_texts(db_user.language).t(
-                    'ADMIN_TARIFF_INVALID_TRIAL_DAYS',
-                    'Введите корректное число дней (1 или больше).\nДля использования настройки по умолчанию введите <code>0</code> или <code>-</code>',
-                ),
+                get_texts(db_user.language).t('ADMIN_TARIFF_INVALID_TRIAL_DAYS'),
                 parse_mode='HTML',
             )
             return
@@ -2134,7 +1934,7 @@ async def process_edit_tariff_trial_days(
     subs_count = await get_tariff_subscriptions_count(db, tariff_id)
 
     await message.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_TRIAL_DAYS_UPDATED', '✅ Дни триала изменены!\n\n')
+        get_texts(db_user.language).t('ADMIN_TARIFF_TRIAL_DAYS_UPDATED')
         + format_tariff_info(tariff, db_user.language, subs_count),
         reply_markup=get_tariff_view_keyboard(tariff, db_user.language),
         parse_mode='HTML',
@@ -2198,17 +1998,13 @@ async def start_edit_tariff_traffic_topup(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     # Проверяем, безлимитный ли тариф
     if tariff.is_unlimited_traffic:
         await callback.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_TOPUP_UNLIMITED_UNAVAILABLE', 'Докупка недоступна для безлимитного тарифа'
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_TOPUP_UNLIMITED_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -2219,29 +2015,23 @@ async def start_edit_tariff_traffic_topup(
 
     # Форматируем текущие настройки
     if is_enabled:
-        status = get_texts(db_user.language).t('ADMIN_TARIFF_ENABLED_STATE', '✅ Включено')
+        status = get_texts(db_user.language).t('ADMIN_TARIFF_ENABLED_STATE')
         if packages:
             packages_display = '\n'.join(
-                get_texts(db_user.language)
-                .t('ADMIN_TARIFF_PACKAGE_LINE', '  • {v0} ГБ: {v1}')
-                .format(v0=gb, v1=format_price_kopeks(price))
+                get_texts(db_user.language).t('ADMIN_TARIFF_PACKAGE_LINE').format(v0=gb, v1=format_price_kopeks(price))
                 for gb, price in sorted(packages.items())
             )
         else:
-            packages_display = get_texts(db_user.language).t(
-                'ADMIN_TARIFF_PACKAGES_NOT_CONFIGURED', '  Пакеты не настроены'
-            )
+            packages_display = get_texts(db_user.language).t('ADMIN_TARIFF_PACKAGES_NOT_CONFIGURED')
     else:
-        status = get_texts(db_user.language).t('ADMIN_TARIFF_DISABLED_STATE', '❌ Отключено')
+        status = get_texts(db_user.language).t('ADMIN_TARIFF_DISABLED_STATE')
         packages_display = '  -'
 
     # Форматируем лимит
     if max_topup_traffic > 0:
-        max_limit_display = (
-            get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_VALUE', '{v0} ГБ').format(v0=max_topup_traffic)
-        )
+        max_limit_display = get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_VALUE').format(v0=max_topup_traffic)
     else:
-        max_limit_display = get_texts(db_user.language).t('ADMIN_TARIFF_NO_LIMIT', 'Без ограничений')
+        max_limit_display = get_texts(db_user.language).t('ADMIN_TARIFF_NO_LIMIT')
 
     buttons = []
 
@@ -2250,7 +2040,7 @@ async def start_edit_tariff_traffic_topup(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_TARIFF_DISABLE', '❌ Отключить'),
+                    text=get_texts(db_user.language).t('ADMIN_TARIFF_DISABLE'),
                     callback_data=f'admin_tariff_toggle_traffic_topup:{tariff_id}',
                 )
             ]
@@ -2259,7 +2049,7 @@ async def start_edit_tariff_traffic_topup(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_TARIFF_ENABLE', '✅ Включить'),
+                    text=get_texts(db_user.language).t('ADMIN_TARIFF_ENABLE'),
                     callback_data=f'admin_tariff_toggle_traffic_topup:{tariff_id}',
                 )
             ]
@@ -2270,7 +2060,7 @@ async def start_edit_tariff_traffic_topup(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_TARIFF_CONFIGURE_PACKAGES', '📦 Настроить пакеты'),
+                    text=get_texts(db_user.language).t('ADMIN_TARIFF_CONFIGURE_PACKAGES'),
                     callback_data=f'admin_tariff_edit_topup_packages:{tariff_id}',
                 )
             ]
@@ -2278,7 +2068,7 @@ async def start_edit_tariff_traffic_topup(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_TARIFF_MAX_TRAFFIC', '📊 Макс. лимит трафика'),
+                    text=get_texts(db_user.language).t('ADMIN_TARIFF_MAX_TRAFFIC'),
                     callback_data=f'admin_tariff_edit_max_topup:{tariff_id}',
                 )
             ]
@@ -2288,10 +2078,7 @@ async def start_edit_tariff_traffic_topup(
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_TOPUP_DETAIL',
-            '📈 <b>Докупка трафика для «{v0}»</b>\n\nСтатус: {v1}\n\n<b>Пакеты:</b>\n{v2}\n\n<b>Макс. лимит:</b> {v3}\n\nПользователи смогут докупать трафик по заданным ценам.',
-        )
+        .t('ADMIN_TARIFF_TOPUP_DETAIL')
         .format(v0=html.escape(tariff.name), v1=status, v2=packages_display, v3=max_limit_display),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
         parse_mode='HTML',
@@ -2311,9 +2098,7 @@ async def toggle_tariff_traffic_topup(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     is_enabled = getattr(tariff, 'traffic_topup_enabled', False)
@@ -2322,15 +2107,11 @@ async def toggle_tariff_traffic_topup(
     tariff = await update_tariff(db, tariff, traffic_topup_enabled=new_value)
 
     status_text = (
-        get_texts(db_user.language).t('ADMIN_TARIFF_TOPUP_ENABLED', 'включена')
+        get_texts(db_user.language).t('ADMIN_TARIFF_TOPUP_ENABLED')
         if new_value
-        else get_texts(db_user.language).t('ADMIN_TARIFF_TOPUP_DISABLED', 'отключена')
+        else get_texts(db_user.language).t('ADMIN_TARIFF_TOPUP_DISABLED')
     )
-    await callback.answer(
-        get_texts(db_user.language)
-        .t('ADMIN_TARIFF_TOPUP_STATUS_CHANGED', 'Докупка трафика {v0}')
-        .format(v0=status_text)
-    )
+    await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_TOPUP_STATUS_CHANGED').format(v0=status_text))
 
     # Перерисовываем меню
     texts = get_texts(db_user.language)
@@ -2338,29 +2119,23 @@ async def toggle_tariff_traffic_topup(
     max_topup_traffic = getattr(tariff, 'max_topup_traffic_gb', 0) or 0
 
     if new_value:
-        status = get_texts(db_user.language).t('ADMIN_TARIFF_ENABLED_STATE', '✅ Включено')
+        status = get_texts(db_user.language).t('ADMIN_TARIFF_ENABLED_STATE')
         if packages:
             packages_display = '\n'.join(
-                get_texts(db_user.language)
-                .t('ADMIN_TARIFF_PACKAGE_LINE', '  • {v0} ГБ: {v1}')
-                .format(v0=gb, v1=format_price_kopeks(price))
+                get_texts(db_user.language).t('ADMIN_TARIFF_PACKAGE_LINE').format(v0=gb, v1=format_price_kopeks(price))
                 for gb, price in sorted(packages.items())
             )
         else:
-            packages_display = get_texts(db_user.language).t(
-                'ADMIN_TARIFF_PACKAGES_NOT_CONFIGURED', '  Пакеты не настроены'
-            )
+            packages_display = get_texts(db_user.language).t('ADMIN_TARIFF_PACKAGES_NOT_CONFIGURED')
     else:
-        status = get_texts(db_user.language).t('ADMIN_TARIFF_DISABLED_STATE', '❌ Отключено')
+        status = get_texts(db_user.language).t('ADMIN_TARIFF_DISABLED_STATE')
         packages_display = '  -'
 
     # Форматируем лимит
     if max_topup_traffic > 0:
-        max_limit_display = (
-            get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_VALUE', '{v0} ГБ').format(v0=max_topup_traffic)
-        )
+        max_limit_display = get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_VALUE').format(v0=max_topup_traffic)
     else:
-        max_limit_display = get_texts(db_user.language).t('ADMIN_TARIFF_NO_LIMIT', 'Без ограничений')
+        max_limit_display = get_texts(db_user.language).t('ADMIN_TARIFF_NO_LIMIT')
 
     buttons = []
 
@@ -2368,7 +2143,7 @@ async def toggle_tariff_traffic_topup(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_TARIFF_DISABLE', '❌ Отключить'),
+                    text=get_texts(db_user.language).t('ADMIN_TARIFF_DISABLE'),
                     callback_data=f'admin_tariff_toggle_traffic_topup:{tariff_id}',
                 )
             ]
@@ -2376,7 +2151,7 @@ async def toggle_tariff_traffic_topup(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_TARIFF_CONFIGURE_PACKAGES', '📦 Настроить пакеты'),
+                    text=get_texts(db_user.language).t('ADMIN_TARIFF_CONFIGURE_PACKAGES'),
                     callback_data=f'admin_tariff_edit_topup_packages:{tariff_id}',
                 )
             ]
@@ -2384,7 +2159,7 @@ async def toggle_tariff_traffic_topup(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_TARIFF_MAX_TRAFFIC', '📊 Макс. лимит трафика'),
+                    text=get_texts(db_user.language).t('ADMIN_TARIFF_MAX_TRAFFIC'),
                     callback_data=f'admin_tariff_edit_max_topup:{tariff_id}',
                 )
             ]
@@ -2393,7 +2168,7 @@ async def toggle_tariff_traffic_topup(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=get_texts(db_user.language).t('ADMIN_TARIFF_ENABLE', '✅ Включить'),
+                    text=get_texts(db_user.language).t('ADMIN_TARIFF_ENABLE'),
                     callback_data=f'admin_tariff_toggle_traffic_topup:{tariff_id}',
                 )
             ]
@@ -2404,10 +2179,7 @@ async def toggle_tariff_traffic_topup(
     try:
         await callback.message.edit_text(
             get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_TOPUP_DETAIL',
-                '📈 <b>Докупка трафика для «{v0}»</b>\n\nСтатус: {v1}\n\n<b>Пакеты:</b>\n{v2}\n\n<b>Макс. лимит:</b> {v3}\n\nПользователи смогут докупать трафик по заданным ценам.',
-            )
+            .t('ADMIN_TARIFF_TOPUP_DETAIL')
             .format(v0=html.escape(tariff.name), v1=status, v2=packages_display, v3=max_limit_display),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
             parse_mode='HTML',
@@ -2430,9 +2202,7 @@ async def start_edit_traffic_topup_packages(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_tariff_traffic_topup_packages)
@@ -2443,20 +2213,15 @@ async def start_edit_traffic_topup_packages(
 
     if packages:
         packages_display = '\n'.join(
-            get_texts(db_user.language)
-            .t('ADMIN_TARIFF_PACKAGE_LINE', '  • {v0} ГБ: {v1}')
-            .format(v0=gb, v1=format_price_kopeks(price))
+            get_texts(db_user.language).t('ADMIN_TARIFF_PACKAGE_LINE').format(v0=gb, v1=format_price_kopeks(price))
             for gb, price in sorted(packages.items())
         )
     else:
-        packages_display = get_texts(db_user.language).t('ADMIN_TARIFF_NOT_CONFIGURED', '  Не настроены')
+        packages_display = get_texts(db_user.language).t('ADMIN_TARIFF_NOT_CONFIGURED')
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_PACKAGES',
-            '📦 <b>Настройка пакетов докупки трафика</b>\n\nТариф: <b>{v0}</b>\n\n<b>Текущие пакеты:</b>\n{v1}\n\nВведите пакеты в формате:\n<code>{v2}</code>\n\n(ГБ:цена_в_копейках, через запятую)\nНапример: <code>5:5000, 10:9000</code> = 5ГБ за 50₽, 10ГБ за 90₽',
-        )
+        .t('ADMIN_TARIFF_EDIT_PACKAGES')
         .format(v0=html.escape(tariff.name), v1=packages_display, v2=current_packages),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
@@ -2482,16 +2247,13 @@ async def process_edit_traffic_topup_packages(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
     if not message.text:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_PACKAGES_TEXT_REQUIRED',
-                'Пожалуйста, отправьте текстовое сообщение.\n\nФормат: <code>ГБ:цена_в_копейках</code>\nПример: <code>5:5000, 10:9000, 20:15000</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_PACKAGES_TEXT_REQUIRED'),
             parse_mode='HTML',
         )
         return
@@ -2500,10 +2262,7 @@ async def process_edit_traffic_topup_packages(
 
     if not packages:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_INVALID_PACKAGES',
-                'Не удалось распознать пакеты.\n\nФормат: <code>ГБ:цена_в_копейках</code>\nПример: <code>5:5000, 10:9000, 20:15000</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_INVALID_PACKAGES'),
             parse_mode='HTML',
         )
         return
@@ -2517,34 +2276,32 @@ async def process_edit_traffic_topup_packages(
     # Показываем обновленное меню
     texts = get_texts(db_user.language)
     packages_display = '\n'.join(
-        get_texts(db_user.language)
-        .t('ADMIN_TARIFF_PACKAGE_LINE', '  • {v0} ГБ: {v1}')
-        .format(v0=gb, v1=format_price_kopeks(price))
+        get_texts(db_user.language).t('ADMIN_TARIFF_PACKAGE_LINE').format(v0=gb, v1=format_price_kopeks(price))
         for gb, price in sorted(packages.items())
     )
     max_topup_traffic = getattr(tariff, 'max_topup_traffic_gb', 0) or 0
     max_limit_display = (
-        get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_VALUE', '{v0} ГБ').format(v0=max_topup_traffic)
+        get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_VALUE').format(v0=max_topup_traffic)
         if max_topup_traffic > 0
-        else get_texts(db_user.language).t('ADMIN_TARIFF_NO_LIMIT', 'Без ограничений')
+        else get_texts(db_user.language).t('ADMIN_TARIFF_NO_LIMIT')
     )
 
     buttons = [
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_DISABLE', '❌ Отключить'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_DISABLE'),
                 callback_data=f'admin_tariff_toggle_traffic_topup:{tariff_id}',
             )
         ],
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_CONFIGURE_PACKAGES', '📦 Настроить пакеты'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_CONFIGURE_PACKAGES'),
                 callback_data=f'admin_tariff_edit_topup_packages:{tariff_id}',
             )
         ],
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_MAX_TRAFFIC', '📊 Макс. лимит трафика'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_MAX_TRAFFIC'),
                 callback_data=f'admin_tariff_edit_max_topup:{tariff_id}',
             )
         ],
@@ -2553,10 +2310,7 @@ async def process_edit_traffic_topup_packages(
 
     await message.answer(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_PACKAGES_UPDATED',
-            '✅ <b>Пакеты обновлены!</b>\n\n📈 <b>Докупка трафика для «{v0}»</b>\n\nСтатус: ✅ Включено\n\n<b>Пакеты:</b>\n{v1}\n\n<b>Макс. лимит:</b> {v2}\n\nПользователи смогут докупать трафик по заданным ценам.',
-        )
+        .t('ADMIN_TARIFF_PACKAGES_UPDATED')
         .format(v0=html.escape(tariff.name), v1=packages_display, v2=max_limit_display),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
         parse_mode='HTML',
@@ -2580,9 +2334,7 @@ async def start_edit_max_topup_traffic(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_tariff_max_topup_traffic)
@@ -2590,18 +2342,13 @@ async def start_edit_max_topup_traffic(
 
     current_limit = getattr(tariff, 'max_topup_traffic_gb', 0) or 0
     if current_limit > 0:
-        current_display = (
-            get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_VALUE', '{v0} ГБ').format(v0=current_limit)
-        )
+        current_display = get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_VALUE').format(v0=current_limit)
     else:
-        current_display = get_texts(db_user.language).t('ADMIN_TARIFF_NO_LIMIT', 'Без ограничений')
+        current_display = get_texts(db_user.language).t('ADMIN_TARIFF_NO_LIMIT')
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_MAX_TRAFFIC',
-            '📊 <b>Максимальный лимит трафика</b>\n\nТариф: <b>{v0}</b>\nТекущий лимит: <b>{v1}</b>\n\nВведите максимальный общий объем трафика (в ГБ), который может быть на подписке после всех докупок.\n\n• Например, если тариф дает 100 ГБ и лимит 200 ГБ — пользователь сможет докупить еще 100 ГБ\n• Введите <code>0</code> для снятия ограничения',
-        )
+        .t('ADMIN_TARIFF_EDIT_MAX_TRAFFIC')
         .format(v0=html.escape(tariff.name), v1=current_display),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
@@ -2628,7 +2375,7 @@ async def process_edit_max_topup_traffic(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
@@ -2640,10 +2387,7 @@ async def process_edit_max_topup_traffic(
             raise ValueError('Negative value')
     except ValueError:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_INVALID_MAX_TRAFFIC',
-                'Введите целое число (0 или больше).\n\n• <code>0</code> — без ограничений\n• <code>200</code> — максимум 200 ГБ на подписке',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_INVALID_MAX_TRAFFIC'),
             parse_mode='HTML',
         )
         return
@@ -2655,38 +2399,34 @@ async def process_edit_max_topup_traffic(
     packages = tariff.get_traffic_topup_packages() if hasattr(tariff, 'get_traffic_topup_packages') else {}
     if packages:
         packages_display = '\n'.join(
-            get_texts(db_user.language)
-            .t('ADMIN_TARIFF_PACKAGE_LINE', '  • {v0} ГБ: {v1}')
-            .format(v0=gb, v1=format_price_kopeks(price))
+            get_texts(db_user.language).t('ADMIN_TARIFF_PACKAGE_LINE').format(v0=gb, v1=format_price_kopeks(price))
             for gb, price in sorted(packages.items())
         )
     else:
-        packages_display = get_texts(db_user.language).t(
-            'ADMIN_TARIFF_PACKAGES_NOT_CONFIGURED', '  Пакеты не настроены'
-        )
+        packages_display = get_texts(db_user.language).t('ADMIN_TARIFF_PACKAGES_NOT_CONFIGURED')
 
     max_limit_display = (
-        get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_VALUE', '{v0} ГБ').format(v0=new_limit)
+        get_texts(db_user.language).t('ADMIN_TARIFF_TRAFFIC_VALUE').format(v0=new_limit)
         if new_limit > 0
-        else get_texts(db_user.language).t('ADMIN_TARIFF_NO_LIMIT', 'Без ограничений')
+        else get_texts(db_user.language).t('ADMIN_TARIFF_NO_LIMIT')
     )
 
     buttons = [
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_DISABLE', '❌ Отключить'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_DISABLE'),
                 callback_data=f'admin_tariff_toggle_traffic_topup:{tariff_id}',
             )
         ],
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_CONFIGURE_PACKAGES', '📦 Настроить пакеты'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_CONFIGURE_PACKAGES'),
                 callback_data=f'admin_tariff_edit_topup_packages:{tariff_id}',
             )
         ],
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_MAX_TRAFFIC', '📊 Макс. лимит трафика'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_MAX_TRAFFIC'),
                 callback_data=f'admin_tariff_edit_max_topup:{tariff_id}',
             )
         ],
@@ -2695,10 +2435,7 @@ async def process_edit_max_topup_traffic(
 
     await message.answer(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_MAX_TRAFFIC_UPDATED',
-            '✅ <b>Лимит обновлен!</b>\n\n📈 <b>Докупка трафика для «{v0}»</b>\n\nСтатус: ✅ Включено\n\n<b>Пакеты:</b>\n{v1}\n\n<b>Макс. лимит:</b> {v2}\n\nПользователи смогут докупать трафик по заданным ценам.',
-        )
+        .t('ADMIN_TARIFF_MAX_TRAFFIC_UPDATED')
         .format(v0=html.escape(tariff.name), v1=packages_display, v2=max_limit_display),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
         parse_mode='HTML',
@@ -2721,9 +2458,7 @@ async def confirm_delete_tariff(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     active_count = await get_active_subscriptions_count_by_tariff_id(db, tariff_id)
@@ -2732,16 +2467,13 @@ async def confirm_delete_tariff(
         total_count = await get_tariff_subscriptions_count(db, tariff_id)
         await callback.message.edit_text(
             get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_DELETE_ACTIVE_BLOCKED',
-                '🗑️ <b>Удаление тарифа</b>\n\nНевозможно удалить тариф <b>{v0}</b>.\n\n⚠️ <b>Активных подписок:</b> {v1} (всего: {v2})\nСначала деактивируйте тариф и дождитесь окончания всех активных подписок, либо переведите подписки на другой тариф.',
-            )
+            .t('ADMIN_TARIFF_DELETE_ACTIVE_BLOCKED')
             .format(v0=html.escape(tariff.name), v1=active_count, v2=total_count),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_TARIFF_BACK_TO_TARIFF', '◀️ Назад к тарифу'),
+                            text=get_texts(db_user.language).t('ADMIN_TARIFF_BACK_TO_TARIFF'),
                             callback_data=f'admin_tariff_view:{tariff_id}',
                         )
                     ],
@@ -2756,31 +2488,21 @@ async def confirm_delete_tariff(
 
     warning = ''
     if subs_count > 0:
-        warning = (
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_DELETE_INACTIVE_WARNING',
-                '\n\n⚠️ <b>Внимание!</b> На этом тарифе {v0} неактивных подписок.\nОни потеряют привязку к тарифу.',
-            )
-            .format(v0=subs_count)
-        )
+        warning = get_texts(db_user.language).t('ADMIN_TARIFF_DELETE_INACTIVE_WARNING').format(v0=subs_count)
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_DELETE_CONFIRM_PROMPT',
-            '🗑️ <b>Удаление тарифа</b>\n\nВы действительно хотите удалить тариф <b>{v0}</b>?{v1}',
-        )
+        .t('ADMIN_TARIFF_DELETE_CONFIRM_PROMPT')
         .format(v0=html.escape(tariff.name), v1=warning),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_TARIFF_DELETE_CONFIRM', '✅ Да, удалить'),
+                        text=get_texts(db_user.language).t('ADMIN_TARIFF_DELETE_CONFIRM'),
                         callback_data=f'admin_tariff_delete_confirm:{tariff_id}',
                     ),
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_TARIFF_CANCEL', '❌ Отмена'),
+                        text=get_texts(db_user.language).t('ADMIN_TARIFF_CANCEL'),
                         callback_data=f'admin_tariff_view:{tariff_id}',
                     ),
                 ]
@@ -2804,21 +2526,14 @@ async def delete_tariff_confirmed(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     # Защита от удаления тарифа с активными подписками (FK RESTRICT)
     active_count = await get_active_subscriptions_count_by_tariff_id(db, tariff.id)
     if active_count > 0:
         await callback.answer(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_DELETE_ACTIVE_ALERT',
-                'Невозможно удалить тариф: {v0} активных подписок. Сначала деактивируйте тариф.',
-            )
-            .format(v0=active_count),
+            get_texts(db_user.language).t('ADMIN_TARIFF_DELETE_ACTIVE_ALERT').format(v0=active_count),
             show_alert=True,
         )
         return
@@ -2827,7 +2542,7 @@ async def delete_tariff_confirmed(
     await delete_tariff(db, tariff)
 
     await callback.answer(
-        get_texts(db_user.language).t('ADMIN_TARIFF_DELETED', 'Тариф «{v0}» удален').format(v0=tariff_name),
+        get_texts(db_user.language).t('ADMIN_TARIFF_DELETED').format(v0=tariff_name),
         show_alert=True,
     )
 
@@ -2836,14 +2551,12 @@ async def delete_tariff_confirmed(
 
     if not tariffs_data:
         await callback.message.edit_text(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_EMPTY_LIST_SHORT', '📦 <b>Тарифы</b>\n\nТарифы ещё не созданы.'
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_EMPTY_LIST_SHORT'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_TARIFF_BUTTON_CREATE', '➕ Создать тариф'),
+                            text=get_texts(db_user.language).t('ADMIN_TARIFF_BUTTON_CREATE'),
                             callback_data='admin_tariff_create',
                         )
                     ],
@@ -2858,9 +2571,7 @@ async def delete_tariff_confirmed(
     page_data = tariffs_data[:ITEMS_PER_PAGE]
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t('ADMIN_TARIFF_DELETED_LIST', '📦 <b>Тарифы</b>\n\n✅ Тариф «{v0}» удален\n\nВсего: {v1}')
-        .format(v0=tariff_name, v1=len(tariffs_data)),
+        get_texts(db_user.language).t('ADMIN_TARIFF_DELETED_LIST').format(v0=tariff_name, v1=len(tariffs_data)),
         reply_markup=get_tariffs_list_keyboard(page_data, db_user.language, 0, total_pages),
         parse_mode='HTML',
     )
@@ -2883,17 +2594,13 @@ async def start_edit_tariff_squads(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     squads, _ = await get_all_server_squads(db, limit=10000)
 
     if not squads:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NO_SERVERS', 'Нет доступных серверов'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NO_SERVERS'), show_alert=True)
         return
 
     current_squads = set(tariff.allowed_squads or [])
@@ -2914,11 +2621,11 @@ async def start_edit_tariff_squads(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL', '🔄 Очистить все'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL'),
                 callback_data=f'admin_tariff_clear_squads:{tariff_id}',
             ),
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_SELECT_ALL', '✅ Выбрать все'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_SELECT_ALL'),
                 callback_data=f'admin_tariff_select_all_squads:{tariff_id}',
             ),
         ]
@@ -2929,10 +2636,7 @@ async def start_edit_tariff_squads(
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_SELECT_SERVERS',
-            '🌐 <b>Серверы для тарифа «{v0}»</b>\n\nВыбрано: {v1} из {v2}\n\nЕсли не выбран ни один сервер - доступны все.\nНажмите на сервер для выбора/отмены:',
-        )
+        .t('ADMIN_TARIFF_SELECT_SERVERS')
         .format(v0=html.escape(tariff.name), v1=selected_count, v2=len(squads)),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
         parse_mode='HTML',
@@ -2954,9 +2658,7 @@ async def toggle_tariff_squad(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     current_squads = set(tariff.allowed_squads or [])
@@ -2988,11 +2690,11 @@ async def toggle_tariff_squad(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL', '🔄 Очистить все'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL'),
                 callback_data=f'admin_tariff_clear_squads:{tariff_id}',
             ),
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_SELECT_ALL', '✅ Выбрать все'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_SELECT_ALL'),
                 callback_data=f'admin_tariff_select_all_squads:{tariff_id}',
             ),
         ]
@@ -3002,10 +2704,7 @@ async def toggle_tariff_squad(
     try:
         await callback.message.edit_text(
             get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_SELECT_SERVERS',
-                '🌐 <b>Серверы для тарифа «{v0}»</b>\n\nВыбрано: {v1} из {v2}\n\nЕсли не выбран ни один сервер - доступны все.\nНажмите на сервер для выбора/отмены:',
-            )
+            .t('ADMIN_TARIFF_SELECT_SERVERS')
             .format(v0=html.escape(tariff.name), v1=len(current_squads), v2=len(squads)),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
             parse_mode='HTML',
@@ -3022,7 +2721,7 @@ async def toggle_tariff_squad(
     if propagate_result.failed_ids:
         await callback.message.answer(
             get_texts(db_user.language)
-            .t('ADMIN_TARIFF_SYNC_FAILED', '⚠️ {v0} из {v1} подписок не синхронизированы с RemnaWave')
+            .t('ADMIN_TARIFF_SYNC_FAILED')
             .format(v0=len(propagate_result.failed_ids), v1=propagate_result.total),
         )
 
@@ -3039,13 +2738,11 @@ async def clear_tariff_squads(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     tariff = await update_tariff(db, tariff, allowed_squads=[])
-    await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_SERVERS_CLEARED', 'Все серверы очищены'))
+    await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_SERVERS_CLEARED'))
 
     # Перерисовываем меню
     squads, _ = await get_all_server_squads(db, limit=10000)
@@ -3065,11 +2762,11 @@ async def clear_tariff_squads(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL', '🔄 Очистить все'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL'),
                 callback_data=f'admin_tariff_clear_squads:{tariff_id}',
             ),
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_SELECT_ALL', '✅ Выбрать все'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_SELECT_ALL'),
                 callback_data=f'admin_tariff_select_all_squads:{tariff_id}',
             ),
         ]
@@ -3079,10 +2776,7 @@ async def clear_tariff_squads(
     try:
         await callback.message.edit_text(
             get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_SELECT_SERVERS_EMPTY',
-                '🌐 <b>Серверы для тарифа «{v0}»</b>\n\nВыбрано: 0 из {v1}\n\nЕсли не выбран ни один сервер - доступны все.\nНажмите на сервер для выбора/отмены:',
-            )
+            .t('ADMIN_TARIFF_SELECT_SERVERS_EMPTY')
             .format(v0=html.escape(tariff.name), v1=len(squads)),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
             parse_mode='HTML',
@@ -3097,7 +2791,7 @@ async def clear_tariff_squads(
     if propagate_result.failed_ids:
         await callback.message.answer(
             get_texts(db_user.language)
-            .t('ADMIN_TARIFF_SYNC_FAILED', '⚠️ {v0} из {v1} подписок не синхронизированы с RemnaWave')
+            .t('ADMIN_TARIFF_SYNC_FAILED')
             .format(v0=len(propagate_result.failed_ids), v1=propagate_result.total),
         )
 
@@ -3114,16 +2808,14 @@ async def select_all_tariff_squads(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     squads, _ = await get_all_server_squads(db, limit=10000)
     all_uuids = [s.squad_uuid for s in squads if s.squad_uuid]
 
     tariff = await update_tariff(db, tariff, allowed_squads=all_uuids)
-    await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_SERVERS_SELECTED', 'Все серверы выбраны'))
+    await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_SERVERS_SELECTED'))
 
     texts = get_texts(db_user.language)
 
@@ -3141,11 +2833,11 @@ async def select_all_tariff_squads(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL', '🔄 Очистить все'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL'),
                 callback_data=f'admin_tariff_clear_squads:{tariff_id}',
             ),
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_SELECT_ALL', '✅ Выбрать все'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_SELECT_ALL'),
                 callback_data=f'admin_tariff_select_all_squads:{tariff_id}',
             ),
         ]
@@ -3155,10 +2847,7 @@ async def select_all_tariff_squads(
     try:
         await callback.message.edit_text(
             get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_SELECT_SERVERS',
-                '🌐 <b>Серверы для тарифа «{v0}»</b>\n\nВыбрано: {v1} из {v2}\n\nЕсли не выбран ни один сервер - доступны все.\nНажмите на сервер для выбора/отмены:',
-            )
+            .t('ADMIN_TARIFF_SELECT_SERVERS')
             .format(v0=html.escape(tariff.name), v1=len(squads), v2=len(squads)),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
             parse_mode='HTML',
@@ -3173,7 +2862,7 @@ async def select_all_tariff_squads(
     if propagate_result.failed_ids:
         await callback.message.answer(
             get_texts(db_user.language)
-            .t('ADMIN_TARIFF_SYNC_FAILED', '⚠️ {v0} из {v1} подписок не синхронизированы с RemnaWave')
+            .t('ADMIN_TARIFF_SYNC_FAILED')
             .format(v0=len(propagate_result.failed_ids), v1=propagate_result.total),
         )
 
@@ -3194,17 +2883,13 @@ async def start_edit_tariff_promo_groups(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     promo_groups_data = await get_promo_groups_with_counts(db)
 
     if not promo_groups_data:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NO_PROMO_GROUPS', 'Нет промогрупп'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NO_PROMO_GROUPS'), show_alert=True)
         return
 
     current_groups = {pg.id for pg in (tariff.allowed_promo_groups or [])}
@@ -3225,7 +2910,7 @@ async def start_edit_tariff_promo_groups(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL', '🔄 Очистить все'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL'),
                 callback_data=f'admin_tariff_clear_promo:{tariff_id}',
             ),
         ]
@@ -3236,10 +2921,7 @@ async def start_edit_tariff_promo_groups(
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_SELECT_PROMO_GROUPS',
-            '👥 <b>Промогруппы для тарифа «{v0}»</b>\n\nВыбрано: {v1}\n\nЕсли не выбрана ни одна группа - тариф доступен всем.\nВыберите группы, которым доступен этот тариф:',
-        )
+        .t('ADMIN_TARIFF_SELECT_PROMO_GROUPS')
         .format(v0=html.escape(tariff.name), v1=selected_count),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
         parse_mode='HTML',
@@ -3263,9 +2945,7 @@ async def toggle_tariff_promo_group(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     current_groups = {pg.id for pg in (tariff.allowed_promo_groups or [])}
@@ -3301,7 +2981,7 @@ async def toggle_tariff_promo_group(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL', '🔄 Очистить все'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL'),
                 callback_data=f'admin_tariff_clear_promo:{tariff_id}',
             ),
         ]
@@ -3311,10 +2991,7 @@ async def toggle_tariff_promo_group(
     try:
         await callback.message.edit_text(
             get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_SELECT_PROMO_GROUPS',
-                '👥 <b>Промогруппы для тарифа «{v0}»</b>\n\nВыбрано: {v1}\n\nЕсли не выбрана ни одна группа - тариф доступен всем.\nВыберите группы, которым доступен этот тариф:',
-            )
+            .t('ADMIN_TARIFF_SELECT_PROMO_GROUPS')
             .format(v0=html.escape(tariff.name), v1=len(current_groups)),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
             parse_mode='HTML',
@@ -3339,13 +3016,11 @@ async def clear_tariff_promo_groups(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     await set_tariff_promo_groups(db, tariff, [])
-    await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_PROMO_GROUPS_CLEARED', 'Все промогруппы очищены'))
+    await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_PROMO_GROUPS_CLEARED'))
 
     # Перерисовываем меню
     promo_groups_data = await get_promo_groups_with_counts(db)
@@ -3365,7 +3040,7 @@ async def clear_tariff_promo_groups(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL', '🔄 Очистить все'),
+                text=get_texts(db_user.language).t('ADMIN_TARIFF_CLEAR_ALL'),
                 callback_data=f'admin_tariff_clear_promo:{tariff_id}',
             ),
         ]
@@ -3374,12 +3049,7 @@ async def clear_tariff_promo_groups(
 
     try:
         await callback.message.edit_text(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_SELECT_PROMO_GROUPS_EMPTY',
-                '👥 <b>Промогруппы для тарифа «{v0}»</b>\n\nВыбрано: 0\n\nЕсли не выбрана ни одна группа - тариф доступен всем.\nВыберите группы, которым доступен этот тариф:',
-            )
-            .format(v0=html.escape(tariff.name)),
+            get_texts(db_user.language).t('ADMIN_TARIFF_SELECT_PROMO_GROUPS_EMPTY').format(v0=html.escape(tariff.name)),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
             parse_mode='HTML',
         )
@@ -3406,7 +3076,7 @@ def get_traffic_reset_mode_keyboard(tariff_id: int, current_mode: str | None, la
     # Кнопка "Глобальная настройка"
     global_label = (
         get_texts(language)
-        .t('ADMIN_TARIFF_GLOBAL_MODE_CHOICE', '{v0}🌐 Глобальная настройка ({v1})')
+        .t('ADMIN_TARIFF_GLOBAL_MODE_CHOICE')
         .format(v0='✅ ' if current_mode is None else '', v1=settings.DEFAULT_TRAFFIC_RESET_STRATEGY)
     )
     buttons.append(
@@ -3440,19 +3110,14 @@ async def start_edit_traffic_reset_mode(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     current_mode = getattr(tariff, 'traffic_reset_mode', None)
 
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_RESET_MODE',
-            '🔄 <b>Режим сброса трафика для тарифа «{v0}»</b>\n\nТекущий режим: {v1}\n\nВыберите, когда сбрасывать использованный трафик у подписчиков этого тарифа:\n\n• <b>Глобальная настройка</b> — использовать значение из конфига бота\n• <b>Ежедневно</b> — сброс каждый день\n• <b>Еженедельно</b> — сброс каждую неделю\n• <b>Ежемесячно</b> — сброс каждый месяц\n• <b>Никогда</b> — трафик накапливается за весь период подписки',
-        )
+        .t('ADMIN_TARIFF_EDIT_RESET_MODE')
         .format(v0=html.escape(tariff.name), v1=_format_traffic_reset_mode(current_mode, language=db_user.language)),
         reply_markup=get_traffic_reset_mode_keyboard(tariff_id, current_mode, db_user.language),
         parse_mode='HTML',
@@ -3475,9 +3140,7 @@ async def set_traffic_reset_mode(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     # Преобразуем GLOBAL в None
@@ -3489,19 +3152,14 @@ async def set_traffic_reset_mode(
 
     mode_display = _format_traffic_reset_mode(new_mode, language=db_user.language)
     await callback.answer(
-        get_texts(db_user.language)
-        .t('ADMIN_TARIFF_RESET_MODE_UPDATED', 'Режим сброса изменён: {v0}')
-        .format(v0=mode_display),
+        get_texts(db_user.language).t('ADMIN_TARIFF_RESET_MODE_UPDATED').format(v0=mode_display),
         show_alert=True,
     )
 
     # Обновляем клавиатуру
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_EDIT_RESET_MODE',
-            '🔄 <b>Режим сброса трафика для тарифа «{v0}»</b>\n\nТекущий режим: {v1}\n\nВыберите, когда сбрасывать использованный трафик у подписчиков этого тарифа:\n\n• <b>Глобальная настройка</b> — использовать значение из конфига бота\n• <b>Ежедневно</b> — сброс каждый день\n• <b>Еженедельно</b> — сброс каждую неделю\n• <b>Ежемесячно</b> — сброс каждый месяц\n• <b>Никогда</b> — трафик накапливается за весь период подписки',
-        )
+        .t('ADMIN_TARIFF_EDIT_RESET_MODE')
         .format(v0=html.escape(tariff.name), v1=mode_display),
         reply_markup=get_traffic_reset_mode_keyboard(tariff_id, new_mode, db_user.language),
         parse_mode='HTML',

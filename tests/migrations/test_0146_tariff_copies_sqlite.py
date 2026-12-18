@@ -1,4 +1,4 @@
-"""Миграция 0144: копии тарифа рядом с обычной подпиской, откат — только без живых копий."""
+"""Миграция 0146: копии тарифа рядом с обычной подпиской, откат — только без живых копий."""
 
 import importlib.util
 from pathlib import Path
@@ -10,8 +10,8 @@ from alembic.operations import Operations
 
 
 def _migration():
-    path = Path('migrations/alembic/versions/0144_subscription_tariff_copies.py')
-    spec = importlib.util.spec_from_file_location('tariff_copies_0144', path)
+    path = Path('migrations/alembic/versions/0146_subscription_tariff_copies.py')
+    spec = importlib.util.spec_from_file_location('tariff_copies_0146', path)
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     return migration

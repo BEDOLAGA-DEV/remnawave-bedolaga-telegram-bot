@@ -29,15 +29,23 @@ _SECONDS_IN_HOUR = 3600
 
 
 class _Texts(Protocol):
-    def t(self, key: str, default: str) -> str:
+    def t(self, key: str, default: str | None = None) -> str:
         """Текст по ключу локализации; ``default`` — если ключа нет."""
 
 
 class _DefaultTexts:
-    """Русские тексты по умолчанию — для админских экранов без локализации."""
+    """Тексты языка по умолчанию — для вызовов без переданной локализации.
 
-    def t(self, key: str, default: str) -> str:
-        return default
+    Недостающий ключ не роняет экран: возвращается ``default``, а без него — сам ключ.
+    """
+
+    def t(self, key: str, default: str | None = None) -> str:
+        from app.localization.texts import get_texts
+
+        try:
+            return get_texts().t(key, default)
+        except KeyError:
+            return key if default is None else default
 
 
 def _aware(moment: datetime) -> datetime:
@@ -92,19 +100,17 @@ def format_time_left(texts: _Texts | None, end_date: datetime, now: datetime | N
     texts = texts or _DefaultTexts()
     remaining = time_left(end_date, now)
     if remaining <= timedelta(0):
-        return texts.t('SUBSCRIPTION_TIME_LEFT_EXPIRED', 'истёк')
+        return texts.t('SUBSCRIPTION_TIME_LEFT_EXPIRED')
 
     hours = remaining.seconds // _SECONDS_IN_HOUR
     if remaining.days > 0:
         if hours == 0:
-            return texts.t('SUBSCRIPTION_TIME_LEFT_DAYS', '{days} дн.').format(days=remaining.days)
-        return texts.t('SUBSCRIPTION_TIME_LEFT_DAYS_HOURS', '{days} дн. {hours} ч.').format(
-            days=remaining.days, hours=hours
-        )
+            return texts.t('SUBSCRIPTION_TIME_LEFT_DAYS').format(days=remaining.days)
+        return texts.t('SUBSCRIPTION_TIME_LEFT_DAYS_HOURS').format(days=remaining.days, hours=hours)
     if hours > 0:
-        return texts.t('SUBSCRIPTION_TIME_LEFT_HOURS', '{hours} ч.').format(hours=hours)
+        return texts.t('SUBSCRIPTION_TIME_LEFT_HOURS').format(hours=hours)
     minutes = remaining.seconds // 60
-    return texts.t('SUBSCRIPTION_TIME_LEFT_MINUTES', '{minutes} мин.').format(minutes=minutes)
+    return texts.t('SUBSCRIPTION_TIME_LEFT_MINUTES').format(minutes=minutes)
 
 
 def format_expiry_warning(texts: _Texts, end_date: datetime, now: datetime | None = None) -> str:
@@ -113,11 +119,11 @@ def format_expiry_warning(texts: _Texts, end_date: datetime, now: datetime | Non
     if remaining <= timedelta(0):
         return ''
     if remaining < timedelta(hours=1):
-        return texts.t('SUBSCRIPTION_WARNING_MINUTES', '\n🔴 истекает через несколько минут!')
+        return texts.t('SUBSCRIPTION_WARNING_MINUTES')
 
     days = local_days_until(end_date, now)
     if days == 0:
-        return texts.t('SUBSCRIPTION_WARNING_TODAY', '\n⚠️ истекает сегодня!')
+        return texts.t('SUBSCRIPTION_WARNING_TODAY')
     if days == 1:
-        return texts.t('SUBSCRIPTION_WARNING_TOMORROW', '\n⚠️ истекает завтра!')
+        return texts.t('SUBSCRIPTION_WARNING_TOMORROW')
     return ''

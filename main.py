@@ -188,11 +188,13 @@ async def main():
     for insecure_default_warning in settings.collect_insecure_default_warnings():
         logger.warning('⚠️ Insecure configuration default', detail=insecure_default_warning)
 
-    async with timeline.stage('Подготовка локализаций', '🗂️', success_message='Шаблоны локализаций готовы') as stage:
+    async with timeline.stage(
+        'Подготовка локализаций', '🗂️', success_message='Каталог локализаций оператора готов'
+    ) as stage:
         try:
             ensure_locale_templates()
         except Exception as error:
-            stage.warning(f'Не удалось подготовить шаблоны локализаций: {error}')
+            stage.warning(f'Не удалось подготовить каталог локализаций оператора: {error}')
             logger.warning('Failed to prepare locale templates', error=error)
 
     killer = GracefulExit()
@@ -702,7 +704,7 @@ async def main():
                     if not await telegram_startup_request_or_stop(
                         lambda: bot.set_webhook(
                             url=webhook_url,
-                            secret_token=settings.WEBHOOK_SECRET_TOKEN,
+                            secret_token=settings.get_telegram_webhook_secret(),
                             drop_pending_updates=False,  # Обрабатываем накопившиеся обновления
                             allowed_updates=allowed_updates,
                             **({'ip_address': settings.WEBHOOK_IP} if settings.WEBHOOK_IP else {}),

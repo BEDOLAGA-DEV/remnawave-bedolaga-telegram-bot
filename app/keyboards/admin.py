@@ -195,7 +195,7 @@ def get_admin_settings_submenu_keyboard(language: str = 'ru') -> InlineKeyboardM
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_SETTINGS', '⚙️ Настройки мониторинга'),
+                    text=texts.t('ADMIN_MONITORING_SETTINGS'),
                     callback_data='admin_mon_settings',
                 )
             ],
@@ -264,7 +264,7 @@ def get_admin_system_submenu_keyboard(language: str = 'ru') -> InlineKeyboardMar
                 InlineKeyboardButton(text=_t(texts, 'ADMIN_SYSTEM_BACKUPS', '🗄️ Бекапы'), callback_data='backup_panel'),
             ],
             [InlineKeyboardButton(text=_t(texts, 'ADMIN_SYSTEM_LOGS', '🧾 Логи'), callback_data='admin_system_logs')],
-            [InlineKeyboardButton(text=texts.t('ADMIN_REPORTS', '📊 Отчеты'), callback_data='admin_reports')],
+            [InlineKeyboardButton(text=texts.t('ADMIN_REPORTS'), callback_data='admin_reports')],
             [InlineKeyboardButton(text=texts.BACK, callback_data='admin_panel')],
         ]
     )
@@ -315,9 +315,7 @@ def get_admin_report_result_keyboard(language: str = 'ru') -> InlineKeyboardMark
     texts = get_texts(language)
 
     return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text=texts.t('REPORT_CLOSE', '❌ Закрыть'), callback_data='admin_close_report')]
-        ]
+        inline_keyboard=[[InlineKeyboardButton(text=texts.t('REPORT_CLOSE'), callback_data='admin_close_report')]]
     )
 
 

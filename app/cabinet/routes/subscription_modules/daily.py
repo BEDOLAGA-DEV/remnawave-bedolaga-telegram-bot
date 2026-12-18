@@ -74,6 +74,13 @@ async def toggle_subscription_pause(
     new_paused_state = paused if paused is not None else (False if was_disabled else not is_currently_paused)
     if not new_paused_state and user.restriction_subscription:
         raise HTTPException(status_code=403, detail='Subscription renewal is restricted for this account')
+    if not new_paused_state and subscription.panel_disabled_at is not None:
+        # The model keeps a panel-disabled subscription DISABLED, so resuming would
+        # charge without restoring access. Refuse before any money moves.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail='Subscription was disabled by an administrator and cannot be resumed',
+        )
     transaction = None
 
     subscription.is_daily_paused = new_paused_state

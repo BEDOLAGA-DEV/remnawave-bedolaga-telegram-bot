@@ -10,6 +10,7 @@ def _aware(dt: datetime | None) -> datetime | None:
 
 from enum import Enum, StrEnum
 
+import structlog
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -33,8 +34,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import Mapped, backref, mapped_column, relationship
+from sqlalchemy.orm import Mapped, backref, mapped_column, relationship, validates
 from sqlalchemy.sql import func
+
+
+logger = structlog.get_logger(__name__)
 
 
 class AwareDateTime(TypeDecorator):
@@ -2876,6 +2880,22 @@ class Subscription(Base):
     last_webhook_update_at = Column(AwareDateTime(), nullable=True)
     last_revoke_at = Column(AwareDateTime(), nullable=True)
 
+    # Когда текущий DISABLED поставила политика обязательного канала (выход из
+    # канала). Только такую паузу снимает возвращение в канал: DISABLED от
+    # админа, панели (webhook user.disabled) или другой политики после
+    # реподписки не должен включаться. Любая смена статуса метку сбрасывает
+    # (см. _guard_status_change), ставит её только
+    # deactivate_subscription(channel_pause=True).
+    channel_paused_at = Column(AwareDateTime(), nullable=True)
+
+    # Когда текущий DISABLED пришёл из панели: подписку отключили там (лимитер
+    # устройств, админ в панели), а не бот. Пока метка стоит, статус остаётся
+    # DISABLED, что бы бот ни присвоил — продление, покупка, промокод, докупка,
+    # возвращение в канал (см. _guard_status_change). Снимают её только
+    # включение в панели (webhook user.enabled, сверка с панелью) и явная
+    # активация админом (stage_authorized_activation).
+    panel_disabled_at = Column(AwareDateTime(), nullable=True)
+
     # Grace-access ingress marker.  Only trusted status transitions set the
     # candidate timestamp; generic updated_at/webhooks must not resurrect old
     # expired subscriptions when the feature is enabled.
@@ -2939,6 +2959,26 @@ class Subscription(Base):
     grace_access_sessions = relationship(
         'GraceAccessSessionModel', back_populates='subscription', passive_deletes=True, lazy='noload'
     )
+
+    @validates('status')
+    def _guard_status_change(self, _key: str, value: str) -> str:
+        # Статус присваивается напрямую во многих местах (покупка, продление,
+        # промокод, докупка, синхронизация с панелью, учёт трафика), поэтому обе
+        # метки отключения стережёт одна эта точка.
+        if self.panel_disabled_at is not None and value != SubscriptionStatus.DISABLED.value:
+            # Отключение из панели снимают только панель и админ (см. panel_disabled_at).
+            logger.info(
+                'Подписка отключена из панели: статус остаётся DISABLED',
+                subscription_id=self.id,
+                requested_status=value,
+            )
+            value = SubscriptionStatus.DISABLED.value
+        # Метка паузы за канал верна, только пока статус не менялся после неё:
+        # иначе устаревшая метка от прошлой паузы позволила бы реподписке снять
+        # чужое отключение.
+        if value != self.status:
+            self.channel_paused_at = None
+        return value
 
     @property
     def is_active(self) -> bool:
@@ -4575,7 +4615,15 @@ class Ticket(Base):
 
     # Связи
     user = relationship('User', backref='tickets')
-    messages = relationship('TicketMessage', back_populates='ticket', cascade='all, delete-orphan')
+    # Порядок задан явно: без ORDER BY PostgreSQL отдаёт строки в порядке их
+    # размещения в таблице, и новое сообщение, записанное на освободившееся
+    # место, показывается в переписке раньше старых.
+    messages = relationship(
+        'TicketMessage',
+        back_populates='ticket',
+        cascade='all, delete-orphan',
+        order_by='[TicketMessage.created_at, TicketMessage.id]',
+    )
 
     @property
     def is_open(self) -> bool:

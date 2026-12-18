@@ -221,7 +221,7 @@ def _build_templates_keyboard(templates: Sequence[PromoOfferTemplate], language:
     rows.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_PROMO_OFFER_LOGS', '📜 Лог операций'),
+                text=texts.t('ADMIN_PROMO_OFFER_LOGS'),
                 callback_data='promo_offer_logs_page_1',
             )
         ]
@@ -238,11 +238,11 @@ def _build_offer_detail_keyboard(template: PromoOfferTemplate, language: str) ->
     rows.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_000', '✏️ Текст'),
+                text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_000'),
                 callback_data=f'promo_offer_edit_message_{template.id}',
             ),
             InlineKeyboardButton(
-                text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_001', '🪄 Кнопка'),
+                text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_001'),
                 callback_data=f'promo_offer_edit_button_{template.id}',
             ),
         ]
@@ -250,7 +250,7 @@ def _build_offer_detail_keyboard(template: PromoOfferTemplate, language: str) ->
     rows.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_002', '⏱️ Срок'),
+                text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_002'),
                 callback_data=f'promo_offer_edit_valid_{template.id}',
             ),
         ]
@@ -261,7 +261,7 @@ def _build_offer_detail_keyboard(template: PromoOfferTemplate, language: str) ->
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_003', '⌛ Активна'),
+                    text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_003'),
                     callback_data=f'promo_offer_edit_active_{template.id}',
                 ),
             ]
@@ -270,11 +270,11 @@ def _build_offer_detail_keyboard(template: PromoOfferTemplate, language: str) ->
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_004', '⏳ Длительность'),
+                    text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_004'),
                     callback_data=f'promo_offer_edit_duration_{template.id}',
                 ),
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_005', '🌍 Сквады'),
+                    text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_005'),
                     callback_data=f'promo_offer_edit_squads_{template.id}',
                 ),
             ]
@@ -283,7 +283,7 @@ def _build_offer_detail_keyboard(template: PromoOfferTemplate, language: str) ->
     rows.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_006', '📬 Отправить'),
+                text=texts.t('ADMIN_PROMO_OFFERS_UI_BUILD_OFFER_DETAIL_KEYBOARD_006'),
                 callback_data=f'promo_offer_send_menu_{template.id}',
             ),
         ]
@@ -298,11 +298,11 @@ def _build_offer_detail_keyboard(template: PromoOfferTemplate, language: str) ->
 
 def _format_offer_remaining(offer, texts) -> str:
     if not offer.expires_at:
-        return texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_NO_EXPIRY', 'без срока')
+        return texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_NO_EXPIRY')
 
     remaining_seconds = int((offer.expires_at - datetime.now(UTC)).total_seconds())
     if remaining_seconds <= 0:
-        return texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_TIME_LEFT_EXPIRED', 'истекло')
+        return texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_TIME_LEFT_EXPIRED')
 
     return format_duration(remaining_seconds, getattr(texts, 'language', 'ru'))
 
@@ -366,66 +366,51 @@ def _format_promo_offer_log_entry(
     elif entry.user_id:
         label = f'ID{entry.user_id}'
     else:
-        label = texts.get('ADMIN_PROMO_OFFER_LOGS_UNKNOWN_USER', 'Неизвестный пользователь')
+        label = texts.get('ADMIN_PROMO_OFFER_LOGS_UNKNOWN_USER')
 
-    lines.append(texts.get('ADMIN_PROMO_OFFER_LOGS_USER', '👤 {user}').format(user=html.escape(label)))
+    lines.append(texts.get('ADMIN_PROMO_OFFER_LOGS_USER').format(user=html.escape(label)))
 
     if entry.percent:
-        lines.append(texts.get('ADMIN_PROMO_OFFER_LOGS_PERCENT', '📉 Скидка: {percent}%').format(percent=entry.percent))
+        lines.append(texts.get('ADMIN_PROMO_OFFER_LOGS_PERCENT').format(percent=entry.percent))
 
     effect_type = (entry.effect_type or '').lower()
     if effect_type:
         if effect_type == 'test_access':
-            effect_label = texts.get('ADMIN_PROMO_OFFER_LOGS_EFFECT_TEST', '🧪 Тестовый доступ')
+            effect_label = texts.get('ADMIN_PROMO_OFFER_LOGS_EFFECT_TEST')
         else:
-            effect_label = texts.get('ADMIN_PROMO_OFFER_LOGS_EFFECT_DISCOUNT', '💸 Скидка')
+            effect_label = texts.get('ADMIN_PROMO_OFFER_LOGS_EFFECT_DISCOUNT')
         lines.append(effect_label)
 
     if entry.source:
-        lines.append(
-            texts.get('ADMIN_PROMO_OFFER_LOGS_SOURCE', '🏷 Источник: {source}').format(source=html.escape(entry.source))
-        )
+        lines.append(texts.get('ADMIN_PROMO_OFFER_LOGS_SOURCE').format(source=html.escape(entry.source)))
 
     details: dict[str, object] = entry.details if isinstance(entry.details, dict) else {}
     reason_key = details.get('reason')
     if reason_key:
         reason_label = texts.get(REASON_LABEL_KEYS.get(reason_key, ''), '')
         if not reason_label:
-            reason_label = texts.get(
-                'ADMIN_PROMO_OFFER_LOGS_REASON_GENERIC',
-                'ℹ️ Действие: {reason}',
-            ).format(reason=html.escape(str(reason_key)))
+            reason_label = texts.get('ADMIN_PROMO_OFFER_LOGS_REASON_GENERIC').format(
+                reason=html.escape(str(reason_key))
+            )
         lines.append(reason_label)
 
     description = details.get('description')
     if description:
-        lines.append(
-            texts.get('ADMIN_PROMO_OFFER_LOGS_DESCRIPTION', '📝 {description}').format(
-                description=html.escape(str(description))
-            )
-        )
+        lines.append(texts.get('ADMIN_PROMO_OFFER_LOGS_DESCRIPTION').format(description=html.escape(str(description))))
 
     amount = details.get('amount_kopeks')
     if isinstance(amount, int):
-        lines.append(
-            texts.get('ADMIN_PROMO_OFFER_LOGS_AMOUNT', '💰 Сумма: {amount}').format(amount=texts.format_price(amount))
-        )
+        lines.append(texts.get('ADMIN_PROMO_OFFER_LOGS_AMOUNT').format(amount=texts.format_price(amount)))
 
     squad_uuid = details.get('squad_uuid')
     if squad_uuid:
-        lines.append(
-            texts.get('ADMIN_PROMO_OFFER_LOGS_SQUAD', '🌍 Сквад: {squad}').format(squad=html.escape(str(squad_uuid)))
-        )
+        lines.append(texts.get('ADMIN_PROMO_OFFER_LOGS_SQUAD').format(squad=html.escape(str(squad_uuid))))
 
     new_squads = details.get('new_squads')
     if isinstance(new_squads, (list, tuple)):
         filtered = [html.escape(str(item)) for item in new_squads if item]
         if filtered:
-            lines.append(
-                texts.get('ADMIN_PROMO_OFFER_LOGS_NEW_SQUADS', '🌍 Новые сквады: {squads}').format(
-                    squads=', '.join(filtered)
-                )
-            )
+            lines.append(texts.get('ADMIN_PROMO_OFFER_LOGS_NEW_SQUADS').format(squads=', '.join(filtered)))
 
     return '\n'.join(lines)
 
@@ -480,10 +465,7 @@ def _build_send_keyboard(template: PromoOfferTemplate, language: str) -> InlineK
     rows.append(
         [
             InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER',
-                    '👤 Отправка пользователю',
-                ),
+                text=texts.t('ADMIN_PROMO_OFFER_SEND_USER'),
                 callback_data=f'promo_offer_send_user_{template.id}_page_1',
             )
         ]
@@ -574,30 +556,17 @@ async def _render_send_user_list(
     users: Sequence[User] = result.get('users', [])
 
     lines = [
-        texts.t('ADMIN_PROMO_OFFER_SEND_USER_TITLE', '👤 <b>Отправка пользователю</b>'),
+        texts.t('ADMIN_PROMO_OFFER_SEND_USER_TITLE'),
         '',
-        texts.t(
-            'ADMIN_PROMO_OFFER_SEND_USER_HINT',
-            'Выберите пользователя для отправки промопредложения.',
-        ),
+        texts.t('ADMIN_PROMO_OFFER_SEND_USER_HINT'),
     ]
 
     if query:
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_SEARCH_QUERY',
-                '🔍 Поиск: <b>{query}</b>',
-            ).format(query=html.escape(query))
-        )
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SEARCH_QUERY').format(query=html.escape(query)))
 
     if not users:
         lines.append('')
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_EMPTY',
-                'Подходящие пользователи не найдены. Измените запрос поиска.',
-            )
-        )
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_EMPTY'))
 
     keyboard_rows: list[list[InlineKeyboardButton]] = []
     for user in users:
@@ -637,7 +606,7 @@ async def _render_send_user_list(
     keyboard_rows.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_PROMO_OFFER_SEND_USER_SEARCH', '🔍 Поиск'),
+                text=texts.t('ADMIN_PROMO_OFFER_SEND_USER_SEARCH'),
                 callback_data=f'promo_offer_send_user_search_{template_id}',
             )
         ]
@@ -647,7 +616,7 @@ async def _render_send_user_list(
         keyboard_rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_PROMO_OFFER_SEND_USER_RESET', '❌ Сбросить поиск'),
+                    text=texts.t('ADMIN_PROMO_OFFER_SEND_USER_RESET'),
                     callback_data=f'promo_offer_send_user_reset_{template_id}',
                 )
             ]
@@ -656,10 +625,7 @@ async def _render_send_user_list(
     keyboard_rows.append(
         [
             InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_BACK_TO_SEGMENTS',
-                    '↩️ К выбору категории',
-                ),
+                text=texts.t('ADMIN_PROMO_OFFER_SEND_USER_BACK_TO_SEGMENTS'),
                 callback_data=f'promo_offer_send_menu_{template_id}',
             )
         ]
@@ -718,56 +684,41 @@ def _describe_offer(
     icon = config.get('icon', '📨')
 
     lines = [f'{icon} <b>{html.escape(_template_display_field(template, "name", language))}</b>', '']
-    lines.append(texts.t('ADMIN_PROMO_OFFER_TYPE', 'Тип: {label}').format(label=label))
-    lines.append(texts.t('ADMIN_PROMO_OFFER_VALID', 'Срок действия: {hours} ч').format(hours=template.valid_hours))
+    lines.append(texts.t('ADMIN_PROMO_OFFER_TYPE').format(label=label))
+    lines.append(texts.t('ADMIN_PROMO_OFFER_VALID').format(hours=template.valid_hours))
 
     if template.offer_type != 'test_access':
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_DISCOUNT',
-                'Доп. скидка: {percent}% (суммируется с промогруппой)',
-            ).format(percent=template.discount_percent)
-        )
-        stack_note = texts.t(
-            'ADMIN_PROMO_OFFER_STACKABLE_NOTE',
-            'Скидка применяется один раз и добавляется к промогруппе.',
-        )
+        lines.append(texts.t('ADMIN_PROMO_OFFER_DISCOUNT').format(percent=template.discount_percent))
+        stack_note = texts.t('ADMIN_PROMO_OFFER_STACKABLE_NOTE')
         if stack_note:
             lines.append(stack_note)
         active_hours = template.active_discount_hours or 0
         if active_hours > 0:
-            lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_ACTIVE_DURATION',
-                    'Скидка после активации действует {hours} ч.',
-                ).format(hours=active_hours)
-            )
+            lines.append(texts.t('ADMIN_PROMO_OFFER_ACTIVE_DURATION').format(hours=active_hours))
     else:
         duration = template.test_duration_hours or 0
-        lines.append(texts.t('ADMIN_PROMO_OFFER_TEST_DURATION', 'Доступ: {hours} ч').format(hours=duration))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_TEST_DURATION').format(hours=duration))
         squads = template.test_squad_uuids or []
         if server_name:
-            lines.append(texts.t('ADMIN_PROMO_OFFER_TEST_SQUAD_NAME', 'Сервер: {name}').format(name=server_name))
+            lines.append(texts.t('ADMIN_PROMO_OFFER_TEST_SQUAD_NAME').format(name=server_name))
         elif squads:
             lines.append(
-                texts.t('ADMIN_PROMO_OFFER_TEST_SQUADS', 'Сквады: {squads}').format(
-                    squads=', '.join(str(item) for item in squads)
-                )
+                texts.t('ADMIN_PROMO_OFFER_TEST_SQUADS').format(squads=', '.join(str(item) for item in squads))
             )
         elif server_uuid:
-            lines.append(texts.t('ADMIN_PROMO_OFFER_TEST_SQUADS', 'Сквады: {squads}').format(squads=server_uuid))
+            lines.append(texts.t('ADMIN_PROMO_OFFER_TEST_SQUADS').format(squads=server_uuid))
         else:
-            lines.append(texts.t('ADMIN_PROMO_OFFER_TEST_SQUADS_EMPTY', 'Сквады: не указаны'))
+            lines.append(texts.t('ADMIN_PROMO_OFFER_TEST_SQUADS_EMPTY'))
 
     allowed_segments = config.get('allowed_segments', [])
     if allowed_segments:
         segment_labels = [_segment_label(texts, segment, label) for segment, label in allowed_segments]
         lines.append('')
-        lines.append(texts.t('ADMIN_PROMO_OFFER_ALLOWED', 'Доступные категории:'))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_ALLOWED'))
         lines.extend(segment_labels)
 
     lines.append('')
-    lines.append(texts.t('ADMIN_PROMO_OFFER_PREVIEW', 'Предпросмотр:'))
+    lines.append(texts.t('ADMIN_PROMO_OFFER_PREVIEW'))
     lines.append(
         _render_template_text(
             template,
@@ -785,7 +736,7 @@ async def show_promo_offers_menu(callback: CallbackQuery, db_user: User, db: Asy
     texts = get_texts(db_user.language)
     await ensure_default_templates(db, created_by=db_user.id)
     templates = await list_promo_offer_templates(db)
-    header = texts.t('ADMIN_PROMO_OFFERS_TITLE', '🎯 <b>Промо-предложения</b>\n\nВыберите предложение для настройки:')
+    header = texts.t('ADMIN_PROMO_OFFERS_TITLE')
     await callback.message.edit_text(
         header,
         reply_markup=_build_templates_keyboard(templates, db_user.language),
@@ -801,16 +752,12 @@ async def show_promo_offer_details(callback: CallbackQuery, db_user: User, db: A
     try:
         template_id = int(callback.data.split('_')[-1])
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_007', '❌ Неверный идентификатор'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_007'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     await state.update_data(selected_promo_offer=template.id)
@@ -853,18 +800,12 @@ async def show_promo_offer_logs(callback: CallbackQuery, db_user: User, db: Asyn
         offset = (page - 1) * limit
         logs, _ = await list_promo_offer_logs(db, offset=offset, limit=limit)
 
-    header = texts.t(
-        'ADMIN_PROMO_OFFER_LOGS_TITLE',
-        '📜 <b>Лог операций промо-предложений</b>',
-    )
+    header = texts.t('ADMIN_PROMO_OFFER_LOGS_TITLE')
 
     if logs:
         message_lines = [
             header,
-            texts.get(
-                'ADMIN_PROMO_OFFER_LOGS_PAGINATION',
-                'Страница {page}/{total}',
-            ).format(page=page, total=total_pages),
+            texts.get('ADMIN_PROMO_OFFER_LOGS_PAGINATION').format(page=page, total=total_pages),
             '',
         ]
         for index, entry in enumerate(logs, start=offset + 1):
@@ -876,10 +817,7 @@ async def show_promo_offer_logs(callback: CallbackQuery, db_user: User, db: Asyn
             [
                 header,
                 '',
-                texts.get(
-                    'ADMIN_PROMO_OFFER_LOGS_EMPTY_BODY',
-                    'Записей пока нет.',
-                ),
+                texts.get('ADMIN_PROMO_OFFER_LOGS_EMPTY_BODY'),
             ]
         )
 
@@ -908,7 +846,7 @@ async def _prompt_edit(callback: CallbackQuery, state: FSMContext, template_id: 
 async def prompt_edit_message(callback: CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     texts = get_texts(db_user.language)
     template_id = int(callback.data.split('_')[-1])
-    prompt = texts.t('ADMIN_PROMO_OFFER_PROMPT_MESSAGE', 'Введите новый текст предложения:')
+    prompt = texts.t('ADMIN_PROMO_OFFER_PROMPT_MESSAGE')
     await _prompt_edit(callback, state, template_id, prompt, AdminStates.editing_promo_offer_message)
 
 
@@ -917,7 +855,7 @@ async def prompt_edit_message(callback: CallbackQuery, db_user: User, db: AsyncS
 async def prompt_edit_button(callback: CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     texts = get_texts(db_user.language)
     template_id = int(callback.data.split('_')[-1])
-    prompt = texts.t('ADMIN_PROMO_OFFER_PROMPT_BUTTON', 'Введите новый текст кнопки:')
+    prompt = texts.t('ADMIN_PROMO_OFFER_PROMPT_BUTTON')
     await _prompt_edit(callback, state, template_id, prompt, AdminStates.editing_promo_offer_button)
 
 
@@ -926,7 +864,7 @@ async def prompt_edit_button(callback: CallbackQuery, db_user: User, db: AsyncSe
 async def prompt_edit_valid(callback: CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     texts = get_texts(db_user.language)
     template_id = int(callback.data.split('_')[-1])
-    prompt = texts.t('ADMIN_PROMO_OFFER_PROMPT_VALID', 'Укажите срок действия (в часах):')
+    prompt = texts.t('ADMIN_PROMO_OFFER_PROMPT_VALID')
     await _prompt_edit(callback, state, template_id, prompt, AdminStates.editing_promo_offer_valid_hours)
 
 
@@ -935,7 +873,7 @@ async def prompt_edit_valid(callback: CallbackQuery, db_user: User, db: AsyncSes
 async def prompt_edit_discount(callback: CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     texts = get_texts(db_user.language)
     template_id = int(callback.data.split('_')[-1])
-    prompt = texts.t('ADMIN_PROMO_OFFER_PROMPT_DISCOUNT', 'Введите размер скидки в процентах:')
+    prompt = texts.t('ADMIN_PROMO_OFFER_PROMPT_DISCOUNT')
     await _prompt_edit(callback, state, template_id, prompt, AdminStates.editing_promo_offer_discount)
 
 
@@ -944,10 +882,7 @@ async def prompt_edit_discount(callback: CallbackQuery, db_user: User, db: Async
 async def prompt_edit_active_duration(callback: CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     texts = get_texts(db_user.language)
     template_id = int(callback.data.split('_')[-1])
-    prompt = texts.t(
-        'ADMIN_PROMO_OFFER_PROMPT_ACTIVE_DURATION',
-        'Введите срок действия активированной скидки (в часах):',
-    )
+    prompt = texts.t('ADMIN_PROMO_OFFER_PROMPT_ACTIVE_DURATION')
     await _prompt_edit(
         callback,
         state,
@@ -962,7 +897,7 @@ async def prompt_edit_active_duration(callback: CallbackQuery, db_user: User, db
 async def prompt_edit_duration(callback: CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     texts = get_texts(db_user.language)
     template_id = int(callback.data.split('_')[-1])
-    prompt = texts.t('ADMIN_PROMO_OFFER_PROMPT_DURATION', 'Введите длительность тестового доступа (в часах):')
+    prompt = texts.t('ADMIN_PROMO_OFFER_PROMPT_DURATION')
     await _prompt_edit(callback, state, template_id, prompt, AdminStates.editing_promo_offer_test_duration)
 
 
@@ -973,9 +908,7 @@ async def prompt_edit_squads(callback: CallbackQuery, db_user: User, db: AsyncSe
     template_id = int(callback.data.split('_')[-1])
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     await state.update_data(
@@ -1006,7 +939,7 @@ async def _render_squad_selection(
 
     if total_count == 0:
         await callback.message.edit_text(
-            texts.t('ADMIN_PROMO_OFFER_NO_SQUADS_AVAILABLE', '❌ Доступные серверы не найдены.'),
+            texts.t('ADMIN_PROMO_OFFER_NO_SQUADS_AVAILABLE'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [InlineKeyboardButton(text=texts.BACK, callback_data=f'promo_offer_squad_back_{template.id}')]
@@ -1027,39 +960,22 @@ async def _render_squad_selection(
         if selected_server:
             selected_server_name = html.escape(selected_server.display_name)
 
-    header = texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_TITLE', '🌍 <b>Выберите сквад</b>')
+    header = texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_TITLE')
     if selected_server_name:
-        current = texts.t(
-            'ADMIN_PROMO_OFFER_SELECTED_SQUAD',
-            'Текущий сквад: {name}',
-        ).format(name=selected_server_name)
+        current = texts.t('ADMIN_PROMO_OFFER_SELECTED_SQUAD').format(name=selected_server_name)
     elif selected_uuid:
-        current = texts.t(
-            'ADMIN_PROMO_OFFER_SELECTED_SQUAD_UUID',
-            'Текущий сквад: {uuid}',
-        ).format(uuid=selected_uuid)
+        current = texts.t('ADMIN_PROMO_OFFER_SELECTED_SQUAD_UUID').format(uuid=selected_uuid)
     else:
-        current = texts.t(
-            'ADMIN_PROMO_OFFER_SELECTED_SQUAD_EMPTY',
-            'Текущий сквад: не выбран',
-        )
+        current = texts.t('ADMIN_PROMO_OFFER_SELECTED_SQUAD_EMPTY')
 
-    hint = texts.t(
-        'ADMIN_PROMO_OFFER_SELECT_SQUAD_HINT',
-        'Выберите сервер для тестового доступа из списка ниже.',
-    )
+    hint = texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_HINT')
 
     total_pages = (total_count + SQUADS_PAGE_LIMIT - 1) // SQUADS_PAGE_LIMIT or 1
     page = max(1, min(page, total_pages))
 
     lines = [header, '', current, '', hint]
     if total_pages > 1:
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SELECT_SQUAD_PAGE',
-                'Страница {page}/{total}',
-            ).format(page=page, total=total_pages)
-        )
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_PAGE').format(page=page, total=total_pages))
 
     text = '\n'.join(lines)
 
@@ -1097,11 +1013,11 @@ async def _render_squad_selection(
 
     action_row = [
         InlineKeyboardButton(
-            text=texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_CLEAR', '🗑 Очистить'),
+            text=texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_CLEAR'),
             callback_data=f'promo_offer_clear_squad_{template.id}_{page}',
         ),
         InlineKeyboardButton(
-            text=texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_BACK', '↩️ Назад'),
+            text=texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_BACK'),
             callback_data=f'promo_offer_squad_back_{template.id}',
         ),
     ]
@@ -1146,19 +1062,14 @@ async def _handle_edit_field(
     template_id = data.get('selected_promo_offer')
     if not template_id:
         await _safe_delete_message(message)
-        await message.answer(
-            texts.t(
-                'ADMIN_PROMO_OFFERS_UI_HANDLE_EDIT_FIELD_010',
-                '❌ Не удалось определить предложение. Повторите действие.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_PROMO_OFFERS_UI_HANDLE_EDIT_FIELD_010'))
         await state.clear()
         return
 
     template = await get_promo_offer_template_by_id(db, int(template_id))
     if not template:
         await _safe_delete_message(message)
-        await message.answer(texts.t('ADMIN_PROMO_OFFERS_UI_HANDLE_EDIT_FIELD_011', '❌ Предложение не найдено.'))
+        await message.answer(texts.t('ADMIN_PROMO_OFFERS_UI_HANDLE_EDIT_FIELD_011'))
         await state.clear()
         return
 
@@ -1190,9 +1101,7 @@ async def _handle_edit_field(
             raise ValueError('Unsupported field')
     except ValueError:
         await _safe_delete_message(message)
-        await message.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_HANDLE_EDIT_FIELD_013', '❌ Некорректное значение. Попробуйте снова.')
-        )
+        await message.answer(texts.t('ADMIN_PROMO_OFFERS_UI_HANDLE_EDIT_FIELD_013'))
         return
 
     edit_message_id = data.get('promo_edit_message_id')
@@ -1202,9 +1111,7 @@ async def _handle_edit_field(
     updated_template = await get_promo_offer_template_by_id(db, template.id)
     if not updated_template:
         await _safe_delete_message(message)
-        await message.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_HANDLE_EDIT_FIELD_014', '❌ Предложение не найдено после обновления.')
-        )
+        await message.answer(texts.t('ADMIN_PROMO_OFFERS_UI_HANDLE_EDIT_FIELD_014'))
         return
 
     squad_uuid, squad_name = await _resolve_template_squad(db, updated_template)
@@ -1249,9 +1156,7 @@ async def show_send_segments(callback: CallbackQuery, db_user: User, db: AsyncSe
     template_id = int(callback.data.split('_')[-1])
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     await callback.message.edit_reply_markup(reply_markup=_build_send_keyboard(template, db_user.language))
@@ -1273,16 +1178,12 @@ async def show_send_user_list(callback: CallbackQuery, db_user: User, db: AsyncS
         template_id = int(template_id_str)
         page = int(page_str)
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016', '❌ Некорректные данные'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     page = max(page, 1)
@@ -1313,28 +1214,19 @@ async def prompt_send_user_search(callback: CallbackQuery, db_user: User, db: As
     try:
         template_id = int(callback.data.split('_')[-1])
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016', '❌ Некорректные данные'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     await _clear_promo_offer_search_prompt(state, callback.bot)
     await state.set_state(AdminStates.searching_promo_offer_user)
     await state.update_data(promo_offer_user_search_template=template_id)
 
-    prompt_message = await callback.message.answer(
-        texts.t(
-            'ADMIN_PROMO_OFFER_SEND_USER_SEARCH_PROMPT',
-            'Введите имя, username или ID пользователя для поиска:',
-        )
-    )
+    prompt_message = await callback.message.answer(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SEARCH_PROMPT'))
     await state.update_data(
         promo_offer_user_search_prompt={
             'chat_id': prompt_message.chat.id,
@@ -1351,16 +1243,12 @@ async def reset_send_user_search(callback: CallbackQuery, db_user: User, db: Asy
     try:
         template_id = int(callback.data.split('_')[-1])
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016', '❌ Некорректные данные'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     await _clear_promo_offer_search_prompt(state, callback.bot)
@@ -1386,16 +1274,12 @@ async def back_to_user_list(callback: CallbackQuery, db_user: User, db: AsyncSes
     try:
         template_id = int(callback.data.split('_')[-1])
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016', '❌ Некорректные данные'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     await _clear_promo_offer_search_prompt(state, callback.bot)
@@ -1434,32 +1318,26 @@ async def process_send_user_search(
     texts = get_texts(db_user.language)
     query = (message.text or '').strip()
     if not query:
-        await message.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_PROCESS_SEND_USER_SEARCH_024', '❌ Введите корректный запрос для поиска')
-        )
+        await message.answer(texts.t('ADMIN_PROMO_OFFERS_UI_PROCESS_SEND_USER_SEARCH_024'))
         return
 
     data = await state.get_data()
     template_id = data.get('promo_offer_user_search_template')
     if not template_id:
-        await message.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_PROCESS_SEND_USER_SEARCH_025', '❌ Не удалось определить промопредложение')
-        )
+        await message.answer(texts.t('ADMIN_PROMO_OFFERS_UI_PROCESS_SEND_USER_SEARCH_025'))
         await _safe_delete_message(message)
         return
 
     try:
         template_id = int(template_id)
     except (TypeError, ValueError):
-        await message.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_PROCESS_SEND_USER_SEARCH_026', '❌ Некорректные данные поиска')
-        )
+        await message.answer(texts.t('ADMIN_PROMO_OFFERS_UI_PROCESS_SEND_USER_SEARCH_026'))
         await _safe_delete_message(message)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await message.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'))
+        await message.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'))
         await _safe_delete_message(message)
         return
 
@@ -1469,9 +1347,7 @@ async def process_send_user_search(
     message_id = message_info.get('message_id')
 
     if not chat_id or not message_id:
-        placeholder = await message.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_PROCESS_SEND_USER_SEARCH_028', '⏳ Обновляем список пользователей...')
-        )
+        placeholder = await message.answer(texts.t('ADMIN_PROMO_OFFERS_UI_PROCESS_SEND_USER_SEARCH_028'))
         chat_id = placeholder.chat.id
         message_id = placeholder.message_id
 
@@ -1513,22 +1389,18 @@ async def show_selected_user_details(
         template_id = int(template_id_str)
         user_id = int(user_id_str)
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016', '❌ Некорректные данные'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     user = await get_user_by_id(db, user_id)
     if not user:
         await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SELECTED_USER_DETAILS_031', '❌ Пользователь не найден'),
+            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SELECTED_USER_DETAILS_031'),
             show_alert=True,
         )
         return
@@ -1544,113 +1416,67 @@ async def show_selected_user_details(
     balance = getattr(user, 'balance_kopeks', 0)
 
     lines = [
-        texts.t('ADMIN_PROMO_OFFER_SEND_USER_PROFILE', '👤 <b>{name}</b>').format(name=name),
-        texts.t('ADMIN_PROMO_OFFER_SEND_USER_TELEGRAM', '🆔 <code>{telegram_id}</code>').format(
-            telegram_id=user.telegram_id or '—'
-        ),
+        texts.t('ADMIN_PROMO_OFFER_SEND_USER_PROFILE').format(name=name),
+        texts.t('ADMIN_PROMO_OFFER_SEND_USER_TELEGRAM').format(telegram_id=user.telegram_id or '—'),
     ]
 
     if username:
-        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_USERNAME', '🔗 @{username}').format(username=username))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_USERNAME').format(username=username))
 
     status_label = status_map.get(user.status, texts.ADMIN_USER_STATUS_UNKNOWN)
-    lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_STATUS', 'Статус: {status}').format(status=status_label))
+    lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_STATUS').format(status=status_label))
 
     if balance:
-        lines.append(
-            texts.t('ADMIN_PROMO_OFFER_SEND_USER_BALANCE', 'Баланс: {amount}').format(
-                amount=settings.format_price(balance)
-            )
-        )
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_BALANCE').format(amount=settings.format_price(balance)))
 
     subscription = getattr(user, 'subscription', None)
     subscriptions_list = getattr(user, 'subscriptions', None) or []
     if settings.is_multi_tariff_enabled() and subscriptions_list:
         lines.append('')
-        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION', '💳 <b>Подписки</b>'))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION'))
         for sub in subscriptions_list:
             tariff_name = sub.tariff.name if sub.tariff else f'#{sub.id}'
             lines.append(f'<b>{tariff_name}</b>')
-            lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_STATUS',
-                    'Статус: {status}',
-                ).format(status=sub.status_display)
-            )
+            lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_STATUS').format(status=sub.status_display))
             end_date_text = (
                 format_datetime(sub.end_date)
                 if sub.end_date
-                else texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_END_UNKNOWN',
-                    'не указано',
-                )
+                else texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_END_UNKNOWN')
             )
+            lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_END').format(date=end_date_text))
             lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_END',
-                    'Истекает: {date}',
-                ).format(date=end_date_text)
-            )
-            lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_TRAFFIC',
-                    'Трафик: {used}/{limit} ГБ',
-                ).format(
+                texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_TRAFFIC').format(
                     used=sub.traffic_used_gb or 0,
                     limit=sub.traffic_limit_gb or 0,
                 )
             )
             connected = sub.connected_squads or []
             if connected:
-                lines.append(
-                    texts.t(
-                        'ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_SQUADS',
-                        'Подключено сквадов: {count}',
-                    ).format(count=len(connected))
-                )
+                lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_SQUADS').format(count=len(connected)))
     elif subscription:
         lines.append('')
-        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION', '💳 <b>Подписка</b>'))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION'))
         lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_STATUS',
-                'Статус: {status}',
-            ).format(status=subscription.status_display)
+            texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_STATUS').format(status=subscription.status_display)
         )
         end_date_text = (
             format_datetime(subscription.end_date)
             if subscription.end_date
-            else texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_END_UNKNOWN',
-                'не указано',
-            )
+            else texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_END_UNKNOWN')
         )
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_END').format(date=end_date_text))
         lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_END',
-                'Истекает: {date}',
-            ).format(date=end_date_text)
-        )
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_TRAFFIC',
-                'Трафик: {used}/{limit} ГБ',
-            ).format(
+            texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_TRAFFIC').format(
                 used=subscription.traffic_used_gb or 0,
                 limit=subscription.traffic_limit_gb or 0,
             )
         )
         connected = subscription.connected_squads or []
         if connected:
-            lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_SQUADS',
-                    'Подключено сквадов: {count}',
-                ).format(count=len(connected))
-            )
+            lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUBSCRIPTION_SQUADS').format(count=len(connected)))
     else:
         lines.append('')
-        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_NO_SUBSCRIPTION', '💳 Подписка отсутствует'))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_NO_SUBSCRIPTION'))
 
     now = datetime.now(UTC)
     percent = 0
@@ -1660,34 +1486,23 @@ async def show_selected_user_details(
         percent = 0
     expires_at = getattr(user, 'promo_offer_discount_expires_at', None)
     if percent > 0 and (not expires_at or expires_at > now):
-        discount_line = texts.t(
-            'ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_DISCOUNT',
-            '💸 Активная скидка: {percent}%',
-        ).format(percent=percent)
+        discount_line = texts.t('ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_DISCOUNT').format(percent=percent)
         if expires_at:
             date_text = format_datetime(expires_at)
             remaining_seconds = int((expires_at - now).total_seconds())
             if remaining_seconds > 0:
-                discount_line += texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_DISCOUNT_LEFT',
-                    ' (до {date}, осталось {time})',
-                ).format(date=date_text, time=format_duration(remaining_seconds, getattr(texts, 'language', 'ru')))
+                discount_line += texts.t('ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_DISCOUNT_LEFT').format(
+                    date=date_text, time=format_duration(remaining_seconds, getattr(texts, 'language', 'ru'))
+                )
             else:
-                discount_line += texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_DISCOUNT_UNTIL',
-                    ' (до {date})',
-                ).format(date=date_text)
+                discount_line += texts.t('ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_DISCOUNT_UNTIL').format(date=date_text)
         source = getattr(user, 'promo_offer_discount_source', None)
         if source:
-            discount_line += texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_DISCOUNT_SOURCE',
-                ' — источник: {source}',
-            ).format(source=html.escape(str(source)))
+            discount_line += texts.t('ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_DISCOUNT_SOURCE').format(
+                source=html.escape(str(source))
+            )
     else:
-        discount_line = texts.t(
-            'ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_DISCOUNT_NONE',
-            '💸 Активная скидка отсутствует',
-        )
+        discount_line = texts.t('ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_DISCOUNT_NONE')
     lines.append('')
     lines.append(discount_line)
 
@@ -1697,55 +1512,27 @@ async def show_selected_user_details(
         config.get('default_label', template.offer_type),
     )
     lines.append('')
-    lines.append(
-        texts.t(
-            'ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_HEADER',
-            '📨 <b>Выбранное предложение</b>',
-        )
-    )
-    lines.append(
-        texts.t(
-            'ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_TYPE',
-            'Тип: {label}',
-        ).format(label=offer_label)
-    )
-    lines.append(
-        texts.t(
-            'ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_VALID',
-            'Действует: {hours} ч.',
-        ).format(hours=template.valid_hours)
-    )
+    lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_HEADER'))
+    lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_TYPE').format(label=offer_label))
+    lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_VALID').format(hours=template.valid_hours))
 
     if template.offer_type == 'test_access':
         duration_hours = template.test_duration_hours or 0
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_TEST_DURATION',
-                'Тестовый доступ: {hours} ч.',
-            ).format(hours=duration_hours)
-        )
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_TEST_DURATION').format(hours=duration_hours))
     else:
         if template.discount_percent:
             lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_DISCOUNT',
-                    'Скидка: {percent}%',
-                ).format(percent=template.discount_percent)
+                texts.t('ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_DISCOUNT').format(percent=template.discount_percent)
             )
 
         active_hours = template.active_discount_hours or 0
         if active_hours:
-            lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_ACTIVE_DURATION',
-                    'После активации действует {hours} ч.',
-                ).format(hours=active_hours)
-            )
+            lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_TEMPLATE_ACTIVE_DURATION').format(hours=active_hours))
 
     active_offers = await list_discount_offers(db, user_id=user.id, is_active=True)
     if active_offers:
         lines.append('')
-        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_OFFERS', '📨 Активные предложения:'))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_ACTIVE_OFFERS'))
 
         template_map: dict[int, PromoOfferTemplate] = {template.id: template}
         template_ids_to_load: set[int] = set()
@@ -1765,64 +1552,34 @@ async def show_selected_user_details(
         for offer in active_offers[:5]:
             parts: list[str] = []
             if offer.effect_type == 'test_access':
-                parts.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_TEST', 'Тестовый доступ'))
+                parts.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_TEST'))
             if offer.discount_percent:
                 parts.append(
-                    texts.t(
-                        'ADMIN_PROMO_OFFER_SEND_USER_OFFER_PERCENT',
-                        'Скидка {percent}%',
-                    ).format(percent=offer.discount_percent)
+                    texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_PERCENT').format(percent=offer.discount_percent)
                 )
             if offer.bonus_amount_kopeks:
                 parts.append(
-                    texts.t(
-                        'ADMIN_PROMO_OFFER_SEND_USER_OFFER_BONUS',
-                        'Бонус {amount}',
-                    ).format(amount=settings.format_price(offer.bonus_amount_kopeks))
+                    texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_BONUS').format(
+                        amount=settings.format_price(offer.bonus_amount_kopeks)
+                    )
                 )
             description = ', '.join(parts) or offer.effect_type
-            lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_OFFER_ITEM_HEADER',
-                    '• {description}',
-                ).format(description=description)
-            )
+            lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_ITEM_HEADER').format(description=description))
 
             expires_text = (
                 format_datetime(offer.expires_at)
                 if offer.expires_at
-                else texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_NO_EXPIRY', 'без срока')
+                else texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_NO_EXPIRY')
             )
-            lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_OFFER_EXPIRES',
-                    '  Истекает: {expires}',
-                ).format(expires=expires_text)
-            )
+            lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_EXPIRES').format(expires=expires_text))
 
-            status_label = texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATUS_ACCEPTED',
-                '✅ Принято',
-            )
+            status_label = texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATUS_ACCEPTED')
             if not offer.claimed_at:
-                status_label = texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATUS_PENDING',
-                    '⏳ Не принято',
-                )
-            lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATUS',
-                    '  Статус: {status}',
-                ).format(status=status_label)
-            )
+                status_label = texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATUS_PENDING')
+            lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATUS').format(status=status_label))
 
             time_left = _format_offer_remaining(offer, texts)
-            lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_OFFER_TIME_LEFT',
-                    '  Осталось: {time}',
-                ).format(time=time_left)
-            )
+            lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_TIME_LEFT').format(time=time_left))
 
             offer_template = None
             offer_template_id = _extract_template_id_from_notification(offer.notification_type)
@@ -1832,20 +1589,18 @@ async def show_selected_user_details(
             active_hours = _extract_offer_active_hours(offer, offer_template)
             if active_hours:
                 lines.append(
-                    texts.t(
-                        'ADMIN_PROMO_OFFER_SEND_USER_OFFER_ACTIVE_DURATION',
-                        '  После активации: {duration}',
-                    ).format(duration=format_duration(active_hours * 3600, getattr(texts, 'language', 'ru')))
+                    texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_ACTIVE_DURATION').format(
+                        duration=format_duration(active_hours * 3600, getattr(texts, 'language', 'ru'))
+                    )
                 )
 
             if offer.expires_at and offer.created_at:
                 total_seconds = int((offer.expires_at - offer.created_at).total_seconds())
                 if total_seconds > 0:
                     lines.append(
-                        texts.t(
-                            'ADMIN_PROMO_OFFER_SEND_USER_OFFER_TOTAL_DURATION',
-                            '  Всего действует: {duration}',
-                        ).format(duration=format_duration(total_seconds, getattr(texts, 'language', 'ru')))
+                        texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_TOTAL_DURATION').format(
+                            duration=format_duration(total_seconds, getattr(texts, 'language', 'ru'))
+                        )
                     )
 
             lines.append('')
@@ -1853,12 +1608,7 @@ async def show_selected_user_details(
             lines.pop()
     else:
         lines.append('')
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_NO_ACTIVE_OFFERS',
-                '📨 Активных предложений нет',
-            )
-        )
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_NO_ACTIVE_OFFERS'))
 
     stats_stmt = select(
         func.count(DiscountOffer.id),
@@ -1880,36 +1630,11 @@ async def show_selected_user_details(
 
     if total_offers > 0:
         lines.append('')
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATS_HEADER',
-                '📊 Статистика предложений',
-            )
-        )
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATS_TOTAL',
-                'Всего отправлено: {count}',
-            ).format(count=total_offers)
-        )
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATS_ACCEPTED',
-                'Принято: {count}',
-            ).format(count=accepted_offers)
-        )
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATS_PENDING',
-                'Не принято: {count}',
-            ).format(count=pending_offers)
-        )
-        lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATS_ACTIVE',
-                'Активно сейчас: {count}',
-            ).format(count=len(active_offers))
-        )
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATS_HEADER'))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATS_TOTAL').format(count=total_offers))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATS_ACCEPTED').format(count=accepted_offers))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATS_PENDING').format(count=pending_offers))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_STATS_ACTIVE').format(count=len(active_offers)))
 
     if settings.is_multi_tariff_enabled() and subscriptions_list:
         now = datetime.now(UTC)
@@ -1943,37 +1668,28 @@ async def show_selected_user_details(
 
     if accesses:
         lines.append('')
-        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_TEST_ACCESS', '🧪 Активные тестовые доступы:'))
+        lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_TEST_ACCESS'))
         for entry in accesses[:5]:
             squad_label = html.escape(entry.squad_uuid or '—')
             expires_text = (
                 format_datetime(entry.expires_at)
                 if entry.expires_at
-                else texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_NO_EXPIRY', 'без срока')
+                else texts.t('ADMIN_PROMO_OFFER_SEND_USER_OFFER_NO_EXPIRY')
             )
             lines.append(
-                texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_TEST_ACCESS_ITEM',
-                    '• {squad} (до {expires})',
-                ).format(squad=squad_label, expires=expires_text)
+                texts.t('ADMIN_PROMO_OFFER_SEND_USER_TEST_ACCESS_ITEM').format(squad=squad_label, expires=expires_text)
             )
 
     keyboard_rows = [
         [
             InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_SEND_BUTTON',
-                    '📬 Отправить предложение',
-                ),
+                text=texts.t('ADMIN_PROMO_OFFER_SEND_USER_SEND_BUTTON'),
                 callback_data=f'promo_offer_send_user_confirm_{template_id}_{user.id}',
             )
         ],
         [
             InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_BACK_TO_LIST',
-                    '⬅️ К списку пользователей',
-                ),
+                text=texts.t('ADMIN_PROMO_OFFER_SEND_USER_BACK_TO_LIST'),
                 callback_data=f'promo_offer_send_user_back_{template_id}',
             )
         ],
@@ -2006,7 +1722,7 @@ def _build_connect_button_rows(user: User, texts) -> list[list[InlineKeyboardBut
     if not subscription:
         return []
 
-    button_text = texts.t('CONNECT_BUTTON', '🔗 Подключиться')
+    button_text = texts.t('CONNECT_BUTTON')
     subscription_link = get_display_subscription_link(subscription)
     connect_mode = settings.CONNECT_BUTTON_MODE
 
@@ -2174,7 +1890,7 @@ async def _send_offer_to_users(
                     keyboard_rows.append(
                         [
                             InlineKeyboardButton(
-                                text=user_texts.t('PROMO_OFFER_CLOSE', '❌ Закрыть'),
+                                text=user_texts.t('PROMO_OFFER_CLOSE'),
                                 callback_data='promo_offer_close',
                             )
                         ]
@@ -2234,16 +1950,12 @@ async def send_offer_to_segment(callback: CallbackQuery, db_user: User, db: Asyn
         template_id_str, segment = data.split('_', 1)
         template_id = int(template_id_str)
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016', '❌ Некорректные данные'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     config = OFFER_TYPE_CONFIG.get(template.offer_type, {})
@@ -2251,15 +1963,12 @@ async def send_offer_to_segment(callback: CallbackQuery, db_user: User, db: Asyn
     allowed_segments = {seg for seg, _ in config.get('allowed_segments', [])}
     if segment not in allowed_segments:
         await callback.answer(
-            texts.t(
-                'ADMIN_PROMO_OFFERS_UI_SEND_OFFER_TO_SEGMENT_034',
-                '⚠️ Нельзя отправить это предложение выбранной категории',
-            ),
+            texts.t('ADMIN_PROMO_OFFERS_UI_SEND_OFFER_TO_SEGMENT_034'),
             show_alert=True,
         )
         return
 
-    await callback.answer(texts.t('ADMIN_PROMO_OFFER_SENDING', 'Начинаем рассылку...'), show_alert=True)
+    await callback.answer(texts.t('ADMIN_PROMO_OFFER_SENDING'), show_alert=True)
 
     users = await get_users_for_promo_segment(db, segment)
     initial_count = len(users)
@@ -2281,7 +1990,7 @@ async def send_offer_to_segment(callback: CallbackQuery, db_user: User, db: Asyn
         users = filtered_users
 
     if not users:
-        await callback.message.answer(texts.t('ADMIN_PROMO_OFFER_NO_USERS', 'Подходящих пользователей не найдено.'))
+        await callback.message.answer(texts.t('ADMIN_PROMO_OFFER_NO_USERS'))
         return
 
     skipped = initial_count - len(users)
@@ -2296,15 +2005,9 @@ async def send_offer_to_segment(callback: CallbackQuery, db_user: User, db: Asyn
         effect_type=effect_type,
     )
 
-    summary = texts.t(
-        'ADMIN_PROMO_OFFER_RESULT',
-        '📬 Рассылка завершена\nОтправлено: {sent}\nОшибок: {failed}',
-    ).format(sent=sent, failed=failed)
+    summary = texts.t('ADMIN_PROMO_OFFER_RESULT').format(sent=sent, failed=failed)
     if skipped > 0:
-        summary += '\n' + texts.t(
-            'ADMIN_PROMO_OFFER_SKIPPED',
-            'Пропущено: {skipped} (уже есть доступ)',
-        ).format(skipped=skipped)
+        summary += '\n' + texts.t('ADMIN_PROMO_OFFER_SKIPPED').format(skipped=skipped)
     refreshed = await get_promo_offer_template_by_id(db, template.id)
     result_keyboard_rows: list[list[InlineKeyboardButton]] = []
 
@@ -2312,7 +2015,7 @@ async def send_offer_to_segment(callback: CallbackQuery, db_user: User, db: Asyn
         result_keyboard_rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_PROMO_OFFER_BACK_TO_TEMPLATE', '↩️ К предложению'),
+                    text=texts.t('ADMIN_PROMO_OFFER_BACK_TO_TEMPLATE'),
                     callback_data=f'promo_offer_{refreshed.id}',
                 )
             ]
@@ -2321,7 +2024,7 @@ async def send_offer_to_segment(callback: CallbackQuery, db_user: User, db: Asyn
     result_keyboard_rows.append(
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_PROMO_OFFER_BACK_TO_LIST', '⬅️ К промопредложениям'),
+                text=texts.t('ADMIN_PROMO_OFFER_BACK_TO_LIST'),
                 callback_data='admin_promo_offers',
             )
         ]
@@ -2347,22 +2050,18 @@ async def send_offer_to_user(callback: CallbackQuery, db_user: User, db: AsyncSe
         template_id = int(template_id_str)
         user_id = int(user_id_str)
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016', '❌ Некорректные данные'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     user = await get_user_by_id(db, user_id)
     if not user:
         await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SELECTED_USER_DETAILS_031', '❌ Пользователь не найден'),
+            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SELECTED_USER_DETAILS_031'),
             show_alert=True,
         )
         return
@@ -2371,7 +2070,7 @@ async def send_offer_to_user(callback: CallbackQuery, db_user: User, db: AsyncSe
     squad_uuid, squad_name = await _resolve_template_squad(db, template)
     effect_type = config.get('effect_type', 'percent_discount')
 
-    await callback.answer(texts.t('ADMIN_PROMO_OFFER_SENDING', 'Начинаем рассылку...'), show_alert=True)
+    await callback.answer(texts.t('ADMIN_PROMO_OFFER_SENDING'), show_alert=True)
 
     users_to_send: list[User] = [user]
     skipped = 0
@@ -2397,54 +2096,32 @@ async def send_offer_to_user(callback: CallbackQuery, db_user: User, db: AsyncSe
 
     display_name = html.escape(user.full_name or user.username or str(user.telegram_id or user.id))
     summary_lines = [
-        texts.t(
-            'ADMIN_PROMO_OFFER_SEND_USER_SUMMARY_TITLE',
-            '📬 Отправка пользователю {name}',
-        ).format(name=display_name),
-        texts.t(
-            'ADMIN_PROMO_OFFER_RESULT',
-            '📬 Рассылка завершена\nОтправлено: {sent}\nОшибок: {failed}',
-        ).format(sent=sent, failed=failed),
+        texts.t('ADMIN_PROMO_OFFER_SEND_USER_SUMMARY_TITLE').format(name=display_name),
+        texts.t('ADMIN_PROMO_OFFER_RESULT').format(sent=sent, failed=failed),
     ]
 
     if skipped:
-        summary_lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_SKIPPED',
-                'Пропущено: {skipped} (уже есть доступ)',
-            ).format(skipped=skipped)
-        )
+        summary_lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_SKIPPED').format(skipped=skipped))
 
     if not users_to_send and not skipped:
-        summary_lines.append(
-            texts.t(
-                'ADMIN_PROMO_OFFER_SEND_USER_EMPTY_RESULT',
-                'Отправка не выполнена',
-            )
-        )
+        summary_lines.append(texts.t('ADMIN_PROMO_OFFER_SEND_USER_EMPTY_RESULT'))
 
     keyboard_rows = [
         [
             InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_BACK_TO_PROFILE',
-                    '👤 К профилю пользователя',
-                ),
+                text=texts.t('ADMIN_PROMO_OFFER_SEND_USER_BACK_TO_PROFILE'),
                 callback_data=f'promo_offer_send_user_select_{template.id}_{user.id}',
             )
         ],
         [
             InlineKeyboardButton(
-                text=texts.t(
-                    'ADMIN_PROMO_OFFER_SEND_USER_BACK_TO_LIST',
-                    '⬅️ К списку пользователей',
-                ),
+                text=texts.t('ADMIN_PROMO_OFFER_SEND_USER_BACK_TO_LIST'),
                 callback_data=f'promo_offer_send_user_back_{template.id}',
             )
         ],
         [
             InlineKeyboardButton(
-                text=texts.t('ADMIN_PROMO_OFFER_BACK_TO_TEMPLATE', '↩️ К предложению'),
+                text=texts.t('ADMIN_PROMO_OFFER_BACK_TO_TEMPLATE'),
                 callback_data=f'promo_offer_{template.id}',
             )
         ],
@@ -2503,16 +2180,12 @@ async def paginate_squad_selection(callback: CallbackQuery, db_user: User, db: A
         template_id = int(template_id_str)
         page = int(page_str)
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016', '❌ Некорректные данные'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     await state.update_data(selected_promo_offer=template.id)
@@ -2534,25 +2207,18 @@ async def select_squad_for_template(callback: CallbackQuery, db_user: User, db: 
         server_id = int(server_id_str)
         page = int(page_str)
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016', '❌ Некорректные данные'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     server = await get_server_squad_by_id(db, server_id)
     if not server:
         await callback.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_PROMO_OFFER_SELECT_SQUAD_NOT_FOUND',
-                '❌ Сервер не найден',
-            ),
+            get_texts(db_user.language).t('ADMIN_PROMO_OFFER_SELECT_SQUAD_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -2562,7 +2228,7 @@ async def select_squad_for_template(callback: CallbackQuery, db_user: User, db: 
     if updated:
         await state.update_data(selected_promo_offer=updated.id)
 
-    await callback.answer(texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_UPDATED', '✅ Сквад обновлён'))
+    await callback.answer(texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_UPDATED'))
 
     if updated:
         await _render_offer_details(callback, updated, db_user.language, db)
@@ -2583,16 +2249,12 @@ async def clear_squad_for_template(callback: CallbackQuery, db_user: User, db: A
         template_id = int(template_id_str)
         page = int(page_str)
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016', '❌ Некорректные данные'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     await update_promo_offer_template(db, template, test_squad_uuids=[])
@@ -2600,7 +2262,7 @@ async def clear_squad_for_template(callback: CallbackQuery, db_user: User, db: A
     if updated:
         await state.update_data(selected_promo_offer=updated.id)
 
-    await callback.answer(texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_CLEARED', '✅ Сквад очищен'))
+    await callback.answer(texts.t('ADMIN_PROMO_OFFER_SELECT_SQUAD_CLEARED'))
 
     if updated:
         await _render_squad_selection(callback, updated, db, db_user.language, page=page)
@@ -2615,16 +2277,12 @@ async def back_to_offer_from_squads(callback: CallbackQuery, db_user: User, db: 
     try:
         template_id = int(callback.data.split('_')[-1])
     except (ValueError, AttributeError):
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016', '❌ Некорректные данные'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_SEND_USER_LIST_016'), show_alert=True)
         return
 
     template = await get_promo_offer_template_by_id(db, template_id)
     if not template:
-        await callback.answer(
-            texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008', '❌ Предложение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_PROMO_OFFERS_UI_SHOW_PROMO_OFFER_DETAILS_008'), show_alert=True)
         return
 
     await state.update_data(selected_promo_offer=template.id)
