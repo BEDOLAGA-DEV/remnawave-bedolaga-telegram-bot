@@ -3331,7 +3331,7 @@
 - `migrations/alembic/versions/0145_subscription_panel_disable.py` — Python-модуль
   Классы: нет
   Функции: `upgrade`, `downgrade`
-- `migrations/alembic/versions/0146_subscription_tariff_copies.py` — Python-модуль
+- `migrations/alembic/versions/0147_subscription_tariff_copies.py` — Python-модуль
   Классы: нет
   Функции: `upgrade`, `downgrade`
 
@@ -5268,7 +5268,7 @@
 - `tests/migrations/test_0144_channel_pause_sqlite.py` — Python-модуль
   Классы: нет
   Функции: `test_channel_pause_and_panel_disable_sqlite_upgrade_downgrade`
-- `tests/migrations/test_0146_tariff_copies_sqlite.py` — Python-модуль
+- `tests/migrations/test_0147_tariff_copies_sqlite.py` — Python-модуль
   Классы: нет
   Функции: `test_upgrade_lets_copies_live_next_to_the_ordinary_subscription`, `test_upgrade_is_repeatable`, `test_downgrade_refuses_while_live_copies_exist`, `test_downgrade_restores_one_live_subscription_per_tariff`
 

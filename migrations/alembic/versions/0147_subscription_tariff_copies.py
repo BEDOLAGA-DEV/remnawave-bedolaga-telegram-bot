@@ -6,16 +6,16 @@ live subscription per (user, tariff). It now covers only ordinary rows
 replayed webhook still cannot create a second ordinary subscription. A copy is an
 explicit purchase and carries its own unique ``copy_key``.
 
-Revision ID: 0146
-Revises: 0145
+Revision ID: 0147
+Revises: 0146
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 
-revision = '0146'
-down_revision = '0145'
+revision = '0147'
+down_revision = '0146'
 branch_labels = None
 depends_on = None
 
