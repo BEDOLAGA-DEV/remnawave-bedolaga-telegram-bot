@@ -913,6 +913,55 @@ async def test_bot_text_result_is_escaped_and_sent_after_leaving_the_state(monke
         assert order == ['clear', 'answer']
 
 
+@pytest.mark.parametrize(
+    ('prize_type', 'prize_value', 'prize_days', 'prize_amount_kopeks'),
+    [
+        ('days', '3', 3, None),
+        ('days', '', 1, None),
+        ('days', '3651', None, None),
+        ('balance', '50050', None, 50050),
+        ('balance', '10.5', None, None),
+        ('custom', 'Sticker pack', None, None),
+        ('traffic', '5', None, None),
+    ],
+)
+async def test_contest_list_reports_the_prize_as_it_is_paid(
+    monkeypatch, prize_type: str, prize_value: str, prize_days, prize_amount_kopeks
+) -> None:
+    async with memory_session(monkeypatch, TABLES) as db:
+        (user,) = await _seed(db, slug=GAME_LOCKS, prize_type=prize_type, prize_value=prize_value)
+
+        (contest,) = await contests_routes.get_contests(user=user, db=db)
+
+        assert (contest.prize_type, contest.prize_value) == (prize_type, prize_value)
+        assert (contest.prize_days, contest.prize_amount_kopeks) == (prize_days, prize_amount_kopeks)
+
+
+async def test_win_reports_the_credited_amount(monkeypatch, lava_shift) -> None:
+    _multi_tariff(monkeypatch, False)
+    async with memory_session(monkeypatch, TABLES) as db:
+        first, second = await _seed(
+            db, slug=GAME_BLITZ, prize_type='balance', prize_value='50050', users=2, max_winners=2
+        )
+        balance_win = await _answer(db, first, 'blitz')
+
+        assert (balance_win.prize_days, balance_win.prize_amount_kopeks) == (None, 50050)
+
+    async with memory_session(monkeypatch, TABLES) as db:
+        (user,) = await _seed(db, slug=GAME_LOCKS, prize_type='days', prize_value='3')
+        await _seed_subscriptions(db, _subscription(11, days_left=10))
+        days_win = await _answer(db, user, '7')
+
+        assert (days_win.prize_days, days_win.prize_amount_kopeks) == (3, None)
+
+    async with memory_session(monkeypatch, TABLES) as db:
+        (user,) = await _seed(db, slug=GAME_LOCKS, prize_type='days', prize_value='3')
+        not_credited = await _answer(db, user, '7')
+
+        assert not_credited.prize_error == 'no_subscription'
+        assert (not_credited.prize_days, not_credited.prize_amount_kopeks) == (None, None)
+
+
 async def test_single_tariff_days_prize_skips_disabled_subscription(monkeypatch, extended) -> None:
     _multi_tariff(monkeypatch, False)
     async with memory_session(monkeypatch, TABLES) as db:

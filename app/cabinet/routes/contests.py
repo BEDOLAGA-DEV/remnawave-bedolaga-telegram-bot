@@ -39,6 +39,7 @@ from app.services.contests.attempt_service import (
     PRIZE_ERROR_AUTOPAY_BLOCKED,
     PrizeAward,
     contest_attempt_service,
+    parse_prize_value,
 )
 from app.services.contests.enums import PrizeType
 
@@ -62,6 +63,11 @@ class ContestInfo(BaseModel):
     description: str | None = None
     prize_type: str
     prize_value: str
+    # The prize as the server pays it (parse_prize_value): days for ``days``,
+    # kopeks for ``balance``; null for other types and for a value that would
+    # not be paid out.
+    prize_days: int | None = None
+    prize_amount_kopeks: int | None = None
     is_available: bool
     already_played: bool = False
 
@@ -96,6 +102,20 @@ class ContestResult(BaseModel):
     # Set when the win counts but the prize was not credited:
     # autopay_blocked | no_subscription | no_user | invalid_value | unsupported | failed.
     prize_error: str | None = None
+    # What was credited on this win; null when nothing of that kind was credited.
+    prize_days: int | None = None
+    prize_amount_kopeks: int | None = None
+
+
+def _payable_prize(prize_type: str | None, prize_value: str | None) -> tuple[int | None, int | None]:
+    """(days, kopeks) the template pays out, by the same rules as the payout."""
+    if prize_type == PrizeType.DAYS.value:
+        days = parse_prize_value(prize_type, prize_value)
+        return (days if isinstance(days, int) else None), None
+    if prize_type == PrizeType.BALANCE.value:
+        kopeks = parse_prize_value(prize_type, prize_value)
+        return None, (kopeks if isinstance(kopeks, int) else None)
+    return None, None
 
 
 # ============ Helpers ============
@@ -233,6 +253,7 @@ async def get_contests(
     for tpl_slug, rnd in unique_templates.items():
         # Check if user already played this round
         attempt = await get_attempt(db, rnd.id, user.id)
+        prize_days, prize_amount_kopeks = _payable_prize(rnd.template.prize_type, rnd.template.prize_value)
 
         contests.append(
             ContestInfo(
@@ -242,6 +263,8 @@ async def get_contests(
                 description=rnd.template.description if rnd.template else None,
                 prize_type=rnd.template.prize_type if rnd.template else 'days',
                 prize_value=rnd.template.prize_value if rnd.template else '1',
+                prize_days=prize_days,
+                prize_amount_kopeks=prize_amount_kopeks,
                 is_available=True,
                 already_played=attempt is not None,
             )
@@ -447,12 +470,17 @@ async def submit_contest_answer(
         )
 
     if result.is_winner:
+        credited = result.prize if result.prize and not result.prize.error else None
         return ContestResult(
             is_winner=True,
             message=f'🎉 Congratulations! You won! {_prize_text(result.prize)}',
             prize_type=prize_type,
             prize_value=prize_value,
             prize_error=result.prize.error if result.prize else None,
+            prize_days=credited.days if credited and credited.prize_type == PrizeType.DAYS.value else None,
+            prize_amount_kopeks=(
+                credited.kopeks if credited and credited.prize_type == PrizeType.BALANCE.value else None
+            ),
         )
 
     if result.answer_correct:
