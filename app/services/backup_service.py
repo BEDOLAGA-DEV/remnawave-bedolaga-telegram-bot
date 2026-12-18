@@ -877,14 +877,34 @@ class BackupService:
                 logger.error('Ошибка при экспорте данных', exc=exc)
                 raise
 
+    @staticmethod
+    def _resolve_log_file() -> Path | None:
+        """LOG_FILE to include in the archive, or ``None``.
+
+        A path written through the admin settings (a DB override) must stay inside the
+        application directory and must not be a hidden file; otherwise the archive could
+        carry any readable file of the server. A path from the environment is taken as is.
+        """
+        from app.services.settings_access_policy import confine_path
+        from app.services.system_settings_service import bot_configuration_service
+
+        if not settings.LOG_FILE:
+            return None
+        if bot_configuration_service.has_override('LOG_FILE'):
+            confined = confine_path(settings.LOG_FILE)
+            if confined is None:
+                logger.warning('LOG_FILE из настроек вне каталога приложения, в бэкап не включён')
+            return confined
+        return Path(settings.LOG_FILE)
+
     async def _collect_files(self, staging_dir: Path, include_logs: bool) -> list[dict[str, Any]]:
         files_info: list[dict[str, Any]] = []
         files_dir = staging_dir / 'files'
         await asyncio.to_thread(lambda: files_dir.mkdir(parents=True, exist_ok=True))
 
-        if include_logs and settings.LOG_FILE:
-            log_path = Path(settings.LOG_FILE)
-            if await asyncio.to_thread(log_path.exists):
+        log_path = self._resolve_log_file() if include_logs else None
+        if log_path is not None:
+            if await asyncio.to_thread(log_path.is_file):
                 dest = files_dir / log_path.name
                 await asyncio.to_thread(shutil.copy2, log_path, dest)
                 files_info.append(
