@@ -25,6 +25,7 @@ from sqlalchemy.orm import selectinload
 from app.cabinet.auth.jwt_handler import create_auto_login_token, current_auth_version
 from app.cabinet.auth.password_utils import hash_password_async
 from app.config import settings
+from app.database.constants import ALIVE_SUBSCRIPTION_STATUSES
 from app.database.crud.landing import create_guest_purchase
 from app.database.crud.subscription import (
     create_paid_subscription,
@@ -221,6 +222,74 @@ class GuestPurchaseError(Exception):
         self.message = message
         self.status_code = status_code
         super().__init__(message)
+
+
+class TariffChoiceRequiredError(GuestPurchaseError):
+    """The recipient already has this tariff live (multi-tariff): ask before activating.
+
+    Add the days to one of ``subscriptions`` (``target_subscription_id``) or activate
+    as one more copy of the tariff (``as_copy``). The purchase stays pending
+    activation and bound to the recipient, so the answer re-enters by purchase id.
+    """
+
+    def __init__(self, purchase_id: int, subscriptions: list):
+        super().__init__('Tariff is already active: choose a subscription to extend or a new copy', 409)
+        self.purchase_id = purchase_id
+        self.subscriptions = subscriptions
+
+    def as_detail(self, *, include_subscriptions: bool = True) -> dict:
+        """Тело ответа 409 для кабинета: из чего выбирать.
+
+        ``include_subscriptions=False`` — публичные пути лендинга: владение
+        аккаунтом там не подтверждено, поэтому список пуст и выбор сводится к
+        «добавить к имеющейся» / «отдельной подпиской».
+        """
+        return {
+            'code': 'tariff_choice_required',
+            'message': self.message,
+            'subscriptions': [
+                {
+                    'id': subscription.id,
+                    'end_date': subscription.end_date.isoformat(),
+                }
+                for subscription in self.subscriptions
+            ]
+            if include_subscriptions
+            else [],
+        }
+
+
+async def require_tariff_choice(
+    db: AsyncSession,
+    *,
+    purchase: GuestPurchase,
+    user_id: int,
+    target_subscription_id: int | None,
+    as_copy: bool,
+    ask: bool = True,
+) -> None:
+    """Raise ``TariffChoiceRequiredError`` when a user-facing activation must ask first.
+
+    ``ask=False`` — клиент выбора не показывает (кабинет до копий тарифа): прежнее
+    поведение, дни ложатся в живую подписку тарифа с самой поздней датой.
+    """
+    if not ask or as_copy or target_subscription_id is not None:
+        return
+    owned = await _live_subscriptions_awaiting_choice(db, purchase, user_id)
+    if owned:
+        raise TariffChoiceRequiredError(purchase.id, owned)
+
+
+async def _live_subscriptions_awaiting_choice(db: AsyncSession, purchase: GuestPurchase, user_id: int | None) -> list:
+    """Live subscriptions of the purchase tariff that make activation a person's choice.
+
+    Empty outside multi-tariff mode or when the recipient has no live row of the tariff.
+    """
+    if not settings.is_multi_tariff_enabled() or purchase.tariff_id is None or user_id is None:
+        return []
+    from app.database.crud.subscription import get_live_subscriptions_by_user_and_tariff
+
+    return list(await get_live_subscriptions_by_user_and_tariff(db, user_id, purchase.tariff_id))
 
 
 async def validate_and_calculate(
@@ -1750,6 +1819,9 @@ async def activate_purchase(
     skip_notification: bool = False,
     by_link_only: bool = False,
     owner_user_id: int | None = None,
+    target_subscription_id: int | None = None,
+    as_copy: bool = False,
+    ask_tariff_choice: bool = False,
 ) -> GuestPurchase:
     """Activate a PENDING_ACTIVATION purchase by replacing or creating a subscription.
 
@@ -1763,6 +1835,12 @@ async def activate_purchase(
             ``GuestPurchaseLoginRequiredError``: it is activated by the account owner.
         owner_user_id: the signed-in user activating their own purchase; any other
             purchase is reported as not found.
+
+    Multi-tariff, the tariff is already live for the recipient: the person chooses.
+    ``target_subscription_id`` — add the days to that live subscription of the
+    tariff; ``as_copy`` — activate as one more copy of the tariff. Without a choice
+    the old rule applies (the live subscription with the latest end date), unless
+    ``ask_tariff_choice`` — then ``TariffChoiceRequiredError`` asks first.
     """
     result = await db.execute(select(GuestPurchase).where(GuestPurchase.token == purchase_token).with_for_update())
     purchase = result.scalars().first()
@@ -1795,6 +1873,15 @@ async def activate_purchase(
     if user is None:
         raise GuestPurchaseError('User not found', status_code=500)
 
+    await require_tariff_choice(
+        db,
+        purchase=purchase,
+        user_id=user.id,
+        target_subscription_id=target_subscription_id,
+        as_copy=as_copy,
+        ask=ask_tariff_choice,
+    )
+
     # Активация только применяет оплату: пароль, отметку email и вход аккаунту получателя
     # она не выдаёт. Вход в новый аккаунт выдаётся там, где он создан.
 
@@ -1812,7 +1899,33 @@ async def activate_purchase(
             all_servers, _ = await get_all_server_squads(db, available_only=True)
             squads = [s.squad_uuid for s in all_servers if s.squad_uuid]
 
-        if settings.is_multi_tariff_enabled():
+        copy_key = None
+        if settings.is_multi_tariff_enabled() and as_copy:
+            from app.database.crud.subscription import (
+                TariffCopyLimitError,
+                ensure_tariff_copy_allowed,
+                new_tariff_copy_key,
+            )
+
+            try:
+                await ensure_tariff_copy_allowed(db, user.id)
+            except TariffCopyLimitError as limit_error:
+                raise GuestPurchaseError(limit_error.message, status_code=409) from limit_error
+            existing_subscription = None
+            copy_key = new_tariff_copy_key()
+        elif settings.is_multi_tariff_enabled() and target_subscription_id is not None:
+            from app.database.crud.subscription import get_subscription_by_id_for_user
+
+            existing_subscription = await get_subscription_by_id_for_user(db, target_subscription_id, user.id)
+            if (
+                existing_subscription is None
+                or existing_subscription.tariff_id != tariff.id
+                or existing_subscription.is_trial
+                # Same statuses as the offered list (get_live_subscriptions_by_user_and_tariff).
+                or existing_subscription.status not in ALIVE_SUBSCRIPTION_STATUSES
+            ):
+                raise GuestPurchaseError('Selected subscription is unavailable', status_code=409)
+        elif settings.is_multi_tariff_enabled():
             from app.database.crud.subscription import get_subscription_by_user_and_tariff
 
             existing_subscription = await get_subscription_by_user_and_tariff(
@@ -1872,6 +1985,7 @@ async def activate_purchase(
                 tariff_id=tariff.id,
                 update_server_counters=True,
                 commit=False,
+                copy_key=copy_key,
             )
 
         await subscription_service.create_remnawave_user(db, subscription, reset_traffic=reset_traffic)
@@ -2059,6 +2173,12 @@ async def retry_stuck_pending_activation(
     for token in tokens:
         try:
             async with AsyncSessionLocal() as retry_db:
+                if await _awaits_tariff_choice(retry_db, token):
+                    # Multi-tariff: the recipient decides between extending and a copy;
+                    # the purchase is waiting for that answer, not stuck. No retry_count
+                    # bump, otherwise it would end up FAILED.
+                    logger.info('Pending activation awaits a tariff choice, skipped', token_length=len(token))
+                    continue
                 await _increment_retry_count(retry_db, token)
                 await activate_purchase(retry_db, token)
                 retried += 1
@@ -2067,6 +2187,17 @@ async def retry_stuck_pending_activation(
             logger.exception('Failed to retry stuck pending_activation', token_length=len(token))
 
     return retried
+
+
+async def _awaits_tariff_choice(db: AsyncSession, purchase_token: str) -> bool:
+    """Whether a pending activation would ask the recipient first (see ``require_tariff_choice``)."""
+    result = await db.execute(select(GuestPurchase).where(GuestPurchase.token == purchase_token))
+    purchase = result.scalars().first()
+    if purchase is None:
+        return False
+    awaiting = bool(await _live_subscriptions_awaiting_choice(db, purchase, purchase.user_id))
+    await db.rollback()
+    return awaiting
 
 
 async def _increment_retry_count(db: AsyncSession, purchase_token: str) -> None:
