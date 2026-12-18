@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from app.services.pricing_engine import RenewalPricing, pricing_engine
+from app.services.tariff_period_validation import is_tariff_period_offered
 from app.services.tariff_purchase_devices import PurchaseDeviceSelection, resolve_purchase_device_selection
 from app.utils.cache import cache
 
@@ -117,11 +118,7 @@ async def calculate_purchase_quote(
     No database, wallet or panel writes are performed. Confirmation must resolve
     the target again under the wallet lock and compare the agreed terms.
     """
-    if type(period_days) is not int or period_days < 1:
-        raise PurchaseQuoteError('invalid_period')
-    if tariff.is_daily and period_days != 1:
-        raise PurchaseQuoteError('invalid_period')
-    if not tariff.has_configured_price_for_period(period_days):
+    if not is_tariff_period_offered(tariff, period_days):
         raise PurchaseQuoteError('invalid_period')
     validate_purchase_duration(period_days, subscription, now=now)
 
