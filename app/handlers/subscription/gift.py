@@ -616,9 +616,7 @@ async def handle_gift_period_select(
     try:
         quote = await quote_gift_purchase(db, buyer=db_user, tariff_id=tariff_id, period_days=period_days)
     except GiftFeatureDisabledError:
-        await callback.answer(
-            texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков недоступна.'), show_alert=True
-        )
+        await callback.answer(texts.t('GIFT_FEATURE_DISABLED', 'Покупка подарков недоступна.'), show_alert=True)
         return
     except GiftTariffUnavailableError:
         back_kb = InlineKeyboardMarkup(

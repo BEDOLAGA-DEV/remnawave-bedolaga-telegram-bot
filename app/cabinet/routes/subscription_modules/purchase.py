@@ -133,6 +133,16 @@ def _is_copy_purchase(request) -> bool:
     return settings.is_multi_tariff_enabled() and getattr(request, 'as_copy', False) is True
 
 
+async def _ensure_tariff_copy_allowed(db: AsyncSession, user_id: int) -> None:
+    """Ещё одна копия тарифа — в пределах MAX_ACTIVE_SUBSCRIPTIONS, до списания и в предпросмотре."""
+    from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
+
+    try:
+        await ensure_tariff_copy_allowed(db, user_id)
+    except TariffCopyLimitError as error:
+        raise HTTPException(status_code=409, detail=error.as_detail()) from error
+
+
 async def _ensure_tariff_not_already_active(db: AsyncSession, user_id: int, tariff_id: int) -> None:
     """Отказ, если у человека уже есть живая подписка этого тарифа.
 
@@ -748,6 +758,7 @@ async def _resolve_tariff_purchase_target(
         # общему правилу create_paid_subscription.
         if request.subscription_id is not None:
             raise HTTPException(status_code=409, detail={'code': 'copy_requires_new_subscription'})
+        await _ensure_tariff_copy_allowed(db, user.id)
         if (
             isinstance(request, TariffPurchasePreviewRequest)
             or getattr(request, 'selected_device_limit', None) is not None

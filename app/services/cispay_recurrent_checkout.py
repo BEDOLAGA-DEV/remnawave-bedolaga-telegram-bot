@@ -44,6 +44,10 @@ async def _terms(db, *, user, tariff_id, period_days, device_limit, subscription
         raise ValueError('tariffs_required')
     if as_copy and (subscription_id is not None or not settings.is_multi_tariff_enabled()):
         raise ValueError('checkout_conflict')
+    if as_copy:
+        from app.database.crud.subscription import ensure_tariff_copy_allowed
+
+        await ensure_tariff_copy_allowed(db, user.id)
     tariff = await db.get(Tariff, tariff_id, populate_existing=True)
     if tariff is None or not tariff.is_active:
         raise ValueError('tariff_unavailable')

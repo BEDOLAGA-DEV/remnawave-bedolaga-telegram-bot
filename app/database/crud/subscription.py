@@ -90,6 +90,65 @@ class TariffAlreadyActiveError(IntegrityError):
         )
 
 
+class TariffCopyLimitError(ValueError):
+    """Ещё одна копия тарифа превысила бы ``MAX_ACTIVE_SUBSCRIPTIONS``.
+
+    До копий число живых подписок в мультитарифе ограничивалось числом тарифов;
+    копии это ограничение снимают, поэтому каждая новая копия сверяется с
+    лимитом. ``ValueError`` — пути автопродления уже отдают такие ошибки
+    клиенту как 400 с кодом в ``detail``.
+    """
+
+    code = 'max_subscriptions_reached'
+
+    def __init__(self, user_id: int, max_subscriptions: int):
+        self.user_id = user_id
+        self.max_subscriptions = max_subscriptions
+        super().__init__(self.code)
+
+    def as_detail(self) -> dict:
+        return {'code': self.code, 'max': self.max_subscriptions}
+
+
+async def count_paid_live_subscriptions(db: AsyncSession, user_id: int) -> int:
+    """Живые платные (не триальные) подписки человека — то, что держит лимит."""
+    result = await db.execute(
+        select(func.count(Subscription.id)).where(
+            Subscription.user_id == user_id,
+            Subscription.status.in_(_ALIVE_SUBSCRIPTION_STATUSES_TUPLE),
+            Subscription.is_trial.is_(False),
+        )
+    )
+    return int(result.scalar_one() or 0)
+
+
+async def ensure_tariff_copy_allowed(db: AsyncSession, user_id: int) -> None:
+    """Отказ ``TariffCopyLimitError``, если новая копия тарифа превысит лимит подписок.
+
+    Вызывать до списания на каждом пути покупки копии; ``create_paid_subscription``
+    и ``create_sbp_pending_subscription`` повторяют проверку как страховку.
+    """
+    limit = settings.get_max_active_subscriptions()
+    if await count_paid_live_subscriptions(db, user_id) >= limit:
+        raise TariffCopyLimitError(user_id, limit)
+
+
+async def _copy_key_taken(db: AsyncSession, copy_key: str) -> bool:
+    result = await db.execute(select(Subscription.id).where(Subscription.copy_key == copy_key).limit(1))
+    return result.scalar_one_or_none() is not None
+
+
+async def _guard_new_tariff_copy(db: AsyncSession, user_id: int, copy_key: str | None) -> None:
+    """Страховка лимита для строки, которая станет новой копией.
+
+    Повтор той же покупки (ключ уже стоит на строке) не проверяется: он упрётся
+    в уникальность ``copy_key``, как и раньше.
+    """
+    if copy_key is None or await _copy_key_taken(db, copy_key):
+        return
+    await ensure_tariff_copy_allowed(db, user_id)
+
+
 async def _has_live_subscription_of_tariff(
     db: AsyncSession,
     user_id: int,
@@ -796,7 +855,12 @@ async def create_paid_subscription(
     # if there is one (keeping its link), otherwise converts a trial or inserts a
     # new row; every path stamps the key, so the copy never collides with the live
     # ordinary subscription in the partial index.
+    if copy_key is not None and not settings.is_multi_tariff_enabled():
+        # Копии — часть мультитарифа; в одиночном режиме ключ не должен обходить индекс.
+        copy_key = None
     as_copy = copy_key is not None
+    if as_copy and not is_trial:
+        await _guard_new_tariff_copy(db, user_id, copy_key)
     if not is_trial and tariff_id is not None and settings.is_multi_tariff_enabled():
         _existing = await _same_tariff_purchase_target(db, user_id, tariff_id, as_copy=as_copy)
         if _existing is not None and _existing.status == SubscriptionStatus.EXPIRED.value:
@@ -3037,6 +3101,9 @@ async def create_sbp_pending_subscription(
     panel-юзера. Если юзер так и не подтвердит привязку в банке — остаётся
     безвредная истёкшая запись без доступа.
     """
+    if copy_key is not None and not settings.is_multi_tariff_enabled():
+        copy_key = None
+    await _guard_new_tariff_copy(db, user_id, copy_key)
     squads = list(tariff.allowed_squads or [])
     if not squads:
         # Пустой allowed_squads = «все серверы» — зеркально покупке с баланса

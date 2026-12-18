@@ -6631,6 +6631,21 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
         )
         return
 
+    if existing_subscription is None and target == ADMIN_TARIFF_BUY_NEW_COPY:
+        from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
+
+        # До списания: create_paid_subscription отказал бы уже после него.
+        try:
+            await ensure_tariff_copy_allowed(db, target_user.id)
+        except TariffCopyLimitError as error:
+            await callback.answer(
+                texts.t('TARIFF_PURCHASE_MAX_SUBSCRIPTIONS', '❌ Максимум подписок: {max}').format(
+                    max=error.max_subscriptions
+                ),
+                show_alert=True,
+            )
+            return
+
     try:
         from app.database.crud.subscription import (
             create_paid_subscription,

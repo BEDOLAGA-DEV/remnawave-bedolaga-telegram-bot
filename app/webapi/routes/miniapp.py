@@ -6865,6 +6865,13 @@ async def purchase_tariff_endpoint(
     subs = getattr(user, 'subscriptions', None) or []
     # Ещё одна копия тарифа: новая подписка, наследовать нечего.
     as_copy = settings.is_multi_tariff_enabled() and payload.as_copy is True
+    if as_copy:
+        from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
+
+        try:
+            await ensure_tariff_copy_allowed(db, user.id)
+        except TariffCopyLimitError as error:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=error.as_detail()) from error
     # Find subscription with same tariff for device limit inheritance
     matching_sub = None if as_copy else next((s for s in subs if s.tariff_id == tariff.id and s.is_active), None)
     if matching_sub is None and not as_copy:

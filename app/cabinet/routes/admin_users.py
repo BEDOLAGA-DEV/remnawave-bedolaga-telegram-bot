@@ -1328,6 +1328,12 @@ async def update_user_subscription(
             from app.database.crud.subscription import get_subscription_by_user_and_tariff, new_tariff_copy_key
 
             if await get_subscription_by_user_and_tariff(db, user.id, request.tariff_id):
+                from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
+
+                try:
+                    await ensure_tariff_copy_allowed(db, user.id)
+                except TariffCopyLimitError as error:
+                    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=error.as_detail()) from error
                 copy_key = new_tariff_copy_key()
 
         from app.database.crud.subscription import create_paid_subscription

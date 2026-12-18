@@ -196,6 +196,10 @@ async def _terms(
         raise ValueError('payment_method_unavailable')
     if as_copy and (subscription_id is not None or tariff_id is None or not settings.is_multi_tariff_enabled()):
         raise ValueError('checkout_conflict')
+    if as_copy:
+        from app.database.crud.subscription import ensure_tariff_copy_allowed
+
+        await ensure_tariff_copy_allowed(db, user.id)
     target = None
     if subscription_id is not None:
         target = await db.scalar(

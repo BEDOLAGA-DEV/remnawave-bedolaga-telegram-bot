@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database.crud.subscription import (
+    ensure_tariff_copy_allowed,
     ensure_tariff_copy_key,
     get_subscription_by_id_for_user,
     get_subscription_by_user_and_tariff,
@@ -51,6 +52,8 @@ async def resolve_new_copy_placeholder(db: AsyncSession, *, user_id: int, tariff
 
     from app.database.crud.subscription import create_sbp_pending_subscription, new_tariff_copy_key
 
+    # Заготовка оживёт первым списанием и станет ещё одной живой подпиской.
+    await ensure_tariff_copy_allowed(db, user_id)
     placeholder = await db.scalar(
         select(Subscription)
         .where(
@@ -156,6 +159,7 @@ async def _resolve_new_device_target(db, user, tariff, subscription_id, paramete
         # повтор того же чекаута ловит намерение по checkout_id.
         if subscription_id is not None or not settings.is_multi_tariff_enabled():
             raise ValueError('checkout_conflict')
+        await ensure_tariff_copy_allowed(db, user.id)
         return None
     if subscription_id is not None:
         target = await resolve_recurrent_purchase_selection(

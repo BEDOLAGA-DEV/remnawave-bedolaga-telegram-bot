@@ -743,6 +743,18 @@ async def _do_grant_subscription(
         from app.database.crud.subscription import get_subscription_by_user_and_tariff, new_tariff_copy_key
 
         if await get_subscription_by_user_and_tariff(db, user.id, tariff.id):
+            from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
+
+            try:
+                await ensure_tariff_copy_allowed(db, user.id)
+            except TariffCopyLimitError as error:
+                return BulkUserResult(
+                    user_id=user.id,
+                    success=False,
+                    message=f'Max subscriptions reached ({error.max_subscriptions})',
+                    username=user.username,
+                    subscriptions=_build_subscription_info(subs),
+                )
             copy_key = new_tariff_copy_key()
     else:
         active_sub = next((s for s in subs if s.is_active), None)
