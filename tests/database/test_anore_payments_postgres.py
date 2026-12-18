@@ -11,6 +11,7 @@ from app.config import settings
 from app.database.models import AnorePayment, Base, GuestPurchase, Transaction, User
 from app.services.anore_service import AnoreAPIError, anore_service
 from app.services.payment.anore import AnorePaymentMixin, AnoreValidationError
+from app.services.payment.payer_identity import guest_payer_id
 from tests.fixtures.postgres_db import postgres_sessions
 
 
@@ -165,6 +166,67 @@ async def test_invoice_resolves_payer_email_in_shared_creation(
             metadata=metadata,
             email=' explicit@example.com ' if flow == 'explicit' else None,
         )
+
+
+@pytest.mark.parametrize(
+    'flow,expected',
+    [
+        ('telegram_user', {'type': 'telegram_id', 'value': '123'}),
+        ('verified_web_user', {'type': 'email', 'value': 'buyer@example.com'}),
+        ('unverified_web_user', {'type': 'external_id', 'value': 'user-1'}),
+        ('gift', {'type': 'telegram_id', 'value': '123'}),
+        ('guest_email', {'type': 'email', 'value': 'contact@example.com'}),
+        ('anonymous_gift', {'type': 'email', 'value': 'contact@example.com'}),
+        ('guest_telegram', {'type': 'external_id', 'value': guest_payer_id('guest-token')}),
+    ],
+)
+async def test_invoice_sends_buyer_identity_in_shared_creation(postgres_database, service, monkeypatch, flow, expected):
+    monkeypatch.setattr(settings, 'ANORE_ENABLED', True)
+    monkeypatch.setattr(settings, 'ANORE_API_KEY', 'an_live_example')
+    monkeypatch.setattr(settings, 'ANORE_SECRET_KEY', 'example')
+    monkeypatch.setattr(settings, 'ANORE_SHOP_ID', 1)
+    account = flow in ('telegram_user', 'verified_web_user', 'unverified_web_user')
+    async with postgres_sessions(postgres_database, list(Base.metadata.sorted_tables)) as (db, _):
+        db.add(
+            User(
+                id=1,
+                telegram_id=123 if flow in ('telegram_user', 'gift') else None,
+                email='buyer@example.com',
+                email_verified=flow == 'verified_web_user',
+            )
+        )
+        db.add(User(id=2, telegram_id=456, email='recipient@example.com', email_verified=True))
+        await db.flush()
+        metadata = None
+        if not account:
+            email_contact = flow in ('guest_email', 'anonymous_gift')
+            db.add(
+                GuestPurchase(
+                    token='guest-token',
+                    contact_type='email' if email_contact else 'telegram',
+                    contact_value='contact@example.com' if email_contact else '@unverified_username',
+                    is_gift=flow in ('gift', 'anonymous_gift'),
+                    gift_recipient_type='email' if flow == 'anonymous_gift' else None,
+                    gift_recipient_value='recipient@example.com' if flow == 'anonymous_gift' else None,
+                    buyer_user_id=1 if flow == 'gift' else None,
+                    user_id=2 if flow == 'gift' else None,
+                    period_days=30,
+                    amount_kopeks=10001,
+                )
+            )
+            metadata = {'purpose': 'guest_purchase', 'purchase_token': 'guest-token'}
+        await db.commit()
+        sent = []
+
+        async def create(**kwargs):
+            sent.append(kwargs['user_identity'])
+            return {**payload(orderId=kwargs['order_id'], status='new'), 'paymentUrl': 'https://pay.example/invoice'}
+
+        monkeypatch.setattr(anore_service, 'create_payment', create)
+        assert await service.create_anore_payment(
+            db, user_id=1 if account else None, amount_kopeks=10001, metadata=metadata
+        )
+        assert sent == [expected]
 
 
 @pytest.mark.parametrize(

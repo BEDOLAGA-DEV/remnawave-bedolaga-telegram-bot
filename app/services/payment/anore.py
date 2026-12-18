@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import structlog
+from pydantic import EmailStr, TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,10 +14,17 @@ from app.config import settings
 from app.database.crud.anore import create_anore_payment as create_record
 from app.database.crud.transaction import create_transaction
 from app.database.models import AnorePayment, GuestPurchase, PaymentMethod, TransactionType, User
-from app.services.anore_service import AnoreAPIError, anore_service, parse_rubles_to_kopeks
+from app.services.anore_service import (
+    ANORE_IDENTITY_MAX_LENGTH,
+    AnoreAPIError,
+    anore_service,
+    parse_rubles_to_kopeks,
+)
+from app.services.payment.payer_identity import guest_payer_id
 
 
 logger = structlog.get_logger(__name__)
+_EMAIL_ADAPTER = TypeAdapter(EmailStr)
 
 
 class AnoreValidationError(ValueError):
@@ -55,6 +63,41 @@ def _validate_remote(payment: AnorePayment, data: dict, *, require_order: bool) 
 
 def _status(payment: AnorePayment) -> dict:
     return {'payment': payment, 'status': payment.status, 'is_paid': payment.is_paid}
+
+
+def _identity_email(value: str | None) -> str | None:
+    """Почта для user_identity — только адрес, который провайдер примет без 400."""
+    email = (value or '').strip()
+    if not email or not email.isascii() or len(email) > ANORE_IDENTITY_MAX_LENGTH:
+        return None
+    try:
+        _EMAIL_ADAPTER.validate_python(email)
+    except ValueError:
+        return None
+    return email
+
+
+def anore_user_identity(
+    payer: User | None, purchase: GuestPurchase | None, purchase_token: str | None
+) -> dict[str, str] | None:
+    """user_identity Anore: один идентификатор покупателя, который уже известен магазину.
+
+    Аккаунт с Telegram — его ID (username не передаётся). Аккаунт без Telegram —
+    подтверждённая почта, иначе внутренний ``user-<id>``. Гость — почта, на
+    которую доставляется покупка, иначе непрозрачный id покупки: введённый
+    гостем Telegram username не подтверждён и в идентичность не попадает.
+    """
+    if payer is not None:
+        if payer.telegram_id and payer.telegram_id > 0:
+            return {'type': 'telegram_id', 'value': str(payer.telegram_id)}
+        if payer.email_verified and (email := _identity_email(payer.email)):
+            return {'type': 'email', 'value': email}
+        return {'type': 'external_id', 'value': f'user-{payer.id}'}
+    if purchase is not None and purchase.contact_type == 'email' and (email := _identity_email(purchase.contact_value)):
+        return {'type': 'email', 'value': email}
+    if purchase_token:
+        return {'type': 'external_id', 'value': guest_payer_id(purchase_token)}
+    return None
 
 
 class AnorePaymentMixin:
@@ -121,6 +164,7 @@ class AnorePaymentMixin:
                 return None
             methods = [payment_method_type]
         payer = user
+        purchase = None
         payment_email = email.strip() if email else None
         purchase_token = (metadata or {}).get('purchase_token')
         if purchase_token:
@@ -136,6 +180,8 @@ class AnorePaymentMixin:
             payment_email = (payer.email or '').strip() or None
             if not payment_email and payer.telegram_id and payer.telegram_id > 0:
                 payment_email = f'{payer.telegram_id}@telegram.org'
+        # До commit в create_record: после него атрибуты ORM истекают.
+        user_identity = anore_user_identity(payer, purchase, purchase_token)
         local = await create_record(
             db,
             user_id=user_id,
@@ -162,6 +208,7 @@ class AnorePaymentMixin:
                 success_url=success_url,
                 fail_url=failure_url,
                 callback_url=callback_url,
+                user_identity=user_identity,
                 config=config,
             )
             local = await db.scalar(
