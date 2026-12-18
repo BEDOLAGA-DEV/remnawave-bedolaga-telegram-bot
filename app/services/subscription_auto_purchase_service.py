@@ -1001,10 +1001,9 @@ async def _auto_purchase_tariff(
 
     # The partial unique index includes active, trial and limited rows. Check
     # under the wallet lock, before reserving money for a different source.
-    from app.database.crud.subscription import get_subscription_by_user_and_tariff
+    from app.database.crud.subscription import find_tariff_purchase_conflict
 
-    active_target = None if copy_key else await get_subscription_by_user_and_tariff(db, user.id, tariff_id)
-    if active_target is not None and active_target.id != getattr(existing_subscription, 'id', None):
+    if await find_tariff_purchase_conflict(db, user.id, tariff_id, existing_subscription, as_copy=copy_key is not None):
         logger.warning(
             'Tariff purchase conflicts with another owned subscription', user_id=user.id, tariff_id=tariff_id
         )
@@ -1554,8 +1553,9 @@ async def _auto_purchase_daily_tariff(
             'Daily purchase: selected tariff already active', user_id=user.id, subscription_id=existing_subscription.id
         )
         return False
-    active_target = None if copy_key else await get_subscription_by_user_and_tariff(db, user.id, tariff_id)
-    if active_target is not None and active_target.id != getattr(existing_subscription, 'id', None):
+    from app.database.crud.subscription import find_tariff_purchase_conflict
+
+    if await find_tariff_purchase_conflict(db, user.id, tariff_id, existing_subscription, as_copy=copy_key is not None):
         logger.warning('Daily purchase conflicts with another owned subscription', user_id=user.id, tariff_id=tariff_id)
         return False
     effective_device_limit = resolve_tariff_purchase_device_limit(tariff, existing_subscription)

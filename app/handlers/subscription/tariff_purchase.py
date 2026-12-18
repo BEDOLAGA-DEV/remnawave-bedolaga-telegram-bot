@@ -2474,15 +2474,17 @@ async def confirm_daily_tariff_purchase(
     except LookupError:
         await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
         return
-    from app.database.crud.subscription import get_subscription_by_user_and_tariff
+    from app.database.crud.subscription import find_tariff_purchase_conflict
 
     copy_key = None
     if _is_tariff_copy_data(selection_data, tariff.id):
         from app.database.crud.subscription import new_tariff_copy_key
 
         copy_key = ((bound or {}).get('cart') or {}).get('copy_key') or new_tariff_copy_key()
-    active_target = None if copy_key else await get_subscription_by_user_and_tariff(db, db_user.id, tariff.id)
-    if active_target is not None and active_target.id != getattr(existing_subscription, 'id', None):
+    active_target = await find_tariff_purchase_conflict(
+        db, db_user.id, tariff.id, existing_subscription, as_copy=copy_key is not None
+    )
+    if active_target is not None:
         await callback.answer(
             texts.t(
                 'TARIFF_PURCHASE_ALREADY_ACTIVE',

@@ -171,6 +171,46 @@ async def _has_live_subscription_of_tariff(
     return result.scalar_one_or_none() is not None
 
 
+async def find_tariff_purchase_conflict(
+    db: AsyncSession,
+    user_id: int,
+    tariff_id: int,
+    target: Subscription | None,
+    *,
+    as_copy: bool = False,
+) -> Subscription | None:
+    """Живая подписка тарифа, в которую покупка упрётся по ``uq_subscriptions_user_tariff_active``.
+
+    ``target`` — подписка, которую покупка продлит или оживит (``None`` — новая
+    вставка). Копия и живая строка этого тарифа ни с чем не столкнутся: копию
+    индекс не держит, а живая обычная строка тарифа у человека одна. Строка
+    без тарифа или неживая обычная строка тарифа оживёт обычной и упрётся в
+    живую обычную рядом. Новая обычная вставка, как и раньше, отказывает рядом
+    с любой живой строкой тарифа (``create_paid_subscription`` проверит то же).
+    """
+    if as_copy:
+        return None
+    if target is None:
+        return await get_subscription_by_user_and_tariff(db, user_id, tariff_id)
+    if getattr(target, 'copy_key', None) is not None:
+        return None
+    if target.tariff_id == tariff_id and target.status in ALIVE_SUBSCRIPTION_STATUSES:
+        return None
+    result = await db.execute(
+        select(Subscription)
+        .where(
+            Subscription.user_id == user_id,
+            Subscription.tariff_id == tariff_id,
+            Subscription.status.in_(_ALIVE_SUBSCRIPTION_STATUSES_TUPLE),
+            Subscription.copy_key.is_(None),
+            Subscription.id != target.id,
+        )
+        .order_by(Subscription.end_date.desc(), Subscription.id.desc())
+        .limit(1)
+    )
+    return result.scalars().first()
+
+
 async def ensure_tariff_copy_key(
     db: AsyncSession,
     subscription: Subscription,
