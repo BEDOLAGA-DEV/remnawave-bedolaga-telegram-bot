@@ -9,13 +9,17 @@ reading anything, and a chunked body is counted as it streams and stopped with
 413 as soon as it crosses the budget.
 
 Budgets follow the real upload limits of the routes, read at call time, so a
-changed ``MEDIA_MAX_VIDEO_SIZE_MB`` applies without a restart.
+changed ``MEDIA_MAX_VIDEO_SIZE_MB`` applies without a restart. Budgets far above
+the default (Web API uploads, admin videos) apply only to a request that carries
+credentials; anyone else gets the default budget.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import re
+from collections.abc import Awaitable, Callable
 from contextlib import aclosing
+from dataclasses import dataclass
 
 from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
@@ -32,6 +36,9 @@ DEFAULT_BODY_LIMIT = 1 * MIB
 # Multipart framing and form fields on top of the file itself.
 MULTIPART_OVERHEAD = 1 * MIB
 UPLOAD_BODY_LIMIT = 12 * MIB
+# NewsCreateRequest/NewsUpdateRequest allow 500 000 characters of content: up to
+# 2 MB of UTF-8 for 4-byte characters, plus JSON escaping and the other fields.
+NEWS_ARTICLE_BODY_LIMIT = 4 * MIB
 # Web API backup restore reads the whole file into memory.
 MAX_BACKUP_UPLOAD_BYTES = 1024 * MIB
 
@@ -69,27 +76,96 @@ def _dpichecker_limit() -> int:
     return MAX_BODY_BYTES
 
 
-_PATH_LIMITS: dict[str, Callable[[], int]] = {
+async def _has_web_api_key(scope: Scope) -> bool:
+    from app.webapi import dependencies
+
+    return await dependencies.has_valid_api_token(Request(scope))
+
+
+async def _has_cabinet_access_token(scope: Scope) -> bool:
+    """A signed, unexpired cabinet access token; checked without the database."""
+    authorization = Headers(scope=scope).get('authorization') or ''
+    scheme, _, token = authorization.partition(' ')
+    if scheme.lower() != 'bearer' or not token:
+        return False
+    from app.cabinet.auth.jwt_handler import get_token_payload
+
+    return get_token_payload(token.strip(), expected_type='access') is not None
+
+
+Credentials = Callable[[Scope], Awaitable[bool]]
+
+
+@dataclass(frozen=True, slots=True)
+class BodyBudget:
+    """Body budget for a path.
+
+    ``requires`` gates a budget above ``DEFAULT_BODY_LIMIT``: FastAPI parses
+    (and spools to disk) multipart bodies before the route's auth runs, so a
+    large budget applies only to a caller that already shows credentials.
+    Everyone else gets the default budget.
+    """
+
+    limit: Callable[[], int]
+    requires: Credentials | None = None
+
+
+_DEFAULT_BUDGET = BodyBudget(lambda: DEFAULT_BODY_LIMIT)
+
+_PATH_BUDGETS: dict[str, BodyBudget] = {
     # Cabinet: ticket media (10 MB file), branding logo (5 MB), Overpay .p12 (1 MB).
-    '/cabinet/media/upload': lambda: UPLOAD_BODY_LIMIT,
-    '/cabinet/branding/logo': lambda: UPLOAD_BODY_LIMIT,
-    '/cabinet/admin/overpay/certificate': lambda: UPLOAD_BODY_LIMIT,
+    '/cabinet/media/upload': BodyBudget(lambda: UPLOAD_BODY_LIMIT),
+    '/cabinet/branding/logo': BodyBudget(lambda: UPLOAD_BODY_LIMIT),
+    '/cabinet/admin/overpay/certificate': BodyBudget(lambda: UPLOAD_BODY_LIMIT),
     # Cabinet: news media and the start-menu video follow MEDIA_MAX_VIDEO_SIZE_MB.
-    '/cabinet/admin/news/media/upload': _video_upload_limit,
-    '/cabinet/branding/bot-start-video': _video_upload_limit,
-    # Web API uploads.
-    '/media/upload': _webapi_media_upload_limit,
-    '/backups/upload': _backup_upload_limit,
+    '/cabinet/admin/news/media/upload': BodyBudget(_video_upload_limit, _has_cabinet_access_token),
+    '/cabinet/branding/bot-start-video': BodyBudget(_video_upload_limit, _has_cabinet_access_token),
+    # Cabinet: a news article holds up to 500 000 characters of HTML.
+    '/cabinet/admin/news': BodyBudget(lambda: NEWS_ARTICLE_BODY_LIMIT),
+    # Web API uploads (the media router has no prefix).
+    '/upload': BodyBudget(_webapi_media_upload_limit, _has_web_api_key),
+    '/backups/upload': BodyBudget(_backup_upload_limit, _has_web_api_key),
     # DPI//CHECKER sends full check results, up to a few MB.
-    '/dpichecker/webhook': _dpichecker_limit,
+    '/dpichecker/webhook': BodyBudget(_dpichecker_limit),
 }
+
+# Paths with an id segment: an article update (PUT /cabinet/admin/news/{article_id}).
+_PATTERN_BUDGETS: tuple[tuple[re.Pattern[str], BodyBudget], ...] = (
+    (re.compile(r'^/cabinet/admin/news/\d+$'), BodyBudget(lambda: NEWS_ARTICLE_BODY_LIMIT)),
+)
+
+
+def _normalize(path: str) -> str:
+    return path.rstrip('/') or '/'
+
+
+def resolve_body_budget(path: str) -> BodyBudget:
+    """Body budget (and its credential gate) for a request path."""
+    normalized = _normalize(path)
+    budget = _PATH_BUDGETS.get(normalized)
+    if budget is not None:
+        return budget
+    for pattern, pattern_budget in _PATTERN_BUDGETS:
+        if pattern.match(normalized):
+            return pattern_budget
+    return _DEFAULT_BUDGET
 
 
 def resolve_body_limit(path: str) -> int:
-    """Body budget in bytes for a request path."""
-    normalized = path.rstrip('/') or '/'
-    resolver = _PATH_LIMITS.get(normalized)
-    return resolver() if resolver is not None else DEFAULT_BODY_LIMIT
+    """Largest body budget in bytes for a request path (for a caller with credentials)."""
+    return resolve_body_budget(path).limit()
+
+
+async def _effective_limit(budget: BodyBudget, scope: Scope, declared: int | None) -> int:
+    limit = budget.limit()
+    if budget.requires is None or limit <= DEFAULT_BODY_LIMIT:
+        return limit
+    # A body that fits the default budget needs no credential check (and no DB lookup).
+    if declared is not None and declared <= DEFAULT_BODY_LIMIT:
+        return limit
+    if await budget.requires(scope):
+        return limit
+    return DEFAULT_BODY_LIMIT
 
 
 def _route_path(scope: Scope) -> str:
@@ -118,17 +194,17 @@ def _too_large_response() -> JSONResponse:
 class RequestBodyLimitMiddleware:
     """Pure ASGI per-path request body limit (declared and streamed bytes)."""
 
-    def __init__(self, app: ASGIApp, resolve_limit: Callable[[str], int] = resolve_body_limit) -> None:
+    def __init__(self, app: ASGIApp, resolve_budget: Callable[[str], BodyBudget] = resolve_body_budget) -> None:
         self.app = app
-        self.resolve_limit = resolve_limit
+        self.resolve_budget = resolve_budget
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope['type'] != 'http':
             await self.app(scope, receive, send)
             return
 
-        limit = self.resolve_limit(_route_path(scope))
         declared = _declared_length(scope)
+        limit = await _effective_limit(self.resolve_budget(_route_path(scope)), scope, declared)
         if declared is not None and declared > limit:
             await _too_large_response()(scope, receive, send)
             return
