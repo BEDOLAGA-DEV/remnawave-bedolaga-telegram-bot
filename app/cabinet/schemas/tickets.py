@@ -25,6 +25,20 @@ class TicketMediaItem(BaseModel):
         return self
 
 
+class TicketMediaItemResponse(BaseModel):
+    """Stored media attachment returned to the cabinet.
+
+    Unlike ``TicketMediaItem`` (request bodies), it has no type whitelist and no
+    caption length limit: Telegram albums are stored as-is and may contain audio,
+    voice, stickers and other types, with captions up to 1024 characters.
+    """
+
+    type: str
+    file_id: str
+    caption: str | None = None
+    token: str | None = None
+
+
 def _validate_media_bundle(
     media_type: str | None,
     media_file_id: str | None,
@@ -62,7 +76,7 @@ class TicketMessageResponse(BaseModel):
     # Signed, expiring download token for the legacy single `media_file_id`.
     media_token: str | None = None
     media_caption: str | None = None
-    media_items: list[TicketMediaItem] | None = None
+    media_items: list[TicketMediaItemResponse] | None = None
     created_at: datetime
 
     class Config:
