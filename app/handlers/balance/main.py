@@ -329,13 +329,13 @@ async def show_balance_history(callback: types.CallbackQuery, db_user: User, db:
 
     if not unique_transactions:
         await callback.message.edit_text(
-            texts.t('PAYMENT_UI_HISTORY_EMPTY', '📊 История операций пуста'),
+            texts.t('PAYMENT_UI_HISTORY_EMPTY'),
             reply_markup=get_back_keyboard(db_user.language),
         )
         await callback.answer()
         return
 
-    text = texts.t('PAYMENT_UI_HISTORY_TITLE', '📊 <b>История операций</b>\n\n')
+    text = texts.t('PAYMENT_UI_HISTORY_TITLE')
 
     for transaction in unique_transactions:
         is_credit = transaction.type in CREDIT_TRANSACTION_TYPES
@@ -380,27 +380,17 @@ async def show_payment_methods(callback: types.CallbackQuery, db_user: User, db:
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await callback.message.edit_text(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
         await callback.answer()
@@ -451,10 +441,7 @@ async def handle_payment_methods_unavailable(callback: types.CallbackQuery, db_u
     texts = get_texts(db_user.language)
 
     await callback.answer(
-        texts.t(
-            'PAYMENT_METHODS_UNAVAILABLE_ALERT',
-            '⚠️ В данный момент автоматические способы оплаты временно недоступны. Для пополнения баланса обратитесь в техподдержку.',
-        ),
+        texts.t('PAYMENT_METHODS_UNAVAILABLE_ALERT'),
         show_alert=True,
     )
 
@@ -490,36 +477,29 @@ async def handle_successful_topup_with_cart(user_id: int, amount_kopeks: int, bo
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('PAYMENT_UI_RESUME_CHECKOUT', '🛒 Вернуться к оформлению подписки'),
+                            text=texts.t('PAYMENT_UI_RESUME_CHECKOUT'),
                             callback_data='return_to_saved_cart',
                         )
                     ],
+                    [types.InlineKeyboardButton(text=texts.t('MY_BALANCE_BUTTON'), callback_data='menu_balance')],
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('MY_BALANCE_BUTTON', '💰 Мой баланс'), callback_data='menu_balance'
-                        )
-                    ],
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('SUBSCRIPTION_UI_MAIN_MENU', '🏠 Главное меню'), callback_data='back_to_menu'
+                            text=texts.t('SUBSCRIPTION_UI_MAIN_MENU'), callback_data='back_to_menu'
                         )
                     ],
                 ]
             )
 
             if 0 < total_price <= user.balance_kopeks:
-                balance_hint = texts.t('PAYMENT_UI_CART_ENOUGH', 'Средств на балансе достаточно для оформления.')
+                balance_hint = texts.t('PAYMENT_UI_CART_ENOUGH')
             else:
                 missing = max(total_price - user.balance_kopeks, 0)
                 # Без округления, иначе при не хватке <50 копеек покажется «0 ₽».
-                balance_hint = texts.t('PAYMENT_UI_CART_MISSING', 'Не хватает: {value1}').format(
+                balance_hint = texts.t('PAYMENT_UI_CART_MISSING').format(
                     value1=texts.format_price(missing, round_kopeks=False)
                 )
 
-            success_text = texts.t(
-                'PAYMENT_UI_CART_AFTER_TOPUP',
-                '✅ Баланс пополнен на {value1}!\n\n💰 Текущий баланс: {value2}\n\n🛒 У вас есть сохранённая корзина на {value3}\n{value4}\n\nХотите продолжить оформление?',
-            ).format(
+            success_text = texts.t('PAYMENT_UI_CART_AFTER_TOPUP').format(
                 value1=texts.format_price(amount_kopeks),
                 value2=texts.format_price(user.balance_kopeks),
                 value3=texts.format_price(total_price),
@@ -540,25 +520,21 @@ async def request_support_topup(callback: types.CallbackQuery, db_user: User):
 
     if not settings.is_support_topup_enabled():
         await callback.answer(
-            texts.t(
-                'SUPPORT_TOPUP_DISABLED',
-                'Пополнение через поддержку отключено. Попробуйте другой способ оплаты.',
-            ),
+            texts.t('SUPPORT_TOPUP_DISABLED'),
             show_alert=True,
         )
         return
 
     user_id_display = db_user.telegram_id or db_user.email or f'#{db_user.id}'
-    support_text = texts.t(
-        'PAYMENT_UI_SUPPORT_TOPUP_INSTRUCTIONS',
-        '\n🛠️ <b>Пополнение через поддержку</b>\n\nДля пополнения баланса обратитесь в техподдержку:\n{value1}\n\nУкажите:\n• ID: {value2}\n• Сумму пополнения\n• Способ оплаты\n\n⏰ Время обработки: 1-24 часа\n\n<b>Доступные способы:</b>\n• Криптовалюта\n• Переводы между банками\n• Другие платежные системы\n',
-    ).format(value1=settings.get_support_contact_display_html(), value2=user_id_display)
+    support_text = texts.t('PAYMENT_UI_SUPPORT_TOPUP_INSTRUCTIONS').format(
+        value1=settings.get_support_contact_display_html(), value2=user_id_display
+    )
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('CONTACT_SUPPORT', '💬 Написать в поддержку'),
+                    text=texts.t('CONTACT_SUPPORT'),
                     url=settings.get_support_contact_url() or 'https://t.me/',
                 )
             ],
@@ -644,7 +620,7 @@ async def process_topup_amount(message: types.Message, db_user: User, state: FSM
                 return
 
         if not await route_payment_by_method(message, db_user, amount_kopeks, state, payment_method):
-            await message.answer(texts.t('PAYMENT_UI_UNKNOWN_METHOD_PLAIN', 'Неизвестный способ оплаты'))
+            await message.answer(texts.t('PAYMENT_UI_UNKNOWN_METHOD_PLAIN'))
 
     except (ValueError, InvalidOperation):
         await message.answer(texts.INVALID_AMOUNT, reply_markup=get_back_keyboard(db_user.language))
@@ -658,7 +634,7 @@ async def handle_sbp_payment(callback: types.CallbackQuery, db: AsyncSession, db
         or DEFAULT_LANGUAGE
     )
     if db_user is None:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
     try:
         local_payment_id = int(callback.data.split('_')[-1])
@@ -668,7 +644,7 @@ async def handle_sbp_payment(callback: types.CallbackQuery, db: AsyncSession, db
         payment = await get_yookassa_payment_by_local_id(db, local_payment_id)
 
         if not payment or payment.user_id != db_user.id:
-            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
             return
 
         import json
@@ -677,26 +653,19 @@ async def handle_sbp_payment(callback: types.CallbackQuery, db: AsyncSession, db
         confirmation_token = metadata.get('confirmation_token')
 
         if not confirmation_token:
-            await callback.answer(
-                texts.t('PAYMENT_UI_TOKEN_MISSING', '❌ Токен подтверждения не найден'), show_alert=True
-            )
+            await callback.answer(texts.t('PAYMENT_UI_TOKEN_MISSING'), show_alert=True)
             return
 
         await callback.message.answer(
-            texts.t(
-                'PAYMENT_UI_SBP_TOKEN_INSTRUCTIONS',
-                'Для оплаты через СБП откройте приложение вашего банка и подтвердите платеж.\n\nЕсли у вас не открылось банковское приложение автоматически, вы можете:\n1. Скопировать этот токен: <code>{value1}</code>\n2. Открыть приложение вашего банка\n3. Найти функцию оплаты по токену\n4. Вставить токен и подтвердить платеж',
-            ).format(value1=confirmation_token),
+            texts.t('PAYMENT_UI_SBP_TOKEN_INSTRUCTIONS').format(value1=confirmation_token),
             parse_mode='HTML',
         )
 
-        await callback.answer(
-            texts.t('PAYMENT_UI_PAYMENT_INFO_SENT', 'Информация об оплате отправлена'), show_alert=True
-        )
+        await callback.answer(texts.t('PAYMENT_UI_PAYMENT_INFO_SENT'), show_alert=True)
 
     except Exception as e:
         logger.error('Ошибка обработки embedded платежа СБП', error=e)
-        await callback.answer(texts.t('PAYMENT_UI_PROCESSING_ERROR', '❌ Ошибка обработки платежа'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_PROCESSING_ERROR'), show_alert=True)
 
 
 async def _reply_after_answer(callback: types.CallbackQuery, text: str) -> None:
@@ -716,11 +685,11 @@ async def handle_topup_amount_callback(
         _, method, amount_str = callback.data.split('|', 2)
         amount_kopeks = int(amount_str)
     except ValueError:
-        await callback.answer(texts.t('DEVICES_INVALID_REQUEST', '❌ Некорректный запрос'), show_alert=True)
+        await callback.answer(texts.t('DEVICES_INVALID_REQUEST'), show_alert=True)
         return
 
     if amount_kopeks <= 0:
-        await callback.answer(texts.t('PAYMENT_UI_INVALID_AMOUNT', '❌ Некорректная сумма'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_INVALID_AMOUNT'), show_alert=True)
         return
 
     # Сценарии, которым передаётся сам callback, отвечают на нажатие сами (у них свои алерты).
@@ -786,15 +755,13 @@ async def handle_topup_amount_callback(
             await state.update_data(payment_method=method)
             await state.set_state(BalanceStates.waiting_for_amount)
             if not await route_payment_by_method(callback.message, db_user, amount_kopeks, state, method):
-                await _reply_after_answer(
-                    callback, texts.t('SUBSCRIPTION_UI_UNKNOWN_PAYMENT_METHOD', '❌ Неизвестный способ оплаты')
-                )
+                await _reply_after_answer(callback, texts.t('SUBSCRIPTION_UI_UNKNOWN_PAYMENT_METHOD'))
 
     except TelegramBadRequest:
         raise  # устаревший запрос и прочие ответы Telegram классифицирует @error_handler
     except Exception as error:
         logger.error('Ошибка быстрого пополнения', error=error)
-        await _reply_after_answer(callback, texts.t('DEVICE_RENAME_PARSE_ERROR', '❌ Ошибка обработки запроса'))
+        await _reply_after_answer(callback, texts.t('DEVICE_RENAME_PARSE_ERROR'))
 
 
 def register_balance_handlers(dp: Dispatcher):

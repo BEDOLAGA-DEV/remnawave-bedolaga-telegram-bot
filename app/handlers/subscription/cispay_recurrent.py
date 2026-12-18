@@ -28,14 +28,14 @@ def format_cispay_status(info, texts):
 
     from app.utils.formatters import format_datetime
 
-    message = texts.t('CISREC_TITLE', 'Автоплатёж CisPay') + '\n\n'
+    message = texts.t('CISREC_TITLE') + '\n\n'
     message += texts.t('CISREC_STATE_' + info['status'].upper(), 'Проверяем состояние автоплатежа.')
     if info.get('amount_kopeks') is not None:
-        message += '\n' + texts.t('CISREC_TERMS', '{amount} каждые {days} дн.').format(
+        message += '\n' + texts.t('CISREC_TERMS').format(
             amount=format_price_kopeks(info['amount_kopeks']), days=info['period_days']
         )
     if info.get('next_charge_at'):
-        message += '\n' + texts.t('CISREC_NEXT', 'Следующее списание: {date}').format(
+        message += '\n' + texts.t('CISREC_NEXT').format(
             date=format_datetime(datetime.fromisoformat(info['next_charge_at']))
         )
     if info.get('reason'):
@@ -56,10 +56,7 @@ def cispay_error_text(texts, error):
         'subscription_not_found': 'MISSINGSUBSCRIPTION',
         'select_existing_subscription': 'SELECTSUBSCRIPTION',
     }
-    default = texts.t(
-        'CISREC_UNAVAILABLE',
-        'Не удалось подключить автоплатёж. Выберите тариф и период заново. CisPay поддерживает от 7 до 360 дней.',
-    )
+    default = texts.t('CISREC_UNAVAILABLE')
     return texts.t('CISREC_ERROR_' + keys[str(error)], default) if str(error) in keys else default
 
 
@@ -78,7 +75,7 @@ async def cispay_menu_rows(db, user, subscription, texts):
     if info['status'] in LIVE_STATUSES or (
         policy['enabled'] and subscription.status != 'disabled' and tariff_has_cispay_period(tariff)
     ):
-        return [[_button(texts.t('CISREC_TITLE', 'Автоплатёж CisPay'), f'cisrec:menu:{subscription.id}')]]
+        return [[_button(texts.t('CISREC_TITLE'), f'cisrec:menu:{subscription.id}')]]
     return []
 
 
@@ -92,15 +89,10 @@ async def _present_quote(reply, user, db, state, **selection):
     token = uuid4().hex[:16]
     await state.update_data(cispay_consent={'token': token, 'quote_id': quote['quote_id'], 'checkout_id': str(uuid4())})
     await reply(
-        texts.t(
-            'CISREC_CONSENT',
-            'Автоплатёж CisPay\n\nСейчас: {amount} за {days} дн.\nДалее: {amount} каждые {days} дн.\n\n'
-            'Первый платёж оплачивает период и подключает автопродление. Оплаченный остаток сохраняется. '
-            'Расписание списаний начинается с первой оплаты, а не с окончания подписки.',
-        ).format(amount=format_price_kopeks(quote['amount_kopeks']), days=quote['period_days']),
+        texts.t('CISREC_CONSENT').format(amount=format_price_kopeks(quote['amount_kopeks']), days=quote['period_days']),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
-                [_button(texts.t('CISREC_PAY', 'Оплатить период и подключить'), f'cisrec:pay:{token}')],
+                [_button(texts.t('CISREC_PAY'), f'cisrec:pay:{token}')],
                 [_button(texts.BACK, 'menu_subscription')],
             ]
         ),
@@ -198,9 +190,7 @@ async def handle_cispay_recurrent(callback, db_user, db, state):
                 await state.update_data(cispay_period_subscription_id=target.id, cispay_consent=None)
                 await state.set_state(SubscriptionStates.entering_cispay_period)
                 await callback.message.edit_text(
-                    texts.t('CISREC_ENTER_DAYS', 'Введите целое число дней от {min} до {max}.').format(
-                        min=minimum, max=maximum
-                    ),
+                    texts.t('CISREC_ENTER_DAYS').format(min=minimum, max=maximum),
                     reply_markup=types.InlineKeyboardMarkup(
                         inline_keyboard=[[_button(texts.BACK, f'cisrec:menu:{target.id}')]]
                     ),
@@ -227,29 +217,27 @@ async def handle_cispay_recurrent(callback, db_user, db, state):
         status = info['status']
         message = format_cispay_status(info, texts)
         if status == 'PENDING' and info.get('redirect_url'):
-            rows.append([_button(texts.t('CISREC_CONTINUE', 'Перейти к оплате'), url=info['redirect_url'])])
+            rows.append([_button(texts.t('CISREC_CONTINUE'), url=info['redirect_url'])])
         if status in LIVE_STATUSES:
-            rows.append([_button(texts.t('CISREC_CANCEL', 'Отключить автоплатёж'), f'cisrec:cancel:{target_id}')])
+            rows.append([_button(texts.t('CISREC_CANCEL'), f'cisrec:cancel:{target_id}')])
         else:
             target = await db.get(Subscription, target_id)
             tariff = await db.get(Tariff, target.tariff_id) if target.tariff_id else None
             policy = await get_cispay_recurrent_policy(db, user=db_user, channel='telegram')
             if policy['enabled'] and target.status != 'disabled' and tariff_has_cispay_period(tariff):
                 if tariff.can_purchase_custom_days():
-                    rows.append(
-                        [_button(texts.t('CISREC_SELECT_PERIOD', 'Выбрать срок'), f'cisrec:select:{target_id}')]
-                    )
+                    rows.append([_button(texts.t('CISREC_SELECT_PERIOD'), f'cisrec:select:{target_id}')])
                 for days in tariff.get_available_periods():
                     if 7 <= days <= 360:
                         rows.append(
                             [
                                 _button(
-                                    texts.t('CISREC_PERIOD', '{days} дн.').format(days=days),
+                                    texts.t('CISREC_PERIOD').format(days=days),
                                     f'cisrec:quote:{target_id}:{days}',
                                 )
                             ]
                         )
-        rows.append([_button(texts.t('CISREC_REFRESH', 'Обновить'), f'cisrec:menu:{target_id}')])
+        rows.append([_button(texts.t('CISREC_REFRESH'), f'cisrec:menu:{target_id}')])
         rows.append([_button(texts.BACK, 'menu_subscription')])
         await callback.message.edit_text(message, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows))
     except (ValueError, KeyError, IndexError, TypeError) as error:
@@ -280,11 +268,7 @@ async def process_cispay_period(message, db_user, db, state):
             raise ValueError('period_unavailable')
         value = (message.text or '').strip()
         if not value.isdecimal() or len(value) > 3 or not minimum <= int(value) <= maximum:
-            await message.answer(
-                texts.t('CISREC_ENTER_DAYS', 'Введите целое число дней от {min} до {max}.').format(
-                    min=minimum, max=maximum
-                )
-            )
+            await message.answer(texts.t('CISREC_ENTER_DAYS').format(min=minimum, max=maximum))
             return
         await _present_quote(
             message.answer,

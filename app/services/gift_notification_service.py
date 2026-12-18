@@ -97,24 +97,24 @@ def _format_claim_link_and_action_buttons(
     buttons: list[list[InlineKeyboardButton]] = [
         [
             InlineKeyboardButton(
-                text=texts.t('GIFT_SEND_BUTTON', '🎁 Отправить подарок'),
+                text=texts.t('GIFT_SEND_BUTTON'),
                 url=share_url,
             )
         ]
     ]
 
     if artifacts.bot_claim_url and artifacts.cabinet_claim_url:
-        bot_label = texts.t('GIFT_BOT_CLAIM_LINK_LABEL', '🤖 В Telegram:')
-        cabinet_label = texts.t('GIFT_CABINET_CLAIM_LINK_LABEL', '🌐 В личном кабинете:')
+        bot_label = texts.t('GIFT_BOT_CLAIM_LINK_LABEL')
+        cabinet_label = texts.t('GIFT_CABINET_CLAIM_LINK_LABEL')
         claim_link_display = f'{bot_label}\n{artifacts.bot_claim_url}\n\n{cabinet_label}\n{artifacts.cabinet_claim_url}'
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_OPEN_BOT_BUTTON', '🤖 Открыть в боте'),
+                    text=texts.t('GIFT_OPEN_BOT_BUTTON'),
                     url=artifacts.bot_claim_url,
                 ),
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_OPEN_CABINET_BUTTON', '🌐 Открыть в кабинете'),
+                    text=texts.t('GIFT_OPEN_CABINET_BUTTON'),
                     url=artifacts.cabinet_claim_url,
                 ),
             ]
@@ -124,7 +124,7 @@ def _format_claim_link_and_action_buttons(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_OPEN_BUTTON', '🔗 Открыть подарок'),
+                    text=texts.t('GIFT_OPEN_BUTTON'),
                     url=artifacts.bot_claim_url,
                 )
             ]
@@ -134,7 +134,7 @@ def _format_claim_link_and_action_buttons(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_OPEN_BUTTON', '🔗 Открыть подарок'),
+                    text=texts.t('GIFT_OPEN_BUTTON'),
                     url=artifacts.cabinet_claim_url,
                 )
             ]
@@ -173,10 +173,7 @@ def build_gift_result_presentation(
     quote = purchase_result.quote
 
     # Localized share text for native Telegram chat-picker (NO financial details, NO standalone token)
-    share_text = texts.t(
-        'GIFT_SHARE_TEXT',
-        '🎁 Привет! Я дарю тебе подписку на {tariff_name} ({period_days} дн.). Нажми на ссылку, чтобы активировать!',
-    ).format(
+    share_text = texts.t('GIFT_SHARE_TEXT').format(
         tariff_name=quote.tariff_name,
         period_days=quote.period_days,
     )
@@ -200,35 +197,14 @@ def build_gift_result_presentation(
     traffic_str = (
         texts.format_traffic(quote.traffic_limit_gb)
         if quote.traffic_limit_gb is not None
-        else texts.t('GIFT_TRAFFIC_UNLIMITED', '∞ (безлимит)')
+        else texts.t('GIFT_TRAFFIC_UNLIMITED')
     )
     devices_str = texts.format_device_limit(quote.device_limit)
 
     if purchase_result.is_idempotent_replay:
-        body_template = texts.t(
-            'GIFT_PURCHASE_REPLAY_TEXT',
-            '🎁 <b>Подарок уже был оформлен ранее</b>\n\n'
-            '📦 Тариф: <b>{tariff_name}</b>\n'
-            '📅 Период: <b>{period_days} дн.</b>\n'
-            '📊 Трафик: <b>{traffic}</b>\n'
-            '📱 Устройства: <b>{devices}</b>\n\n'
-            '🔑 Код подарка: <code>{public_code}</code>\n\n'
-            '🔗 Ссылка на подарок:\n{claim_link}\n\n'
-            'Отправьте эту ссылку получателю или воспользуйтесь кнопкой «Отправить подарок» ниже.',
-        )
+        body_template = texts.t('GIFT_PURCHASE_REPLAY_TEXT')
     else:
-        body_template = texts.t(
-            'GIFT_PURCHASE_SUCCESS_TEXT',
-            '🎁 <b>Подарок успешно оформлен!</b>\n\n'
-            '📦 Тариф: <b>{tariff_name}</b>\n'
-            '📅 Период: <b>{period_days} дн.</b>\n'
-            '📊 Трафик: <b>{traffic}</b>\n'
-            '📱 Устройства: <b>{devices}</b>\n\n'
-            '🔑 Код подарка: <code>{public_code}</code>\n\n'
-            '🔗 Ссылка на подарок:\n{claim_link}\n\n'
-            'Отправьте эту ссылку получателю или воспользуйтесь кнопкой «Отправить подарок» ниже. '
-            'Получатель сможет активировать подписку в один клик.',
-        )
+        body_template = texts.t('GIFT_PURCHASE_SUCCESS_TEXT')
 
     text = body_template.format(
         tariff_name=escaped_tariff_name,
@@ -243,11 +219,11 @@ def build_gift_result_presentation(
         *action_buttons,
         [
             InlineKeyboardButton(
-                text=texts.t('GIFT_BACK_TO_SUBSCRIPTION_BUTTON', '◀️ К подписке'),
+                text=texts.t('GIFT_BACK_TO_SUBSCRIPTION_BUTTON'),
                 callback_data='menu_subscription',
             ),
             InlineKeyboardButton(
-                text=texts.t('BACK_TO_MAIN_MENU_BUTTON', '⬅️ В главное меню'),
+                text=texts.t('BACK_TO_MAIN_MENU_BUTTON'),
                 callback_data='back_to_menu',
             ),
         ],
@@ -281,21 +257,18 @@ def build_gift_history_detail_presentation(
     - Back button with callback 'gift_my_back'
     """
     texts = get_texts(language)
-    escaped_tariff_name = html.escape(item.tariff_name or texts.t('GIFT_TARIFF_DELETED', 'Архивный тариф'))
+    escaped_tariff_name = html.escape(item.tariff_name or texts.t('GIFT_TARIFF_DELETED'))
     traffic_str = (
         texts.format_traffic(item.traffic_limit_gb)
         if item.traffic_limit_gb is not None
-        else texts.t('GIFT_TRAFFIC_UNLIMITED', '∞ (безлимит)')
+        else texts.t('GIFT_TRAFFIC_UNLIMITED')
     )
     devices_str = texts.format_device_limit(item.device_limit)
     created_str = format_local_datetime(item.created_at, '%d.%m.%Y %H:%M') if item.created_at else '—'
 
     if item.is_claimable:
-        share_text = texts.t(
-            'GIFT_SHARE_TEXT',
-            '🎁 Привет! Я дарю тебе подписку на {tariff_name} ({period_days} дн.). Нажми на ссылку, чтобы активировать!',
-        ).format(
-            tariff_name=item.tariff_name or texts.t('GIFT_TARIFF_DEFAULT_NAME', 'VPN'),
+        share_text = texts.t('GIFT_SHARE_TEXT').format(
+            tariff_name=item.tariff_name or texts.t('GIFT_TARIFF_DEFAULT_NAME'),
             period_days=item.period_days,
         )
 
@@ -312,21 +285,9 @@ def build_gift_history_detail_presentation(
 
         share_url = artifacts.telegram_share_url or build_telegram_gift_share_url(claim_link, share_text)
         claim_link_display, action_buttons = _format_claim_link_and_action_buttons(texts, artifacts, share_url)
-        status_text = texts.t('GIFT_STATUS_PENDING', '⏳ Ожидает активации')
+        status_text = texts.t('GIFT_STATUS_PENDING')
 
-        body_template = texts.t(
-            'GIFT_MY_DETAIL_CLAIMABLE_TEXT',
-            '🎁 <b>Подарок</b>\n\n'
-            '📦 Тариф: <b>{tariff_name}</b>\n'
-            '📅 Период: <b>{period_days} дн.</b>\n'
-            '📊 Трафик: <b>{traffic}</b>\n'
-            '📱 Устройства: <b>{devices}</b>\n'
-            '📋 Статус: <b>{status_text}</b>\n'
-            '📅 Оформлен: <b>{created_at}</b>\n'
-            '🔑 Код подарка: <code>{public_code}</code>\n\n'
-            '🔗 Ссылка на подарок:\n{claim_link}\n\n'
-            'Отправьте эту ссылку или код получателю для активации подписки.',
-        )
+        body_template = texts.t('GIFT_MY_DETAIL_CLAIMABLE_TEXT')
 
         text = body_template.format(
             tariff_name=escaped_tariff_name,
@@ -346,17 +307,17 @@ def build_gift_history_detail_presentation(
             *action_buttons,
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_QR_BUTTON', '📱 QR-код подарка'),
+                    text=texts.t('GIFT_QR_BUTTON'),
                     callback_data=f'gift_my_qr:{item.purchase_id}',
                 ),
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_COPY_TEXT_BUTTON', '📋 Текст для отправки'),
+                    text=texts.t('GIFT_COPY_TEXT_BUTTON'),
                     callback_data=f'gift_my_text:{item.purchase_id}',
                 ),
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('GIFT_MY_BACK_BUTTON', '◀️ К списку подарков'),
+                    text=texts.t('GIFT_MY_BACK_BUTTON'),
                     callback_data='gift_my_back',
                 )
             ],
@@ -364,32 +325,18 @@ def build_gift_history_detail_presentation(
         return text, InlineKeyboardMarkup(inline_keyboard=buttons)
 
     # Delivered / other final state
-    status_text = texts.t('GIFT_STATUS_DELIVERED', '✅ Активирован')
+    status_text = texts.t('GIFT_STATUS_DELIVERED')
     delivered_line = ''
     if item.delivered_at:
         deliv_str = format_local_datetime(item.delivered_at, '%d.%m.%Y %H:%M')
-        delivered_line = texts.t('GIFT_MY_DELIVERED_AT_LINE', '🎉 Активирован: <b>{delivered_at}</b>\n').format(
-            delivered_at=deliv_str
-        )
+        delivered_line = texts.t('GIFT_MY_DELIVERED_AT_LINE').format(delivered_at=deliv_str)
 
     recipient_line = ''
     if item.recipient_display:
         escaped_recipient = html.escape(item.recipient_display)
-        recipient_line = texts.t('GIFT_MY_RECIPIENT_LINE', '👤 Получатель: <b>{recipient_display}</b>\n').format(
-            recipient_display=escaped_recipient
-        )
+        recipient_line = texts.t('GIFT_MY_RECIPIENT_LINE').format(recipient_display=escaped_recipient)
 
-    body_template = texts.t(
-        'GIFT_MY_DETAIL_DELIVERED_TEXT',
-        '🎁 <b>Подарок</b>\n\n'
-        '📦 Тариф: <b>{tariff_name}</b>\n'
-        '📅 Период: <b>{period_days} дн.</b>\n'
-        '📊 Трафик: <b>{traffic}</b>\n'
-        '📱 Устройства: <b>{devices}</b>\n'
-        '📋 Статус: <b>{status_text}</b>\n'
-        '📅 Оформлен: <b>{created_at}</b>\n'
-        '{delivered_line}{recipient_line}',
-    )
+    body_template = texts.t('GIFT_MY_DETAIL_DELIVERED_TEXT')
 
     text = body_template.format(
         tariff_name=escaped_tariff_name,
@@ -405,7 +352,7 @@ def build_gift_history_detail_presentation(
     buttons = [
         [
             InlineKeyboardButton(
-                text=texts.t('GIFT_MY_BACK_BUTTON', '◀️ К списку подарков'),
+                text=texts.t('GIFT_MY_BACK_BUTTON'),
                 callback_data='gift_my_back',
             )
         ]

@@ -1,8 +1,8 @@
-"""Tests verifying fallback behavior for all gift inline buttons (Task 4, Step 7).
+"""Gift inline buttons keep working when a locale lacks the GIFT_* keys.
 
-Every new gift inline button must resolve its text through `texts.t(key, default)`
-with a non-empty Russian default label. When a locale key is missing or stripped,
-the intended default label must be rendered without breaking callback_data or URLs.
+An operator's translation may miss keys. Such a key falls back to the built-in
+Russian locale (it is complete by the locale tests), so the button shows that
+text and keeps its callback_data and URL.
 """
 
 from __future__ import annotations
@@ -20,7 +20,8 @@ from app.handlers.subscription.gift import (
 )
 from app.handlers.subscription.my_subscriptions import _build_subscriptions_keyboard
 from app.keyboards.inline import get_subscription_keyboard
-from app.localization.texts import Texts, get_texts
+from app.localization import texts as texts_module
+from app.localization.texts import get_texts
 from app.services.gift_purchase_service import GiftQuote, GiftTariffOffer
 
 
@@ -28,30 +29,31 @@ from app.services.gift_purchase_service import GiftQuote, GiftTariffOffer
 def mock_user() -> User:
     user = MagicMock(spec=User)
     user.id = 1
-    user.language = 'ru'
+    user.language = 'en'
     user.balance_kopeks = 50000
     return user
 
 
 @pytest.fixture(autouse=True)
-def simulate_missing_gift_keys(monkeypatch):
-    """Simulate missing GIFT_* keys in locale files while preserving other keys."""
-    orig_get_value = Texts._get_value
+def gift_keys_missing_in_english(monkeypatch):
+    """The English locale has no GIFT_* keys, the built-in Russian one has them."""
+    original_load_locale = texts_module.load_locale
 
-    def fake_get_value(self, item: str, warn: bool = True):
-        if item.startswith('GIFT_'):
-            raise KeyError(item)
-        return orig_get_value(self, item, warn=warn)
+    def load_locale_without_gift_keys(language: str):
+        data = original_load_locale(language)
+        if language == 'en':
+            return {key: value for key, value in data.items() if not key.startswith('GIFT_')}
+        return data
 
-    monkeypatch.setattr(Texts, '_get_value', fake_get_value)
+    monkeypatch.setattr(texts_module, 'load_locale', load_locale_without_gift_keys)
 
 
 class TestGiftButtonFallbacks:
-    """Test that all gift buttons have non-empty default fallbacks."""
+    """Without GIFT_* keys in the user's locale every gift button shows the built-in Russian text."""
 
     def test_gift_subscription_button_fallback_in_single_keyboard(self):
         """Test GIFT_SUBSCRIPTION_BUTTON fallback in get_subscription_keyboard."""
-        kb = get_subscription_keyboard(language='ru', has_subscription=False, gift_enabled=True)
+        kb = get_subscription_keyboard(language='en', has_subscription=False, gift_enabled=True)
         gift_buttons = [b for row in kb.inline_keyboard for b in row if b.callback_data == 'subscription_gift']
         assert len(gift_buttons) == 1
         assert gift_buttons[0].text == '🎁 Подарить подписку'
@@ -59,7 +61,7 @@ class TestGiftButtonFallbacks:
     def test_gift_subscription_button_fallback_in_multi_keyboard(self):
         """Test GIFT_SUBSCRIPTION_BUTTON fallback in _build_subscriptions_keyboard."""
         subs = [SimpleNamespace(id=1, tariff=SimpleNamespace(name='Pro'), tariff_id=1, is_trial=False)]
-        kb = _build_subscriptions_keyboard(subs, language='ru', gift_enabled=True)
+        kb = _build_subscriptions_keyboard(subs, language='en', gift_enabled=True)
         gift_buttons = [b for row in kb.inline_keyboard for b in row if b.callback_data == 'subscription_gift']
         assert len(gift_buttons) == 1
         assert gift_buttons[0].text == '🎁 Подарить подписку'
@@ -171,17 +173,17 @@ class TestGiftButtonFallbacks:
         back_btn = next(b for b in buttons if b.callback_data == 'gift_back_tariffs')
         assert back_btn.text == '◀️ Назад'
 
-    def test_reusable_button_keys_fallback_defaults(self):
-        """Verify fallback strings for shared result, cart, and activation buttons."""
-        texts = get_texts('ru')
-        assert texts.t('GIFT_MY_BUTTON', '🎁 Мои подарки') == '🎁 Мои подарки'
-        assert texts.t('GIFT_MY_PREV_PAGE_BUTTON', '⬅️ Предыдущая') == '⬅️ Предыдущая'
-        assert texts.t('GIFT_MY_NEXT_PAGE_BUTTON', 'Следующая ➡️') == 'Следующая ➡️'
-        assert texts.t('GIFT_MY_BACK_BUTTON', '◀️ К списку подарков') == '◀️ К списку подарков'
-        assert texts.t('GIFT_MY_BACK_TO_CATALOG_BUTTON', '◀️ Назад') == '◀️ Назад'
-        assert texts.t('GIFT_SEND_BUTTON', '🎁 Отправить подарок') == '🎁 Отправить подарок'
-        assert texts.t('GIFT_OPEN_BUTTON', '🔗 Открыть подарок') == '🔗 Открыть подарок'
-        assert texts.t('GIFT_BACK_TO_SUBSCRIPTION_BUTTON', '◀️ К подписке') == '◀️ К подписке'
-        assert texts.t('GIFT_RETURN_TO_CART_BUTTON', '🎁 Вернуться к подарку') == '🎁 Вернуться к подарку'
-        assert texts.t('GIFT_ENTER_CODE_BUTTON', '🎁 Активировать код') == '🎁 Активировать код'
-        assert texts.t('GIFT_ACTIVATION_CANCEL_BUTTON', '❌ Отмена') == '❌ Отмена'
+    def test_reusable_button_keys_fall_back_to_builtin_russian(self):
+        """Shared result, cart and activation buttons resolve through the built-in Russian locale."""
+        texts = get_texts('en')
+        assert texts.t('GIFT_MY_BUTTON') == '🎁 Мои подарки'
+        assert texts.t('GIFT_MY_PREV_PAGE_BUTTON') == '⬅️ Предыдущая'
+        assert texts.t('GIFT_MY_NEXT_PAGE_BUTTON') == 'Следующая ➡️'
+        assert texts.t('GIFT_MY_BACK_BUTTON') == '◀️ К списку подарков'
+        assert texts.t('GIFT_MY_BACK_TO_CATALOG_BUTTON') == '◀️ Назад'
+        assert texts.t('GIFT_SEND_BUTTON') == '🎁 Отправить подарок'
+        assert texts.t('GIFT_OPEN_BUTTON') == '🔗 Открыть подарок'
+        assert texts.t('GIFT_BACK_TO_SUBSCRIPTION_BUTTON') == '◀️ К подписке'
+        assert texts.t('GIFT_RETURN_TO_CART_BUTTON') == '🎁 Вернуться к подарку'
+        assert texts.t('GIFT_ENTER_CODE_BUTTON') == '🎁 Активировать код'
+        assert texts.t('GIFT_ACTIVATION_CANCEL_BUTTON') == '❌ Отмена'

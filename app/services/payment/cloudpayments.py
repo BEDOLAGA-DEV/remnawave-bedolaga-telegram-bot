@@ -463,14 +463,7 @@ class CloudPaymentsPaymentMixin:
         amount_rub = amount_kopeks / 100
         new_balance = user.balance_kopeks / 100
 
-        message = texts.t(
-            'PAYMENT_SUCCESS_CLOUDPAYMENTS',
-            '✅ <b>Оплата получена!</b>\n\n'
-            '💰 Сумма: {amount}₽\n'
-            '💳 Способ: CloudPayments\n'
-            '💵 Баланс: {balance}₽\n\n'
-            'Спасибо за пополнение!',
-        ).format(
+        message = texts.t('PAYMENT_SUCCESS_CLOUDPAYMENTS').format(
             amount=f'{amount_rub:.2f}',
             balance=f'{new_balance:.2f}',
         )
@@ -504,11 +497,7 @@ class CloudPaymentsPaymentMixin:
         from app.bot_factory import create_bot
 
         # CardHolderMessage приходит в теле уведомления — в HTML-сообщение только экранированным.
-        text = (
-            get_texts(language)
-            .t('PAYMENT_NOTICE_020', '❌ <b>Оплата не прошла</b>\n\n{v0}')
-            .format(v0=html.escape(message or ''))
-        )
+        text = get_texts(language).t('PAYMENT_NOTICE_020').format(v0=html.escape(message or ''))
 
         async with create_bot() as bot:
             try:

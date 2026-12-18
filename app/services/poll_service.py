@@ -34,18 +34,10 @@ def _build_poll_invitation_text(poll: Poll, language: str) -> str:
         lines.append(html.escape(poll.description))
 
     if poll.reward_enabled and poll.reward_amount_kopeks > 0:
-        reward_line = texts.t(
-            'POLL_INVITATION_REWARD',
-            '🎁 За участие вы получите {amount}.',
-        ).format(amount=settings.format_price(poll.reward_amount_kopeks))
+        reward_line = texts.t('POLL_INVITATION_REWARD').format(amount=settings.format_price(poll.reward_amount_kopeks))
         lines.append(reward_line)
 
-    lines.append(
-        texts.t(
-            'POLL_INVITATION_START',
-            'Нажмите кнопку ниже, чтобы пройти опрос.',
-        )
-    )
+    lines.append(texts.t('POLL_INVITATION_START'))
 
     return '\n\n'.join(lines)
 
@@ -56,7 +48,7 @@ def build_start_keyboard(response_id: int, language: str) -> InlineKeyboardMarku
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('POLL_START_BUTTON', '📝 Пройти опрос'),
+                    text=texts.t('POLL_START_BUTTON'),
                     callback_data=f'poll_start:{response_id}',
                 )
             ]

@@ -188,11 +188,13 @@ async def main():
     for insecure_default_warning in settings.collect_insecure_default_warnings():
         logger.warning('⚠️ Insecure configuration default', detail=insecure_default_warning)
 
-    async with timeline.stage('Подготовка локализаций', '🗂️', success_message='Шаблоны локализаций готовы') as stage:
+    async with timeline.stage(
+        'Подготовка локализаций', '🗂️', success_message='Каталог локализаций оператора готов'
+    ) as stage:
         try:
             ensure_locale_templates()
         except Exception as error:
-            stage.warning(f'Не удалось подготовить шаблоны локализаций: {error}')
+            stage.warning(f'Не удалось подготовить каталог локализаций оператора: {error}')
             logger.warning('Failed to prepare locale templates', error=error)
 
     killer = GracefulExit()
