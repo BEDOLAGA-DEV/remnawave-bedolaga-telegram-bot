@@ -60,7 +60,13 @@ from app.database.models import (
 from app.services.faq_service import FaqService
 from app.services.maintenance_service import maintenance_service
 from app.services.payment_method_config_service import get_anore_checkout_policy, get_payhot_checkout_policy
-from app.services.payment_service import PaymentService, get_wata_payment_by_link_id
+from app.services.payment_service import (
+    PaymentService,
+    get_mulenpay_payment_by_local_id,
+    get_pal24_payment_by_id,
+    get_wata_payment_by_id,
+    get_wata_payment_by_link_id,
+)
 from app.services.pricing_engine import PricingEngine
 from app.services.privacy_policy_service import PrivacyPolicyService
 from app.services.promo_offer_service import promo_offer_service
@@ -1625,7 +1631,19 @@ async def get_payment_statuses(
     payment_service = PaymentService()
     results: list[MiniAppPaymentStatusResult] = []
 
+    seen: set[tuple[Any, ...]] = set()
     for entry in entries:
+        key = (
+            (entry.method or '').strip().lower(),
+            entry.local_payment_id,
+            entry.payment_link_id,
+            entry.invoice_id,
+            entry.payment_id,
+            entry.payload,
+        )
+        if key in seen:
+            continue
+        seen.add(key)
         result = await _resolve_payment_status_entry(
             payment_service=payment_service,
             db=db,
@@ -1774,7 +1792,14 @@ async def _resolve_mulenpay_payment_status(
             },
         )
 
-    status_info = await payment_service.get_mulenpay_payment_status(db, query.local_payment_id)
+    # Владелец проверяется ДО синхронизации с провайдером: чужой id не должен
+    # порождать запрос к API кассы.
+    owned = await get_mulenpay_payment_by_local_id(db, query.local_payment_id)
+    status_info = (
+        await payment_service.get_mulenpay_payment_status(db, query.local_payment_id)
+        if owned and owned.user_id == user.id
+        else None
+    )
     payment = status_info.get('payment') if status_info else None
 
     if not payment or payment.user_id != user.id:
@@ -1916,8 +1941,10 @@ async def _resolve_wata_payment_status(
 
     if not local_id and payment_link_id:
         fallback_payment = await get_wata_payment_by_link_id(db, payment_link_id)
-        if fallback_payment:
+        if fallback_payment and fallback_payment.user_id == user.id:
             local_id = fallback_payment.id
+        else:
+            fallback_payment = None
 
     if not local_id:
         return MiniAppPaymentStatusResult(
@@ -1936,8 +1963,11 @@ async def _resolve_wata_payment_status(
             },
         )
 
-    status_info = await payment_service.get_wata_payment_status(db, local_id)
-    payment = (status_info or {}).get('payment') or fallback_payment
+    owned = fallback_payment or await get_wata_payment_by_id(db, local_id)
+    status_info = (
+        await payment_service.get_wata_payment_status(db, local_id) if owned and owned.user_id == user.id else None
+    )
+    payment = (status_info or {}).get('payment') or (owned if owned and owned.user_id == user.id else None)
 
     if not payment or payment.user_id != user.id:
         return MiniAppPaymentStatusResult(
@@ -2034,7 +2064,10 @@ async def _resolve_pal24_payment_status(
             },
         )
 
-    status_info = await payment_service.get_pal24_payment_status(db, local_id)
+    owned = await get_pal24_payment_by_id(db, local_id)
+    status_info = (
+        await payment_service.get_pal24_payment_status(db, local_id) if owned and owned.user_id == user.id else None
+    )
     payment = status_info.get('payment') if status_info else None
 
     if not payment or payment.user_id != user.id:
