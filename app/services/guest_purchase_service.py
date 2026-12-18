@@ -23,6 +23,7 @@ from sqlalchemy.orm import selectinload
 from app.cabinet.auth.jwt_handler import create_auto_login_token
 from app.cabinet.auth.password_utils import hash_password
 from app.config import settings
+from app.database.constants import ALIVE_SUBSCRIPTION_STATUSES
 from app.database.crud.landing import create_guest_purchase
 from app.database.crud.subscription import (
     create_paid_subscription,
@@ -1669,7 +1670,8 @@ async def activate_purchase(
                 existing_subscription is None
                 or existing_subscription.tariff_id != tariff.id
                 or existing_subscription.is_trial
-                or not existing_subscription.is_active
+                # Same statuses as the offered list (get_live_subscriptions_by_user_and_tariff).
+                or existing_subscription.status not in ALIVE_SUBSCRIPTION_STATUSES
             ):
                 raise GuestPurchaseError('Selected subscription is unavailable', status_code=409)
         elif settings.is_multi_tariff_enabled():

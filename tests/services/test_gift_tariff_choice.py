@@ -26,7 +26,7 @@ from tests.fixtures.sqlite_memory import memory_session
 _TABLES = list(Base.metadata.sorted_tables)
 
 
-async def _seed(db, *, owned: bool = True):
+async def _seed(db, *, owned: bool = True, status: str = 'active'):
     now = datetime.now(UTC)
     db.add_all(
         [
@@ -42,7 +42,7 @@ async def _seed(db, *, owned: bool = True):
                 id=5,
                 user_id=20,
                 tariff_id=1,
-                status='active',
+                status=status,
                 is_trial=False,
                 start_date=now - timedelta(days=1),
                 end_date=now + timedelta(days=10),
@@ -208,3 +208,20 @@ async def test_retry_job_still_activates_a_purchase_without_the_tariff(monkeypat
         assert retried == 1
         await db.refresh(purchase)
         assert purchase.status == GuestPurchaseStatus.DELIVERED.value
+
+
+async def test_answer_extend_accepts_a_limited_subscription_from_the_list(monkeypatch, multi_tariff):
+    """The choice lists limited rows too, so choosing one must extend it, not answer 409."""
+    async with memory_session(monkeypatch, _TABLES) as db:
+        token, purchase = await _seed(db, status='limited')
+        with pytest.raises(TariffChoiceRequiredError) as asked:
+            await claim_gift_for_user(db, claimant_user_id=20, claim_input=token)
+        assert [subscription.id for subscription in asked.value.subscriptions] == [5]
+
+        with patch('app.services.subscription_service.SubscriptionService.create_remnawave_user', AsyncMock()):
+            result = await claim_bound_gift_for_user(
+                db, claimant_user_id=20, purchase_id=purchase.id, target_subscription_id=5
+            )
+
+        assert result.status == GuestPurchaseStatus.DELIVERED.value
+        assert [row.id for row in await _subscriptions(db)] == [5]
