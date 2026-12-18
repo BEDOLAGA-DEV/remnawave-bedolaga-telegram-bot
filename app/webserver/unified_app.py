@@ -300,8 +300,7 @@ def create_unified_app(
 
     @app.get(unified_health_path)
     async def unified_health(request: Request) -> JSONResponse:
-        # Публично — только статус: режим, пути вебхуков и список платёжек
-        # подсказывают, куда бить. Подробности — по ключу Web API.
+        # Публично — только статус; подробности конфигурации — по ключу Web API.
         if not await has_valid_api_token(request):
             return JSONResponse({'status': 'ok'})
 
