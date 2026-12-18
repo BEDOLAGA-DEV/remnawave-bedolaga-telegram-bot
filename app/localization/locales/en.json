@@ -2408,6 +2408,8 @@
   "WEB_AUTH_CANCELLED": "❌ Sign-in cancelled.",
   "WEB_AUTH_INVALID_TOKEN": "❌ Invalid sign-in token.",
   "WEB_AUTH_INACTIVE": "❌ This account is inactive.",
+  "WEB_AUTH_REQUEST_DETAILS": "This sign-in was requested from:\n🌐 IP: {ip}\n💻 Browser: {device}\n🕒 Time: {time}\nConfirming opens the cabinet in that browser. If it wasn't you, tap “No”.",
+  "WEB_AUTH_ADMIN_FORBIDDEN": "❌ Administrators cannot sign in to the cabinet with a bot link. Open the cabinet via Telegram.",
   "PROMOCODE_INVALID_SELECTION": "Could not select the subscription. Please reopen the list.",
   "PROMOCODE_SUBSCRIPTION_OPTION": "{name} ({days} days)",
   "USER_RESTRICTION_DEFAULT_REASON": "Action restricted by an administrator",

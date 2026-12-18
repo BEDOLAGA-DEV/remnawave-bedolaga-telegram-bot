@@ -270,6 +270,7 @@ class DeepLinkTokenResponse(BaseModel):
     """Response with deep link auth token."""
 
     token: str = Field(..., description='One-time auth token')
+    poll_secret: str = Field(..., description='Kept by the requesting browser; required to poll')
     bot_username: str = Field(..., description='Bot username for deep link')
     expires_in: int = Field(..., description='Token TTL in seconds')
 
@@ -282,6 +283,7 @@ class DeepLinkPollRequest(BaseModel):
     """
 
     token: str = Field(..., min_length=16, max_length=128, description='Deep link auth token')
+    poll_secret: str = Field(..., min_length=16, max_length=128, description='Secret issued with the token')
     campaign_slug: str | None = Field(
         None,
         min_length=1,

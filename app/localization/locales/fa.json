@@ -2408,6 +2408,8 @@
   "WEB_AUTH_CANCELLED": "❌ ورود لغو شد.",
   "WEB_AUTH_INVALID_TOKEN": "❌ توکن ورود نامعتبر است.",
   "WEB_AUTH_INACTIVE": "❌ این حساب غیرفعال است.",
+  "WEB_AUTH_REQUEST_DETAILS": "درخواست ورود از اینجا آمده است:\n🌐 IP: {ip}\n💻 مرورگر: {device}\n🕒 زمان: {time}\nتأیید، پنل را در همان مرورگر باز می‌کند. اگر شما نیستید، روی «نه» بزنید.",
+  "WEB_AUTH_ADMIN_FORBIDDEN": "❌ مدیران نمی‌توانند با لینک ربات وارد پنل شوند. پنل را از طریق تلگرام باز کنید.",
   "PROMOCODE_INVALID_SELECTION": "انتخاب اشتراک ممکن نشد. لطفاً فهرست را دوباره باز کنید.",
   "PROMOCODE_SUBSCRIPTION_OPTION": "{name} ({days} روز)",
   "USER_RESTRICTION_DEFAULT_REASON": "این اقدام توسط مدیر محدود شده است",

@@ -24,7 +24,11 @@ from app.services.user_action_log_service import mark_user_seen, schedule_cabine
 from app.services.user_revival_service import NotDeletedError, revive_deleted_user
 
 from .auth.jwt_handler import get_token_payload, token_auth_method, token_matches_auth_version
-from .auth.telegram_auth import validate_telegram_init_data
+from .auth.telegram_auth import (
+    IDENTITY_CHECK_INIT_DATA_MAX_AGE_SECONDS,
+    init_data_is_fresh,
+    validate_telegram_init_data,
+)
 from .ip_utils import get_client_ip
 
 
@@ -118,9 +122,10 @@ async def get_current_cabinet_user(
     init_data_telegram_id: int | None = None
     init_data_matches_user = False
     if init_data_raw and user.telegram_id is not None:
-        # Use generous max_age: Telegram Desktop caches initData
-        # (https://github.com/telegramdesktop/tdesktop/issues/28303).
-        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=86400 * 30)
+        # Long window: Telegram Desktop caches initData
+        # (https://github.com/telegramdesktop/tdesktop/issues/28303). Stale data
+        # still exposes a different account; it only vouches for this one when fresh.
+        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=IDENTITY_CHECK_INIT_DATA_MAX_AGE_SECONDS)
         if tg_user is None:
             logger.warning(
                 'Telegram initData validation failed but header was present',
@@ -128,8 +133,7 @@ async def get_current_cabinet_user(
             )
         else:
             init_data_telegram_id = tg_user.get('id')
-            init_data_matches_user = init_data_telegram_id == user.telegram_id
-            if not init_data_matches_user:
+            if init_data_telegram_id != user.telegram_id:
                 # Defense in depth: cross-validate Telegram identity.
                 # The frontend sends X-Telegram-Init-Data on every request.
                 # This prevents cross-account token reuse when Telegram
@@ -146,6 +150,7 @@ async def get_current_cabinet_user(
                     detail='Session belongs to a different Telegram account. Please restart the app.',
                     headers={'WWW-Authenticate': 'Bearer'},
                 )
+            init_data_matches_user = init_data_is_fresh(init_data_raw)
 
     # Blacklist check happens BEFORE the status branching: a blacklisted
     # account must show as blacklisted regardless of whether it's also
@@ -335,7 +340,7 @@ async def get_optional_cabinet_user(
     # Cross-validate Telegram identity (same as get_current_cabinet_user)
     init_data_raw = request.headers.get('X-Telegram-Init-Data')
     if init_data_raw and user.telegram_id is not None:
-        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=86400 * 30)
+        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=IDENTITY_CHECK_INIT_DATA_MAX_AGE_SECONDS)
         if tg_user and tg_user.get('id') != user.telegram_id:
             logger.warning(
                 'Telegram identity mismatch in optional auth',

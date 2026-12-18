@@ -16,6 +16,7 @@ from app.config import settings
 from app.database.models import User
 from app.utils.public_url import public_url
 
+from ..auth.subkeys import derive_subkey
 from ..dependencies import get_current_cabinet_user
 from ..schemas.media import TELEGRAM_FILE_ID_PATTERN
 from ..services.media_upload_registry import UploadRegistryUnavailable, record_upload, uploaded_by
@@ -105,7 +106,9 @@ _FILE_ID_RE = re.compile(TELEGRAM_FILE_ID_PATTERN)
 # inside authenticated, owner-scoped ticket responses. (Attachments load via
 # <img src>, which can't carry the Authorization header, so a short-lived signed
 # URL is the right primitive.)
-_MEDIA_TOKEN_TTL_SECONDS = 24 * 60 * 60
+# A page re-fetches its links when it loads, so an hour is enough and a leaked
+# link stops working soon.
+_MEDIA_TOKEN_TTL_SECONDS = 60 * 60
 
 # Every signed link names its purpose: the same secret signs several kinds of
 # downloads, and a token minted for one kind must never verify for another.
@@ -115,8 +118,7 @@ MEDIA_DOWNLOAD_PURPOSE = 'cabinet-media'
 def _media_signature(subject: str, exp: int, *, purpose: str) -> str:
     if not purpose or '\n' in purpose:
         raise ValueError('purpose must be a non-empty single-line string')
-    secret = (settings.get_cabinet_jwt_secret() or '').encode()
-    return hmac.new(secret, f'{purpose}\n{subject}.{exp}'.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(derive_subkey('media'), f'{purpose}\n{subject}.{exp}'.encode(), hashlib.sha256).hexdigest()
 
 
 def make_media_token(subject: str, *, purpose: str, ttl_seconds: int = _MEDIA_TOKEN_TTL_SECONDS) -> str:

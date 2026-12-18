@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.cabinet.auth.jwt_handler import create_auto_login_token, current_auth_version
+from app.cabinet.auth.auto_login import create_single_use_auto_login_token, hand_out_auto_login_token
+from app.cabinet.auth.jwt_handler import AUTH_VERSION_CLAIM, current_auth_version
 from app.cabinet.auth.registration_access import (
     evaluate_public_registration,
     raise_for_registration_decision,
@@ -582,6 +583,14 @@ async def _load_landing_tariffs(
 # (FastAPI checks routes in definition order; "purchase" would match {slug})
 
 
+async def _hand_out_auto_login_once(
+    db: AsyncSession, purchase: GuestPurchase, response: PurchaseStatusResponse
+) -> None:
+    """The page gets a short single-use auto-login token once; the stored one is cleared."""
+    if response.auto_login_token:
+        response.auto_login_token = await hand_out_auto_login_token(db, purchase)
+
+
 @router.get('/purchase/{token}', response_model=PurchaseStatusResponse)
 async def get_purchase_status(
     token: str,
@@ -604,6 +613,7 @@ async def get_purchase_status(
         )
 
     response = _build_purchase_status_response(purchase)
+    await _hand_out_auto_login_once(db, purchase, response)
 
     # Cleanup: null expired credentials from DB
     needs_cleanup = False
@@ -648,7 +658,9 @@ async def activate_purchase(
     except GuestPurchaseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    return _build_purchase_status_response(purchase)
+    response = _build_purchase_status_response(purchase)
+    await _hand_out_auto_login_once(db, purchase, response)
+    return response
 
 
 @router.get('/purchases/pending', response_model=list[PendingLandingPurchaseResponse])
@@ -848,7 +860,11 @@ async def claim_gift(
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
     # Аккаунт заведён этим запросом — вход в него получает тот, кто принял подарок.
-    auto_login_token = create_auto_login_token(user.id, auth_version=current_auth_version(user))
+    # Вход выдаётся один раз и ненадолго, как и для покупки на лендинге.
+    auto_login_token = create_single_use_auto_login_token(
+        user.id,
+        extra_claims={AUTH_VERSION_CLAIM: current_auth_version(user)},
+    )
     tariff = await get_tariff_by_id(db, purchase.tariff_id)
     return GiftClaimResponse(
         status=purchase.status,

@@ -65,6 +65,8 @@ from app.services.web_auth_service import (
     WEB_AUTH_TOKEN_TTL,
     consume_web_auth_token,
     create_web_auth_token,
+    is_administrator_account,
+    poll_secret_matches,
     poll_web_auth_token,
 )
 from app.utils.cache import RateLimitCache, TokenReplayCache
@@ -84,6 +86,7 @@ from ..auth.account_handover import (
     lock_user_row,
     rotate_subscription_links,
 )
+from ..auth.auto_login import consume_auto_login_token
 from ..auth.email_verification import (
     generate_email_change_code,
     generate_password_reset_token,
@@ -109,6 +112,8 @@ from ..auth.merge_service import (
     store_email_merge_otp,
 )
 from ..auth.password_utils import hash_password_async, verify_password_async
+from ..auth.session_lifecycle import RefreshTokenRejected, revoke_all_cabinet_sessions, rotate_refresh_token
+from ..auth.telegram_auth import LOGIN_INIT_DATA_MAX_AGE_SECONDS
 from ..dependencies import (
     current_cabinet_auth_method,
     get_cabinet_db,
@@ -298,7 +303,7 @@ async def _create_auth_response(
     user: User,
     db: AsyncSession,
     *,
-    auth_method: str,
+    auth_method: str | None,
     auth_version: int | None = None,
 ) -> AuthResponse:
     """Create full auth response with tokens and RBAC permissions.
@@ -562,11 +567,6 @@ async def _process_referral_code(
     except Exception as e:
         logger.error('Failed to process referral code', error=e, referral_code=referral_code)
 
-
-#: bcrypt-хеш случайной строки, которая нигде не сохранена: подходящего пароля к нему
-#: нет. Проверка по нему тратит то же время, что и настоящая, — у неизвестного адреса
-#: и у аккаунта без пароля.
-_UNUSABLE_PASSWORD_HASH = '$2b$12$QMTNiy/cFB2K9Mjjl2MkbeiGFPlEVKQ6DLB5N/5Kz6fLiSad7jNfO'
 
 #: Писем подтверждения в час на один аккаунт (кнопка «Отправить ещё раз» в кабинете).
 _ACCOUNT_RESEND_PER_HOUR = 5
@@ -931,11 +931,8 @@ async def auth_telegram(
             detail='Too many requests',
             headers={'Retry-After': '60'},
         )
-    # Telegram Desktop/iOS cache initData with stale auth_date (known Telegram bug:
-    # https://github.com/telegramdesktop/tdesktop/issues/28303).
-    # Use generous max_age: HMAC signature proves authenticity,
-    # JWT tokens handle actual session expiration after login.
-    user_data = validate_telegram_init_data(request.init_data, max_age_seconds=86400 * 30)
+    # initData is a bearer credential here: a leaked value must not open sessions for weeks.
+    user_data = validate_telegram_init_data(request.init_data, max_age_seconds=LOGIN_INIT_DATA_MAX_AGE_SECONDS)
 
     if not user_data:
         raise HTTPException(
@@ -2210,28 +2207,6 @@ async def refresh_token(
             detail='Invalid token payload',
         ) from e
 
-    # Verify token exists in database and is not revoked
-    token_hash = hashlib.sha256(request.refresh_token.encode()).hexdigest()
-    result = await db.execute(
-        select(CabinetRefreshToken).where(
-            CabinetRefreshToken.token_hash == token_hash,
-            CabinetRefreshToken.revoked_at.is_(None),
-        )
-    )
-    token_record = result.scalar_one_or_none()
-
-    if not token_record:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Refresh token not found or revoked',
-        )
-
-    if not token_record.is_valid:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Refresh token is no longer valid',
-        )
-
     user = await get_user_by_id(db, user_id)
 
     if not user or user.status != 'active':
@@ -2246,6 +2221,21 @@ async def refresh_token(
             detail='Refresh token is no longer valid',
         )
 
+    # Every refresh hands out a new refresh token; a replaced one presented again
+    # ends all sessions of the user (see session_lifecycle).
+    try:
+        rotated = await rotate_refresh_token(
+            db,
+            request.refresh_token,
+            user,
+            auth_method=token_auth_method(payload),
+        )
+    except RefreshTokenRejected as rejected:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=rejected.detail,
+        ) from None
+
     user_permissions, user_role_names, user_role_level = await UserRoleCRUD.get_user_permissions(db, user.id)
     access_token = create_access_token(
         user.id,
@@ -2257,10 +2247,11 @@ async def refresh_token(
         auth_method=token_auth_method(payload),
     )
     expires_in = settings.get_cabinet_access_token_expire_minutes() * 60
+    await db.commit()
 
     return TokenResponse(
         access_token=access_token,
-        refresh_token=request.refresh_token,
+        refresh_token=rotated.token,
         token_type='bearer',
         expires_in=expires_in,
     )
@@ -2288,6 +2279,41 @@ async def logout(
     return {'message': 'Logged out successfully'}
 
 
+@router.post('/logout/all')
+async def logout_all_sessions(
+    user: User = Depends(get_current_cabinet_user),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Sign out every cabinet session of the current user, this one included."""
+    revoked = await revoke_all_cabinet_sessions(db, user, reason='user_logout_all')
+    await db.commit()
+    return {'message': 'All sessions signed out', 'revoked_sessions': revoked}
+
+
+async def _reissue_session_after_revocation(
+    db: AsyncSession,
+    user: User,
+    *,
+    reason: str,
+    auth_method: str | None,
+) -> TokenResponse:
+    """End every session of ``user`` and open a new one for the current client. Commits.
+
+    The new session keeps ``auth_method`` of the session that asked for the change
+    and carries the account's new session version.
+    """
+    await revoke_all_cabinet_sessions(db, user, reason=reason)
+    await db.commit()
+    response = await _create_auth_response(user, db, auth_method=auth_method)
+    await _store_refresh_token(db, user.id, response.refresh_token)
+    return TokenResponse(
+        access_token=response.access_token,
+        refresh_token=response.refresh_token,
+        token_type=response.token_type,
+        expires_in=response.expires_in,
+    )
+
+
 @router.post('/login/auto', response_model=AuthResponse)
 async def auto_login(
     request: AutoLoginRequest,
@@ -2304,7 +2330,9 @@ async def auto_login(
         )
 
     payload = get_token_payload(request.token, expected_type='auto_login')
-    if not payload:
+    # Single use: the jti is recorded on first use, and only the short-lived tokens
+    # handed out by the purchase page are accepted.
+    if not payload or not await consume_auto_login_token(payload):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail='Invalid or expired auto-login token',
@@ -2822,10 +2850,18 @@ async def verify_email_change(
     # Код с нового адреса подтверждает его: подписка из панели, бонус кампании и
     # отложенная реферальная регистрация, как при любом другом подтверждении.
     await _complete_email_proof(db, user)
+    # Sessions opened under the old address end; this client gets a new one.
+    session = await _reissue_session_after_revocation(
+        db,
+        user,
+        reason='email_change',
+        auth_method=session_method if isinstance(session_method, str) else None,
+    )
 
     return {
         'message': message,
         'new_email': user.email,
+        'session': session,
     }
 
 
@@ -2890,7 +2926,10 @@ async def request_deep_link_token(
         )
 
     try:
-        token = await create_web_auth_token()
+        token, poll_secret = await create_web_auth_token(
+            requester_ip=client_ip,
+            requester_user_agent=raw_request.headers.get('user-agent'),
+        )
     except RuntimeError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2906,6 +2945,7 @@ async def request_deep_link_token(
 
     return DeepLinkTokenResponse(
         token=token,
+        poll_secret=poll_secret,
         bot_username=bot_username,
         expires_in=WEB_AUTH_TOKEN_TTL,
     )
@@ -2931,7 +2971,8 @@ async def poll_deep_link_token(
 
     data = await poll_web_auth_token(request.token)
 
-    if data is None:
+    # Only the browser that requested the link may collect the session.
+    if data is None or not poll_secret_matches(data, request.poll_secret):
         raise HTTPException(
             status_code=status.HTTP_410_GONE,
             detail='Token expired or not found',
@@ -2975,6 +3016,15 @@ async def poll_deep_link_token(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail='Account is deactivated',
+        )
+
+    # Same rule as auto-login: a confirmation pressed in the bot must not hand an
+    # administrator session to whoever opened the link.
+    if await is_administrator_account(db, user):
+        logger.warning('Deep link auth refused for administrator account', user_id=user.id, client_ip=client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='Administrator accounts cannot sign in via a bot link. Please sign in via Telegram.',
         )
 
     user.cabinet_last_login = datetime.now(UTC)

@@ -64,14 +64,21 @@ from ..auth.oauth_providers import (
     validate_oauth_state,
 )
 from ..auth.telegram_auth import (
+    LOGIN_INIT_DATA_MAX_AGE_SECONDS,
     validate_telegram_init_data,
     validate_telegram_login_widget,
     validate_telegram_oidc_token,
 )
 from ..dependencies import current_cabinet_auth_method, get_cabinet_db, get_current_cabinet_user
 from ..ip_utils import get_client_ip
-from ..schemas.auth import UserResponse
-from .auth import _complete_email_proof, _create_auth_response, _store_refresh_token, _user_to_response
+from ..schemas.auth import TokenResponse, UserResponse
+from .auth import (
+    _complete_email_proof,
+    _create_auth_response,
+    _reissue_session_after_revocation,
+    _store_refresh_token,
+    _user_to_response,
+)
 
 
 logger = structlog.get_logger(__name__)
@@ -146,6 +153,8 @@ class LinkCallbackResponse(BaseModel):
 
 class UnlinkResponse(BaseModel):
     success: bool
+    # Unlinking ends every session; the client continues with this new one.
+    session: TokenResponse | None = None
 
 
 class LinkTelegramRequest(BaseModel):
@@ -622,6 +631,7 @@ async def unlink_provider(
     provider: OAuthProviderName,
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
+    session_method: str | None = Depends(current_cabinet_auth_method),
 ) -> UnlinkResponse:
     """Unlink an OAuth provider from the current account."""
     column = OAUTH_PROVIDER_COLUMNS[provider]
@@ -640,7 +650,16 @@ async def unlink_provider(
 
     await clear_user_oauth_provider_id(db, user, provider)
     await db.commit()
-    return UnlinkResponse(success=True)
+    # A session opened through a social login may have come from the provider just
+    # unlinked, so the new session does not keep that method.
+    kept_method = None if session_method == 'oauth' else session_method
+    session = await _reissue_session_after_revocation(
+        db,
+        user,
+        reason=f'unlink_{provider}',
+        auth_method=kept_method,
+    )
+    return UnlinkResponse(success=True, session=session)
 
 
 @router.post('/link/telegram', response_model=LinkCallbackResponse)
@@ -675,8 +694,8 @@ async def link_telegram(
 
     if request.init_data:
         # Mini App flow: validate initData
-        # Generous max_age: Telegram Desktop/iOS cache initData with stale auth_date
-        user_data = validate_telegram_init_data(request.init_data, max_age_seconds=86400 * 30)
+        # Linking pulls a Telegram account into this one: same freshness as a login.
+        user_data = validate_telegram_init_data(request.init_data, max_age_seconds=LOGIN_INIT_DATA_MAX_AGE_SECONDS)
         if not user_data or not user_data.get('id'):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

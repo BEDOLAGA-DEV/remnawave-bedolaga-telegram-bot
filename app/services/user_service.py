@@ -732,6 +732,9 @@ class UserService:
                     if sub.status in ['active', 'trial']:
                         await deactivate_subscription(db, sub)
 
+            from app.cabinet.auth.session_lifecycle import revoke_all_cabinet_sessions
+
+            await revoke_all_cabinet_sessions(db, user, reason='admin_block')
             await update_user(db, user, status=UserStatus.BLOCKED.value)
 
             logger.info('Админ заблокировал пользователя', admin_id=admin_id, user_id=user_id, reason=reason)

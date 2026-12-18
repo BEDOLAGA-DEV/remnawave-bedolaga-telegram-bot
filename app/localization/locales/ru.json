@@ -2408,6 +2408,8 @@
   "WEB_AUTH_CANCELLED": "❌ Вход отменён.",
   "WEB_AUTH_INVALID_TOKEN": "❌ Ошибка: неверный токен.",
   "WEB_AUTH_INACTIVE": "❌ Учётная запись неактивна.",
+  "WEB_AUTH_REQUEST_DETAILS": "Запрос входа пришёл отсюда:\n🌐 IP: {ip}\n💻 Браузер: {device}\n🕒 Время: {time}\nПодтверждение откроет кабинет в этом браузере. Если это не вы — нажмите «Нет».",
+  "WEB_AUTH_ADMIN_FORBIDDEN": "❌ Администраторы не входят в кабинет по ссылке из бота. Откройте кабинет через Telegram.",
   "PROMOCODE_INVALID_SELECTION": "Не удалось выбрать подписку. Откройте список заново.",
   "PROMOCODE_SUBSCRIPTION_OPTION": "{name} ({days} дн.)",
   "USER_RESTRICTION_DEFAULT_REASON": "Действие ограничено администратором",

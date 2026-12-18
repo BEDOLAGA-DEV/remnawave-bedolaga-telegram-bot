@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.models import WebApiToken
+from app.database.models import WebApiToken, WebApiTokenTombstone
 
 
 async def list_tokens(
@@ -91,7 +91,20 @@ async def set_tokens_active_status(
 
 
 async def delete_token(db: AsyncSession, token: WebApiToken) -> None:
+    """Delete the token and remember its hash, so the env bootstrap token never comes back."""
+    if not await is_token_hash_tombstoned(db, token.token_hash):
+        db.add(WebApiTokenTombstone(token_hash=token.token_hash))
     await db.delete(token)
+
+
+async def is_token_hash_tombstoned(db: AsyncSession, *token_hashes: str) -> bool:
+    hashes = [h for h in token_hashes if h]
+    if not hashes:
+        return False
+    result = await db.execute(
+        select(WebApiTokenTombstone.id).where(WebApiTokenTombstone.token_hash.in_(hashes)).limit(1)
+    )
+    return result.scalar_one_or_none() is not None
 
 
 __all__ = [
@@ -99,6 +112,7 @@ __all__ = [
     'delete_token',
     'get_token_by_hash',
     'get_token_by_id',
+    'is_token_hash_tombstoned',
     'list_tokens',
     'set_tokens_active_status',
     'update_token',

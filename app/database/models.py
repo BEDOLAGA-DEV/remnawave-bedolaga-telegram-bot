@@ -4792,6 +4792,16 @@ class WebApiToken(Base):
         return f"<WebApiToken id={self.id} name='{self.name}' status={status}>"
 
 
+class WebApiTokenTombstone(Base):
+    """Hash of a deleted Web API token: the bootstrap token from env is never re-created."""
+
+    __tablename__ = 'web_api_token_tombstones'
+
+    id = Column(Integer, primary_key=True)
+    token_hash = Column(String(128), nullable=False, unique=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+
+
 class MainMenuButton(Base):
     __tablename__ = 'main_menu_buttons'
 
@@ -4943,6 +4953,10 @@ class CabinetRefreshToken(Base):
     expires_at = Column(AwareDateTime(), nullable=False)
     created_at = Column(AwareDateTime(), default=func.now())
     revoked_at = Column(AwareDateTime(), nullable=True)
+    # Rotation: /refresh swaps token_hash for the new token and keeps the replaced
+    # one here, so a replaced token presented again is recognised as reuse.
+    previous_token_hash = Column(String(255), nullable=True, index=True)
+    rotated_at = Column(AwareDateTime(), nullable=True)
 
     user = relationship('User', backref='cabinet_tokens')
 
