@@ -7,7 +7,7 @@ from typing import Any
 
 import structlog
 from aiogram import Bot, Dispatcher
-from fastapi import FastAPI, Response, status
+from fastapi import FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware import Middleware
@@ -16,6 +16,7 @@ from app.cabinet.apple_iap import apple_iap_only_router
 from app.config import settings
 from app.services.disposable_email_service import disposable_email_service
 from app.services.payment_service import PaymentService
+from app.webapi.dependencies import has_valid_api_token
 from app.webapi.docs import add_redoc_endpoint
 
 from . import payments, telegram
@@ -298,7 +299,12 @@ def create_unified_app(
     unified_health_path = '/health/unified' if settings.is_web_api_enabled() else '/health'
 
     @app.get(unified_health_path)
-    async def unified_health() -> JSONResponse:
+    async def unified_health(request: Request) -> JSONResponse:
+        # Публично — только статус: режим, пути вебхуков и список платёжек
+        # подсказывают, куда бить. Подробности — по ключу Web API.
+        if not await has_valid_api_token(request):
+            return JSONResponse({'status': 'ok'})
+
         webhook_path = settings.get_telegram_webhook_path() if enable_telegram_webhook else None
 
         telegram_state = {
@@ -306,7 +312,7 @@ def create_unified_app(
             'running': bool(telegram_processor and telegram_processor.is_running),
             'url': settings.get_telegram_webhook_url(),
             'path': webhook_path,
-            'secret_configured': bool(settings.WEBHOOK_SECRET_TOKEN),
+            'secret_configured': bool(settings.get_telegram_webhook_secret()),
             'queue_maxsize': settings.get_webhook_queue_maxsize(),
             'workers': settings.get_webhook_worker_count(),
         }

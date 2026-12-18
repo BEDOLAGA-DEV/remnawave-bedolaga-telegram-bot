@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 
 from app.config import settings
+from app.webapi.dependencies import has_valid_api_token
 
 
 logger = structlog.get_logger(__name__)
@@ -236,7 +237,9 @@ def create_telegram_router(
         return JSONResponse({'status': 'ok'})
 
     @router.get('/health/telegram-webhook')
-    async def telegram_webhook_health() -> JSONResponse:
+    async def telegram_webhook_health(request: Request) -> JSONResponse:
+        if not await has_valid_api_token(request):
+            return JSONResponse({'status': 'ok'})
         return JSONResponse(
             {
                 'status': 'ok',
