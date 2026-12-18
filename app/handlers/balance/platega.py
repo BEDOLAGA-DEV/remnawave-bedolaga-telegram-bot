@@ -75,7 +75,13 @@ async def _prompt_amount(
     keyboard = await get_topup_amount_keyboard('platega', db_user.language, back_callback='back_to_menu')
 
     await message.edit_text(
-        prompt_template.format(method_name=method_name, amount_prompt=amount_prompt),
+        # min_amount/max_amount — для своего PLATEGA_TOPUP_PROMPT оператора со старыми плейсхолдерами.
+        prompt_template.format(
+            method_name=method_name,
+            amount_prompt=amount_prompt,
+            min_amount=min_amount_label,
+            max_amount=max_amount_label,
+        ),
         reply_markup=keyboard,
         parse_mode='HTML',
     )

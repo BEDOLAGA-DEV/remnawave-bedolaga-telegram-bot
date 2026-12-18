@@ -99,3 +99,21 @@ async def test_pal24_prompt_names_the_enabled_methods(monkeypatch, language, sbp
     text = callback.message.edit_text.await_args.args[0]
     assert get_texts(language).t(methods_key) in text
     assert '{' not in text
+
+
+@pytest.mark.asyncio
+async def test_platega_prompt_keeps_operator_text_with_old_placeholders(monkeypatch):
+    """Свой PLATEGA_TOPUP_PROMPT оператора со старыми {min_amount}/{max_amount} по-прежнему открывается."""
+    monkeypatch.setattr(settings, 'PLATEGA_MIN_AMOUNT_KOPEKS', 10_000)
+    monkeypatch.setattr(settings, 'PLATEGA_MAX_AMOUNT_KOPEKS', 5_000_000)
+    monkeypatch.setattr(platega, 'get_topup_amount_keyboard', AsyncMock(return_value=None))
+    operator_texts = get_texts('ru')
+    operator_texts._values['PLATEGA_TOPUP_PROMPT'] = 'Synthetic {method_name}: {min_amount} - {max_amount}'
+    monkeypatch.setattr(platega, 'get_texts', lambda language: operator_texts)
+    message = SimpleNamespace(edit_text=AsyncMock(), message_id=1, chat=SimpleNamespace(id=1))
+    state = SimpleNamespace(update_data=AsyncMock(), set_state=AsyncMock(), get_data=AsyncMock(return_value={}))
+
+    await platega._prompt_amount(message, SimpleNamespace(language='ru'), state, 2)
+
+    text = message.edit_text.await_args.args[0]
+    assert f'{settings.format_price(10_000)} - {settings.format_price(5_000_000)}' in text
