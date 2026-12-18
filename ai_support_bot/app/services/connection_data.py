@@ -584,6 +584,41 @@ async def build_block(user_context: str, now: datetime | None = None, question: 
         return ''
 
 
+def places_question(question: str) -> bool:
+    text = question.casefold()
+    if re.search(r'стоит|стоимость|цен[ауые]|докуп|купить|тариф|входит|можно подключить|оплат|списал|верните|возврат', text):
+        return False
+    return bool(
+        re.search(r'\bмест(?:о|а)?\b', text) and re.search(r'занят|свобод|остал|осталось|доступн', text)
+        or re.search(r'сколько.{0,35}(?:устройств|девайс)', text) and re.search(r'подключ[её]н|зарегистрир|занят|у меня|привязан', text)
+        or re.search(r'превыш|исчерпан|достигнут', text) and re.search(r'устройств|девайс', text)
+    )
+
+
+async def places_answer(user_context: str) -> str:
+    path = 'В боте: Мои подписки → выберите подписку → Устройства.'
+    active = active_subscriptions(user_context)
+    if not active:
+        return 'Не удалось проверить места активной подписки.\n' + path
+    rows = {row.number: row for row in await _own_connections(user_context)}
+    lines = []
+    for sub in active[:MAX_SUBSCRIPTIONS]:
+        prefix = f'№{sub.number}: ' if len(active) > 1 else ''
+        row = rows.get(str(sub.number))
+        if row is None or row.devices is None:
+            lines.append(prefix + 'Не удалось проверить занятые места.')
+        elif not row.device_limit:
+            lines.append(prefix + f'Зарегистрировано устройств: {row.devices_total}. Лимит неизвестен.')
+        else:
+            free = max(0, row.device_limit - row.devices_total)
+            lines.append(prefix + f'Занято: {row.devices_total} из {row.device_limit}. Свободно: {free}.')
+    if len(active) > MAX_SUBSCRIPTIONS:
+        lines.append('Остальные подписки проверьте в боте.')
+    if len(active) == 1 and (single := rows.get(active[0].number)) and all_places_taken(single):
+        lines.append('Удалите старое устройство, если хотите подключить новое.')
+    return '\n'.join([*lines, path])
+
+
 async def _own_connections(user_context: str) -> list[Connection]:
     if not enabled():
         return []

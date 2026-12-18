@@ -10,6 +10,7 @@ from ai_support_bot.app.navigation.query import (
     is_subscription_refresh,
     navigation_target,
 )
+from ai_support_bot.app.services.missing_topup import missing_topup, receipt_unavailable
 from ai_support_bot.app.services.service_identity import renewal_payment_request
 
 
@@ -84,7 +85,7 @@ _PAYMENT_TROUBLE = re.compile(
 )
 # A charge, a completed payment or a promo code is another case: payment check, dispute or the team.
 _PAYMENT_DONE = re.compile(
-    r'спис\w*|снял\w*|сняли|снят\w*|ушл[иао]|оплатил\w*|заплатил\w*|проплатил\w*|перев[её]л\w*|чек\b|выписк|квитанц'
+    r'спис(?!ок|к)\w*|снял\w*|сняли|снят\w*|ушл[иао]|оплатил\w*|заплатил\w*|проплатил\w*|перев[её]л\w*|чек\b|выписк|квитанц'
     r'|возврат|верн\w*|дважды|промокод|промо\b|скидк'
 )
 
@@ -92,14 +93,15 @@ _PAYMENT_DONE = re.compile(
 def payment_trouble(question: str) -> bool:
     """«Не могу оплатить», «оплата не проходит», «ошибка при оплате» in a short message without a charge."""
     text = (question or '').casefold()
-    return len(text) <= 200 and bool(_PAYMENT_TROUBLE.search(text)) and not _PAYMENT_DONE.search(text)
+    evidence = re.sub(r'\b(?:без списания|не списал(?:и|ись|ось)|не списано)\b', '', text)
+    return len(text) <= 200 and bool(_PAYMENT_TROUBLE.search(text)) and not _PAYMENT_DONE.search(evidence)
 
 
 # «Ваш ещё месяц проплачен», «подписка оплачена до декабря» next to «не работает»: the paid period is context,
 # the complaint is technical. A fresh payment, a charge or a term that did not grow stays a payment question.
 _PAID_PERIOD = re.compile(r'(?<![а-яё])(?:о|про)плачен\w*')
 _PAYMENT_FAILED = re.compile(
-    r'оплатил\w*|заплатил\w*|проплатил\w*|спис\w*|снял\w*|сняли|деньг|перев[её]л\w*|чек\b|выписк'
+    r'оплатил\w*|заплатил\w*|проплатил\w*|спис(?!ок|к)\w*|снял\w*|сняли|деньг|перев[её]л\w*|чек\b|выписк'
     r'|не\s+(?:продлил|продлен|продлён|пришл|пришел|пришёл|зачисл|поступ|отобража|появил|активир|добавил|обновил|измен)\w*'
     r'|не\s+прош(?:ла|[её]л)|ист[её]к\w*|закончил\w*|\b0\s*дн'
 )
@@ -111,6 +113,8 @@ _TECH_FAILURE_ANY = re.compile(
 
 def paid_period_complaint(question: str) -> bool:
     text = (question or '').casefold()
+    if _vpn_diagnostics_needed(text) and re.search(r'оплатил|заплатил', text):
+        return True
     return bool(_PAID_PERIOD.search(text) and _TECH_FAILURE_ANY.search(text) and not _PAYMENT_FAILED.search(text))
 
 
@@ -306,14 +310,30 @@ def keeps_account_scope(question: str) -> bool:
     return bool(re.search(r'баланс|подписк|аккаунт|email|почт|ссылк|плат[её]ж|операци|данные|тот же|этот же|\bтам\b|^\s*(?:да|нет|покажи|проверь)\b', question, re.IGNORECASE))
 
 
+def _vpn_diagnostics_needed(text: str) -> bool:
+    if not re.search(r'\b(?:vpn|впн)\b', text):
+        return False
+    # «Оплатила услугу VPN» explicitly names the service. Bare «оплатил» still needs an access check.
+    paid = re.search(r'\b(?:оплатил[аи]?|заплатил[аи]?)\s+(?:за\s+)?услуг[уи]\b', text)
+    if not (re.search(r'нестабил\w*', text) or (paid and _TECH_FAILURE_ANY.search(text))):
+        return False
+    return not (_PAYMENT_FAILED.search(re.sub(r'\b(?:оплатил[аи]?|заплатил[аи]?)\b', '', text))
+                or re.search(r'верн|возврат|спор|баланс|не актив|нет подпис|плат[её]ж|не зачис|не продл', text)
+                or is_payment_missing(text) or money_handoff(text))
+
+
 def starts_technical_issue(question: str) -> bool:
+    if _vpn_diagnostics_needed(question.casefold()):
+        return True
     return (is_connection_problem(question) or (bool(re.search(r'vpn|впн|incy|happ|сервер|интернет', question, re.IGNORECASE)) and bool(
         re.search(r'не работает|не подключ|ошибк|нет интернет|обрыв', question, re.IGNORECASE)
     ))) and not re.search(r'плат[её]ж|оплат|попол|деньги|списал', question, re.IGNORECASE)
 
 
 def payment_next_step(state: dict) -> tuple[str, bool]:
-    if all(state.get(key) for key in ('payment_amount', 'payment_time', 'payment_operation_id')):
+    if state.get('payment_amount') and state.get('payment_time') and (
+        state.get('payment_operation_id') or state.get('issue') == 'payment_missing'
+    ):
         return NOTICE, True
     channel = state.get('purchase_channel')
     if channel not in {'site', 'telegram'}:
@@ -332,9 +352,15 @@ def cannot_provide_payment_details(question: str, history: list) -> bool:
     text = question.strip().casefold().rstrip('.!?')
     if re.search(r'не могу[^.!?]{0,55}(?:чек|выписк|email|почт)|нет\s+(?:чека|выписки|доступа к почте)|не помню[^.!?]{0,30}(?:email|почт)', text):
         return True
+    previous = next((item.content or '' for item in reversed(history) if item.role == 'assistant'), '')
+    if receipt_unavailable(text, previous) and (
+        is_payment_missing(question) or any(
+            item.role == 'user' and is_payment_missing(item.content or '') for item in history[-6:]
+        )
+    ):
+        return True
     if text not in {'не могу', 'не знаю', 'нет возможности'}:
         return False
-    previous = next((item.content or '' for item in reversed(history) if item.role == 'assistant'), '')
     return bool(re.search(r'пришлите.*(?:чек|выписк)|напишите.*(?:почт|email)', previous, re.IGNORECASE))
 
 
@@ -351,7 +377,7 @@ def smalltalk_answer(question: str) -> str | None:
     return None
 
 
-_CHARGE = r'спис\w*|снима\w*|снял\w*|снят\w*'
+_CHARGE = r'спис(?!ок|к)\w*|снима\w*|снял\w*|снят\w*'
 # «Вернуть», «верните», «вернутся», but not «верно».
 _RETURN = r'верн(?:и|ите|уть|ут|утся|[её]т|[её]те|[её]тся|ул\w*)\b'
 _REFUND = re.compile(
@@ -389,11 +415,11 @@ def account_transfer_request(question: str) -> bool:
 
 _AUTO_RENEWAL = r'автопродл\w*|автоплат\w*|автосписан\w*|авто\s*-?\s*(?:продл|плат|списан)\w*|продлил\w*|продлен\w*|продлён\w*'
 _UNWANTED = (
-    r'не\s+(?:нужн\w*|нужен|просил\w*|хотел\w*|включал\w*|заказывал\w*|планировал\w*|собирал\w*)'
+    r'\bне\s+(?:нужн\w*|нужен|просил\w*|хотел\w*|включал\w*|заказывал\w*|планировал\w*|собирал\w*)'
     r'|без\s+(?:моего\s+)?(?:спроса|согласия|запроса|предупреждени\w*)'
 )
 # The charge already happened: «пришло», «списали», «10₽»; «чтобы не списали» is only a wish.
-_HAPPENED = r'(?<!не\s)(?<!бы\s)\b(?:спис\w*|снял\w*|сняли|снят\w*|пришл\w*|продлил\w*|продлен\w*|продлён\w*)|\d\s*(?:₽|р\b|руб)'
+_HAPPENED = r'(?<!не\s)(?<!бы\s)\b(?:спис(?!ок|к)\w*|снял\w*|сняли|снят\w*|пришл\w*|продлил\w*|продлен\w*|продлён\w*)|\d\s*(?:₽|р\b|руб)'
 
 
 def unwanted_renewal(question: str) -> bool:
@@ -1002,13 +1028,46 @@ def blank_page_answer(question: str, history: list) -> str | None:
     )
 
 
+_PROMO_WORD = re.compile(r'\b(?:промо(?:[ -]?код\w*)?|промик\w*|promo\s*code)\b')
+_WHEEL_SOURCE = re.compile(r'\b(?:кол[её]с\w*|wheel|вращен\w*|выигр\w*|выпал\w*.*(?:код|приз))\b')
+
+
+def _wheel_context(text: str, history: list) -> str:
+    # A suggested source in the bot's clarification is not evidence of a win.
+    users = [item.content or '' for item in history[-8:] if item.role == 'user']
+    return ' '.join([*users, text]).casefold()
+
+
+def first_issue_answer(question: str, history: list, state: dict, *, has_image: bool = False) -> str | None:
+    if state.get('issue') == 'payment_missing' or state.get('receipt_reported') or is_payment_missing(question):
+        return None
+    if has_image and question.strip().casefold() in {'', '[изображение]', '[фото]', 'вот', 'вот скрин'}:
+        previous = next((item.content for item in reversed(history[-3:]) if item.role == 'user'), '')
+        if payment_trouble(previous):
+            return 'Уточните, пожалуйста: было списание денег или оплата остановилась на ошибке? Если деньги списали, повторно не платите.'
+    if has_image and payment_trouble(question):
+        return PAYMENT_TROUBLE_ANSWER
+    text = question.casefold()
+    if (_vpn_diagnostics_needed(text) and not state.get('renewal_verification')
+            and not any(item.role == 'assistant' and basic_steps_given(item.content) for item in history[-6:])):
+        return ('Выберите в приложении «Авто выбор» — он сам подберёт сервер. Переподключитесь. Сравните работу через Wi-Fi и мобильную сеть. '
+                'Если проблема останется, напишите, какое у вас устройство и приложение, '
+                'на какой сети возникают сбои и что именно происходит при подключении.')
+    if (_PROMO_WORD.search(text) and not _WHEEL_SOURCE.search(_wheel_context(text, history))
+            and not compensation_code_request(question) and not price_mismatch(question)
+            and not re.search(r'ввод|ввест|встав|активир|примен|использ|куда', text)):
+        return 'Уточните, пожалуйста, откуда у вас промокод: из акции, рассылки, от поддержки или из колеса?'
+    return None
+
+
 def wheel_reward_request(question: str, history: list, state: dict) -> bool:
     text = question.casefold()
-    context = ' '.join(item.content or '' for item in history[-8:]).casefold()
-    wheel = bool(re.search(r'колес|wheel|вращен|выигр|выпал\w*.*(?:код|приз)', text + ' ' + context))
-    reward = bool(re.search(r'промо|промик|\bкод\w*|приз', text + ' ' + context))
+    context = _wheel_context(text, history)
+    if not _WHEEL_SOURCE.search(context):
+        return False
+    reward = bool(re.search(r'промо|промик|\bкод\w*|приз', context))
     recovery = bool(re.search(r'не успел|потер|пропал|исчез|скопир|восстанов|скин|пришл|получ|забрать|где.*(?:посмотр|найти|код)|покаж|верн', text))
-    return (wheel and reward and recovery) or (state.get('issue') == 'wheel_reward' and bool(re.search(r'нет|скрин|код|где|пришл|повтор|найти', text)))
+    return (reward and recovery) or (state.get('issue') == 'wheel_reward' and bool(re.search(r'нет|скрин|код|где|пришл|повтор|найти', text)))
 
 
 def paid_access_request(question: str) -> bool:
@@ -1142,7 +1201,7 @@ def initial_greeting(answer: str, first_reply: bool) -> str:
 
 
 def is_payment_missing(question: str) -> bool:
-    return bool(re.search(
+    return missing_topup(question) or bool(re.search(
         r'(?:деньги|плат[её]ж|пополнени\w*|оплата)\s+не\s+(?:приш|поступ|зачис|появ|отраз)|не\s+(?:приш|поступ|зачис|появ|отраз)\w*\s+(?:деньги|плат[её]ж|оплата)|баланс\s+не\s+попол|не\s+пополни\w*\s+баланс|(?:денег|средств)\s+на\s+балансе\s+нет',
         question, re.IGNORECASE,
     ))

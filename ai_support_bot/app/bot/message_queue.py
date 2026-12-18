@@ -3,6 +3,21 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Hashable
 from dataclasses import dataclass, field
+from contextvars import ContextVar
+
+
+class LateInput(Exception):
+    """В чат пришло дополнение до записи ответа в историю."""
+
+
+_pending: ContextVar[Callable[[], bool] | None] = ContextVar('pending_input', default=None)
+
+
+def check_late_input() -> None:
+    pending = _pending.get()
+    if pending and pending():
+        raise LateInput
+
 
 
 @dataclass
@@ -61,7 +76,25 @@ class MessageQueue:
                 if len(self._last_started) > 10000:
                     self._last_started = {k: t for k, t in self._last_started.items() if loop.time() - t < 600}
                 try:
-                    await process([entry.message for entry in batch])
+                    # Один пересчёт до записи истории, без бесконечного ожидания при потоке сообщений.
+                    def can_join():
+                        return bool(state.entries) and len(batch) + len(state.entries) <= self.batch_size
+
+                    token = _pending.set(can_join)
+                    try:
+                        await process([entry.message for entry in batch])
+                    except LateInput:
+                        _pending.reset(token)
+                        token = None
+                        if self.quiet_seconds:
+                            await asyncio.sleep(min(self.quiet_seconds, 1.5))
+                        count = self.batch_size - len(batch)
+                        batch.extend(state.entries[:count])
+                        del state.entries[:count]
+                        await process([entry.message for entry in batch])
+                    finally:
+                        if token is not None:
+                            _pending.reset(token)
                 except Exception as error:
                     for entry in batch:
                         if not entry.done.done():

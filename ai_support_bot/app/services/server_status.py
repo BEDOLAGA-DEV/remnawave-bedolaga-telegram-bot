@@ -437,7 +437,11 @@ def _fallback(key: str, now: float) -> SourceSnapshot | None:
     return replace(last, stale=True)
 
 
+_node_failures = 0
+
+
 async def _collect() -> ServerStatus:
+    global _node_failures
     now = _now()
     loaders: dict[str, Any] = {}
     if _xray_configured():
@@ -447,6 +451,19 @@ async def _collect() -> ServerStatus:
     results = await asyncio.gather(*loaders.values(), return_exceptions=True)
     snapshots: dict[str, SourceSnapshot | None] = {}
     for key, result in zip(loaders, results):
+        if key == 'nodes':
+            _node_failures = _node_failures + 1 if isinstance(result, BaseException) else 0
+            if _node_failures == 3:
+                from ai_support_bot.app.services import alerting
+
+                try:
+                    await asyncio.wait_for(alerting.alert_admins(
+                        'remnawave_nodes', 'Нет данных Remnawave',
+                        'Три последовательных запроса состояния узлов завершились ошибкой.',
+                        'Проверьте адрес панели и доступность API с сервера поддержки.',
+                    ), timeout=2)
+                except Exception as exc:
+                    logger.warning('Panel alert failed', error=type(exc).__name__)
         if isinstance(result, BaseException):
             fallback = _fallback(key, now)
             logger.warning(

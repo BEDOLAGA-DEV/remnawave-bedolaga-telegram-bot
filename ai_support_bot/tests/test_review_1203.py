@@ -494,7 +494,8 @@ async def test_new_link_with_a_device_limit_is_not_told_the_address_moved(flow, 
     _use(monkeypatch, agent_mod, ONE)
     captured['reply'] = 'Все места заняты: удалите старое устройство в боте.'
     result = await _send(agent_mod, Session, f'{LINK} ругается на превышение устройств')
-    assert captured['prompts']
+    assert not captured['prompts']
+    assert 'Устройства' in result['answer']
     assert 'сменили адрес' not in result['answer']
 
 
@@ -626,8 +627,9 @@ async def test_device_question_gets_the_conclusion_in_the_prompt(flow, monkeypat
         history={PANEL_ID: {'total': 1, 'records': [_record(_iso(now - timedelta(minutes=30)))]}},
     ))
     captured['reply'] = 'Все места заняты: удалите старое устройство в боте или кабинете.'
-    await _send(agent_mod, Session, 'Пишет превышено число устройств')
-    assert cd.CONCLUSION_FULL in captured['prompts'][-1]
+    result = await _send(agent_mod, Session, 'Пишет превышено число устройств')
+    assert not captured['prompts']
+    assert 'Занято: 5 из 5' in result['answer'] and 'Удалите' in result['answer']
 
 
 # 5. A multi-day failure gets one round of steps first -----------------------------------------------------------

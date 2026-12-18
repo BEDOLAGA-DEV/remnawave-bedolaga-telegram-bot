@@ -28,7 +28,7 @@ _OPERATION_NEAR = re.compile(
     re.IGNORECASE,
 )
 _RELATIVE_TIME = re.compile(
-    r'\b\d+(?:\s*[–-]\s*\d+)?\s*(?:минут\w*|мин\.?|час\w*)\s+назад|(?:час|полчаса)\s+назад', re.IGNORECASE,
+    r'\b\d+(?:\s*[–-]\s*\d+)?\s*(?:минут\w*|мин\.?|час\w*)\s+назад|(?:минут|часов)\s+\d{1,3}\s+назад|(?:час|полчаса)\s+назад', re.IGNORECASE,
 )
 
 

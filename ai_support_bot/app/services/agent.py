@@ -14,6 +14,9 @@ from ai_support_bot.app.navigation import tool as navigation_tool
 from ai_support_bot.app.navigation.query import contextual_navigation_query, is_context_followup, without_device_purchase
 from ai_support_bot.app.services import answer_buttons, settings_store
 from ai_support_bot.app.services.account_support import wheel_reward_answer
+from ai_support_bot.app.services.app_updates import app_update_answer
+from ai_support_bot.app.services.priority_routes import handoff_followup, priority_route
+from ai_support_bot.app.services.response_rules import first_issue_answer
 from ai_support_bot.app.services.dialogue_tools import (
     SUPPORT_TOOLS,
     capture_payment_details,
@@ -202,8 +205,12 @@ def _waiting_after_handoff(question: str, history: list) -> bool:
     if not (_handoff_said(last) or re.search(r'Уточняю этот вопрос|уже у команды|уже передано|already with the team', last)):
         return False
     text = (question or '').strip().casefold()
-    words = re.findall(r'[а-яёa-z]+', text)
-    return bool(words) and '?' not in text and len(text) <= 80 and all(word in _ACK_WORDS for word in words)
+    words = re.findall(r'\w+', text)
+    previous = next((item.content or '' for item in reversed(history) if item.role == 'user'), '')
+    if text and text == previous.strip().casefold() and re.search(r'чек|выписк|\d+\s*(?:₽|руб)', text):
+        return True
+    return handoff_followup(text) or (bool(words) and '?' not in text and len(text) <= 80
+                                      and all(word in _ACK_WORDS for word in words))
 
 
 # «Ок, ща попробую», «понял, спасибо, продлю через кнопку»: the model often returns nothing to such a message,
@@ -697,7 +704,8 @@ class SupportAgent:
         # across network calls; the secretary must still be able to record a pause.
         await db.commit()
 
-        forced_reason = mandatory_handoff(question, history)
+        route = priority_route(question, history)
+        forced_reason = route.reason or mandatory_handoff(question, history)
         if pricing_question:
             support_state['_tariff_question'] = True
         if renewal_wish:
@@ -708,7 +716,7 @@ class SupportAgent:
         if forced_reason is None and support_state.get('manual_review_reason') and manual_review_followup(question):
             forced_reason = support_state['manual_review_reason']
         # «Ок, жду» after a handoff: the team already has it — no rule or payment template may hand it over again.
-        waiting = not image_url and _waiting_after_handoff(question, history)
+        waiting = route.reason in {None, 'human'} and not image_url and _waiting_after_handoff(question, history)
         if waiting:
             forced_reason = None
             support_state.pop('renewal_verification', None)
@@ -723,9 +731,19 @@ class SupportAgent:
         not_a_payment_check = {'_paid_period_complaint': paid_period_complaint(question), '_payment_trouble': payment_trouble(question)}
         if any(not_a_payment_check.values()) and support_state.get('issue') == 'payment_activation' and not support_state.get('renewal_verification'):
             support_state['issue'] = 'other'
+        # Shared entry point: mandatory handoffs precede deterministic issue and app replies.
+        priority_answer = None
+        if not waiting and forced_reason in {None, 'diagnostics_failed'}:
+            priority_answer = (route.answer
+                               or first_issue_answer(question, history, support_state, has_image=bool(image_url))
+                               or (None if re.search(r'не получается скачать|нет .*app store|app store.*нет|скачал[аи]?\b|инструкц\w* по обновлению', question, re.I)
+                                   else app_update_answer(question, history)))
+            if priority_answer:
+                forced_reason = None
+                support_state = {'issue': 'other'}
         recovery_answer = None
         recovery_state = dict(support_state)
-        if not image_url and not auto_only and forced_reason in {None, 'diagnostics_failed'} and support_state.get('issue') != 'payment_missing' and not is_payment_missing(question):
+        if not priority_answer and not image_url and not auto_only and forced_reason in {None, 'diagnostics_failed'} and support_state.get('issue') != 'payment_missing' and not is_payment_missing(question):
             candidate, recovery_reason = happ_recovery_step(question, history, recovery_state)
             if candidate and (forced_reason is None or candidate == HAPP_RECOVERY):
                 recovery_answer, forced_reason = candidate, None
@@ -737,7 +755,7 @@ class SupportAgent:
         # (the rules need a working one). Only a failed diagnostics round gives way: no step helps with a blocked domain.
         account_context = ''
         rule_answer = deferred_paid = None
-        if (not waiting and forced_reason in {None, 'diagnostics_failed'} and not pricing_question and not renewal_wish
+        if (not priority_answer and not waiting and forced_reason in {None, 'diagnostics_failed'} and not pricing_question and not renewal_wish
                 and not address_help_given(history)):
             source_status = (support_state.get('service_source') or {}).get('status')
             payment_case = forced_reason is None and source_status not in {'foreign', 'conflict'} and paid_claim(
@@ -773,8 +791,8 @@ class SupportAgent:
         pay_answer = PAYMENT_TROUBLE_ANSWER if not_a_payment_check['_payment_trouble'] and not forced_reason and not image_url else None
         # «Отключите автопродление», «хочу отменить подписку» without a charge: how to turn it off, not a handoff.
         cancel_answer = None if forced_reason or waiting else self_service_cancellation(question)
-        direct_answer = (None if forced_reason else scope_answer) or cancel_answer or page_answer or rule_text or auto_answer or pay_answer or recovery_answer or (None if forced_reason or image_url else apps_answer(question, history))
-        kinds = ((scope_answer, None), (cancel_answer, 'cancel'), (page_answer, 'navigation'), (rule_text, 'address'),
+        direct_answer = priority_answer or (None if forced_reason else scope_answer) or cancel_answer or page_answer or rule_text or auto_answer or pay_answer or recovery_answer or (None if forced_reason or image_url else apps_answer(question, history))
+        kinds = ((priority_answer, 'priority'), (scope_answer, None), (cancel_answer, 'cancel'), (page_answer, 'navigation'), (rule_text, 'address'),
                  (auto_answer, 'auto_select'), (pay_answer, 'payment_help'), (recovery_answer, 'recovery'))
         direct_kind = None if not direct_answer else next((kind for text, kind in kinds if text and direct_answer == text), 'apps')
         if direct_answer and support_state.get('issue') == 'payment_activation':
@@ -783,7 +801,7 @@ class SupportAgent:
         if direct_kind in {'address', 'cancel'} and sticky_payment:
             # The answer settles the question from our data: no sticky receipt requests afterwards.
             support_state = {'issue': 'other'}
-        if not forced_reason and wheel_reward_request(question, history, support_state):
+        if not priority_answer and not forced_reason and wheel_reward_request(question, history, support_state):
             if scope_email := extract_reported_email(question):
                 support_state['email'] = scope_email
             await execute_support_tool('recover_wheel_rewards', '{}', telegram_id, support_state, question)
@@ -810,6 +828,11 @@ class SupportAgent:
         if not forced_reason and image_url and not settings_store.get_bool('VISION_ENABLED') and not question.strip():
             direct_answer = 'Анализ изображений сейчас отключён. Опишите, что показано на фото, и какую проблему нужно решить.'
         # «Какие устройства у меня подключены?» is answered from the panel data by the model, not by a menu path.
+        if (not forced_reason and not direct_answer and not payment_flow and not money_case
+                and not renewal_wish and not is_payment_missing(question) and connection_data.places_question(question)):
+            account_context = account_context or await build_user_context(telegram_id)
+            direct_answer = await connection_data.places_answer(account_context)
+            direct_kind = 'device_places'
         own_devices = answer_buttons.device_list_question(question) and connection_data.enabled()
         if not forced_reason and not direct_answer and not image_url and not own_devices and not is_payment_missing(question) and support_state.get('issue') not in {'payment_activation', 'wheel_reward'} and settings_store.get_bool('NAVIGATION_ENABLED') and not _SERVICE_REGION_BLOCK.search(question):
             nav_query = build_nav_query(question, history, summary)
@@ -827,7 +850,14 @@ class SupportAgent:
         capture_payment_details(question, supplied_details)
         complete_details = all(supplied_details.get(key) for key in ('payment_amount', 'payment_time', 'payment_operation_id'))
         payment_reply = complete_details and any(re.search(r'плат[её]ж|оплат|чек|выписк', item.content or '', re.IGNORECASE) for item in history)
-        if (is_payment_missing(question) or payment_reply) and direct_kind != 'address':
+        topup_followup = (
+            support_state.get('issue') == 'payment_missing' and not pricing_question and not waiting
+            and (supplied_details or cannot_provide_payment_details(question, history))
+            and re.search(r'попол|списа|операци|плат[её]ж|сумм|чек|банк|выписк|зачис', question, re.I)
+        )
+        if topup_followup and direct_kind == 'navigation':
+            direct_answer = direct_kind = None
+        if (is_payment_missing(question) or payment_reply or topup_followup) and direct_kind not in {'priority', 'address'}:
             if support_state.get('issue') != 'payment_missing':
                 pending_email = support_state.get('email')
                 support_state = {'issue': 'payment_missing', **({'email': pending_email} if pending_email else {})}
@@ -842,6 +872,10 @@ class SupportAgent:
             support_state['manual_review_reason'] = forced_reason
         if support_state.get('issue') in {'payment_missing', 'payment_activation'}:
             capture_payment_details(question, support_state)
+            if (support_state.get('issue') == 'payment_missing' and not pricing_question
+                    and (payment_next_step(support_state)[1] or cannot_provide_payment_details(question, history))):
+                forced_reason = forced_reason or 'payment_review'
+                direct_answer = None
             if all(support_state.get(key) for key in ('payment_amount', 'payment_time', 'payment_operation_id')):
                 if supplied_email := extract_reported_email(question):
                     support_state['email'] = supplied_email
@@ -1105,7 +1139,7 @@ class SupportAgent:
         if serious or escalate:
             button_actions = []
         elif model_used == 'rules':
-            button_actions = {'apps': ['connect'], 'wheel': ['wheel']}.get(direct_kind) or (
+            button_actions = {'apps': ['connect'], 'wheel': ['wheel'], 'device_places': ['devices']}.get(direct_kind or '') or (
                 answer_buttons.page_actions(answer_text) if direct_kind == 'navigation' else [])
         if money_case:
             button_actions = [action for action in button_actions if action not in _PAYMENT_BUTTONS]
@@ -1159,6 +1193,9 @@ class SupportAgent:
                 answer_text, escalate, buttons = decorate(ACCOUNT_MISMATCH_ANSWER, lead='🎧'), True, []
                 escalation_reason = 'account_mismatch'
         answer_text = initial_greeting(answer_text, first_reply)
+        if not escalate:
+            from ai_support_bot.app.bot.message_queue import check_late_input
+            check_late_input()
         user_message = await crud.add_message(
             db,
             conversation_id=conversation.id,

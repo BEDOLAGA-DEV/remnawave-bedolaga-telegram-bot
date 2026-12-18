@@ -23,7 +23,7 @@ from aiogram.types import (
     ReplyParameters,
 )
 
-from ai_support_bot.app.bot.message_queue import MessageQueue
+from ai_support_bot.app.bot.message_queue import LateInput, MessageQueue
 from ai_support_bot.app.core.config import settings
 from ai_support_bot.app.db import crud
 from ai_support_bot.app.db.database import AsyncSessionLocal
@@ -336,21 +336,26 @@ async def _answer_safely(message: Message, text: str, buttons: list[list[dict]] 
     markup = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(**button) for button in row] for row in buttons
     ]) if buttons else None
+    async def send(body, **kwargs):
+        sent = await message.answer(body, **kwargs)
+        logger.info('Telegram reply accepted', request_id=getattr(message, 'message_id', None),
+                    response_id=getattr(sent, 'message_id', None), chars=len(body))
+
     try:
-        await message.answer(text, parse_mode='HTML', **({'reply_markup': markup} if markup else {}))
+        await send(text, parse_mode='HTML', **({'reply_markup': markup} if markup else {}))
     except TelegramBadRequest as error:
         # Premium emoji and coloured buttons are not allowed everywhere; on a refusal the
         # answer goes with plain emoji and without buttons rather than not at all.
         if ('<tg-emoji' in text or markup) and 'parse entities' not in str(error).lower():
             if not await _turn_active():
                 return False
-            await message.answer(unwrap(text), parse_mode='HTML')
+            await send(unwrap(text), parse_mode='HTML')
             return True
         if 'parse entities' not in str(error).lower():
             raise
         if not await _turn_active():
             return False
-        await message.answer(text.replace('<', '&lt;').replace('>', '&gt;'))
+        await send(text.replace('<', '&lt;').replace('>', '&gt;'))
     return True
 
 
@@ -495,6 +500,9 @@ async def handle_message(message: Message, business_connection: BusinessConnecti
                 file_ids = [item.photo[-1].file_id for item in photo_messages]
                 options = {'media_file_id': file_ids[0] if len(file_ids) == 1 else file_ids} if file_ids else {}
                 result = await support_agent.generate_answer(db, telegram_id, question, image_url=image_url, **options)
+    except LateInput:
+        logger.info('Merging follow-up before reply', batch_size=len(batch))
+        raise
     except OpenAIError as error:
         logger.error('Generation failed', error=str(error), telegram_id=telegram_id)
         await _report_generation_failure(message, error, business_connection is not None)

@@ -37,7 +37,7 @@ def test_waiting_after_a_handoff_is_not_a_new_handoff(question):
 
 @pytest.mark.parametrize(('question', 'history'), [
     ('ок, жду', _history(('assistant', 'Смените сервер в приложении.'))),
-    ('А когда ответят?', HANDED_OVER),
+    ('А когда ответят по второму списанию 500 ₽?', HANDED_OVER),
     ('Вот ещё скрин, теперь пишет другую ошибку', HANDED_OVER),
 ])
 def test_other_messages_after_a_handoff_still_count(question, history):
