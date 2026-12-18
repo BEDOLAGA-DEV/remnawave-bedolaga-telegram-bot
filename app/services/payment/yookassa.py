@@ -1537,6 +1537,76 @@ class YooKassaPaymentMixin:
         )
         return True
 
+    async def process_yookassa_refund_webhook(
+        self,
+        db: AsyncSession,
+        event: dict[str, Any],
+    ) -> bool:
+        """refund.succeeded: возврат по зачисленному платежу списывает его с баланса.
+
+        Уведомления ЮKassa не подписаны, поэтому сумма, статус и платёж берутся
+        из API возврата, а не из тела. Нет подтверждения API — отказ (не-200),
+        ЮKassa повторит уведомление.
+        """
+        from app.services.payment.provider_refunds import (
+            alert_provider_refund,
+            apply_provider_refund,
+            emit_provider_refund_side_effects,
+        )
+
+        refund_id = str((event.get('object') or {}).get('id') or '').strip()
+        if not refund_id:
+            logger.warning('YooKassa refund webhook без id возврата')
+            return False
+
+        remote: dict[str, Any] | None = None
+        if getattr(self, 'yookassa_service', None):
+            try:
+                remote = await asyncio.wait_for(
+                    self.yookassa_service.get_refund_info(refund_id),  # type: ignore[union-attr]
+                    timeout=8,
+                )
+            except Exception as error:
+                logger.warning('YooKassa API не подтвердил возврат', refund_id=refund_id, error=error)
+        if not remote:
+            logger.warning('YooKassa refund webhook отклонён: возврат не подтверждён API', refund_id=refund_id)
+            return False
+
+        if str(remote.get('status') or '').lower() != 'succeeded':
+            logger.info('YooKassa возврат ещё не завершён', refund_id=refund_id, status=remote.get('status'))
+            return True
+
+        payment_module = import_module('app.services.payment_service')
+        payment = await payment_module.get_yookassa_payment_by_id(db, str(remote.get('payment_id') or ''))
+        if payment is None:
+            logger.warning(
+                'YooKassa возврат по неизвестному платежу', refund_id=refund_id, payment_id=remote.get('payment_id')
+            )
+            return True
+
+        try:
+            refund_kopeks = int((Decimal(str(remote.get('amount_value'))) * 100).quantize(Decimal(1)))
+        except (InvalidOperation, TypeError, ValueError):
+            logger.warning('YooKassa возврат без суммы', refund_id=refund_id)
+            return False
+
+        # Возврат ЮKassa — всегда в валюте платежа; сумма не больше платежа.
+        result = await apply_provider_refund(
+            db,
+            user_id=payment.user_id if payment.transaction_id else None,
+            payment_method=PaymentMethod.YOOKASSA,
+            refund_external_id=f'yk_refund:{refund_id}',
+            refund_kopeks=min(refund_kopeks, payment.amount_kopeks),
+            description=f'Возврат платежа YooKassa {payment.yookassa_payment_id}',
+        )
+        await db.commit()
+
+        await emit_provider_refund_side_effects(db, result, PaymentMethod.YOOKASSA)
+        alert_provider_refund(
+            'yookassa', result, yookassa_payment_id=payment.yookassa_payment_id, refund_id=refund_id
+        )
+        return True
+
     async def _restore_missing_yookassa_payment(
         self,
         db: AsyncSession,

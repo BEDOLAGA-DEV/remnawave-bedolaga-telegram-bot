@@ -480,6 +480,72 @@ class CloudPaymentsPaymentMixin:
 
         return CHECK_CODE_OK
 
+    async def process_cloudpayments_refund_webhook(
+        self,
+        db: AsyncSession,
+        webhook_data: dict[str, Any],
+    ) -> bool:
+        """Уведомление Refund: возврат по зачисленной оплате списывает её с баланса.
+
+        Уведомление подписано тем же HMAC, что и Pay. Возврат может быть частичным
+        и не одним: каждый учитывается по своему TransactionId, не больше суммы счёта.
+        """
+        from app.database.crud.cloudpayments import (
+            get_cloudpayments_payment_by_id_for_update,
+            get_cloudpayments_payment_by_transaction_id,
+        )
+        from app.services.payment.provider_refunds import (
+            alert_provider_refund,
+            apply_provider_refund,
+            emit_provider_refund_side_effects,
+        )
+
+        refund_operation_id = webhook_data.get('transaction_id')
+        payment_transaction_id = webhook_data.get('payment_transaction_id')
+        invoice_id = webhook_data.get('invoice_id')
+        if not refund_operation_id:
+            logger.warning('CloudPayments refund без TransactionId', invoice_id=invoice_id)
+            return False
+
+        payment = None
+        if payment_transaction_id:
+            try:
+                payment = await get_cloudpayments_payment_by_transaction_id(db, int(payment_transaction_id))
+            except (TypeError, ValueError):
+                payment = None
+        if payment is None and invoice_id:
+            payment_module = import_module('app.services.payment_service')
+            payment = await payment_module.get_cloudpayments_payment_by_invoice_id(db, invoice_id)
+        if payment is None:
+            logger.warning(
+                'CloudPayments refund: платёж не найден',
+                invoice_id=invoice_id,
+                payment_transaction_id=payment_transaction_id,
+            )
+            return True
+
+        payment = await get_cloudpayments_payment_by_id_for_update(db, payment.id) or payment
+        if not payment.is_paid:
+            logger.warning('CloudPayments refund по неоплаченному счёту, пропускаем', invoice_id=payment.invoice_id)
+            return True
+
+        refund_kopeks = min(int(round(float(webhook_data.get('amount') or 0) * 100)), payment.amount_kopeks)
+        result = await apply_provider_refund(
+            db,
+            user_id=payment.user_id if payment.transaction_id else None,
+            payment_method=PaymentMethod.CLOUDPAYMENTS,
+            refund_external_id=f'cp_refund:{refund_operation_id}',
+            refund_kopeks=refund_kopeks,
+            description=f'Возврат платежа CloudPayments {payment.invoice_id}',
+        )
+        if result.applied:
+            payment.status = 'refunded'
+        await db.commit()
+
+        await emit_provider_refund_side_effects(db, result, PaymentMethod.CLOUDPAYMENTS)
+        alert_provider_refund('cloudpayments', result, invoice_id=payment.invoice_id)
+        return True
+
     async def process_cloudpayments_fail_webhook(
         self,
         db: AsyncSession,
