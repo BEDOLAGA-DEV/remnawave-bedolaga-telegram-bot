@@ -74,11 +74,9 @@ from ..auth import (
     create_access_token,
     create_refresh_token,
     get_token_payload,
-    hash_password,
     validate_telegram_init_data,
     validate_telegram_login_widget,
     validate_telegram_oidc_token,
-    verify_password,
 )
 from ..auth.account_handover import (
     end_cabinet_sessions,
@@ -103,12 +101,14 @@ from ..auth.jwt_handler import (
     token_auth_version,
     token_matches_auth_version,
 )
+from ..auth.login_throttle import clear_email_login_failures, ensure_email_login_not_locked, reject_email_login
 from ..auth.merge_service import (
     clear_email_merge_otp,
     create_merge_token,
     get_email_merge_otp,
     store_email_merge_otp,
 )
+from ..auth.password_utils import hash_password_async, verify_password_async
 from ..dependencies import (
     current_cabinet_auth_method,
     get_cabinet_db,
@@ -1577,7 +1577,7 @@ async def register_email(
 
     # Update user
     user.email = request.email
-    user.password_hash = hash_password(request.password)
+    user.password_hash = await hash_password_async(request.password)
     # Новый адрес ещё ничем не подтверждён: прежний источник проверки к нему не относится.
     user.email_verification_source = None
     user.password_reset_token = None
@@ -1812,7 +1812,7 @@ async def register_email_standalone(
         )
 
     # Хешировать пароль
-    password_hash = hash_password(request.password)
+    password_hash = await hash_password_async(request.password)
 
     # Найти реферера по коду (если указан)
     referrer = None
@@ -2087,6 +2087,7 @@ async def login_email(
 
     # Find user by email (case-insensitive)
     email_lower = (request.email or '').strip().lower()
+    await ensure_email_login_not_locked(email_lower)
     result = await db.execute(select(User).where(func.lower(User.email) == email_lower))
     user = result.scalar_one_or_none()
 
@@ -2107,7 +2108,7 @@ async def login_email(
                     detail='Invalid email or password',
                 )
             logger.info('Test email login creating new user', email=request.email)
-            password_hash = hash_password(request.password)
+            password_hash = await hash_password_async(request.password)
             user = await create_user_by_email(
                 db=db,
                 email=request.email,
@@ -2121,18 +2122,11 @@ async def login_email(
         else:
             # Неизвестный адрес отвечает как неверный пароль и с той же проверкой bcrypt:
             # ни текст, ни время ответа не говорят, есть ли аккаунт с этим адресом.
-            verify_password(request.password, _UNUSABLE_PASSWORD_HASH)
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail='Invalid email or password',
-            )
+            raise await reject_email_login(email_lower, request.password)
 
     # Аккаунт без пароля (вход через Telegram или соцсеть) отвечает так же.
-    if not verify_password(request.password, user.password_hash or _UNUSABLE_PASSWORD_HASH):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Invalid email or password',
-        )
+    if not await verify_password_async(request.password, user.password_hash):
+        raise await reject_email_login(email_lower)
     # Вход выдаётся с версией, при которой пароль был верен. Сброс пароля и переход
     # аккаунта к владельцу ящика поднимают её под блокировкой строки: если они
     # успели завершиться после проверки пароля, вход не выдаётся.
@@ -2179,6 +2173,7 @@ async def login_email(
             user.pending_campaign_slug = campaign_slug[:64]
         campaign_slug = None
 
+    await clear_email_login_failures(email_lower)
     user.cabinet_last_login = datetime.now(UTC)
     await db.commit()
 
@@ -2497,7 +2492,7 @@ async def reset_password(
     else:
         await end_cabinet_sessions(db, user)
 
-    user.password_hash = hash_password(request.password)
+    user.password_hash = await hash_password_async(request.password)
     user.password_reset_token = None
     user.password_reset_expires = None
     if proves_email:

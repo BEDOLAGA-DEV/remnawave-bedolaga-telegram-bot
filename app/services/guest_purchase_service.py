@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.cabinet.auth.jwt_handler import create_auto_login_token, current_auth_version
-from app.cabinet.auth.password_utils import hash_password
+from app.cabinet.auth.password_utils import hash_password_async
 from app.config import settings
 from app.database.crud.landing import create_guest_purchase
 from app.database.crud.subscription import (
@@ -1077,7 +1077,7 @@ async def _find_or_create_user(
             email_verified=True,
             email_verified_at=datetime.now(UTC),
             email_verification_source=GUEST_PURCHASE_EMAIL_SOURCE,
-            password_hash=hash_password(plain_password),
+            password_hash=await hash_password_async(plain_password),
             promo_group_id=resolved_group.id,
             referral_code=referral_code,
         )

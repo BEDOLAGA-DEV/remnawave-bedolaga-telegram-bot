@@ -99,6 +99,10 @@ def _credentials_present(*values: object) -> bool:
 logger = structlog.get_logger(__name__)
 
 
+def _running_in_docker() -> bool:
+    return os.getenv('DOCKER_ENV') == 'true' or os.path.exists('/.dockerenv')
+
+
 class Settings(BaseSettings):
     BOT_TOKEN: str
     BOT_USERNAME: str | None = None
@@ -4482,6 +4486,16 @@ class Settings(BaseSettings):
                 'widely exposed (Telegram API, payment-provider configs). A BOT_TOKEN leak would let '
                 'anyone forge cabinet sessions. Set CABINET_JWT_SECRET to a unique value: '
                 'python -c "import secrets; print(secrets.token_urlsafe(64))"'
+            )
+
+        if self.is_cabinet_enabled() and not self.get_cabinet_trusted_proxies() and _running_in_docker():
+            messages.append(
+                'CABINET_TRUSTED_PROXIES is empty while running in Docker. Behind a reverse proxy in another '
+                'container every client shares the proxy address, so one client can exhaust the per-IP login '
+                'limits for everyone. Set CABINET_TRUSTED_PROXIES to the proxy address or subnet '
+                '(e.g. 172.16.0.0/12) and make the proxy set X-Forwarded-For. Cloudflare edges in front of '
+                'that proxy are recognised automatically; list the Cloudflare ranges only if Cloudflare '
+                'connects to the bot directly.'
             )
 
         return messages
