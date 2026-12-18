@@ -38,6 +38,7 @@ dependencies = [
     'attrs==26.1.0',
     'pillow==13.0.0',
     'nh3==0.3.7',
+    'idna>=3.19',
 ]
 
 [dependency-groups]

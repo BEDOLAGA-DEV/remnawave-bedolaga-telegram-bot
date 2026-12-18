@@ -581,7 +581,7 @@
   Классы: нет
   Функции: `layout_is_valid` — Обёртка без {content} проглотила бы тело каждого письма., `unsubscribe_block` — Ссылка отписки — только у маркетинговых писем, у остальных пусто., `build_layout_context` — Реальные значения плейсхолдеров обёртки для языка., `render_email_layout` — Подставляет плейсхолдеры обёртки. Недостающие берутся из build_layout_context., `extract_content_fragment` — Тело письма из готового HTML по маркерам, None если маркеров нет., `reset_email_layout_cache`, `set_cached_email_layouts` — Заменяет кэш; обёртки без {content} отбрасываются с предупреждением., `get_cached_email_layout` — Обёртка для языка; нет своей — русская; нет и её — None (встроенная)., `resolve_email_layout`, `is_layout_cache_stale`, `refresh_email_layout_cache` — Подтягивает сохранённые обёртки, если кэш устарел (или force после сохранения).
 - `app/cabinet/services/email_service.py` — Python-модуль
-  Классы: `EmailService` (24 методов)
+  Классы: `EmailService` (25 методов)
   Функции: нет
 - `app/cabinet/services/email_template_overrides.py` — Python-модуль
   Классы: нет
@@ -3690,6 +3690,9 @@
 - `tests/cabinet/test_email_from_header.py` — Python-модуль
   Классы: нет
   Функции: `test_non_ascii_from_name_keeps_single_valid_address`, `test_ascii_from_name_unaffected`
+- `tests/cabinet/test_email_idn_addresses.py` — Python-модуль
+  Классы: нет
+  Функции: `smtp_server`, `test_idn_recipient_goes_to_envelope_and_header_in_ascii`, `test_ascii_recipient_is_unchanged`, `test_idn_sender_and_reply_to_are_sent_in_ascii`, `test_non_ascii_local_part_uses_smtputf8_when_server_offers_it`, `test_smtputf8_message_keeps_long_unsubscribe_header_verbatim` — Длинный List-Unsubscribe уходит одной строкой, без RFC 2047 encoded-words., `test_non_ascii_local_part_is_refused_without_smtputf8_and_without_cooldown`, `test_domain_without_idna_form_is_not_sent`
 - `tests/cabinet/test_email_layout.py` — Python-модуль
   Классы: нет
   Функции: `test_default_layout_is_the_previous_wrapper` — Без сохранённой обёртки письма выглядят ровно как раньше., `test_default_layout_contains_every_placeholder_the_editor_offers`, `test_custom_layout_applies_to_default_templates`, `test_custom_layout_falls_back_to_ru_for_other_languages`, `test_custom_layout_applies_to_editor_fragments_but_not_full_documents`, `test_layout_without_content_slot_is_ignored` — Обёртка без {content} проглотила бы тело каждого письма — её не берём., `test_render_keeps_content_raw_and_escapes_text_values`, `test_layout_can_use_bare_unsubscribe_url_for_its_own_link_text` — Свой текст отписки вместо готового блока: {unsubscribe_url} доступен в обёртке., `test_layout_sees_recipient_vars_from_default_and_override_paths` — {username}/{email} доступны в обёртке — рендер письма отдаёт ей получателя., `test_override_fragment_keeps_unsubscribe_link` — Маркетинговый override третьего уровня раньше терял ссылку отписки в подвале., `test_cache_is_stale_until_loaded_and_fresh_after`, `test_rendered_override_refreshes_layout_cache_first` — Каждая отправка проходит через get_rendered_override — там и подтягивается обёртка., `test_refresh_survives_database_errors` — Недоступная база — это «обёртки нет», а не потерянное письмо., `test_editor_lists_layout_first_with_placeholders_intact`, `test_layout_preview_puts_sample_letter_inside_custom_layout`, `test_saving_layout_without_content_slot_is_rejected`, `test_saving_layout_refreshes_cache_and_uses_fixed_subject`

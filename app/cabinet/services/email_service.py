@@ -4,13 +4,14 @@ import re
 import smtplib
 import time
 from datetime import UTC, datetime, timedelta
-from email import encoders
+from email import encoders, policy as email_policy
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid
 from typing import Any
 
+import idna
 import structlog
 
 from app.config import settings
@@ -26,6 +27,12 @@ logger = structlog.get_logger(__name__)
 # отправленное сразу после сорвавшейся рассылки, всё равно не дошло бы, но и
 # зависать в этом состоянии дольше необходимого не должно.
 _CONNECTION_FAILURE_COOLDOWN_SECONDS = 30.0
+
+# Сериализация письма для SMTPUTF8. Заголовки собраны строками и уже готовы к
+# отправке; по умолчанию политика переписала бы длинные (List-Unsubscribe с
+# подписанным токеном) в RFC 2047 encoded-words, и почтовики перестали бы
+# узнавать в них ссылку отписки в один клик.
+_SMTPUTF8_POLICY = email_policy.SMTPUTF8.clone(refold_source='none')
 
 
 class EmailService:
@@ -77,6 +84,26 @@ class EmailService:
     def is_configured(self) -> bool:
         """Check if SMTP is properly configured."""
         return settings.is_smtp_configured()
+
+    @staticmethod
+    def _smtp_address(address: str) -> str | None:
+        """Адрес для SMTP-команд и заголовков: домен IDN — в ASCII (punycode).
+
+        smtplib кодирует MAIL FROM/RCPT TO в ASCII, а EmailStr хранит домен
+        в Unicode (user@пример.рф), поэтому без перевода письмо падало с
+        UnicodeEncodeError. Перевод — IDNA 2008 + UTS 46, как в email-validator,
+        которым адрес нормализован при вводе. ASCII-адрес не меняется. Локальная
+        часть не трогается: не-ASCII в ней доставляется только через SMTPUTF8.
+        ``None`` — домен не переводится в IDNA.
+        """
+        local, at, domain = address.rpartition('@')
+        if not at or domain.isascii():
+            return address
+        try:
+            ascii_domain = idna.encode(domain, uts46=True).decode('ascii')
+        except UnicodeError:
+            return None
+        return f'{local}@{ascii_domain}'
 
     @staticmethod
     def _html_to_plain_text(body_html: str) -> str:
@@ -225,6 +252,19 @@ class EmailService:
         to_email = to_email.strip().replace('\n', '').replace('\r', '')
         subject = subject.replace('\n', '').replace('\r', '')
 
+        # Конверт и адресные заголовки — в ASCII-форме (домен IDN → punycode).
+        # Непереводимый адрес не откладывается: повтор его не починит.
+        envelope_from = self._smtp_address(sender_email.replace('\n', '').replace('\r', ''))
+        if envelope_from is None or not envelope_from.isascii():
+            logger.error('SMTP from_email не переводится в ASCII, письмо не отправлено', from_email=sender_email)
+            return False
+        envelope_to = self._smtp_address(to_email)
+        if envelope_to is None:
+            logger.warning('Домен адреса не переводится в IDNA, письмо не отправлено', to_email=to_email)
+            return False
+        # Не-ASCII в локальной части (RFC 6531) доставляется только через SMTPUTF8.
+        needs_smtputf8 = not envelope_to.isascii()
+
         cooldown_left = self._cooldown_left()
         if cooldown_left:
             # Соединение только что не состоялось — ждать таймаут ещё раз незачем.
@@ -254,20 +294,25 @@ class EmailService:
             msg = MIMEMultipart('mixed') if attachments else alternative
             msg['Subject'] = subject
             safe_from_name = self.from_name.replace('\n', '').replace('\r', '') if self.from_name else ''
-            safe_from_email = sender_email.replace('\n', '').replace('\r', '')
-            msg['From'] = formataddr((safe_from_name, safe_from_email))
-            msg['To'] = to_email
+            msg['From'] = formataddr((safe_from_name, envelope_from))
+            msg['To'] = envelope_to
             # Адрес из .env: перенос строки в нём дописал бы произвольный
             # заголовок в письмо, поэтому кривое значение не чиним, а
             # выбрасываем — письмо важнее обратного канала.
             if reply_to := self.reply_to:
-                if any(ch in reply_to for ch in '\r\n') or '@' not in reply_to:
+                reply_to_address = self._smtp_address(reply_to)
+                if (
+                    any(ch in reply_to for ch in '\r\n')
+                    or '@' not in reply_to
+                    or reply_to_address is None
+                    or not reply_to_address.isascii()
+                ):
                     logger.warning('Некорректный SMTP_REPLY_TO — заголовок Reply-To пропущен')
                 else:
-                    msg['Reply-To'] = formataddr((safe_from_name, reply_to))
+                    msg['Reply-To'] = formataddr((safe_from_name, reply_to_address))
 
             msg['Date'] = formatdate(localtime=False)
-            msg['Message-ID'] = make_msgid(domain=safe_from_email.split('@')[-1])
+            msg['Message-ID'] = make_msgid(domain=envelope_from.split('@')[-1])
 
             # RFC 8058: пара List-Unsubscribe + List-Unsubscribe-Post — это то, из
             # чего Gmail/Yahoo рисуют свою кнопку «Отписаться» рядом с адресом
@@ -314,7 +359,19 @@ class EmailService:
 
             try:
                 with self._get_smtp_connection() as smtp:
-                    smtp.sendmail(safe_from_email, to_email, msg.as_string())
+                    if needs_smtputf8:
+                        # Без расширения smtplib всё равно упал бы на RCPT TO;
+                        # явный отказ уходит в ветку SMTPException ниже.
+                        if not smtp.has_extn('smtputf8'):
+                            raise smtplib.SMTPNotSupportedError('SMTPUTF8 is not supported by the server')
+                        smtp.sendmail(
+                            envelope_from,
+                            envelope_to,
+                            msg.as_bytes(policy=_SMTPUTF8_POLICY),
+                            mail_options=('SMTPUTF8', 'BODY=8BITMIME'),
+                        )
+                    else:
+                        smtp.sendmail(envelope_from, envelope_to, msg.as_string())
             # Порядок веток задан иерархией smtplib: SMTPException наследуется
             # от OSError, поэтому широкий except OSError выше перехватывал бы и
             # отказ по одному адресу — и глушил бы почту всем на время остывания.
