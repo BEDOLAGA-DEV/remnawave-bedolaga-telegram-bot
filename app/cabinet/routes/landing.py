@@ -241,18 +241,47 @@ class PurchaseStatusResponse(BaseModel):
     cabinet_claim_url: str | None = None
 
 
+def _check_public_tariff_choice(as_copy: bool, extend_existing: bool) -> None:
+    if as_copy and extend_existing:
+        raise ValueError('as_copy and extend_existing are mutually exclusive')
+
+
+def _public_tariff_choice_kwargs(*, as_copy: bool, extend_existing: bool, ask_tariff_choice: bool) -> dict:
+    """Tariff-copy answer on an unauthenticated landing path.
+
+    The token holder or whoever typed the email is not proven to own the account,
+    so a specific subscription is never named here: ``extend_existing`` adds the
+    days to the live row with the latest end date (the rule without a question),
+    ``as_copy`` activates a separate copy, ``ask_tariff_choice`` asks first.
+    """
+    return {
+        'as_copy': as_copy,
+        'ask_tariff_choice': ask_tariff_choice and not extend_existing,
+    }
+
+
+def _public_tariff_choice_conflict(exc: TariffChoiceRequiredError) -> HTTPException:
+    """409 for public paths: the question without the account's subscription ids and dates."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=exc.as_detail(include_subscriptions=False),
+    )
+
+
 class GiftClaimRequest(BaseModel):
     """Web (email) gift claim. The token is the bearer secret; the email is the
     account the gift binds to. No auth — whoever holds the link can claim."""
 
     email: str = Field(min_length=3, max_length=255)
-    # Мультитариф, тариф подарка у получателя уже жив: куда добавить дни
-    # (id живой подписки этого тарифа) или активировать отдельной копией.
-    target_subscription_id: int | None = Field(default=None, ge=1, strict=True)
+    # Мультитариф, тариф подарка у получателя уже жив: см. PublicTariffChoice.
     as_copy: bool = Field(default=False, strict=True)
-    # Клиент умеет показать выбор «добавить дни к подписке или отдельной копией».
-    # Без флага (кабинет до копий тарифа) — прежнее поведение без вопроса.
+    extend_existing: bool = Field(default=False, strict=True)
     ask_tariff_choice: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_tariff_choice(self) -> 'GiftClaimRequest':
+        _check_public_tariff_choice(self.as_copy, self.extend_existing)
+        return self
 
     @model_validator(mode='after')
     def validate_email(self) -> 'GiftClaimRequest':
@@ -587,15 +616,22 @@ async def get_purchase_status(
 
 
 class ActivatePurchaseRequest(BaseModel):
-    """Optional answer for a multi-tariff purchase whose tariff is already live."""
+    """Optional answer for a multi-tariff purchase whose tariff is already live.
 
-    # Мультитариф, тариф подарка у получателя уже жив: куда добавить дни
-    # (id живой подписки этого тарифа) или активировать отдельной копией.
-    target_subscription_id: int | None = Field(default=None, ge=1, strict=True)
+    ``as_copy`` — a separate copy of the tariff; ``extend_existing`` — add the days
+    to the existing live subscription (the server picks the latest one);
+    ``ask_tariff_choice`` — the client can show the question, answer 409 first.
+    Without flags (cabinet before tariff copies) the old rule applies silently.
+    """
+
     as_copy: bool = Field(default=False, strict=True)
-    # Клиент умеет показать выбор «добавить дни к подписке или отдельной копией».
-    # Без флага (кабинет до копий тарифа) — прежнее поведение без вопроса.
+    extend_existing: bool = Field(default=False, strict=True)
     ask_tariff_choice: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_tariff_choice(self) -> 'ActivatePurchaseRequest':
+        _check_public_tariff_choice(self.as_copy, self.extend_existing)
+        return self
 
 
 @router.post('/activate/{token}', response_model=PurchaseStatusResponse)
@@ -608,9 +644,9 @@ async def activate_purchase(
     """Activate a pending guest purchase, replacing the user's current subscription.
 
     No authentication required (token is the secret). Multi-tariff: when the
-    purchased tariff is already live for the account, answers 409
-    ``tariff_choice_required`` until the body names the subscription to extend or
-    asks for a separate copy.
+    purchased tariff is already live for the account and the client asks, answers
+    409 ``tariff_choice_required`` (without the account's subscriptions) until the
+    body says ``extend_existing`` or ``as_copy``.
     """
     client_ip = get_client_ip(raw_request)
     if await RateLimitCache.is_ip_rate_limited(client_ip, 'activate_purchase', limit=5, window=60, fail_closed=True):
@@ -621,12 +657,14 @@ async def activate_purchase(
         purchase = await activate_guest_purchase(
             db,
             token,
-            target_subscription_id=choice.target_subscription_id,
-            as_copy=choice.as_copy,
-            ask_tariff_choice=choice.ask_tariff_choice,
+            **_public_tariff_choice_kwargs(
+                as_copy=choice.as_copy,
+                extend_existing=choice.extend_existing,
+                ask_tariff_choice=choice.ask_tariff_choice,
+            ),
         )
     except TariffChoiceRequiredError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.as_detail()) from exc
+        raise _public_tariff_choice_conflict(exc) from exc
     except GuestPurchaseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
@@ -732,13 +770,15 @@ async def claim_gift(
             claimant_user_id=user.id,
             claim_input=token,
             allow_legacy_short=False,
-            target_subscription_id=body.target_subscription_id,
-            as_copy=body.as_copy,
-            ask_tariff_choice=body.ask_tariff_choice,
+            **_public_tariff_choice_kwargs(
+                as_copy=body.as_copy,
+                extend_existing=body.extend_existing,
+                ask_tariff_choice=body.ask_tariff_choice,
+            ),
         )
     except TariffChoiceRequiredError as exc:
         await db.commit()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.as_detail()) from exc
+        raise _public_tariff_choice_conflict(exc) from exc
     except GiftClaimNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Gift not found') from exc
     except GiftClaimAlreadyOwnedError as exc:

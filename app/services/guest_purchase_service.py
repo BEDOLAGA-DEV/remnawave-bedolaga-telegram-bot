@@ -191,8 +191,13 @@ class TariffChoiceRequiredError(GuestPurchaseError):
         self.purchase_id = purchase_id
         self.subscriptions = subscriptions
 
-    def as_detail(self) -> dict:
-        """Тело ответа 409 для кабинета: из чего выбирать."""
+    def as_detail(self, *, include_subscriptions: bool = True) -> dict:
+        """Тело ответа 409 для кабинета: из чего выбирать.
+
+        ``include_subscriptions=False`` — публичные пути лендинга: владение
+        аккаунтом там не подтверждено, поэтому список пуст и выбор сводится к
+        «добавить к имеющейся» / «отдельной подпиской».
+        """
         return {
             'code': 'tariff_choice_required',
             'message': self.message,
@@ -202,7 +207,9 @@ class TariffChoiceRequiredError(GuestPurchaseError):
                     'end_date': subscription.end_date.isoformat(),
                 }
                 for subscription in self.subscriptions
-            ],
+            ]
+            if include_subscriptions
+            else [],
         }
 
 
