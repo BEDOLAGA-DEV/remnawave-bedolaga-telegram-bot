@@ -199,6 +199,28 @@ class UserTransactionItem(BaseModel):
     payment_method: str | None = None
     is_completed: bool = True
     created_at: datetime
+    # Пополнение оспорено админом: комиссии пригласившему с него сторнированы
+    disputed_at: datetime | None = None
+    dispute_reason: str | None = None
+
+
+class DisputeDepositRequest(BaseModel):
+    """Mark a user's top-up as disputed."""
+
+    reason: str | None = Field(None, max_length=500)
+
+
+class DisputeDepositResponse(BaseModel):
+    """Result of marking a top-up as disputed."""
+
+    success: bool = True
+    transaction_id: int
+    disputed_at: datetime
+    already_disputed: bool = False
+    earnings_reversed: int = 0
+    reversed_kopeks: int = 0
+    debited_kopeks: int = 0
+    shortfall_kopeks: int = 0
 
 
 class UserReferralInfo(BaseModel):

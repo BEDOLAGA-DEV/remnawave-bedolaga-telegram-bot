@@ -77,6 +77,9 @@ class PartnerSettingsResponse(BaseModel):
     withdrawal_reminder_minutes: int
     withdrawal_reminder_cooldown_minutes: int
     withdrawal_reminder_check_interval_seconds: int
+    # Созревание комиссии (дни) и порог риска, с которого одобрение требует подтверждения
+    withdrawal_earning_hold_days: int = 0
+    withdrawal_risk_confirm_threshold: int = 70
     # Поля, закреплённые в .env: из кабинета их не изменить, база их не перекрывает.
     env_locked: list[str] = []
 
@@ -100,6 +103,12 @@ class PartnerSettingsUpdateRequest(BaseModel):
     withdrawal_reminder_check_interval_seconds: int | None = Field(
         None, ge=30, le=3600, description='Check interval (30-3600 seconds)'
     )
+    withdrawal_earning_hold_days: int | None = Field(
+        None, ge=0, le=365, description='Earnings become withdrawable after N days (0 = at once)'
+    )
+    withdrawal_risk_confirm_threshold: int | None = Field(
+        None, ge=0, le=100, description='Risk score requiring explicit approval confirmation (0 = never)'
+    )
 
 
 # Поле формы → ключ Settings. Хранение и применение — через system_settings (settings_form).
@@ -116,6 +125,8 @@ PARTNER_SETTING_KEYS: dict[str, str] = {
     'withdrawal_reminder_minutes': 'REFERRAL_WITHDRAWAL_REMINDER_MINUTES',
     'withdrawal_reminder_cooldown_minutes': 'REFERRAL_WITHDRAWAL_REMINDER_COOLDOWN_MINUTES',
     'withdrawal_reminder_check_interval_seconds': 'REFERRAL_WITHDRAWAL_REMINDER_CHECK_INTERVAL_SECONDS',
+    'withdrawal_earning_hold_days': 'REFERRAL_WITHDRAWAL_EARNING_HOLD_DAYS',
+    'withdrawal_risk_confirm_threshold': 'REFERRAL_WITHDRAWAL_RISK_CONFIRM_THRESHOLD',
 }
 
 
@@ -133,6 +144,8 @@ def _build_partner_settings_response() -> PartnerSettingsResponse:
         withdrawal_reminder_minutes=settings.REFERRAL_WITHDRAWAL_REMINDER_MINUTES,
         withdrawal_reminder_cooldown_minutes=settings.REFERRAL_WITHDRAWAL_REMINDER_COOLDOWN_MINUTES,
         withdrawal_reminder_check_interval_seconds=settings.REFERRAL_WITHDRAWAL_REMINDER_CHECK_INTERVAL_SECONDS,
+        withdrawal_earning_hold_days=settings.REFERRAL_WITHDRAWAL_EARNING_HOLD_DAYS,
+        withdrawal_risk_confirm_threshold=settings.REFERRAL_WITHDRAWAL_RISK_CONFIRM_THRESHOLD,
         env_locked=env_locked_fields(PARTNER_SETTING_KEYS),
     )
 

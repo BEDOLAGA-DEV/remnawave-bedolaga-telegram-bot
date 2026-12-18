@@ -61,6 +61,8 @@ async def create_referral_earning(
     level: int = 1,
     days_granted: int = 0,
     tariff_id: int | None = None,
+    source_transaction_id: int | None = None,
+    commit: bool = True,
 ) -> ReferralEarning:
     """Строка реферального ledger'а.
 
@@ -71,6 +73,10 @@ async def create_referral_earning(
     Награда в днях пишется с ``amount_kopeks=0``: дни не деньги, и подмешивать их
     в денежную сумму нельзя — на ней построены и статистика, и расчёт доступного
     к выводу реферального баланса.
+
+    ``source_transaction_id`` — пополнение приглашённого, с которого начислена
+    награда (по нему комиссия сторнируется). ``commit=False`` — только flush:
+    вызывающий фиксирует строку одним commit с зачислением денег.
     """
     earning = ReferralEarning(
         user_id=user_id,
@@ -78,6 +84,7 @@ async def create_referral_earning(
         amount_kopeks=amount_kopeks,
         reason=reason,
         referral_transaction_id=referral_transaction_id,
+        source_transaction_id=source_transaction_id,
         campaign_id=campaign_id,
         reward_type=reward_type,
         level=level,
@@ -86,8 +93,11 @@ async def create_referral_earning(
     )
 
     db.add(earning)
-    await db.commit()
-    await db.refresh(earning)
+    if commit:
+        await db.commit()
+        await db.refresh(earning)
+    else:
+        await db.flush()
 
     if reward_type == ReferralRewardType.DAYS.value:
         logger.info(

@@ -1733,6 +1733,16 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
                     sa_update(payment_model).where(payment_model.user_id == user.id).values(transaction_id=None)
                 )
 
+            # Заявка на вывод с удержанием отменяется до удаления истории: иначе её
+            # можно было бы одобрить у восстановленного аккаунта без денег на балансе.
+            from app.services.referral_withdrawal_service import (
+                AUTO_CANCEL_CLEANUP_COMMENT,
+                referral_withdrawal_service,
+            )
+
+            await db.flush()
+            await referral_withdrawal_service.release_pending_holds(db, user.id, comment=AUTO_CANCEL_CLEANUP_COMMENT)
+
             await db.execute(delete(Transaction).where(Transaction.user_id == user.id))
 
             if user.balance_kopeks > 0:

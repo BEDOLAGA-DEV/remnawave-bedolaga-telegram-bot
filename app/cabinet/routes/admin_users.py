@@ -82,6 +82,8 @@ from ..schemas.users import (
     DeviceInfo,
     DisableUserRequest,
     DisableUserResponse,
+    DisputeDepositRequest,
+    DisputeDepositResponse,
     FullDeleteUserRequest,
     FullDeleteUserResponse,
     PanelSyncStatusResponse,
@@ -878,6 +880,8 @@ async def get_user_detail(
             payment_method=t.payment_method,
             is_completed=t.is_completed,
             created_at=t.created_at,
+            disputed_at=t.disputed_at,
+            dispute_reason=t.dispute_reason,
         )
         for t in transactions
     ]
@@ -3548,6 +3552,8 @@ async def get_user_transactions(
             payment_method=t.payment_method,
             is_completed=t.is_completed,
             created_at=t.created_at,
+            disputed_at=t.disputed_at,
+            dispute_reason=t.dispute_reason,
         )
         for t in transactions
     ]
@@ -3558,6 +3564,65 @@ async def get_user_transactions(
         'offset': offset,
         'limit': limit,
     }
+
+
+@router.post('/{user_id}/transactions/{transaction_id}/dispute', response_model=DisputeDepositResponse)
+async def dispute_user_deposit(
+    user_id: int,
+    transaction_id: int,
+    request: DisputeDepositRequest | None = None,
+    admin: User = Depends(require_permission('users:balance')),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Mark the user's external payment as disputed and reverse referral commissions paid from it.
+
+    Commissions are taken from the inviter's wallet up to its current balance (never below
+    zero); reversed earnings stop counting toward the withdrawable amount. The payer's own
+    balance is not changed here. The body is optional: without it the reason stays empty.
+    Repeating the call keeps the first dispute (``already_disputed=true``) and reverses
+    commissions credited from the payment after it, if any.
+    """
+    from app.services.referral_commission_ledger import (
+        DepositNotFoundError,
+        NotADepositError,
+        mark_deposit_disputed,
+    )
+
+    try:
+        outcome = await mark_deposit_disputed(
+            db, transaction_id, user_id=user_id, reason=request.reason if request is not None else None
+        )
+    except DepositNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Transaction not found')
+    except NotADepositError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                'code': 'not_disputable',
+                'message': 'Only an external payment (top-up or direct subscription payment) can be disputed',
+            },
+        )
+
+    logger.info(
+        'Admin disputed user deposit',
+        admin_id=admin.id,
+        user_id=user_id,
+        transaction_id=transaction_id,
+        already_disputed=outcome.already_disputed,
+        earnings_reversed=outcome.reversal.earnings_reversed,
+        debited_kopeks=outcome.reversal.debited_kopeks,
+        shortfall_kopeks=outcome.reversal.shortfall_kopeks,
+    )
+
+    return DisputeDepositResponse(
+        transaction_id=outcome.transaction.id,
+        disputed_at=outcome.transaction.disputed_at,
+        already_disputed=outcome.already_disputed,
+        earnings_reversed=outcome.reversal.earnings_reversed,
+        reversed_kopeks=outcome.reversal.reversed_kopeks,
+        debited_kopeks=outcome.reversal.debited_kopeks,
+        shortfall_kopeks=outcome.reversal.shortfall_kopeks,
+    )
 
 
 @router.get('/{user_id}/activity', response_model=UserActivityResponse)

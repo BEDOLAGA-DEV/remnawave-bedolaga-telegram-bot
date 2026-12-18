@@ -2818,6 +2818,10 @@ class AdminNotificationService:
                     texts.t('ADMIN_NOTIFY_051', '💰 Баланс: {v0}').format(
                         v0=settings.format_price(user.balance_kopeks)
                     ),
+                    texts.t(
+                        'ADMIN_WITHDRAWAL_HOLD_NOTICE',
+                        '🔒 Сумма удержана с баланса пользователя. Выплачивайте только после одобрения заявки.',
+                    ),
                 ]
             )
 
@@ -2920,6 +2924,50 @@ class AdminNotificationService:
         except Exception as e:
             logger.error(
                 'Ошибка отправки напоминания о заявке на вывод',
+                request_id=getattr(request, 'id', None),
+                error=e,
+            )
+            return False
+
+    async def send_withdrawal_auto_rejected_notification(
+        self, user: User, request: WithdrawalRequest, *, source_transaction_id: int
+    ) -> bool:
+        """Заявка на вывод отклонена автоматически: начисление с платежа сторнировано.
+
+        Удержание вернулось на баланс и вошло в списание сторно. Кнопок нет: заявка
+        уже решена, выплачивать по ней нельзя.
+        """
+        texts = await self._notification_texts()
+        if not self._is_enabled():
+            return False
+
+        try:
+            message_lines = [
+                texts.t('ADMIN_WITHDRAWAL_AUTO_REJECTED_TITLE', '↩️ <b>Заявка на вывод отклонена автоматически</b>'),
+                '',
+                texts.t('ADMIN_NOTIFY_104', '🆔 <b>Заявка:</b> #{v0}').format(v0=request.id),
+                texts.t('ADMIN_NOTIFY_105', '👤 <b>Пользователь:</b> {v0} ({v1})').format(
+                    v0=self._get_user_display(user), v1=self._get_user_identifier_display(user)
+                ),
+                texts.t('ADMIN_NOTIFY_166', '💵 <b>Сумма:</b> {v0}').format(
+                    v0=settings.format_price(request.amount_kopeks)
+                ),
+                '',
+                texts.t(
+                    'ADMIN_WITHDRAWAL_AUTO_REJECTED_REASON',
+                    'Реферальное начисление с платежа #{source} сторнировано: платёж возвращён или оспорен. '
+                    'Удержание вернулось на баланс и вошло в списание сторно. Не выплачивайте по этой заявке.',
+                ).format(source=source_transaction_id),
+                '',
+                f'⏰ <i>{format_local_datetime(datetime.now(UTC), "%d.%m.%Y %H:%M:%S")}</i>',
+            ]
+            topic_id = getattr(settings, 'REFERRAL_WITHDRAWAL_NOTIFICATIONS_TOPIC_ID', None) or None
+            return await self._send_message(
+                '\n'.join(message_lines), category=NotificationCategory.PARTNERS, thread_id=topic_id
+            )
+        except Exception as e:
+            logger.warning(
+                'Не удалось отправить уведомление об автоматическом отказе по заявке на вывод',
                 request_id=getattr(request, 'id', None),
                 error=e,
             )

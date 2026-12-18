@@ -28,6 +28,9 @@ def _request() -> MagicMock:
     request.amount_kopeks = 50_000
     request.payment_details = 'карта 1234'
     request.risk_analysis = None
+    request.held_amount_kopeks = 50_000
+    request.is_amount_held = True
+    request.is_hold_released = False
     request.created_at = datetime(2026, 9, 19, 12, 0, tzinfo=UTC)
     return request
 
@@ -66,7 +69,7 @@ def approved(monkeypatch):
     monkeypatch.setattr(Settings, 'is_admin', lambda self, user_id: True)
     request = _request()
 
-    async def approve(db, request_id, admin_id):
+    async def approve(db, request_id, admin_id, *, confirm_risk=False):
         request.status = WithdrawalRequestStatus.APPROVED.value
         return True, None
 
@@ -80,6 +83,7 @@ def approved(monkeypatch):
     monkeypatch.setattr(admin_referrals, 'get_user_by_id', AsyncMock(return_value=_user()))
     db = AsyncMock()
     db.execute = AsyncMock(return_value=MagicMock(scalar_one_or_none=lambda: request))
+    db.get = AsyncMock(return_value=request)
     return db
 
 
