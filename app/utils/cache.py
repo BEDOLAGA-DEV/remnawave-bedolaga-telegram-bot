@@ -445,17 +445,21 @@ class TokenReplayCache:
         """Check if token was already used. Returns True if replayed.
 
         Sets the token hash in Redis with TTL on first use.
-        If Redis is unavailable, allows the request (fail-open,
-        since rate limiting already provides protection).
+        Fails closed: if Redis is unavailable or the command errors, the token
+        is treated as already used. Otherwise a captured one-time login payload
+        stays reusable for as long as Redis is down. OAuth state and deep-link
+        tokens already fail closed the same way (they live only in Redis).
         """
         if not cache._connected or cache.redis_client is None:
-            return False
+            logger.warning('Token replay check unavailable: Redis not connected, rejecting token')
+            return True
         try:
             key = cache_key('oidc_token', token_hash)
             was_set = await cache.redis_client.set(key, '1', ex=ttl, nx=True)
             return not was_set  # nx=True returns None if key already exists
-        except Exception:
-            return False
+        except Exception as error:
+            logger.warning('Token replay check failed, rejecting token', error=str(error))
+            return True
 
 
 class ChannelSubCache:
