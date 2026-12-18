@@ -149,7 +149,7 @@ async def get_claimable_gift(
     if len(token) >= 64:
         token_filter = GuestPurchase.token == token
     elif len(token) >= GIFT_TOKEN_MIN_PREFIX_LENGTH:
-        token_filter = GuestPurchase.token.startswith(token)
+        token_filter = GuestPurchase.token.startswith(token, autoescape=True)
     else:
         return None
 

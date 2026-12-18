@@ -89,7 +89,7 @@
   Функции: `create_bot` — Create a Bot instance with SOCKS5 proxy and/or custom Telegram API server.
 - `app/cabinet/`
 - `app/config.py` — Python-модуль
-  Классы: `Settings` (423 методов)
+  Классы: `Settings` (424 методов)
   Функции: `transliterate_cyrillic` — Заменяет кириллические буквы латинскими, сохраняя регистр («Шмель» → «Shmel»)., `set_period_prices_from_db` — Устанавливает периоды/цены из БД., `get_db_period_prices` — Возвращает периоды/цены из БД если они загружены., `clear_db_period_prices` — Очищает кеш цен из тарифов (при переключении в classic mode)., `refresh_period_prices` — Rebuild cached period price mapping., `refresh_classic_period_prices` — Rebuild CLASSIC_PERIOD_PRICES from current settings., `get_traffic_prices`, `refresh_traffic_prices`
 - `app/database/`
 - `app/external/`
@@ -554,7 +554,7 @@
   Классы: `PeriodPrice` (1 методов), `ServerTrafficLimit`, `ServerInfo`, `PromoGroupInfo`, `TariffListItem`, `TariffListResponse`, `TariffDetailResponse`, `ExternalSquadInfoResponse`, `TariffCreateRequest` (1 методов), `TariffUpdateRequest` (1 методов), `TariffSortOrderRequest`, `TariffToggleResponse`, `TariffTrialResponse`, `TariffStatsResponse`, `SyncSquadsResponse`
   Функции: нет
 - `app/cabinet/schemas/tickets.py` — Python-модуль
-  Классы: `TicketMediaItem` (1 методов), `TicketMessageResponse`, `TicketResponse`, `TicketDetailResponse`, `TicketListResponse`, `TicketCreateRequest` (1 методов), `TicketMessageCreateRequest` (1 методов)
+  Классы: `TicketMediaItem` (1 методов), `TicketMediaItemResponse`, `TicketMessageResponse`, `TicketResponse`, `TicketDetailResponse`, `TicketListResponse`, `TicketCreateRequest` (1 методов), `TicketMessageCreateRequest` (1 методов)
   Функции: нет
 - `app/cabinet/schemas/traffic.py` — Python-модуль
   Классы: `TrafficNodeInfo`, `SubscriptionTrafficInfo`, `UserTrafficItem`, `TrafficUsageResponse`, `SubscriptionEnrichmentInfo`, `UserTrafficEnrichment`, `TrafficEnrichmentResponse`, `ExportCsvRequest`, `ExportCsvResponse`
@@ -1471,6 +1471,9 @@
 - `app/middlewares/throttling.py` — Python-модуль
   Классы: `ThrottlingMiddleware` (3 методов)
   Функции: нет
+- `app/middlewares/ticket_album.py` — Python-модуль
+  Классы: `TicketAlbumMiddleware` (4 методов)
+  Функции: `is_ticket_album_part`
 
 ### app/services
 
@@ -1484,7 +1487,7 @@
   Классы: нет
   Функции: `get_merge_preview` — Возвращает превью данных обоих аккаунтов для подтверждения мержа., `flush_remnawave_deletions` — Удаляет (или деактивирует как fallback) пользователей RemnaWave., `execute_merge` — Выполняет атомарный мерж двух аккаунтов. Caller отвечает за commit/rollback.
 - `app/services/admin_notification_service.py` — Python-модуль
-  Классы: `NotificationCategory`, `AdminNotificationService` (52 методов)
+  Классы: `NotificationCategory`, `AdminNotificationService` (54 методов)
   Функции: нет
 - `app/services/anore_service.py` — Python-модуль
   Классы: `AnoreAPIError` (1 методов), `AnoreConfig` (1 методов), `AnoreService` (5 методов)
@@ -1686,7 +1689,7 @@
   Функции: нет
 - `app/services/nalogo_service.py` — Python-модуль
   Классы: `NaloGoService` (23 методов)
-  Функции: `send_nalogo_receipt_notifications` — Отправляет ссылку на созданный чек NaloGO пользователю и дублирует её в
+  Функции: `send_nalogo_receipt_notifications` — Отправляет чек NaloGO покупателю и дублирует его в админский топик чеков.
 - `app/services/news_media_service.py` — Python-модуль
   Классы: `SavedMedia`
   Функции: `ensure_upload_dirs` — Create images/, videos/, thumbnails/ subdirectories under upload_path., `detect_file_type` — Detect media type and extension from magic bytes., `save_image` — Validate, resize, and save an image file. Runs PIL operations in a thread., `save_video` — Validate and save a video file. Runs I/O in a thread., `delete_media_file` — Delete a media file by filename with path traversal protection.
@@ -1944,7 +1947,7 @@
   Функции: `schedule_tariff_squad_sync` — Запустить синхронизацию в фоне; ссылка на задачу держится до её конца., `sync_tariff_squads_in_background` — Прогнать сквады тарифа по всем его живым подпискам со своей сессией БД.
 - `app/services/tariff_switch_policy.py` — Python-модуль
   Классы: нет
-  Функции: `remaining_days_for_switch` — Сколько дней остатка оплачивать при переключении тарифа., `should_reset_used_traffic` — Обнулять ли счётчик трафика при переключении тарифа., `lift_traffic_limit_after_switch` — Снять статус «трафик кончился», если новый тариф даёт трафик.
+  Функции: `remaining_days_for_switch` — Сколько дней остатка оплачивать при переключении тарифа., `should_reset_used_traffic` — Обнулять ли счётчик трафика при переключении тарифа., `lift_traffic_limit_after_switch` — Снять статус «трафик кончился», если новый тариф даёт трафик., `paid_to_free_switch_blocked` — Переход с платного тарифа на бесплатный, пока платная подписка действует., `paid_to_free_switch_blocked_for` — То же, что ``paid_to_free_switch_blocked``, когда тариф подписки ещё не загружен., `paid_to_free_switch_message` — Короткое объяснение запрета для пользователя — на его языке., `paid_to_free_switch_error` — ``detail`` ответа API: код для клиента и объяснение для пользователя.
 - `app/services/traffic_accounting.py` — Python-модуль
   Классы: `AccountingConflict`, `Allowance` (1 методов), `TrafficAccount` (4 методов)
   Функции: `observe_usage` — Settle the next sample, then expire remainders; never create a debt., `refresh_base` — Replace the base allowance once per period/operation, preserving packages., `migrate_preserving_available` — Bootstrap a finite account without increasing or reducing available bytes.
@@ -2530,7 +2533,7 @@
   Функции: `case_variants` — Регистровые варианты термина, по которым имеет смысл искать., `contains_patterns` — LIKE-шаблоны «содержит term» для всех регистровых вариантов., `contains_conditions` — ILIKE-условия «колонка содержит term» — по каждой колонке и каждому варианту., `contains_clause` — Готовое OR-условие «хотя бы одна колонка содержит term».
 - `app/utils/ticket_media.py` — Python-модуль
   Классы: нет
-  Функции: `get_ticket_media`, `ticket_media_chunks`
+  Функции: `extract_ticket_media` — Тип и file_id файла из сообщения Telegram; (None, None), если файла нет., `collect_ticket_input` — Текст и файлы сообщения или альбома: подписи частей через пустую строку, файлы по порядку., `primary_ticket_media` — Тип, file_id и подпись первого файла — для одиночных полей сообщения тикета., `ticket_media_label` — Название вложения для карточки тикета; без `texts` — русское., `get_ticket_media`, `ticket_media_chunks`, `send_ticket_media` — Отправить файл тикета методом Telegram для его типа (send_photo, send_audio, …)., `deliver_ticket_attachments` — Отправить вложения тикета по порядку; вернуть последнее отправленное сообщение.
 - `app/utils/ticket_text.py` — Python-модуль
   Классы: нет
   Функции: `preview_text` — Короткое превью сообщения для уведомлений (полный текст — в карточке тикета)., `split_long_block` — Режет блок по границам строк/слов, не разрывая HTML-теги и сущности., `build_ticket_pages` — Собирает страницы «шапка + сообщения», не теряя ни одного символа.
@@ -3426,6 +3429,9 @@
 - `tests/test_no_undefined_names.py` — Python-модуль
   Классы: нет
   Функции: `test_no_new_undefined_names`, `test_baseline_does_not_rot` — Исправленное имя обязано выпадать из базы, иначе она копит ложь.
+- `tests/test_paid_to_free_tariff_switch.py` — Python-модуль
+  Классы: нет
+  Функции: `test_active_paid_subscription_cannot_move_to_free_tariff`, `test_subscription_without_tariff_counts_as_paid` — Подписка, купленная до режима тарифов, — платная: её дни тоже сгорели бы., `test_naive_end_date_is_read_as_utc`, `test_other_transitions_stay_allowed`, `test_allowed_when_free_days_are_carried_back` — Без TARIFF_SWITCH_RESET_FREE_DAYS остаток переносится и обратно — терять нечего., `test_loader_reads_the_subscription_tariff`, `test_reason_is_localized_and_fits_telegram_alert`, `test_bot_instant_switch_preview_explains_refusal`, `test_bot_instant_switch_confirm_refuses_without_switching`, `test_bot_period_switch_tariff_choice_explains_refusal`, `test_bot_period_switch_period_choice_explains_refusal`, `test_bot_period_switch_confirm_refuses_without_charging`, `test_bot_free_tariff_purchase_choice_explains_refusal`, `test_bot_free_tariff_purchase_confirm_refuses_without_buying`, `test_auto_purchase_refuses_free_tariff_over_paid_subscription` — Корзина (например, после пополнения) не обходит запрет: покупки нет., `test_cabinet_switch_preview_explains_refusal`, `test_cabinet_switch_refuses`, `test_cabinet_free_tariff_purchase_refuses`, `test_miniapp_switch_preview_explains_refusal`, `test_miniapp_switch_refuses`, `test_miniapp_free_tariff_purchase_refuses_without_charging`
 - `tests/test_pg_shard.py` — Python-модуль
   Классы: `Item` (1 методов)
   Функции: `test_partitions_cover_all_items_once_and_are_order_independent`, `test_invalid_partition_is_an_error`
@@ -3519,6 +3525,9 @@
 - `tests/cabinet/test_abuse_api_service.py` — Python-модуль
   Классы: нет
   Функции: `test_disabled_service_is_not_configured`, `test_missing_key_is_not_configured`, `test_unconfigured_service_answers_nothing` — Не настроен — вопросов к клиенту нет, а не «неизвестно, подозрительный»., `test_unreachable_service_does_not_block_anyone` — Сеть легла — клиент остаётся чистым, экраны кабинета работают., `test_limited_level_is_recognised`, `test_warned_customer_is_not_limited` — «Замечен» — повод написать человеку, а не отказывать ему в триале., `test_client_response_cannot_carry_detection_details` — Схема клиентского ответа не содержит полей со скорингом и видами., `test_malformed_notice_does_not_break_dashboard` — Поле не того типа от чужого сервиса — молчание, а не 500 на главной., `test_malformed_violations_do_not_break_admin_card`
+- `tests/cabinet/test_admin_check_trust_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `test_cabinet_never_checks_admin_by_email_through_settings`, `admin_email`, `test_ws_does_not_make_untrusted_email_an_admin`, `test_ws_keeps_trusted_email_admin`
 - `tests/cabinet/test_admin_create_update_schema_parity.py` — Python-модуль
   Классы: нет
   Функции: `test_schema_pairs_are_discovered` — Пустой список сделал бы сторож ниже бессмысленно зелёным., `test_shared_fields_share_constraints`, `test_create_tariff_accepts_zero_as_no_highlight`, `test_create_tariff_keeps_marked_period`, `test_create_tariff_rejects_negative_highlight`, `test_pinned_message_can_be_media_only`, `test_news_update_enforces_same_lengths_as_create`, `test_update_tariff_zero_clears_highlight`, `test_update_tariff_moves_highlight_to_another_period`, `test_update_tariff_without_the_field_keeps_highlight`
@@ -3936,6 +3945,9 @@
 - `tests/cabinet/test_ticket_cabinet_guards.py` — Python-модуль
   Классы: нет
   Функции: `user`, `test_create_ticket_rejects_blocked_user` — REGRESSION: заблокированный в поддержке пользователь не должен создавать, `test_add_message_rejects_blocked_user` — REGRESSION: дозапись в тикет тоже должна упираться в глобальную блокировку., `test_expired_block_does_not_reject` — Истёкшая блокировка не считается: CRUD возвращает None, guard молчит., `test_create_ticket_rejects_second_open_ticket` — REGRESSION: второй незакрытый тикет через кабинет создать нельзя., `test_add_message_not_limited_by_open_ticket_check` — Лимит открытых тикетов относится только к созданию: отвечать в свой, `test_get_ticket_respects_disabled_mode` — REGRESSION: при SUPPORT_SYSTEM_MODE=contact чтение тикета должно давать, `test_add_message_respects_disabled_mode` — REGRESSION: при выключенных тикетах дозапись в существующий тикет, `test_create_ticket_respects_disabled_mode` — Пин существующего поведения create_ticket., `test_get_tickets_respects_disabled_mode` — Пин существующего поведения списка тикетов.
+- `tests/cabinet/test_ticket_media_items_response.py` — Python-модуль
+  Классы: нет
+  Функции: `test_audio_album_keeps_every_file`, `test_photo_album_with_long_caption_keeps_every_file`, `test_request_rejects_audio_media_item`, `test_request_rejects_media_item_caption_over_1000`
 - `tests/cabinet/test_traffic_accounting_responses.py` — Python-модуль
   Классы: нет
   Функции: `summary`, `subscription`, `test_legacy_serialization_has_no_invented_remaining`, `test_info_exposes_settled_package_remaining`, `test_list_and_detail_expose_managed_quota`, `test_refresh_all_paths_preserve_managed_quota`, `test_summary_projection_reads_persisted_grants`, `test_detail_does_not_read_accounting_for_unowned_subscription`, `test_single_endpoints_preserve_ownership_guard`, `test_managed_unlimited_has_no_finite_remaining`, `test_unknown_managed_transition_is_safe_in_all_responses`, `test_persisted_pending_mode_switch_reports_unknown`
@@ -4489,6 +4501,9 @@
 - `tests/database/test_telegram_user_filters_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_traffic_filter_returns_exact_people_for_every_sort`, `test_api_total_matches_filters_and_ignores_pagination`, `test_empty_api_tables_have_zero_total`, `test_traffic_filter_excludes_overdue_subscription_before_status_update`, `test_traffic_row_ignores_stale_subscription_with_higher_usage`
+- `tests/database/test_ticket_messages_order_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_ticket_messages_load_oldest_first_whatever_the_row_placement`
 - `tests/database/test_topup_classic_cart_postgres.py` — Python-модуль
   Классы: `CartStorage` (6 методов)
   Функции: `cart_service`, `test_topup_finalizer_purchases_selected_classic`
@@ -5009,6 +5024,9 @@
 - `tests/handlers/test_quick_amounts_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_quick_amount_modes_and_callback_contract`, `test_edit_prompt_uses_account_language`, `test_invalid_amount_preserves_limits_and_localizes_error`
+- `tests/handlers/test_referral_info_first_topup_line.py` — Python-модуль
+  Классы: нет
+  Функции: `screen`, `test_bonus_and_commission_use_combined_key`, `test_zero_bonus_does_not_show_zero_amount`, `test_zero_commission_does_not_show_zero_percent`, `test_no_bonus_and_no_commission_shows_no_first_topup_line`, `test_distinct_first_payment_rate_without_bonus`, `test_locale_placeholders` — ``REFERRAL_REWARD_INVITER`` остаётся с одним ``{bonus}``: старые копии локалей не ломаются.
 - `tests/handlers/test_referral_invite.py` — Python-модуль
   Классы: нет
   Функции: `test_create_invite_message_wraps_links_in_code`, `test_referral_qr_cache_tracks_link_and_owner`
@@ -5090,9 +5108,15 @@
 - `tests/handlers/test_tariff_switch_subscription_resolution.py` — Python-модуль
   Классы: нет
   Функции: `test_switch_resolver_prefers_fsm_over_callback_trailing`, `test_switch_resolver_falls_back_to_single_active_when_no_fsm`, `test_switch_resolver_asks_to_choose_when_ambiguous`
+- `tests/handlers/test_telegram_ticket_attachments.py` — Python-модуль
+  Классы: `RecordingBot` (3 методов), `FailingAudioBot` (1 методов)
+  Функции: `test_extract_ticket_media_recognizes_every_file_type`, `test_extract_ticket_media_without_file`, `test_only_photo_and_video_share_an_album`, `test_ticket_handler_stores_every_file_type`, `test_message_without_text_or_file_is_still_rejected`, `test_attachment_button_delivers_every_file_type`, `test_ticket_view_names_the_attachment`, `test_user_notification_delivers_admin_attachment_of_any_type`, `test_admin_topic_notification_delivers_attachment_of_any_type`, `test_failed_attachment_is_logged_and_the_rest_still_sent`
 - `tests/handlers/test_telegram_ticket_video.py` — Python-модуль
   Классы: `RecordingBot` (5 методов)
   Функции: `test_ticket_handler_preserves_media`, `test_attachment_button_delivers_original_photo_and_video`, `test_video_ticket_view_exposes_attachments`, `test_user_notification_delivers_admin_attachment`, `test_admin_notification_delivers_attachment_to_ticket_topic`
+- `tests/handlers/test_ticket_albums.py` — Python-модуль
+  Классы: нет
+  Функции: `test_album_parts_reach_the_handler_once_in_order`, `test_other_messages_pass_through_untouched`, `test_late_album_part_is_announced_once_and_not_processed`, `test_throttling_lets_album_parts_of_a_ticket_through`, `test_album_becomes_one_ticket_message_with_every_file`, `test_topic_notification_carries_every_file`, `test_user_notification_carries_every_file_of_the_reply`
 - `tests/handlers/test_ticket_group_card_refresh.py` — Python-модуль
   Классы: нет
   Функции: `admin_and_crud`, `test_close_in_group_redraws_the_group_card_without_fsm_buttons`, `test_permanent_block_in_group_redraws_the_card_and_skips_the_private_view`, `test_unblock_in_group_redraws_the_card`, `test_private_chat_keeps_the_admin_view` — В личке админа поведение прежнее: полный экран тикета с FSM-кнопками.
@@ -5396,6 +5420,9 @@
 - `tests/services/test_device_limit_overflow.py` — Python-модуль
   Классы: `DictCache` (3 методов)
   Функции: `overflow_settings`, `fake_cache`, `test_reports_only_subscriptions_above_their_limit`, `test_unlimited_subscription_is_not_checked`, `test_active_devices_counted_by_last_update`, `test_multi_tariff_uses_subscription_panel_user`, `test_largest_overflow_first`, `test_case_is_reported_once_until_it_changes`, `test_check_sends_unreported_and_remembers_them`, `test_check_is_skipped_when_addons_notifications_are_off`, `test_failed_send_is_not_marked_reported`, `test_short_summary_is_one_message`, `test_every_case_reaches_admins_in_parts` — 30 случаев с самыми длинными именами — все доходят до админа, каждая часть в лимите Telegram., `test_long_names_fit_plain_send_when_rich_is_unavailable` — Обычная отправка (rich выключен или недоступен) — Telegram отклоняет текст длиннее 4096., `test_undelivered_part_stays_a_candidate` — Сбой одной из частей: её случаи не помечаются показанными и приходят в следующей проверке.
+- `tests/services/test_discount_offer_claim_notification.py` — Python-модуль
+  Классы: нет
+  Функции: `test_text_names_user_discount_source_and_deadline`, `test_discount_without_deadline_lasts_until_first_purchase`, `test_source_is_html_escaped`, `test_nothing_is_sent_when_notifications_are_off`, `test_send_failure_does_not_raise`, `test_bot_discount_claim_notifies_admins`, `test_bot_test_access_claim_does_not_notify`, `test_bot_expired_offer_does_not_notify`, `test_cabinet_discount_claim_notifies_admins`, `test_cabinet_test_access_claim_does_not_notify`, `test_cabinet_expired_offer_does_not_notify`, `test_miniapp_discount_claim_notifies_admins`, `test_miniapp_test_access_claim_does_not_notify`, `test_miniapp_expired_offer_does_not_notify`
 - `tests/services/test_disposable_email_service.py` — Python-модуль
   Классы: нет
   Функции: `test_parse_extra_domains_tolerates_separators_case_and_at_sign`, `test_operator_extra_domains_block_even_without_fetched_list`, `test_parent_domain_matches_for_both_lists`, `test_disabled_flag_and_malformed_email`
@@ -5459,6 +5486,9 @@
 - `tests/services/test_gift_tariff_choice.py` — Python-модуль
   Классы: нет
   Функции: `multi_tariff`, `test_owned_tariff_asks_and_keeps_the_gift_bound`, `test_answer_separate_copy_creates_a_second_subscription`, `test_answer_extend_adds_the_days_to_the_chosen_subscription`, `test_no_question_without_the_tariff`, `test_single_tariff_mode_never_asks`
+- `tests/services/test_gift_token_prefix_is_literal.py` — Python-модуль
+  Классы: нет
+  Функции: `test_cabinet_code_of_underscores_must_not_match_foreign_gift`, `test_bot_gift_code_of_underscores_must_not_match_foreign_gift`, `test_invite_gift_lookup_of_underscores_must_not_match_foreign_gift`
 - `tests/services/test_gift_token_prefix_threshold.py` — Python-модуль
   Классы: нет
   Функции: `test_generated_token_is_64_chars`, `test_threshold_accepts_every_legitimate_truncation`, `test_threshold_rejects_the_old_short_floor`, `test_canonical_bot_gift_claim_link_meets_threshold` — Canonical build_bot_gift_claim_link produces links accepted by the threshold., `test_legacy_12_char_slice_is_rejected_by_threshold` — Legacy 12-char slice is strictly rejected by the 48-char security threshold.
@@ -5611,7 +5641,7 @@
   Функции: `test_pending_verification_entry_keeps_user_email` — Почта покупателя обязана лечь в очередь — иначе при пересылке её нет., `test_retry_delivers_receipt_to_the_buyer` — Чек, созданный ручной пересылкой, доставляется покупателю., `test_retry_recovers_amount_from_legacy_entry` — Старые записи очереди без amount_kopeks — сумма берётся из amount., `test_retry_keeps_receipt_when_delivery_fails` — Доставка упала — чек в ФНС уже создан, из очереди он всё равно уходит., `test_retry_without_bot_still_creates_receipt` — Без bot чек всё равно создаётся — старое поведение не ломаем.
 - `tests/services/test_nalogo_receipt_notifications.py` — Python-модуль
   Классы: нет
-  Функции: `test_sends_to_user_and_duplicates_to_admin_topic`, `test_no_telegram_id_admin_only_with_guest_mark`, `test_user_send_failure_does_not_block_admin_duplicate` — Юзер заблокировал бота — админ-топик всё равно получает чек., `test_no_print_url_sends_nothing`, `test_no_admin_chat_user_only`, `test_get_receipt_print_url_builds_v1_link` — Ссылка обязана содержать /v1 — библиотечный print_url() строит без него, `test_receipt_delivered_as_photo_when_download_succeeds` — lknpd недоступен клиентам за VPN — при успешном серверном скачивании чек, `test_receipt_delivered_as_document_for_pdf`, `test_download_failure_falls_back_to_link` — Сбой скачивания (сеть/503 ФНС) не ломает доставку — уходит текст со ссылкой., `test_telegram_rejects_file_falls_back_to_link` — Telegram отверг сам файл — чек обязан дойти, поэтому уходит ссылкой., `test_blocked_user_is_not_retried_as_message` — Юзер заблокировал бота — это не проблема файла, повторять текстом бессмысленно., `test_download_rejects_html_error_page` — ФНС отдаёт HTML-заглушку с кодом 200 — её нельзя слать как «чек»., `test_download_accepts_image_and_pdf`, `test_download_reads_full_body_not_just_first_network_chunk` — Тело длиннее одной сетевой порции обязано склеиться целиком., `test_download_rejects_oversized_receipt` — Предохранитель от вычитывания мусора в память., `test_email_only_user_gets_receipt_by_email` — У покупателя нет Telegram (кабинет/лендинг) — чек уходит на почту файлом., `test_blocked_bot_falls_back_to_email_from_db` — Юзер заблокировал бота — почту берём из БД, чек уходит письмом., `test_telegram_rejected_file_falls_back_to_email_with_attachment` — Telegram отверг файл — ссылка в чате не считается доставкой чека., `test_delivered_to_telegram_skips_email` — Чек дошёл в Telegram — письмо не дублируем., `test_email_not_sent_when_smtp_unconfigured` — SMTP не настроен — не падаем, чек остаётся хотя бы в админ-топике., `test_routine_delivery_failures_are_warnings_not_errors` — «Чат не найден» и флуд-контроль — штатные исходы рассылки, не сбои кода., `test_receipt_email_is_branded_and_uses_admin_override` — Чек на почту раньше был зашит в код (по-русски, без обёртки) — теперь это, `test_receipt_filename_comes_from_setting` — Имя файла чека — настройка NALOGO_RECEIPT_FILENAME; битый шаблон не ломает отправку.
+  Функции: `test_sends_to_user_and_duplicates_to_admin_topic`, `test_disabled_user_delivery_still_notifies_admin_topic`, `test_no_telegram_id_admin_only_with_guest_mark`, `test_user_send_failure_does_not_block_admin_duplicate` — Юзер заблокировал бота — админ-топик всё равно получает чек., `test_no_print_url_sends_nothing`, `test_no_admin_chat_user_only`, `test_get_receipt_print_url_builds_v1_link` — Ссылка обязана содержать /v1 — библиотечный print_url() строит без него, `test_receipt_delivered_as_photo_when_download_succeeds` — lknpd недоступен клиентам за VPN — при успешном серверном скачивании чек, `test_receipt_delivered_as_document_for_pdf`, `test_download_failure_falls_back_to_link` — Сбой скачивания (сеть/503 ФНС) не ломает доставку — уходит текст со ссылкой., `test_telegram_rejects_file_falls_back_to_link` — Telegram отверг сам файл — чек обязан дойти, поэтому уходит ссылкой., `test_blocked_user_is_not_retried_as_message` — Юзер заблокировал бота — это не проблема файла, повторять текстом бессмысленно., `test_download_rejects_html_error_page` — ФНС отдаёт HTML-заглушку с кодом 200 — её нельзя слать как «чек»., `test_download_accepts_image_and_pdf`, `test_download_reads_full_body_not_just_first_network_chunk` — Тело длиннее одной сетевой порции обязано склеиться целиком., `test_download_rejects_oversized_receipt` — Предохранитель от вычитывания мусора в память., `test_email_only_user_gets_receipt_by_email` — У покупателя нет Telegram (кабинет/лендинг) — чек уходит на почту файлом., `test_blocked_bot_falls_back_to_email_from_db` — Юзер заблокировал бота — почту берём из БД, чек уходит письмом., `test_telegram_rejected_file_falls_back_to_email_with_attachment` — Telegram отверг файл — ссылка в чате не считается доставкой чека., `test_delivered_to_telegram_skips_email` — Чек дошёл в Telegram — письмо не дублируем., `test_email_not_sent_when_smtp_unconfigured` — SMTP не настроен — не падаем, чек остаётся хотя бы в админ-топике., `test_routine_delivery_failures_are_warnings_not_errors` — «Чат не найден» и флуд-контроль — штатные исходы рассылки, не сбои кода., `test_receipt_email_is_branded_and_uses_admin_override` — Чек на почту раньше был зашит в код (по-русски, без обёртки) — теперь это, `test_receipt_filename_comes_from_setting` — Имя файла чека — настройка NALOGO_RECEIPT_FILENAME; битый шаблон не ломает отправку.
 - `tests/services/test_nalogo_token_reuse.py` — Python-модуль
   Классы: нет
   Функции: `token`, `api`, `service`, `test_valid_saved_token_authenticates_without_password_login`, `test_receipts_use_live_in_memory_token_instead_of_password`, `test_expired_saved_token_refreshes_and_persists_new_token`, `test_revoked_token_and_dead_refresh_fall_back_to_password`, `test_no_usable_storage_retains_password_login`, `test_explicit_authentication_rereads_new_storage`, `test_token_file_is_private_after_atomic_save`, `test_revoked_in_memory_access_recovers_before_giving_up_receipt`, `receipt_cache`, `test_ambiguous_queued_receipt_stays_manual_without_repeated_post`, `test_manual_confirmation_without_uuid_blocks_receipt_and_stale_queue`, `test_manual_retry_preserves_original_operation_time`, `test_failed_atomic_replace_preserves_previous_file_and_cleans_temp`, `test_concurrent_authentication_refreshes_expired_token_only_once`, `test_missing_invalid_or_near_expiry_refreshes_instead_of_password`
@@ -5639,6 +5669,9 @@
 - `tests/services/test_overpay_settings.py` — Python-модуль
   Классы: нет
   Функции: `test_new_settings_exist_with_safe_defaults`, `test_new_keys_resolve_to_overpay_category`, `test_terminal_id_falls_back_to_project_id`, `test_int_enabled_requires_flag_and_rate`, `test_sbp_direct_qr_requires_server_ip`
+- `tests/services/test_overpay_webhook_cross_check.py` — Python-модуль
+  Классы: нет
+  Функции: `test_forged_charged_is_not_credited_when_api_cannot_confirm`, `test_forged_charged_is_not_credited_when_api_reply_has_no_status`, `test_control_api_says_unpaid_is_rejected` — Контроль: API отвечает 'new' — начисления нет.
 - `tests/services/test_paid_daily_reset_worker_budget.py` — Python-модуль
   Классы: нет
   Функции: `test_reset_recovery_wall_budget_preserves_expiry_queue_progress`
@@ -5698,7 +5731,7 @@
   Функции: `test_provider_actual_notice_expressions_preserve_payload_and_precision` — Execute the expressions used by senders, with deterministic payment snapshots., `test_common_notice_uses_account_language_and_preserves_custom_method`, `test_cloudpayments_failure_localizes_wrapper_but_preserves_provider_detail`, `test_cloudpayments_failure_call_passes_resolved_recipient_language`, `test_lightweight_user_without_language_uses_configured_default`
 - `tests/services/test_payment_provider_configured.py` — Python-модуль
   Классы: нет
-  Функции: `test_every_listed_provider_has_both_predicates` — Список ниже — контракт с create_payment_router, а не украшение., `test_enabled_is_flag_and_configured`, `test_enabled_is_flag_when_credentials_are_present` — С заполненными кредами включение решает только флаг., `test_missing_credential_disables_the_provider` — Убрали любую креду — провайдер не настроен и не включён., `test_tribute_has_a_configured_predicate` — У Tribute нет is_*_enabled, но маршруту нужен тот же признак.
+  Функции: `test_every_listed_provider_has_both_predicates` — Список ниже — контракт с create_payment_router, а не украшение., `test_enabled_is_flag_and_configured`, `test_enabled_is_flag_when_credentials_are_present` — С заполненными кредами включение решает только флаг., `test_missing_credential_disables_the_provider` — Убрали любую креду — провайдер не настроен и не включён., `test_tribute_has_a_configured_predicate` — У Tribute нет is_*_enabled, но маршруту нужен тот же признак., `test_blank_credential_disables_the_provider` — Пустая строка в креде — это «не настроен», а не «настроен».
 - `tests/services/test_payment_residual_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_stars_invoice_preserves_exact_price_payload_and_operator_description`, `test_known_recurring_errors_and_unknown_passthrough`, `test_cabinet_direct_invoices_keep_amount_and_payload`, `test_receipt_source_uses_admin_locale_and_custom_labels_are_preserved`, `test_monitoring_known_error_localized_unknown_preserved`, `test_recurring_handlers_show_localized_own_errors`, `test_stars_optional_language_uses_configured_default`
@@ -5813,6 +5846,9 @@
 - `tests/services/test_recurrent_device_checkout.py` — Python-модуль
   Классы: нет
   Функции: `test_provider_terms_use_selected_devices_and_actual_cadence`, `test_lava_product_cannot_undercharge_selected_devices`, `test_provider_setup_rejects_changed_consent`, `test_cabinet_forwards_device_consent`, `test_lava_rejects_invoice_amount_changed_after_consent`, `no_cispay_binding_in_legacy_unit_scenarios` — These scenarios have no CisPay consent; live-agreement guards use real PostgreSQL tests., `no_hotpay_consent_in_legacy_scenarios` — HOT Pay obligations are independent of these legacy scenarios; covered on PostgreSQL.
+- `tests/services/test_referral_commission_notifications.py` — Python-модуль
+  Классы: нет
+  Функции: `wired`, `test_registration_notice_uses_first_and_recurring_rates`, `test_registration_notice_uses_recurring_tier_rate`, `test_first_topup_notice_promises_recurring_rate`
 - `tests/services/test_referral_days_target_choice.py` — Python-модуль
   Классы: нет
   Функции: `choice_on`, `test_chosen_subscription_wins_over_the_automatic_pick` — Автоподбор взял бы подписку с самым поздним сроком — выбор важнее., `test_without_the_setting_the_choice_is_ignored` — Выключенная настройка возвращает прежний автоподбор — целиком., `test_a_foreign_subscription_is_never_used` — Ссылка живёт в строке пользователя и переживает что угодно., `test_a_stale_choice_falls_back_instead_of_refusing` — Удалённая подписка не должна отменять награду., `test_the_rule_tariff_still_wins_over_the_choice` — Тариф в правиле — указание админа, куда дни обязаны лечь., `test_days_actually_land_in_the_chosen_subscription` — Сквозная проверка: не только выбор цели, но и само продление.
@@ -5876,6 +5912,9 @@
 - `tests/services/test_remnawave_service_sync.py` — Python-модуль
   Классы: нет
   Функции: `test_deduplicate_prefers_latest_expire_date`, `test_deduplicate_prefers_active_status_on_same_expire`, `test_deduplicate_ignores_records_without_expire_date`, `test_get_or_create_user_handles_unique_violation`, `test_get_or_create_user_creates_new`
+- `tests/services/test_remnawave_system_stats_cache.py` — Python-модуль
+  Классы: нет
+  Функции: `fake_cache`, `test_cache_hit_skips_the_api_client`, `test_successful_result_is_cached_for_60_seconds`, `test_error_result_is_not_cached`, `test_panel_down_snapshot_is_not_cached`
 - `tests/services/test_remnawave_username.py` — Python-модуль
   Классы: нет
   Функции: `test_format_remnawave_username_within_max_without_suffix` — Default behaviour stays bounded by REMNAWAVE_USERNAME_MAX_LENGTH., `test_format_remnawave_username_reserves_room_for_caller_suffix` — reserve_suffix_chars=N → base fits in MAX-N so caller can append safely., `test_format_remnawave_username_email_user_default_template` — Email-only user with the bundled default template still fits., `test_format_remnawave_username_does_not_go_below_min_with_huge_reserve` — If caller asks for more reserve than the cap allows, base falls back to MIN., `test_format_remnawave_username_repro_38_char_bug` — Exact production payload from log.rw/ARVm79dH must come out ≤ 36 chars., `test_build_subscription_username_production_repro` — Production repro through the high-level helper used by all 3 callers., `test_build_subscription_username_empty_suffix_is_legacy_format` — suffix='' → equivalent to plain format_remnawave_username (single-tariff path)., `test_build_subscription_username_handles_pathological_long_suffix` — Suffix longer than MAX_LENGTH: helper must still produce a string ≤ MAX_LENGTH., `test_skeleton_detector_falls_back_when_username_template_renders_constant` — Template `user_{username}` for email-only user (no TG username) renders to, `test_skeleton_detector_falls_back_when_template_has_no_variables` — A template with no variables (admin misconfig) is itself degenerate —, `test_skeleton_detector_does_not_trigger_for_telegram_users` — TG users with a real @username are NOT degenerate — the template renders, `test_skeleton_detector_uses_user_id_when_template_references_it` — Template that references {user_id} (which always has a value) must NOT, `test_cyrillic_full_name_is_transliterated` — Issue #1659: кириллица в {full_name} должна транслитерироваться, а не выпадать., `test_ascii_full_name_stays_unchanged` — Латинские имена не должны меняться транслитерацией., `test_transliterate_cyrillic_preserves_case_and_non_cyrillic`, `test_transliterated_long_cyrillic_name_respects_max_length` — Транслитерация удлиняет строку (щ → shch) — итог всё равно должен влезать в лимит.
@@ -6004,7 +6043,7 @@
   Функции: `test_webhook_without_url_rejects_startup`, `test_valid_transport_configuration_is_accepted`, `test_switch_to_polling_receives_pending_updates_from_old_webhook`, `test_polling_leaves_signals_to_the_main_loop`, `test_webhook_mode_does_not_delete_webhook_or_start_polling`, `test_webhook_deletion_fatal_failure_aborts_startup`, `test_webhook_deletion_network_failure_retries_before_polling`, `test_stop_before_webhook_deletion_does_not_start_polling`, `test_webhook_setup_retries_with_same_parameters_and_obeys_stop`
 - `tests/services/test_ticket_reply_email.py` — Python-модуль
   Классы: нет
-  Функции: `sent` — Перехватывает send_notification роутера., `last_message` — Подменяет чтение последнего сообщения тикета (проверка на фото)., `test_email_user_gets_ticket_reply_email`, `test_photo_reply_marked_in_context`, `test_long_reply_is_previewed`, `test_telegram_user_does_not_get_email` — Юзеру с Telegram ответ уже ушёл в бот — письмо было бы дублем., `test_disabled_toggle_blocks_email`, `test_global_notifications_switch_does_not_mute_support_replies` — ENABLE_NOTIFICATIONS не должен глушить ответ поддержки только email-юзеру., `test_user_without_verified_email_is_skipped`, `test_delivery_failure_does_not_raise`, `test_template_renders_for_supported_languages`, `test_template_escapes_html_in_preview` — Ответ поддержки вида «откройте <config>» не должен ломать вёрстку письма., `test_template_mentions_photo_when_reply_has_one`
+  Функции: `sent` — Перехватывает send_notification роутера., `last_message` — Подменяет чтение последнего сообщения тикета (проверка на фото)., `test_email_user_gets_ticket_reply_email`, `test_photo_reply_marked_in_context`, `test_non_photo_reply_marked_as_attachment`, `test_long_reply_is_previewed`, `test_telegram_user_does_not_get_email` — Юзеру с Telegram ответ уже ушёл в бот — письмо было бы дублем., `test_disabled_toggle_blocks_email`, `test_global_notifications_switch_does_not_mute_support_replies` — ENABLE_NOTIFICATIONS не должен глушить ответ поддержки только email-юзеру., `test_user_without_verified_email_is_skipped`, `test_delivery_failure_does_not_raise`, `test_template_renders_for_supported_languages`, `test_template_escapes_html_in_preview` — Ответ поддержки вида «откройте <config>» не должен ломать вёрстку письма., `test_template_mentions_photo_when_reply_has_one`, `test_template_mentions_file_when_reply_has_other_attachment`, `test_template_has_no_attachment_note_without_attachment`
 - `tests/services/test_traffic_accounting.py` — Python-модуль
   Классы: нет
   Функции: `account`, `grant`, `test_spent_expired_package_cannot_swallow_new_purchase`, `test_reset_only_restores_base_and_keeps_package_remainder`, `test_repeated_sample_and_grants_are_idempotent`, `test_earlier_expiry_is_consumed_first`, `test_expiry_only_removes_unused_remainder`, `test_invalid_counters_do_not_create_traffic`, `test_exhaustion_does_not_encode_unlimited`, `test_usage_above_entitlement_does_not_consume_future_purchase`, `test_same_operation_key_with_different_grant_is_a_conflict`, `test_old_period_replay_cannot_overwrite_current_base`, `test_counter_increase_without_lifetime_increase_is_rejected`, `test_migration_preserves_current_available_bytes`, `test_migration_does_not_restore_full_active_packages`, `test_unlimited_account_cannot_be_migrated_as_empty_finite_quota`, `test_migration_rejects_reserved_carry_input`
@@ -6101,6 +6140,9 @@
 - `tests/services/test_webhook_sibling_expiry.py` — Python-модуль
   Классы: нет
   Функции: `test_pre_multitariff_sibling_with_future_end_date_not_expired`, `test_sibling_alive_in_panel_via_user_panel_id_fallback_not_expired`, `test_sibling_not_expired_on_transient_api_error`, `test_sibling_not_expired_on_panel_validation_400` — 400 VALIDATION — не «пользователя нет»., `test_sibling_not_expired_when_local_panel_id_is_unusable` — Битый локальный идентификатор — баг данных бота, а не «юзера нет»., `test_sibling_genuinely_gone_is_still_expired` — Don't break legitimate expiry: panel says gone (None == 404) + past end_date -> expire., `test_intentional_panel_deletion_suppresses_sibling_sweep`, `test_single_tariff_sibling_with_its_own_live_account_is_not_expired` — Однотарифный режим не покрывался ни одним тестом., `test_single_tariff_sibling_without_any_live_account_is_expired` — А если и его собственный ключ панель не знает — истекаем, это и есть смысл цикла.
+- `tests/services/test_webhook_signature_blank_secret.py` — Python-модуль
+  Классы: нет
+  Функции: `test_md5_signature_with_blank_secret_word_is_rejected`, `test_md5_signature_with_real_secret_word_is_accepted`, `test_severpay_signature_with_blank_token_is_rejected`, `test_severpay_signature_with_real_token_is_accepted`
 - `tests/services/test_webhook_user_modified_fields.py` — Python-модуль
   Классы: нет
   Функции: `service`, `test_panel_date_wins_for_a_live_subscription`, `test_disabled_subscription_does_not_get_its_days_back` — Обнуление админом: старая дата из панели вернула бы списанные дни., `test_panel_disabled_disables_the_subscription`, `test_webhook_never_declares_a_subscription_expired` — Истечение объявляет мониторинг: у него буфер и уведомления., `test_traffic_limit_and_nested_usage_are_synced` — Расширенная схема панели прячет расход в userTraffic, плоского поля там нет., `test_device_limit_is_never_taken_from_a_webhook` — Лимит устройств задаёт тариф в боте., `test_a_link_that_fails_validation_is_not_stored`, `test_a_valid_link_replaces_the_stored_one`, `test_every_event_stamps_the_subscription` — Метка защищает свежие данные от затирания медленным полным проходом., `test_open_grace_freezes_the_billing_fields`
@@ -6501,6 +6543,9 @@
 - `tests/webserver/test_cispay_current_webhook.py` — Python-модуль
   Классы: нет
   Функции: `test_current_webhook_envelope`
+- `tests/webserver/test_cloudpayments_webhook_auth.py` — Python-модуль
+  Классы: нет
+  Функции: `cloudpayments_configured`, `process_mock`, `test_blank_credentials_mount_no_endpoint` — Ровно конфиг из `.env.example`: ключи есть, но пустые, платёжка выключена., `test_unsigned_pay_notification_is_rejected`, `test_wrong_signature_is_rejected`, `test_secret_cleared_at_runtime_fails_closed` — Маршрут смонтирован при старте, потом секрет стёрли из админки., `test_signed_pay_notification_is_processed`, `test_pay_for_unknown_invoice_credits_nothing` — Уведомление о счёте, которого мы не выставляли, не создаёт платёж.
 - `tests/webserver/test_dpichecker_webhook.py` — Python-модуль
   Классы: `FakeService` (3 методов)
   Функции: `test_good_signature_dispatches_event`, `test_bad_signature_rejected_after_one_secret_refresh`, `test_rotated_secret_accepted_after_refresh`, `test_missing_signature_401`, `test_empty_body_400`, `test_oversized_body_413`
@@ -6528,18 +6573,30 @@
 - `tests/webserver/test_platega_subscription_webhook.py` — Python-модуль
   Классы: `DummyBot`
   Функции: `reset_settings`, `test_platega_subscription_payload_routes_and_always_returns_200`, `test_platega_subscription_status_prefix_routes_to_subscription_handler`, `test_platega_one_off_payload_routes_to_legacy_handler`, `test_platega_wrong_secret_rejected_before_dispatch`, `test_platega_camel_case_charge_routes_to_subscription_handler` — Форма из продового лога: списание по подписке в camelCase., `test_platega_camel_case_one_off_still_uses_legacy_handler` — Обратная сторона: обычное пополнение не должно уехать в подписки.
+- `tests/webserver/test_platega_webhook_blank_credentials.py` — Python-модуль
+  Классы: нет
+  Функции: `platega_as_in_env_example`, `recorded`, `test_platega_rejects_headerless_callback_when_credentials_are_empty`, `test_control_configured_platega_accepts_correct_headers`
 - `tests/webserver/test_remnawave_webhook.py` — Python-модуль
   Классы: нет
   Функции: `reset_remnawave_webhook_settings`, `test_remnawave_webhook_accepts_event_without_scope`, `test_remnawave_webhook_rejects_payload_without_event`, `test_intentional_panel_deletion_guard_marks_and_detects` — Verify that mark + is_intentional round-trip works correctly., `test_intentional_panel_deletion_guard_respects_hard_cap` — Verify that the guard stops accepting entries after hitting the cap.
+- `tests/webserver/test_riopay_webhook_blank_secret.py` — Python-модуль
+  Классы: нет
+  Функции: `riopay_as_in_env_example`, `test_riopay_rejects_signature_made_with_empty_key`, `test_control_configured_riopay_checks_signature`
 - `tests/webserver/test_tabpay_webhook.py` — Python-модуль
   Классы: `DummyBot`
   Функции: `tabpay_settings`, `test_valid_signature_acks_200_and_processes`, `test_response_does_not_wait_for_slow_processing` — Обработка уходит в фон: 200 отдаётся, не дожидаясь зачисления., `test_invalid_signature_is_rejected_without_processing` — Товар не выдаётся: обработчик не вызывается вовсе., `test_stale_timestamp_is_rejected` — Перехваченный вебхук нельзя переиграть позже: метка вне окна., `test_reserialized_body_breaks_signature` — Подпись обязана считаться по сырым байтам: пробелы меняют результат., `test_legacy_v1_signature_is_not_accepted` — Принимаем только v2: подпись от одного тела не проходит., `test_broken_json_with_valid_signature_is_rejected`, `test_route_absent_without_credentials` — Ненастроенный провайдер не должен держать открытый эндпоинт.
 - `tests/webserver/test_telegram.py` — Python-модуль
   Классы: нет
-  Функции: `reset_webhook_settings`, `test_webhook_without_secret`, `test_webhook_with_secret`, `test_webhook_secret_mismatch`, `test_webhook_invalid_payload`, `test_webhook_invalid_content_type`, `test_webhook_uses_processor`, `test_webhook_processor_overloaded`, `test_webhook_processor_not_running`, `test_webhook_path_normalization`, `test_health_endpoint`
+  Функции: `reset_webhook_settings`, `test_webhook_without_secret_header_is_rejected` — Пустой WEBHOOK_SECRET_TOKEN не отключает проверку: иначе любой POST — апдейт., `test_derived_secret_is_stable_valid_and_secret` — Выведенный секрет одинаков между вызовами, годится для setWebhook и зависит от токена., `test_webhook_without_configured_secret_accepts_derived_one`, `test_webhook_with_secret`, `test_webhook_secret_mismatch`, `test_webhook_invalid_payload`, `test_webhook_invalid_content_type`, `test_webhook_uses_processor`, `test_webhook_processor_overloaded`, `test_webhook_processor_not_running`, `test_webhook_path_normalization`, `test_health_endpoint`
+- `tests/webserver/test_telegram_webhook_requires_secret.py` — Python-модуль
+  Классы: нет
+  Функции: `env_example_webhook_settings`, `test_forged_payload_is_a_valid_successful_payment_update` — Тело ниже — валидный aiogram Update с successful_payment, иначе тест ничего не проверяет., `test_forged_successful_payment_without_secret_never_reaches_dispatcher`
 - `tests/webserver/test_unified_app.py` — Python-модуль
   Классы: нет
   Функции: `test_unified_app_health_reports_features`, `test_unified_app_apple_iap_only_mounts_only_apple_cabinet_routes`, `test_unified_app_health_path_without_admin`, `test_unified_app_docs_disabled`, `test_unified_app_docs_enabled_with_alias`
 - `tests/webserver/test_webhook_bg_tasks_drain.py` — Python-модуль
   Классы: нет
   Функции: `test_spawned_task_is_held_until_it_finishes` — Ссылка на задачу живёт, пока та работает, и снимается после., `test_drain_waits_for_unfinished_processing` — Дренаж не отпускает остановку, пока платёж дорабатывается., `test_drain_returns_immediately_without_tasks` — Пустой набор — выкат не задерживается., `test_drain_gives_up_by_timeout_and_shouts` — Застрявшая задача не держит выкат вечно, но и не уходит молча., `test_drain_is_registered_before_the_other_shutdowns` — Дренаж обязан идти раньше остановки telegram-процессора и БД., `test_webhook_acks_before_processing_finishes` — Ответ 200 уходит НЕ дожидаясь обработки платежа.
+- `tests/webserver/test_webhook_blank_secret_hmac.py` — Python-модуль
+  Классы: нет
+  Функции: `test_empty_credentials_do_not_mount_webhook`, `test_signature_forged_with_empty_key_is_rejected`, `test_rollypay_forged_post_never_reaches_credit_handler`
