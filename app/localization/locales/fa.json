@@ -2045,7 +2045,7 @@
   "ADMIN_CONTEST_PRIZE_HINT_DAYS": "days — تعداد روز، عدد صحیح از 1 تا {max_days}.",
   "ADMIN_CONTEST_PRIZE_HINT_BALANCE": "balance — مبلغ به کوپک، عدد صحیح از 1 تا {max_kopeks}. برای مثال 50000 = {example}.",
   "ADMIN_CONTEST_PRIZE_HINT_CUSTOM": "custom — متن جایزه تا {max_length} نویسه.",
-  "ADMIN_CONTEST_PRIZE_TYPE_MISMATCH": "مقدار جایزه «{value}» با نوع {prize_type} سازگار نیست. ابتدا مقدار را تنظیم کنید، سپس نوع را تغییر دهید. {hint}",
+  "ADMIN_CONTEST_PRIZE_TYPE_NEEDS_VALUE": "نوع جایزه {prize_type} خواهد شد. مقدار جایزه را برای این نوع وارد کنید. {hint}",
   "REFERRAL_WITHDRAWAL_APPROVED": "✅ <b>درخواست برداشت #{id} تأیید شد!</b>\n\nمبلغ: <b>{amount}</b>\nمبلغ از موجودی شما کسر شد.\n\nمنتظر واریز به اطلاعات اعلام‌شده باشید.",
   "REFERRAL_WITHDRAWAL_REJECTED": "❌ <b>درخواست برداشت #{id} رد شد</b>\n\nمبلغ: <b>{amount}</b>\n\nاگر سؤالی دارید، با پشتیبانی تماس بگیرید.",
   "REFERRAL_WITHDRAWAL_COMPLETED": "💸 <b>پرداخت درخواست #{id} انجام شد!</b>\n\nمبلغ: <b>{amount}</b>\n\nمبلغ به اطلاعات اعلام‌شده ارسال شد.",

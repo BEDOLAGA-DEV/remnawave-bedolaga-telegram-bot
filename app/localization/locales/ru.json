@@ -2045,7 +2045,7 @@
   "ADMIN_CONTEST_PRIZE_HINT_DAYS": "days — число дней, целое от 1 до {max_days}.",
   "ADMIN_CONTEST_PRIZE_HINT_BALANCE": "balance — сумма в копейках, целое от 1 до {max_kopeks}. Например, 50000 = {example}.",
   "ADMIN_CONTEST_PRIZE_HINT_CUSTOM": "custom — текст приза до {max_length} символов.",
-  "ADMIN_CONTEST_PRIZE_TYPE_MISMATCH": "Значение приза «{value}» не подходит для типа {prize_type}. Сначала задайте значение, затем смените тип. {hint}",
+  "ADMIN_CONTEST_PRIZE_TYPE_NEEDS_VALUE": "Тип приза станет {prize_type}. Введите значение приза для этого типа. {hint}",
   "REFERRAL_WITHDRAWAL_APPROVED": "✅ <b>Заявка на вывод #{id} одобрена!</b>\n\nСумма: <b>{amount}</b>\nСредства списаны с баланса.\n\nОжидайте перевод на указанные реквизиты.",
   "REFERRAL_WITHDRAWAL_REJECTED": "❌ <b>Заявка на вывод #{id} отклонена</b>\n\nСумма: <b>{amount}</b>\n\nЕсли у вас есть вопросы, обратитесь в поддержку.",
   "REFERRAL_WITHDRAWAL_COMPLETED": "💸 <b>Выплата по заявке #{id} выполнена!</b>\n\nСумма: <b>{amount}</b>\n\nДеньги отправлены на указанные реквизиты.",

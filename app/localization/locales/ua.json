@@ -1809,7 +1809,7 @@
   "ADMIN_CONTEST_PRIZE_HINT_DAYS": "days — кількість днів, ціле від 1 до {max_days}.",
   "ADMIN_CONTEST_PRIZE_HINT_BALANCE": "balance — сума в копійках, ціле від 1 до {max_kopeks}. Наприклад, 50000 = {example}.",
   "ADMIN_CONTEST_PRIZE_HINT_CUSTOM": "custom — текст призу до {max_length} символів.",
-  "ADMIN_CONTEST_PRIZE_TYPE_MISMATCH": "Значення призу «{value}» не підходить для типу {prize_type}. Спочатку задайте значення, потім змініть тип. {hint}",
+  "ADMIN_CONTEST_PRIZE_TYPE_NEEDS_VALUE": "Тип призу стане {prize_type}. Введіть значення призу для цього типу. {hint}",
   "REFERRAL_WITHDRAWAL_APPROVED": "✅ <b>Заявку на виведення #{id} схвалено!</b>\n\nСума: <b>{amount}</b>\nКошти списано з балансу.\n\nОчікуйте переказ на вказані реквізити.",
   "REFERRAL_WITHDRAWAL_REJECTED": "❌ <b>Заявку на виведення #{id} відхилено</b>\n\nСума: <b>{amount}</b>\n\nЯкщо у вас є питання, зверніться до підтримки.",
   "REFERRAL_WITHDRAWAL_COMPLETED": "💸 <b>Виплату за заявкою #{id} виконано!</b>\n\nСума: <b>{amount}</b>\n\nГроші надіслано на вказані реквізити.",

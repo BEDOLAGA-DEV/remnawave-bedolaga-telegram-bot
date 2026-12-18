@@ -1918,7 +1918,7 @@
   "ADMIN_CONTEST_PRIZE_HINT_DAYS": "days — number of days, an integer from 1 to {max_days}.",
   "ADMIN_CONTEST_PRIZE_HINT_BALANCE": "balance — amount in kopeks, an integer from 1 to {max_kopeks}. For example, 50000 = {example}.",
   "ADMIN_CONTEST_PRIZE_HINT_CUSTOM": "custom — prize text up to {max_length} characters.",
-  "ADMIN_CONTEST_PRIZE_TYPE_MISMATCH": "Prize value “{value}” does not fit type {prize_type}. Set the value first, then change the type. {hint}",
+  "ADMIN_CONTEST_PRIZE_TYPE_NEEDS_VALUE": "The prize type will become {prize_type}. Enter the prize value for this type. {hint}",
   "REFERRAL_WITHDRAWAL_APPROVED": "✅ <b>Withdrawal request #{id} approved!</b>\n\nAmount: <b>{amount}</b>\nThe funds have been deducted from your balance.\n\nPlease wait for the transfer to the specified details.",
   "REFERRAL_WITHDRAWAL_REJECTED": "❌ <b>Withdrawal request #{id} rejected</b>\n\nAmount: <b>{amount}</b>\n\nIf you have any questions, please contact support.",
   "REFERRAL_WITHDRAWAL_COMPLETED": "💸 <b>Payout for request #{id} completed!</b>\n\nAmount: <b>{amount}</b>\n\nThe money has been sent to the specified details.",

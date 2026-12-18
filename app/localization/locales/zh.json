@@ -1808,7 +1808,7 @@
   "ADMIN_CONTEST_PRIZE_HINT_DAYS": "days — 天数，1 到 {max_days} 的整数。",
   "ADMIN_CONTEST_PRIZE_HINT_BALANCE": "balance — 金额（戈比），1 到 {max_kopeks} 的整数。例如 50000 = {example}。",
   "ADMIN_CONTEST_PRIZE_HINT_CUSTOM": "custom — 奖品文本，不超过 {max_length} 个字符。",
-  "ADMIN_CONTEST_PRIZE_TYPE_MISMATCH": "奖品数值“{value}”不适用于类型 {prize_type}。请先设置数值，再更改类型。{hint}",
+  "ADMIN_CONTEST_PRIZE_TYPE_NEEDS_VALUE": "奖品类型将变为 {prize_type}。请输入该类型的奖品数值。{hint}",
   "REFERRAL_WITHDRAWAL_APPROVED": "✅ <b>提现申请 #{id} 已批准！</b>\n\n金额：<b>{amount}</b>\n款项已从您的余额中扣除。\n\n请等待转账到指定收款信息。",
   "REFERRAL_WITHDRAWAL_REJECTED": "❌ <b>提现申请 #{id} 已拒绝</b>\n\n金额：<b>{amount}</b>\n\n如有疑问，请联系客服。",
   "REFERRAL_WITHDRAWAL_COMPLETED": "💸 <b>申请 #{id} 的款项已支付！</b>\n\n金额：<b>{amount}</b>\n\n款项已发送至指定收款信息。",

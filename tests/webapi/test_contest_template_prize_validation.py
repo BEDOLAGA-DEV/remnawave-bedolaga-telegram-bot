@@ -65,8 +65,21 @@ async def _stored(db) -> tuple[str, str, str]:
             'prize_value does not fit prize_type balance: balance is an amount in kopeks',
         ),
         (('balance', '500'), {'prize_value': ''}, 'prize_value does not fit prize_type balance'),
-        (('balance', '50000'), {'prize_type': 'days'}, 'prize_value does not fit prize_type days'),
-        (('custom', 'Sticker pack'), {'prize_type': 'balance'}, 'prize_value does not fit prize_type balance'),
+        (
+            ('balance', '50000'),
+            {'prize_type': 'days', 'prize_value': '50000'},
+            'prize_value does not fit prize_type days',
+        ),
+        (
+            ('custom', 'Sticker pack'),
+            {'prize_type': 'balance', 'prize_value': 'Hoodie'},
+            'prize_value does not fit prize_type balance',
+        ),
+        # A new type alone would reinterpret the stored number in other units:
+        # 3000 kopeks (30 RUB) would become 3000 days.
+        (('balance', '3000'), {'prize_type': 'days'}, 'send prize_value together with a new prize_type: days is'),
+        (('days', '30'), {'prize_type': 'balance'}, 'send prize_value together with a new prize_type: balance is'),
+        (('days', '3'), {'prize_type': 'custom'}, 'send prize_value together with a new prize_type: custom is'),
         (
             ('days', '3'),
             {'prize_type': 'custom', 'prize_value': 'x' * 51},
@@ -94,7 +107,8 @@ async def test_patch_rejects_prize_the_contest_cannot_pay(
         (('days', '3'), {'prize_value': ' 30 '}, ('days', '30')),
         (('balance', '500'), {'prize_value': '50000'}, ('balance', '50000')),
         (('balance', '50000'), {'prize_type': 'days', 'prize_value': '7'}, ('days', '7')),
-        (('days', '3'), {'prize_type': 'custom'}, ('custom', '3')),
+        (('days', '3'), {'prize_type': 'custom', 'prize_value': 'Hoodie'}, ('custom', 'Hoodie')),
+        (('days', '3'), {'prize_type': 'days'}, ('days', '3')),
         (('custom', 'Sticker pack'), {'prize_value': 'Hoodie'}, ('custom', 'Hoodie')),
     ],
 )

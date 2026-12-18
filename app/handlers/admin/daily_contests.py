@@ -279,7 +279,7 @@ async def prompt_edit_field(
         return
 
     await state.set_state(AdminStates.editing_daily_contest_field)
-    await state.update_data(template_id=template_id, field=field)
+    await state.update_data(template_id=template_id, field=field, pending_prize_type=None)
     kb = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -337,41 +337,41 @@ async def process_edit_field(
         await state.clear()
         return
 
+    updates = {field: value}
     if field in ('prize_type', 'prize_value'):
         # The pair that would be saved must be one the contest can pay out.
-        prize_type = value if field == 'prize_type' else (tpl.prize_type or PrizeType.DAYS.value)
+        pending_type = data.get('pending_prize_type') if field == 'prize_value' else None
+        prize_type = value if field == 'prize_type' else (pending_type or tpl.prize_type or PrizeType.DAYS.value)
         prize_value = value if field == 'prize_value' else tpl.prize_value
         problem = None
         if not is_valid_prize_type(prize_type):
             problem = texts.t('ADMIN_CONTEST_INVALID_PRIZE_TYPE', 'Тип приза: days, balance или custom.')
+        elif field == 'prize_type' and prize_type != (tpl.prize_type or PrizeType.DAYS.value):
+            # A new type changes the units of the stored value (days vs kopeks), and
+            # many numbers are valid in both. Nothing is saved until the value for
+            # the new type arrives; then both are saved together.
+            await state.update_data(field='prize_value', pending_prize_type=prize_type)
+            await message.answer(
+                texts.t(
+                    'ADMIN_CONTEST_PRIZE_TYPE_NEEDS_VALUE',
+                    'Тип приза станет {prize_type}. Введите значение приза для этого типа. {hint}',
+                ).format(prize_type=prize_type, hint=_prize_value_hint(texts, prize_type)),
+                reply_markup=_back_to_template_kb(texts, template_id),
+            )
+            return
         elif parse_prize_value(prize_type, prize_value) is None:
-            hint = _prize_value_hint(texts, prize_type)
-            if field == 'prize_value':
-                problem = texts.t('ADMIN_CONTEST_INVALID_PRIZE_VALUE', 'Недопустимое значение приза. {hint}').format(
-                    hint=hint
-                )
-            else:
-                problem = texts.t(
-                    'ADMIN_CONTEST_PRIZE_TYPE_MISMATCH',
-                    'Значение приза «{value}» не подходит для типа {prize_type}. '
-                    'Сначала задайте значение, затем смените тип. {hint}',
-                ).format(value=html.escape(prize_value or ''), prize_type=prize_type, hint=hint)
+            problem = texts.t('ADMIN_CONTEST_INVALID_PRIZE_VALUE', 'Недопустимое значение приза. {hint}').format(
+                hint=_prize_value_hint(texts, prize_type)
+            )
         if problem:
             await message.answer(problem)
             await state.clear()
             return
+        if pending_type:
+            updates = {'prize_type': pending_type, 'prize_value': value}
 
-    await update_template_fields(db, tpl, **{field: value})
-    back_kb = types.InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                types.InlineKeyboardButton(
-                    text=texts.BACK,
-                    callback_data=f'admin_daily_contest_{template_id}',
-                )
-            ]
-        ]
-    )
+    await update_template_fields(db, tpl, **updates)
+    back_kb = _back_to_template_kb(texts, template_id)
     confirmation = texts.t('ADMIN_UPDATED', 'Обновлено')
     if field in ('prize_type', 'prize_value'):
         confirmation = f'{confirmation}\n{_prize_line(texts, tpl)}'
@@ -633,13 +633,21 @@ def register_handlers(dp: Dispatcher):
     dp.message.register(process_payload, AdminStates.editing_daily_contest_value)
 
 
+def _back_to_template_kb(texts, template_id: int) -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(
+        inline_keyboard=[
+            [types.InlineKeyboardButton(text=texts.BACK, callback_data=f'admin_daily_contest_{template_id}')]
+        ]
+    )
+
+
 def _prize_value_display(prize_type: str | None, prize_value: str | None) -> str:
     """The raw prize value, with the amount in currency for a balance prize."""
     raw = (prize_value or '').strip()
     if prize_type == PrizeType.BALANCE.value:
         kopeks = parse_prize_value(prize_type, raw)
         if isinstance(kopeks, int):
-            return f'{html.escape(raw)} = {settings.format_price(kopeks)}'
+            return f'{html.escape(raw)} = {settings.format_price(kopeks, round_kopeks=False)}'
     if not raw:
         return '1' if (prize_type or PrizeType.DAYS.value) == PrizeType.DAYS.value else '—'
     return html.escape(raw)
@@ -658,7 +666,9 @@ def _prize_value_hint(texts, prize_type: str) -> str:
         return texts.t(
             'ADMIN_CONTEST_PRIZE_HINT_BALANCE',
             'balance — сумма в копейках, целое от 1 до {max_kopeks}. Например, 50000 = {example}.',
-        ).format(max_kopeks=MAX_PRIZE_KOPEKS, example=settings.format_price(_BALANCE_EXAMPLE_KOPEKS))
+        ).format(
+            max_kopeks=MAX_PRIZE_KOPEKS, example=settings.format_price(_BALANCE_EXAMPLE_KOPEKS, round_kopeks=False)
+        )
     if prize_type == PrizeType.CUSTOM.value:
         return texts.t(
             'ADMIN_CONTEST_PRIZE_HINT_CUSTOM',

@@ -88,7 +88,7 @@ def _prize_value_rule(prize_type: str) -> str:
     if prize_type == PrizeType.BALANCE.value:
         return (
             f'balance is an amount in kopeks, a whole number from 1 to {MAX_PRIZE_KOPEKS} '
-            f'(50000 = {settings.format_price(50000)})'
+            f'(50000 = {settings.format_price(50000, round_kopeks=False)})'
         )
     if prize_type == PrizeType.CUSTOM.value:
         return f'custom is a non-empty text up to {MAX_CUSTOM_PRIZE_LENGTH} characters'
@@ -303,6 +303,16 @@ async def update_daily_template(
         for field in ('prize_type', 'prize_value'):
             if field in update_fields:
                 update_fields[field] = update_fields[field].strip()
+        # A new type changes the units of the stored value (days vs kopeks), and many
+        # numbers are valid in both: the value has to come with the type.
+        new_type = update_fields.get('prize_type', tpl.prize_type)
+        if new_type != tpl.prize_type and 'prize_value' not in update_fields:
+            if not is_valid_prize_type(new_type):
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, 'prize_type must be one of: days, balance, custom')
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f'send prize_value together with a new prize_type: {_prize_value_rule(update_fields["prize_type"])}',
+            )
         # Check the pair that will be stored, also when only one of the two changes.
         _check_prize(
             update_fields.get('prize_type', tpl.prize_type),
