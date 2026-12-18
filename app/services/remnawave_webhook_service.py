@@ -19,7 +19,7 @@ import structlog
 from aiogram import Bot
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy import delete, inspect as sa_inspect, select
-from sqlalchemy.exc import PendingRollbackError
+from sqlalchemy.exc import NoResultFound, PendingRollbackError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.exc import StaleDataError
@@ -375,12 +375,30 @@ class RemnaWaveWebhookService:
 
     async def _process_user_event(self, db: AsyncSession, event_name: str, data: dict, handler: Any) -> bool:
         """Resolve user and execute user-scoped handler."""
+        if event_name == 'user.deleted' and self._is_intentional_panel_deletion_event(data):
+            # Эхо удаления, которое бот делает сам: свои строки он чистит в той же
+            # транзакции. Ждать её блокировку бессмысленно — дождавшись, хук нашёл
+            # бы строку пользователя уже удалённой. Поэтому до поиска и блокировки.
+            panel_user_id, short_uuid = self._extract_panel_identity(data)
+            logger.info(
+                'Webhook user.deleted suppressed — intentional panel deletion in progress',
+                panel_user_id=panel_user_id,
+                short_uuid=short_uuid,
+            )
+            return True
+
         user, subscription = await self._resolve_user_and_subscription(db, data)
         if user and event_name == 'user.deleted':
             # A merge may commit after the first lookup, transferring identity
             # and deleting the selected row. Serialize with merge, refresh, then
             # resolve again before any destructive handler side effects.
-            await lock_user_for_update(db, user)
+            try:
+                await lock_user_for_update(db, user)
+            except NoResultFound:
+                # Строку удалили, пока хук ждал её блокировку (слияние или удаление
+                # аккаунта). Повторный поиск ниже решит: идентичность перешла к
+                # оставшемуся аккаунту или не принадлежит больше никому.
+                pass
             user, subscription = await self._resolve_user_and_subscription(db, data)
         if not user:
             panel_user_id, short_uuid = self._extract_panel_identity(data)

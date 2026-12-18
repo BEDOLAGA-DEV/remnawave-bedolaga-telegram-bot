@@ -4534,6 +4534,9 @@
 - `tests/database/test_user_balance_lock_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_user_lock_blocks_second_session` — Пока одно зачисление держит строку пользователя, второе ждёт., `test_concurrent_topups_do_not_lose_money` — Два одновременных зачисления складываются, а не затирают друг друга., `test_lock_returns_fresh_values_not_the_cached_object` — Блокировка обязана отдавать значения из БД, а не из кеша сессии.
+- `tests/database/test_user_deleted_webhook_during_account_deletion_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_event_waiting_on_deleted_account_row_finishes_without_error`, `test_echo_of_own_deletion_does_not_wait_for_the_deleting_transaction`
 - `tests/database/test_user_panel_identity_backfill_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_migration_fills_user_account_only_when_unambiguous`
@@ -6119,6 +6122,9 @@
 - `tests/services/test_webhook_signature_blank_secret.py` — Python-модуль
   Классы: нет
   Функции: `test_md5_signature_with_blank_secret_word_is_rejected`, `test_md5_signature_with_real_secret_word_is_accepted`, `test_severpay_signature_with_blank_token_is_rejected`, `test_severpay_signature_with_real_token_is_accepted`
+- `tests/services/test_webhook_user_deleted_vanished_row.py` — Python-модуль
+  Классы: нет
+  Функции: `test_own_panel_deletion_echo_is_dropped_before_user_lookup` — Эхо собственного удаления не ищет пользователя и не ждёт его блокировку., `test_row_deleted_while_waiting_for_lock_is_treated_as_missing_user` — Строку удалили, пока хук ждал блокировку: это «пользователя нет», а не ошибка., `test_row_deleted_while_waiting_for_lock_follows_identity_to_survivor` — Если идентичность перешла к другому аккаунту, обработчик получает его.
 - `tests/services/test_webhook_user_modified_fields.py` — Python-модуль
   Классы: нет
   Функции: `service`, `test_panel_date_wins_for_a_live_subscription`, `test_disabled_subscription_does_not_get_its_days_back` — Обнуление админом: старая дата из панели вернула бы списанные дни., `test_panel_disabled_disables_the_subscription`, `test_webhook_never_declares_a_subscription_expired` — Истечение объявляет мониторинг: у него буфер и уведомления., `test_traffic_limit_and_nested_usage_are_synced` — Расширенная схема панели прячет расход в userTraffic, плоского поля там нет., `test_device_limit_is_never_taken_from_a_webhook` — Лимит устройств задаёт тариф в боте., `test_a_link_that_fails_validation_is_not_stored`, `test_a_valid_link_replaces_the_stored_one`, `test_every_event_stamps_the_subscription` — Метка защищает свежие данные от затирания медленным полным проходом., `test_open_grace_freezes_the_billing_fields`
