@@ -1999,7 +1999,7 @@
   Функции: `should_reset_traffic_on_daily_charge` — Обнулять ли израсходованный трафик после успешного суточного списания., `should_reset_traffic_on_tariff_purchase` — Обнулять ли израсходованный трафик при покупке тарифа из кабинета., `lift_panel_traffic_limit` — Снять с аккаунта в панели статус «трафик исчерпан» после оплаты новых суток.
 - `app/services/trial_activation_service.py` — Python-модуль
   Классы: `TrialPaymentError`, `TrialPaymentInsufficientFunds` (1 методов), `TrialPaymentChargeFailed`, `TrialActivationReversionResult`
-  Функции: `get_trial_activation_charge_amount` — Returns the configured activation charge in kopeks if payment is enabled., `preview_trial_activation_charge` — Validates that the user can afford the trial activation charge., `charge_trial_activation_if_required` — Charges the user's balance if paid trial activation is enabled., `refund_trial_activation_charge` — Refunds a previously charged trial activation amount back to the user., `rollback_trial_subscription_activation` — Attempts to undo a previously created trial subscription., `revert_trial_activation` — Rolls back a trial subscription and refunds any charged amount.
+  Функции: `claim_trial_for_user` — Locks the user row and marks the trial as taken, or returns ``None``., `release_trial_claim` — Gives the trial back when activation failed before a subscription existed., `get_trial_activation_charge_amount` — Returns the configured activation charge in kopeks if payment is enabled., `preview_trial_activation_charge` — Validates that the user can afford the trial activation charge., `charge_trial_activation_if_required` — Charges the user's balance if paid trial activation is enabled., `refund_trial_activation_charge` — Refunds a previously charged trial activation amount back to the user., `rollback_trial_subscription_activation` — Attempts to undo a previously created trial subscription., `revert_trial_activation` — Rolls back a trial subscription and refunds any charged amount.
 - `app/services/trial_conversion_service.py` — Python-модуль
   Классы: нет
   Функции: `paid_trial_renewal_terms`
@@ -3331,6 +3331,9 @@
 - `migrations/alembic/versions/0145_subscription_panel_disable.py` — Python-модуль
   Классы: нет
   Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0146_users_trial_used_at.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
 
 ## scripts
 
@@ -3973,6 +3976,12 @@
 - `tests/cabinet/test_traffic_packages_discount.py` — Python-модуль
   Классы: нет
   Функции: `classic_mode` — Drive ``get_traffic_packages`` down the classic (non-tariff) branch., `test_traffic_packages_expose_promo_group_discount` — A 20% traffic promo-group discount surfaces on every package., `test_traffic_packages_no_discount_when_group_has_none` — No promo discount → no discount fields, raw price unchanged., `test_traffic_packages_respect_apply_discounts_to_addons_flag` — When the promo group opts out of addon discounts, traffic stays full price., `test_traffic_packages_apply_discount_in_tariff_mode` — Tariff-mode packages go through the same discount path as classic mode., `test_traffic_packages_floor_displayed_price_at_one_ruble` — An extreme discount never displays below 1₽ — matching POST's max(100,...) floor., `test_traffic_packages_default_group_uses_prorated_period_hint` — Default group period-based traffic discount uses the same ceil(remaining days)
+- `tests/cabinet/test_trial_not_reset_by_deletion.py` — Python-модуль
+  Классы: нет
+  Функции: `free_trial`, `test_owner_cannot_delete_expired_trial_subscription`, `test_second_trial_refused_after_trial_row_is_gone` — Строка триала пропала (удалена раньше, до запрета) — триал всё равно получен., `test_regular_expired_subscription_can_still_be_deleted`
+- `tests/cabinet/test_trial_used_marker_reset.py` — Python-модуль
+  Классы: нет
+  Функции: `classic_mode`, `test_trial_mark_alone_closes_the_trial`, `test_admin_reset_after_the_mark_reopens_the_trial`, `test_deleted_trial_row_keeps_trial_used`, `test_cabinet_admin_reset_reopens_trial_without_rows`, `test_bot_bulk_trial_reset_reopens_trial`, `test_rolled_back_activation_returns_the_trial`, `test_claim_refuses_a_used_trial`, `test_activation_failed_before_subscription_returns_the_trial`
 - `tests/cabinet/test_unlink_forgets_provider_email.py` — Python-модуль
   Классы: нет
   Функции: `test_unlink_forgets_the_email_that_only_this_provider_attested`, `test_unlink_keeps_the_email_once_a_password_made_it_a_login`, `test_unlink_keeps_an_email_verified_elsewhere`, `test_unlinking_another_provider_leaves_the_email_alone`
@@ -4562,6 +4571,9 @@
 - `tests/database/test_traffic_purchase_atomic_postgres.py` — Python-модуль
   Классы: нет
   Функции: `seed`, `stage_purchase`, `test_parallel_purchase_never_loses_quota_or_partially_charges`, `test_telegram_accounting_failure_preserves_language_after_rollback`
+- `tests/database/test_trial_used_at_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_parallel_trial_activations_grant_one_trial`, `test_migration_matches_fresh_schema_and_backfills`
 - `tests/database/test_trial_warning_hours_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_trial_window_boundaries_and_repeat_cycle`, `test_third_wave_reaches_configured_day_on_postgres`
@@ -5019,6 +5031,9 @@
 - `tests/handlers/test_my_subscriptions_delete_uses_shared_service.py` — Python-модуль
   Классы: нет
   Функции: `handler_env`, `test_delete_delegates_to_shared_service`, `test_open_grace_is_reported_not_swallowed`
+- `tests/handlers/test_my_subscriptions_trial_not_deletable.py` — Python-модуль
+  Классы: нет
+  Функции: `deleter`, `test_expired_trial_card_has_no_delete_button`, `test_expired_regular_card_keeps_delete_button`, `test_trial_delete_execute_is_refused`, `test_trial_delete_confirm_is_refused`
 - `tests/handlers/test_nalogo_pending_callbacks.py` — Python-модуль
   Классы: нет
   Функции: `test_pending_receipt_button_roundtrip`, `test_legacy_truncated_callback_does_not_choose_a_receipt`, `test_ambiguous_pending_token_is_rejected`
@@ -5253,6 +5268,9 @@
 - `tests/migrations/test_0144_channel_pause_sqlite.py` — Python-модуль
   Классы: нет
   Функции: `test_channel_pause_and_panel_disable_sqlite_upgrade_downgrade`
+- `tests/migrations/test_0146_users_trial_used_at.py` — Python-модуль
+  Классы: нет
+  Функции: `test_revision_chain`, `test_model_declares_the_column`, `test_sqlite_upgrade_backfills_and_matches_fresh_schema`, `test_backfill_keeps_an_existing_mark`
 
 ### tests/services
 
@@ -6541,6 +6559,9 @@
 - `tests/webapi/test_list_total_counts_rows.py` — Python-модуль
   Классы: нет
   Функции: `test_users_total_counts_everyone_without_filters`, `test_users_total_matches_the_filter`, `test_paging_by_total_reaches_the_oldest_account` — Клиент листает `while offset < total` — он обязан дойти до самых старых записей., `test_transactions_total_counts_everyone_without_filters`, `test_subscription_events_total_counts_everyone_without_filters`, `test_referrers_total_counts_everyone_without_search`, `test_no_counter_loses_its_table` — Сторож на весь `app/`: счётчик страницы обязан считать по колонке.
+- `tests/webapi/test_miniapp_trial_gate.py` — Python-модуль
+  Классы: нет
+  Функции: `trial_enabled`, `test_miniapp_trial_closed_by_trial_mark_without_subscriptions`, `test_miniapp_trial_reopened_by_admin_reset`, `test_miniapp_trial_available_for_new_user`
 - `tests/webapi/test_miniapp_zero_price_traffic_package.py` — Python-модуль
   Классы: нет
   Функции: `tariffs_mode`, `test_zero_price_package_is_not_offered` — Список докупки в Mini App не показывает пакет без цены., `test_zero_price_package_cannot_be_bought` — Купить пакет без цены нельзя — иначе это бесплатный трафик.

@@ -2513,6 +2513,7 @@
   "SUBSCRIPTION_UI_MANAGE_DEVICES": "📱 مدیریت دستگاه‌ها",
   "SUBSCRIPTION_UI_BUY_DEVICES": "➕ خرید ظرفیت دستگاه اضافه",
   "SUBSCRIPTION_UI_DELETE_EXPIRED_ONLY": "فقط اشتراک منقضی یا غیرفعال را می‌توان حذف کرد",
+  "SUBSCRIPTION_UI_DELETE_TRIAL_FORBIDDEN": "اشتراک آزمایشی قابل حذف نیست",
   "SUBSCRIPTION_UI_CONFIRM_DELETE": "🗑 بله، حذف شود",
   "SUBSCRIPTION_UI_CANCEL": "◀️ لغو",
   "SUBSCRIPTION_UI_DELETED": "اشتراک حذف شد",
