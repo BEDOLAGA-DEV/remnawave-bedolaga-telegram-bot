@@ -313,7 +313,11 @@ class PlategaPaymentMixin:
         platega_id = (response or {}).get('transactionId') or (response or {}).get('id')
         if not platega_id:
             raise RuntimeError('Platega не вернула transactionId при создании подписки')
-        redirect_url = PlategaService.parse_redirect_url(response)
+        # Разбор ответа — статический помощник класса: имя PlategaService в модуле
+        # может быть подменено фабрикой клиента без этого метода.
+        from app.services import platega_service as platega_service_module
+
+        redirect_url = platega_service_module.PlategaService.parse_redirect_url(response)
 
         try:
             record = await sub_crud.create_platega_subscription(
