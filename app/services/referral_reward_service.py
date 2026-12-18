@@ -1311,7 +1311,7 @@ async def build_level_views(
             if config.trigger == ReferralRewardTrigger.REGISTRATION.value:
                 percent = 0
             if percent:
-                rewards.append(texts.t('REFERRAL_REWARD_PERCENT_OF_SUM', '{percent}% от суммы').format(percent=percent))
+                rewards.append(texts.t('REFERRAL_REWARD_PERCENT_OF_SUM').format(percent=percent))
             if config.referrer_fixed_kopeks:
                 rewards.append(settings.format_price(config.referrer_fixed_kopeks))
         if (
@@ -1323,9 +1323,7 @@ async def build_level_views(
             tariff_suffix = ''
             if config.referrer_tariff_id and config.referrer_tariff_id in names:
                 tariff_suffix = f' ({names[config.referrer_tariff_id]})'
-            rewards.append(
-                texts.t('REFERRAL_REWARD_DAYS', '{days} дн. подписки').format(days=config.referrer_days) + tariff_suffix
-            )
+            rewards.append(texts.t('REFERRAL_REWARD_DAYS').format(days=config.referrer_days) + tariff_suffix)
 
         # Ступень, по которой пригласившему ничего не причитается, из общего
         # перечня выпадает — обещать нечего. Но СВОЯ обязана остаться: в режиме
@@ -1339,7 +1337,7 @@ async def build_level_views(
             # обнуляет доход. Скрытая ступень делала этот обрыв необъяснимым.
             if not (tier_mode or is_current):
                 continue
-            rewards.append(texts.t('REFERRAL_TIER_NO_REFERRER_REWARD', 'вам не начисляется'))
+            rewards.append(texts.t('REFERRAL_TIER_NO_REFERRER_REWARD'))
 
         views.append(
             LevelView(
@@ -1412,7 +1410,7 @@ async def describe_reward_choice_sides(
         # а здесь получатель именно прямой, и в цепочке, и в рангах.
         percent = _resolve_percent(config, viewer, direct=True)
         if percent:
-            money_parts.append(texts.t('REFERRAL_REWARD_PERCENT_OF_SUM', '{percent}% от суммы').format(percent=percent))
+            money_parts.append(texts.t('REFERRAL_REWARD_PERCENT_OF_SUM').format(percent=percent))
         if config.referrer_fixed_kopeks:
             money_parts.append(settings.format_price(config.referrer_fixed_kopeks))
 
@@ -1425,7 +1423,7 @@ async def describe_reward_choice_sides(
         suffix = ''
         if config.referrer_tariff_id and config.referrer_tariff_id in names:
             suffix = f' ({names[config.referrer_tariff_id]})'
-        days_label = texts.t('REFERRAL_REWARD_DAYS', '{days} дн. подписки').format(days=config.referrer_days) + suffix
+        days_label = texts.t('REFERRAL_REWARD_DAYS').format(days=config.referrer_days) + suffix
 
     return (' + '.join(money_parts) or None), days_label
 
@@ -1443,7 +1441,7 @@ def _describe_referee_parts(config: LevelConfig, names: dict[int, str], texts) -
         suffix = ''
         if config.referee_tariff_id and config.referee_tariff_id in names:
             suffix = f' ({names[config.referee_tariff_id]})'
-        parts.append(texts.t('REFERRAL_REWARD_DAYS', '{days} дн. подписки').format(days=config.referee_days) + suffix)
+        parts.append(texts.t('REFERRAL_REWARD_DAYS').format(days=config.referee_days) + suffix)
     return ' + '.join(parts) or None
 
 
@@ -1518,10 +1516,10 @@ async def describe_active_levels(
         elif tier_mode:
             # Ступень с нулевым порогом — стартовая. Без пометки она в лестнице
             # выглядит как ступень, условие которой забыли указать.
-            line += texts.t('REFERRAL_TIER_BASE', ' — стартовый')
+            line += texts.t('REFERRAL_TIER_BASE')
 
         if view.is_current:
-            line += texts.t('REFERRAL_TIER_YOU_ARE_HERE', '  ← ваш уровень')
+            line += texts.t('REFERRAL_TIER_YOU_ARE_HERE')
 
         lines.append(line)
 
@@ -1614,9 +1612,7 @@ async def describe_referee_bonus(
             tariff_suffix = ''
             if config.referee_tariff_id and config.referee_tariff_id in names:
                 tariff_suffix = f' ({names[config.referee_tariff_id]})'
-            parts.append(
-                texts.t('REFERRAL_REWARD_DAYS', '{days} дн. подписки').format(days=config.referee_days) + tariff_suffix
-            )
+            parts.append(texts.t('REFERRAL_REWARD_DAYS').format(days=config.referee_days) + tariff_suffix)
 
         if parts:
             return f'{" + ".join(parts)} {_trigger_label(config.trigger, texts)}'
@@ -1706,16 +1702,12 @@ def format_tier_progress(progress: TierProgress | None, language: str | None = N
     lines: list[str] = []
 
     if progress.current_level is None:
-        lines.append(texts.t('REFERRAL_TIER_NONE', '🏅 Уровень пока не открыт'))
+        lines.append(texts.t('REFERRAL_TIER_NONE'))
     else:
-        lines.append(texts.t('REFERRAL_TIER_CURRENT', '🏅 Ваш уровень: {level}').format(level=progress.current_level))
+        lines.append(texts.t('REFERRAL_TIER_CURRENT').format(level=progress.current_level))
 
     if progress.next_level is not None:
-        lines.append(
-            texts.t('REFERRAL_TIER_NEXT', 'До уровня {level}: ещё {count}').format(
-                level=progress.next_level, count=progress.next_remaining
-            )
-        )
+        lines.append(texts.t('REFERRAL_TIER_NEXT').format(level=progress.next_level, count=progress.next_remaining))
 
     return lines
 
@@ -1736,7 +1728,7 @@ def format_reward_total(money_kopeks: int, days: int, language: str | None = Non
     from app.localization.texts import get_texts
 
     texts = get_texts(language) if language else get_texts()
-    days_label = texts.t('REFERRAL_DAYS_SHORT', '{days} дн.').format(days=days)
+    days_label = texts.t('REFERRAL_DAYS_SHORT').format(days=days)
 
     if days and not money:
         return days_label
@@ -1771,18 +1763,12 @@ def legacy_percent_for_import(language: str = 'ru') -> tuple[int, list[str]]:
     if first_payment is not None:
         percent = first_payment
         notes.append(
-            texts.t(
-                'ADMIN_REFERRAL_LEVEL_LEGACY_FIRST',
-                'Взят процент первого платежа ({first_payment}%), а не общий ({general_percent}%) — повод уровня «первое пополнение».',
-            ).format(first_payment=first_payment, general_percent=settings.REFERRAL_COMMISSION_PERCENT)
+            texts.t('ADMIN_REFERRAL_LEVEL_LEGACY_FIRST').format(
+                first_payment=first_payment, general_percent=settings.REFERRAL_COMMISSION_PERCENT
+            )
         )
 
     if (settings.REFERRAL_RECURRING_COMMISSION_TIERS or '').strip():
-        notes.append(
-            texts.t(
-                'ADMIN_REFERRAL_LEVEL_LEGACY_TIERS',
-                'Ступени комиссии (REFERRAL_RECURRING_COMMISSION_TIERS) НЕ перенесены: у уровня одна ставка, лестницы по числу рефералов в нём нет.',
-            )
-        )
+        notes.append(texts.t('ADMIN_REFERRAL_LEVEL_LEGACY_TIERS'))
 
     return max(0, min(100, int(percent or 0))), notes

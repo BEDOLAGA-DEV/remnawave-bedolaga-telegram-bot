@@ -115,7 +115,7 @@ async def claim_discount_offer(
         offer_id = int(callback.data.split('_')[-1])
     except (ValueError, AttributeError):
         await callback.answer(
-            texts.get('DISCOUNT_CLAIM_NOT_FOUND', '❌ Предложение не найдено'),
+            texts.get('DISCOUNT_CLAIM_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -123,7 +123,7 @@ async def claim_discount_offer(
     offer = await get_offer_by_id(db, offer_id)
     if not offer or offer.user_id != db_user.id:
         await callback.answer(
-            texts.get('DISCOUNT_CLAIM_NOT_FOUND', '❌ Предложение не найдено'),
+            texts.get('DISCOUNT_CLAIM_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -131,7 +131,7 @@ async def claim_discount_offer(
     now = datetime.now(UTC)
     if offer.claimed_at is not None:
         await callback.answer(
-            texts.get('DISCOUNT_CLAIM_ALREADY', 'ℹ️ Скидка уже была активирована'),
+            texts.get('DISCOUNT_CLAIM_ALREADY'),
             show_alert=True,
         )
         return
@@ -140,7 +140,7 @@ async def claim_discount_offer(
         offer.is_active = False
         await db.commit()
         await callback.answer(
-            texts.get('DISCOUNT_CLAIM_EXPIRED', '⚠️ Время действия предложения истекло'),
+            texts.get('DISCOUNT_CLAIM_EXPIRED'),
             show_alert=True,
         )
         return
@@ -158,30 +158,15 @@ async def claim_discount_offer(
 
         if not success:
             if error_code == 'subscription_missing':
-                error_message = texts.get(
-                    'TEST_ACCESS_NO_SUBSCRIPTION',
-                    '❌ Для активации предложения необходима действующая подписка.',
-                )
+                error_message = texts.get('TEST_ACCESS_NO_SUBSCRIPTION')
             elif error_code == 'squads_missing':
-                error_message = texts.get(
-                    'TEST_ACCESS_NO_SQUADS',
-                    '❌ Не удалось определить список серверов для теста. Обратитесь к администратору.',
-                )
+                error_message = texts.get('TEST_ACCESS_NO_SQUADS')
             elif error_code == 'already_connected':
-                error_message = texts.get(
-                    'TEST_ACCESS_ALREADY_CONNECTED',
-                    'ℹ️ Этот сервер уже подключен к вашей подписке.',
-                )
+                error_message = texts.get('TEST_ACCESS_ALREADY_CONNECTED')
             elif error_code == 'remnawave_sync_failed':
-                error_message = texts.get(
-                    'TEST_ACCESS_REMNAWAVE_ERROR',
-                    '❌ Не удалось подключить серверы. Попробуйте позже или обратитесь в поддержку.',
-                )
+                error_message = texts.get('TEST_ACCESS_REMNAWAVE_ERROR')
             else:
-                error_message = texts.get(
-                    'TEST_ACCESS_UNKNOWN_ERROR',
-                    '❌ Не удалось активировать предложение. Попробуйте позже.',
-                )
+                error_message = texts.get('TEST_ACCESS_UNKNOWN_ERROR')
             await callback.answer(error_message, show_alert=True)
             return
 
@@ -196,18 +181,15 @@ async def claim_discount_offer(
         )
 
         expires_text = format_local_datetime(expires_at, '%d.%m.%Y %H:%M') if expires_at else ''
-        success_message = texts.get(
-            'TEST_ACCESS_ACTIVATED_MESSAGE',
-            '🎉 Тестовые сервера подключены! Доступ активен до {expires_at}.',
-        ).format(expires_at=expires_text)
+        success_message = texts.get('TEST_ACCESS_ACTIVATED_MESSAGE').format(expires_at=expires_text)
 
-        popup_text = texts.get('TEST_ACCESS_ACTIVATED_POPUP', '✅ Доступ выдан!')
+        popup_text = texts.get('TEST_ACCESS_ACTIVATED_POPUP')
         await callback.answer(popup_text, show_alert=True)
         back_keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.get('BACK_TO_MENU', '🏠 В главное меню'),
+                        text=texts.get('BACK_TO_MENU'),
                         callback_data='back_to_menu',
                     )
                 ]
@@ -219,7 +201,7 @@ async def claim_discount_offer(
     discount_percent = int(offer.discount_percent or 0)
     if discount_percent <= 0:
         await callback.answer(
-            texts.get('DISCOUNT_CLAIM_ERROR', '❌ Не удалось активировать скидку. Попробуйте позже.'),
+            texts.get('DISCOUNT_CLAIM_ERROR'),
             show_alert=True,
         )
         return
@@ -266,10 +248,7 @@ async def claim_discount_offer(
         db, db_user, offer, discount_percent, discount_expires_at
     )
 
-    success_template = texts.get(
-        'DISCOUNT_CLAIM_SUCCESS',
-        '🎉 Скидка {percent}% активирована! Она автоматически применится при следующей оплате.',
-    )
+    success_template = texts.get('DISCOUNT_CLAIM_SUCCESS')
 
     expires_text = format_local_datetime(discount_expires_at, '%d.%m.%Y %H:%M') if discount_expires_at else ''
 
@@ -342,7 +321,7 @@ async def claim_discount_offer(
     success_message = _format_text_with_placeholders(success_template, format_values)
 
     await callback.answer(
-        texts.t('SUBSCRIPTION_UI_DISCOUNT_ACTIVATED', '✅ Скидка активирована!'),
+        texts.t('SUBSCRIPTION_UI_DISCOUNT_ACTIVATED'),
         show_alert=True,
     )
 
@@ -353,10 +332,10 @@ async def claim_discount_offer(
     subscription = getattr(db_user, 'subscription', None)
 
     if offer_type == 'purchase_discount':
-        button_text = texts.get('MENU_BUY_SUBSCRIPTION', '💎 Купить подписку')
+        button_text = texts.get('MENU_BUY_SUBSCRIPTION')
         button_callback = 'subscription_upgrade'
     elif offer_type == 'extend_discount':
-        button_text = texts.get('SUBSCRIPTION_EXTEND', '💎 Продлить подписку')
+        button_text = texts.get('SUBSCRIPTION_EXTEND')
         button_callback = 'subscription_extend'
     else:
         has_active_paid_subscription = bool(
@@ -364,10 +343,10 @@ async def claim_discount_offer(
         )
 
         if has_active_paid_subscription:
-            button_text = texts.get('SUBSCRIPTION_EXTEND', '💎 Продлить подписку')
+            button_text = texts.get('SUBSCRIPTION_EXTEND')
             button_callback = 'subscription_extend'
         else:
-            button_text = texts.get('MENU_BUY_SUBSCRIPTION', '💎 Купить подписку')
+            button_text = texts.get('MENU_BUY_SUBSCRIPTION')
             button_callback = 'subscription_upgrade'
 
     buy_keyboard = InlineKeyboardMarkup(

@@ -48,7 +48,7 @@ def get_delete_keyboard(language: str | None = None) -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=get_texts(language or settings.DEFAULT_LANGUAGE).t('BAN_NOTICE_016', '🗑 Удалить'),
+                    text=get_texts(language or settings.DEFAULT_LANGUAGE).t('BAN_NOTICE_016'),
                     callback_data='ban_notify:delete',
                 )
             ]
@@ -136,13 +136,7 @@ class BanNotificationService:
             return False, f'Пользователь не найден: {user_identifier}', None
 
         # Формируем информацию о ноде (заметно выделяем)
-        node_info = (
-            get_texts(language)
-            .t('BAN_NOTICE_000', '🖥 <b>Нода:</b> <code>{v0}</code>')
-            .format(v0=html.escape(node_name))
-            if node_name
-            else ''
-        )
+        node_info = get_texts(language).t('BAN_NOTICE_000').format(v0=html.escape(node_name)) if node_name else ''
 
         # Формируем сообщение из настроек
         # Используем безопасное форматирование - если {node_info} отсутствует в шаблоне, не будет ошибки
@@ -154,27 +148,20 @@ class BanNotificationService:
         )
         message_text = _format_notification_template(
             template,
-            get_texts(language).t(
-                'BAN_NOTICE_001',
-                '🚫 <b>АККАУНТ ЗАБЛОКИРОВАН</b>\n\n{node_info}\n📱 Устройств: <b>{ip_count}</b> из <b>{limit}</b>\n⏱ Ограничение: <b>{ban_minutes} мин</b>',
-            ),
+            get_texts(language).t('BAN_NOTICE_001'),
             **format_vars,
         )
 
         # Handle email-only users via notification delivery service
         if not user.telegram_id:
             action = (
-                get_texts(language).t('BAN_NOTICE_010', 'Ключи доступа сброшены')
+                get_texts(language).t('BAN_NOTICE_010')
                 if revoke
-                else get_texts(language).t('BAN_NOTICE_011', 'Бан на {v0} минут').format(v0=ban_minutes)
+                else get_texts(language).t('BAN_NOTICE_011').format(v0=ban_minutes)
             )
-            reason = (
-                get_texts(language)
-                .t('BAN_NOTICE_002', 'IP лимит превышен: {v0}/{v1}. {v2}.')
-                .format(v0=ip_count, v1=limit, v2=action)
-            )
+            reason = get_texts(language).t('BAN_NOTICE_002').format(v0=ip_count, v1=limit, v2=action)
             if node_name:
-                reason += get_texts(language).t('BAN_NOTICE_012', ' Нода: {v0}').format(v0=node_name)
+                reason += get_texts(language).t('BAN_NOTICE_012').format(v0=node_name)
             success = await notification_delivery_service.notify_ban(
                 user=user,
                 reason=reason,
@@ -289,7 +276,7 @@ class BanNotificationService:
         safe_warning = html.escape(warning_message)
         message_text = _format_notification_template(
             _get_notification_template('BAN_MSG_WARNING', language),
-            get_texts(language).t('BAN_NOTICE_003', '⚠️ <b>ПРЕДУПРЕЖДЕНИЕ</b>\n\n{warning_message}'),
+            get_texts(language).t('BAN_NOTICE_003'),
             warning_message=safe_warning,
         )
 
@@ -359,17 +346,9 @@ class BanNotificationService:
 
         # Формируем сообщение из настроек (заметно выделяем)
         network_info = (
-            get_texts(language).t('BAN_NOTICE_004', '├ 🌐 Сеть: <b>{v0}</b>\n').format(v0=html.escape(network_type))
-            if network_type
-            else ''
+            get_texts(language).t('BAN_NOTICE_004').format(v0=html.escape(network_type)) if network_type else ''
         )
-        node_info = (
-            get_texts(language)
-            .t('BAN_NOTICE_000', '🖥 <b>Нода:</b> <code>{v0}</code>')
-            .format(v0=html.escape(node_name))
-            if node_name
-            else ''
-        )
+        node_info = get_texts(language).t('BAN_NOTICE_000').format(v0=html.escape(node_name)) if node_name else ''
 
         logger.info('WiFi notification', node_name=repr(node_name), node_info=repr(node_info))
 
@@ -377,24 +356,17 @@ class BanNotificationService:
         format_vars = {'ban_minutes': ban_minutes, 'network_info': network_info, 'node_info': node_info}
         message_text = _format_notification_template(
             _get_notification_template('BAN_MSG_WIFI', language),
-            get_texts(language).t(
-                'BAN_NOTICE_005',
-                '🚫 <b>Блокировка за WiFi</b>\n\n{node_info}\n{network_info}⏱ Время блокировки: <b>{ban_minutes} мин</b>',
-            ),
+            get_texts(language).t('BAN_NOTICE_005'),
             **format_vars,
         )
 
         # Handle email-only users via notification delivery service
         if not user.telegram_id:
-            reason = (
-                get_texts(language)
-                .t('BAN_NOTICE_006', 'Использование WiFi сети запрещено. Бан на {v0} минут.')
-                .format(v0=ban_minutes)
-            )
+            reason = get_texts(language).t('BAN_NOTICE_006').format(v0=ban_minutes)
             if network_type:
-                reason += get_texts(language).t('BAN_NOTICE_013', ' Сеть: {v0}').format(v0=network_type)
+                reason += get_texts(language).t('BAN_NOTICE_013').format(v0=network_type)
             if node_name:
-                reason += get_texts(language).t('BAN_NOTICE_012', ' Нода: {v0}').format(v0=node_name)
+                reason += get_texts(language).t('BAN_NOTICE_012').format(v0=node_name)
             success = await notification_delivery_service.notify_ban(
                 user=user,
                 reason=reason,
@@ -457,40 +429,25 @@ class BanNotificationService:
 
         # Формируем сообщение из настроек (заметно выделяем)
         network_info = (
-            get_texts(language).t('BAN_NOTICE_004', '├ 🌐 Сеть: <b>{v0}</b>\n').format(v0=html.escape(network_type))
-            if network_type
-            else ''
+            get_texts(language).t('BAN_NOTICE_004').format(v0=html.escape(network_type)) if network_type else ''
         )
-        node_info = (
-            get_texts(language)
-            .t('BAN_NOTICE_000', '🖥 <b>Нода:</b> <code>{v0}</code>')
-            .format(v0=html.escape(node_name))
-            if node_name
-            else ''
-        )
+        node_info = get_texts(language).t('BAN_NOTICE_000').format(v0=html.escape(node_name)) if node_name else ''
 
         # Безопасное форматирование
         format_vars = {'ban_minutes': ban_minutes, 'network_info': network_info, 'node_info': node_info}
         message_text = _format_notification_template(
             _get_notification_template('BAN_MSG_MOBILE', language),
-            get_texts(language).t(
-                'BAN_NOTICE_007',
-                '🚫 <b>Блокировка за мобильную сеть</b>\n\n{node_info}\n{network_info}⏱ Время блокировки: <b>{ban_minutes} мин</b>',
-            ),
+            get_texts(language).t('BAN_NOTICE_007'),
             **format_vars,
         )
 
         # Handle email-only users via notification delivery service
         if not user.telegram_id:
-            reason = (
-                get_texts(language)
-                .t('BAN_NOTICE_008', 'Использование мобильной сети запрещено. Бан на {v0} минут.')
-                .format(v0=ban_minutes)
-            )
+            reason = get_texts(language).t('BAN_NOTICE_008').format(v0=ban_minutes)
             if network_type:
-                reason += get_texts(language).t('BAN_NOTICE_013', ' Сеть: {v0}').format(v0=network_type)
+                reason += get_texts(language).t('BAN_NOTICE_013').format(v0=network_type)
             if node_name:
-                reason += get_texts(language).t('BAN_NOTICE_012', ' Нода: {v0}').format(v0=node_name)
+                reason += get_texts(language).t('BAN_NOTICE_012').format(v0=node_name)
             success = await notification_delivery_service.notify_ban(
                 user=user,
                 reason=reason,
@@ -563,29 +520,20 @@ class BanNotificationService:
             return False, f'Пользователь не найден: {user_identifier}', None
 
         template = _get_notification_template(template_name, language)
-        safe_reason = html.escape(reason or get_texts(language).t('BAN_NOTICE_014', 'Детали нарушения не указаны'))
-        node_info = (
-            get_texts(language)
-            .t('BAN_NOTICE_000', '🖥 <b>Нода:</b> <code>{v0}</code>')
-            .format(v0=html.escape(node_name))
-            if node_name
-            else ''
-        )
+        safe_reason = html.escape(reason or get_texts(language).t('BAN_NOTICE_014'))
+        node_info = get_texts(language).t('BAN_NOTICE_000').format(v0=html.escape(node_name)) if node_name else ''
         message_text = _format_notification_template(
             template,
-            get_texts(language).t(
-                'BAN_NOTICE_009',
-                '🚫 <b>АККАУНТ ЗАБЛОКИРОВАН</b>\n\n{node_info}\n📝 <b>Детали:</b> {reason}\n⏱ <b>Время блокировки:</b> {ban_minutes} мин\n\n🔄 Доступ восстановится автоматически после окончания блокировки.',
-            ),
+            get_texts(language).t('BAN_NOTICE_009'),
             ban_minutes=ban_minutes,
             reason=safe_reason,
             node_info=node_info,
         )
 
         if not user.telegram_id:
-            email_reason = reason or get_texts(language).t('BAN_NOTICE_015', 'Нарушение правил сервиса')
+            email_reason = reason or get_texts(language).t('BAN_NOTICE_015')
             if node_name:
-                email_reason += get_texts(language).t('BAN_NOTICE_012', ' Нода: {v0}').format(v0=node_name)
+                email_reason += get_texts(language).t('BAN_NOTICE_012').format(v0=node_name)
             success = await notification_delivery_service.notify_ban(user=user, reason=email_reason)
             if success:
                 return True, 'Email уведомление отправлено', None

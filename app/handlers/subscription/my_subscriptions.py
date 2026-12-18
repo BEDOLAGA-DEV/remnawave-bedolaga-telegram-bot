@@ -47,18 +47,18 @@ def _status_label(sub, language: str | None = None) -> str:
     texts = get_texts(language)
     actual = sub.actual_status
     if actual == 'expired':
-        return texts.t('SUBSCRIPTION_UI_SUFFIX_EXPIRED', ' (Истекла)')
+        return texts.t('SUBSCRIPTION_UI_SUFFIX_EXPIRED')
     if actual == 'disabled':
-        return texts.t('SUBSCRIPTION_UI_SUFFIX_DISABLED', ' (Отключена)')
+        return texts.t('SUBSCRIPTION_UI_SUFFIX_DISABLED')
     if actual == 'limited':
-        return texts.t('SUBSCRIPTION_UI_SUFFIX_LIMITED', ' (Лимит)')
+        return texts.t('SUBSCRIPTION_UI_SUFFIX_LIMITED')
     return ''
 
 
 def _format_subscription_line(sub, idx: int, language: str | None = None) -> str:
     """Format a single subscription for the list view."""
     texts = get_texts(language)
-    tariff_name = sub.tariff.name if sub.tariff else texts.t('SUBSCRIPTION_UI_NAME', 'Подписка')
+    tariff_name = sub.tariff.name if sub.tariff else texts.t('SUBSCRIPTION_UI_NAME')
     emoji = _status_emoji(sub)
     label = _status_label(sub, language)
 
@@ -67,15 +67,11 @@ def _format_subscription_line(sub, idx: int, language: str | None = None) -> str
         traffic = '∞'
     else:
         used = f'{sub.traffic_used_gb:.1f}' if sub.traffic_used_gb else '0'
-        traffic = texts.t('SUBSCRIPTION_UI_USED_LIMIT', '{used}/{limit} ГБ').format(
-            used=used, limit=sub.traffic_limit_gb
-        )
+        traffic = texts.t('SUBSCRIPTION_UI_USED_LIMIT').format(used=used, limit=sub.traffic_limit_gb)
 
     # Devices
     devices = (
-        texts.t('SUBSCRIPTION_UI_DEVICES_SHORT', '{count} устр.').format(
-            count=Texts.format_device_limit(sub.device_limit)
-        )
+        texts.t('SUBSCRIPTION_UI_DEVICES_SHORT').format(count=Texts.format_device_limit(sub.device_limit))
         if sub.device_limit is not None
         else ''
     )
@@ -84,10 +80,10 @@ def _format_subscription_line(sub, idx: int, language: str | None = None) -> str
     end_date = format_local_datetime(sub.end_date, '%d.%m.%Y') if sub.end_date else '—'
 
     parts = [f'{emoji} <b>{idx}. {tariff_name}</b>{label}']
-    parts.append(texts.t('SUBSCRIPTION_UI_LIST_TRAFFIC', '   📊 Трафик: {traffic}').format(traffic=traffic))
+    parts.append(texts.t('SUBSCRIPTION_UI_LIST_TRAFFIC').format(traffic=traffic))
     if devices:
-        parts.append(texts.t('SUBSCRIPTION_UI_LIST_DEVICES', '   📱 Устройства: {devices}').format(devices=devices))
-    parts.append(texts.t('SUBSCRIPTION_UI_LIST_UNTIL', '   📅 До: {date}').format(date=end_date))
+        parts.append(texts.t('SUBSCRIPTION_UI_LIST_DEVICES').format(devices=devices))
+    parts.append(texts.t('SUBSCRIPTION_UI_LIST_UNTIL').format(date=end_date))
 
     return '\n'.join(parts)
 
@@ -99,9 +95,7 @@ def _build_subscriptions_keyboard(
     texts = get_texts(language)
     buttons = []
     for idx, sub in enumerate(subscriptions, 1):
-        tariff_name = (
-            sub.tariff.name if sub.tariff else texts.t('SUBSCRIPTION_UI_NAME_ID', 'Подписка #{id}').format(id=sub.id)
-        )
+        tariff_name = sub.tariff.name if sub.tariff else texts.t('SUBSCRIPTION_UI_NAME_ID').format(id=sub.id)
         buttons.append(
             [
                 types.InlineKeyboardButton(
@@ -126,7 +120,7 @@ def _build_subscriptions_keyboard(
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('GIFT_SUBSCRIPTION_BUTTON', '🎁 Подарить подписку'),
+                    text=texts.t('GIFT_SUBSCRIPTION_BUTTON'),
                     callback_data='subscription_gift',
                 )
             ]
@@ -134,7 +128,7 @@ def _build_subscriptions_keyboard(
     # Back button
     buttons.append(
         [
-            types.InlineKeyboardButton(text=texts.t('SUBSCRIPTION_UI_BACK', '◀️ Назад'), callback_data='back_to_menu'),
+            types.InlineKeyboardButton(text=texts.t('SUBSCRIPTION_UI_BACK'), callback_data='back_to_menu'),
         ]
     )
 
@@ -156,50 +150,34 @@ def _build_subscription_detail_keyboard(
 
     if not is_inactive:
         buttons.append(
-            [
-                types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_CONNECT_LINK', '🔗 Ссылка подключения'), callback_data=f'sl:{sub_id}'
-                )
-            ]
+            [types.InlineKeyboardButton(text=texts.t('SUBSCRIPTION_UI_CONNECT_LINK'), callback_data=f'sl:{sub_id}')]
         )
 
     buttons.append(
-        [
-            types.InlineKeyboardButton(
-                text=texts.t('SUBSCRIPTION_UI_RENEW_BUTTON', '🔄 Продлить'), callback_data=f'se:{sub_id}'
-            )
-        ]
+        [types.InlineKeyboardButton(text=texts.t('SUBSCRIPTION_UI_RENEW_BUTTON'), callback_data=f'se:{sub_id}')]
     )
 
     if not is_inactive:
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_AUTOPAY_BUTTON', '💳 Автоплатеж'),
+                    text=texts.t('SUBSCRIPTION_UI_AUTOPAY_BUTTON'),
                     callback_data='subscription_autopay',
                 )
             ]
         )
         buttons.append(
-            [
-                types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_TRAFFIC_BUTTON', '📊 Трафик'), callback_data=f'st:{sub_id}'
-                )
-            ]
+            [types.InlineKeyboardButton(text=texts.t('SUBSCRIPTION_UI_TRAFFIC_BUTTON'), callback_data=f'st:{sub_id}')]
         )
         buttons.append(
-            [
-                types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_DEVICES_BUTTON', '📱 Устройства'), callback_data=f'sd:{sub_id}'
-                )
-            ]
+            [types.InlineKeyboardButton(text=texts.t('SUBSCRIPTION_UI_DEVICES_BUTTON'), callback_data=f'sd:{sub_id}')]
         )
 
     if is_inactive:
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_DELETE_BUTTON', '🗑 Удалить подписку'),
+                    text=texts.t('SUBSCRIPTION_UI_DELETE_BUTTON'),
                     callback_data=f'sub_del:{sub_id}',
                 )
             ]
@@ -209,18 +187,14 @@ def _build_subscription_detail_keyboard(
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_REISSUE_BUTTON', '🔄 Перевыпустить'),
+                    text=texts.t('SUBSCRIPTION_UI_REISSUE_BUTTON'),
                     callback_data=f'sr:{sub_id}',
                 )
             ]
         )
 
     buttons.append(
-        [
-            types.InlineKeyboardButton(
-                text=texts.t('SUBSCRIPTION_UI_BACK_TO_LIST', '◀️ К списку подписок'), callback_data='my_subscriptions'
-            )
-        ]
+        [types.InlineKeyboardButton(text=texts.t('SUBSCRIPTION_UI_BACK_TO_LIST'), callback_data='my_subscriptions')]
     )
 
     return types.InlineKeyboardMarkup(inline_keyboard=buttons)
@@ -243,11 +217,11 @@ async def show_my_subscriptions(
     subscriptions = [sub for sub in subscriptions if not sub.is_pending_trial]
 
     if not subscriptions:
-        text = texts.t('SUBSCRIPTION_UI_LIST_EMPTY', '📋 <b>Мои подписки</b>\n\nУ вас нет подписок.')
+        text = texts.t('SUBSCRIPTION_UI_LIST_EMPTY')
         buttons = [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_BUY', '🛒 Купить подписку'),
+                    text=texts.t('SUBSCRIPTION_UI_BUY'),
                     callback_data='menu_buy',
                 )
             ],
@@ -256,7 +230,7 @@ async def show_my_subscriptions(
             buttons.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('GIFT_SUBSCRIPTION_BUTTON', '🎁 Подарить подписку'),
+                        text=texts.t('GIFT_SUBSCRIPTION_BUTTON'),
                         callback_data='subscription_gift',
                     )
                 ]
@@ -264,14 +238,14 @@ async def show_my_subscriptions(
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_BACK', '◀️ Назад'),
+                    text=texts.t('SUBSCRIPTION_UI_BACK'),
                     callback_data='back_to_menu',
                 )
             ]
         )
         keyboard = types.InlineKeyboardMarkup(inline_keyboard=buttons)
     else:
-        lines = [texts.t('SUBSCRIPTION_UI_LIST_TITLE', '📋 <b>Мои подписки</b>\n')]
+        lines = [texts.t('SUBSCRIPTION_UI_LIST_TITLE')]
         for idx, sub in enumerate(subscriptions, 1):
             lines.append(_format_subscription_line(sub, idx, db_user.language))
             lines.append('')  # empty line between subscriptions
@@ -293,7 +267,7 @@ async def show_subscription_detail(
     parts = callback.data.split(':')
     if len(parts) < 2:
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_INVALID_FORMAT', 'Неверный формат'),
+            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_INVALID_FORMAT'),
             show_alert=True,
         )
         return
@@ -303,7 +277,7 @@ async def show_subscription_detail(
 
     if not subscription or subscription.is_pending_trial:
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_NOT_FOUND', 'Подписка не найдена'),
+            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -313,16 +287,14 @@ async def show_subscription_detail(
     await state.update_data(active_subscription_id=sub_id)
 
     texts = get_texts(db_user.language)
-    tariff_name = subscription.tariff.name if subscription.tariff else texts.t('SUBSCRIPTION_UI_NAME', 'Подписка')
+    tariff_name = subscription.tariff.name if subscription.tariff else texts.t('SUBSCRIPTION_UI_NAME')
 
     # Traffic
     if subscription.traffic_limit_gb == 0:
-        traffic = texts.t('SUBSCRIPTION_UI_GB_VALUE', '{amount} ГБ').format(amount='∞')
+        traffic = texts.t('SUBSCRIPTION_UI_GB_VALUE').format(amount='∞')
     else:
         used = f'{subscription.traffic_used_gb:.1f}' if subscription.traffic_used_gb else '0'
-        traffic = texts.t('SUBSCRIPTION_UI_USED_LIMIT_SPACED', '{used} / {limit} ГБ').format(
-            used=used, limit=subscription.traffic_limit_gb
-        )
+        traffic = texts.t('SUBSCRIPTION_UI_USED_LIMIT_SPACED').format(used=used, limit=subscription.traffic_limit_gb)
 
     end_date = format_local_datetime(subscription.end_date, '%d.%m.%Y %H:%M') if subscription.end_date else '—'
     status_keys = {
@@ -338,10 +310,7 @@ async def show_subscription_detail(
         status_key, emoji = status_keys[status]
         status = f'{emoji} {texts.t(status_key)}'
 
-    text = texts.t(
-        'SUBSCRIPTION_UI_DETAIL',
-        '📋 <b>{name}</b>\n\nСтатус: {status}\n📊 Трафик: {traffic}\n📱 Устройства: {devices}\n📅 До: {date}\n',
-    ).format(
+    text = texts.t('SUBSCRIPTION_UI_DETAIL').format(
         name=tariff_name,
         status=status,
         traffic=traffic,
@@ -375,7 +344,7 @@ async def _resolve_and_store_sub(
     sub_id = _extract_sub_id(callback)
     if sub_id is None:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_INVALID_FORMAT', 'Неверный формат'),
+            texts.t('SUBSCRIPTION_UI_INVALID_FORMAT'),
             show_alert=True,
         )
         return None
@@ -383,7 +352,7 @@ async def _resolve_and_store_sub(
     subscription = await get_subscription_by_id_for_user(db, sub_id, db_user.id)
     if not subscription:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_NOT_FOUND', 'Подписка не найдена'),
+            texts.t('SUBSCRIPTION_UI_NOT_FOUND'),
             show_alert=True,
         )
         return None
@@ -466,23 +435,14 @@ async def handle_subscription_devices(
         can_buy_devices = settings.is_devices_selection_enabled()
 
     current_devices = Texts.format_device_limit(subscription.device_limit)
-    text = (
-        get_texts(db_user.language)
-        .t(
-            'SUBSCRIPTION_UI_DEVICES_MENU',
-            '📱 <b>Устройства</b>\n\nТекущий лимит: {devices} устройств\n\nВыберите действие:',
-        )
-        .format(devices=current_devices)
-    )
+    text = get_texts(db_user.language).t('SUBSCRIPTION_UI_DEVICES_MENU').format(devices=current_devices)
 
     keyboard = []
     if can_buy_devices:
         keyboard.append(
             [
                 types.InlineKeyboardButton(
-                    text=get_texts(getattr(db_user, 'language', None)).t(
-                        'SUBSCRIPTION_UI_BUY_DEVICES', '➕ Докупить устройства'
-                    ),
+                    text=get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_BUY_DEVICES'),
                     callback_data=f'change_devices_menu:{sub_id}',
                 )
             ]
@@ -490,9 +450,7 @@ async def handle_subscription_devices(
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=get_texts(getattr(db_user, 'language', None)).t(
-                    'SUBSCRIPTION_UI_MANAGE_DEVICES', '📱 Управление устройствами'
-                ),
+                text=get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_MANAGE_DEVICES'),
                 callback_data=f'device_management:{sub_id}',
             )
         ]
@@ -500,7 +458,7 @@ async def handle_subscription_devices(
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_BACK', '◀️ Назад'),
+                text=get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_BACK'),
                 callback_data=f'sm:{sub_id}',
             )
         ]
@@ -555,7 +513,7 @@ async def handle_subscription_delete_confirm(
     sub_id = _extract_sub_id(callback)
     if sub_id is None:
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_INVALID_FORMAT', 'Неверный формат'),
+            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_INVALID_FORMAT'),
             show_alert=True,
         )
         return
@@ -563,39 +521,34 @@ async def handle_subscription_delete_confirm(
     subscription = await get_subscription_by_id_for_user(db, sub_id, db_user.id)
     if not subscription:
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_NOT_FOUND', 'Подписка не найдена'),
+            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_NOT_FOUND'),
             show_alert=True,
         )
         return
 
     if subscription.actual_status not in ('expired', 'disabled'):
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t(
-                'SUBSCRIPTION_UI_DELETE_EXPIRED_ONLY', 'Можно удалить только истекшую или отключённую подписку'
-            ),
+            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_DELETE_EXPIRED_ONLY'),
             show_alert=True,
         )
         return
 
     texts = get_texts(db_user.language)
-    tariff_name = subscription.tariff.name if subscription.tariff else texts.t('SUBSCRIPTION_UI_NAME', 'Подписка')
+    tariff_name = subscription.tariff.name if subscription.tariff else texts.t('SUBSCRIPTION_UI_NAME')
 
-    text = texts.t(
-        'SUBSCRIPTION_UI_DELETE_CONFIRM',
-        '🗑 <b>Удалить подписку «{name}»?</b>\n\n⚠️ Подписка будет удалена безвозвратно.\nВсе данные, устройства и настройки будут потеряны.\nЭто действие нельзя отменить.',
-    ).format(name=tariff_name)
+    text = texts.t('SUBSCRIPTION_UI_DELETE_CONFIRM').format(name=tariff_name)
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_CONFIRM_DELETE', '🗑 Да, удалить'),
+                    text=texts.t('SUBSCRIPTION_UI_CONFIRM_DELETE'),
                     callback_data=f'sub_del_yes:{sub_id}',
                 )
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_CANCEL', '◀️ Отмена'),
+                    text=texts.t('SUBSCRIPTION_UI_CANCEL'),
                     callback_data=f'sm:{sub_id}',
                 )
             ],
@@ -618,7 +571,7 @@ async def handle_subscription_delete_execute(
     sub_id = _extract_sub_id(callback)
     if sub_id is None:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_INVALID_FORMAT', 'Неверный формат'),
+            texts.t('SUBSCRIPTION_UI_INVALID_FORMAT'),
             show_alert=True,
         )
         return
@@ -626,7 +579,7 @@ async def handle_subscription_delete_execute(
     subscription = await get_subscription_by_id_for_user(db, sub_id, db_user.id)
     if not subscription:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_NOT_FOUND', 'Подписка не найдена'),
+            texts.t('SUBSCRIPTION_UI_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -634,7 +587,7 @@ async def handle_subscription_delete_execute(
     deletable_statuses = {SubscriptionStatus.EXPIRED.value, SubscriptionStatus.DISABLED.value}
     if getattr(subscription, 'actual_status', subscription.status) not in deletable_statuses:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_DELETE_EXPIRED_ONLY', 'Можно удалить только истекшую или отключённую подписку'),
+            texts.t('SUBSCRIPTION_UI_DELETE_EXPIRED_ONLY'),
             show_alert=True,
         )
         return
@@ -650,10 +603,7 @@ async def handle_subscription_delete_execute(
         await delete_subscription_record(db, subscription, deleted_by=f'user:{db_user.id}')
     except GraceAccessDeletionBlocked:
         await callback.answer(
-            texts.t(
-                'SUBSCRIPTION_UI_DELETE_GRACE_BLOCKED',
-                'Подписку нельзя удалить, пока действует временный доступ для продления.',
-            ),
+            texts.t('SUBSCRIPTION_UI_DELETE_GRACE_BLOCKED'),
             show_alert=True,
         )
         return
@@ -664,7 +614,7 @@ async def handle_subscription_delete_execute(
         user_id=db_user.id,
     )
 
-    await callback.answer(texts.t('SUBSCRIPTION_UI_DELETED', 'Подписка удалена'), show_alert=True)
+    await callback.answer(texts.t('SUBSCRIPTION_UI_DELETED'), show_alert=True)
 
     # Return to subscriptions list
     await show_my_subscriptions(callback, db_user, db, state)

@@ -41,9 +41,9 @@ def _monitoring_language(event, db_user: User | None = None, fallback: str | Non
 def _format_toggle(enabled: bool, language: str = 'ru') -> str:
     texts = get_texts(language)
     return (
-        texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_000', '🟢 Вкл')
+        texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_000')
         if enabled
-        else texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_001', '🔴 Выкл')
+        else texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_001')
     )
 
 
@@ -65,10 +65,7 @@ def _build_notification_settings_view(language: str):
     second_wave_status = _format_toggle(config['expired_second_wave'].get('enabled', True), language=language)
     third_wave_status = _format_toggle(config['expired_third_wave'].get('enabled', True), language=language)
 
-    summary_text = texts.t(
-        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_002',
-        '🔔 <b>Уведомления пользователям</b>\n\n• Отписка от канала: {value1}\n• 1 день после истечения: {value2}\n• 2-3 дня (скидка {value3}% / {value4} ч): {value5}\n• {value6} дней (скидка {value7}% / {value8} ч): {value9}',
-    ).format(
+    summary_text = texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_002').format(
         value1=trial_channel_status,
         value2=expired_1d_status,
         value3=second_percent,
@@ -86,119 +83,107 @@ def _build_notification_settings_view(language: str):
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_003', '{value1} • Отписка от канала'
-                    ).format(value1=trial_channel_status),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_003').format(
+                        value1=trial_channel_status
+                    ),
                     callback_data='admin_mon_notify_toggle_trial_channel',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_004', '🧪 Тест: отписка от канала'
-                    ),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_004'),
                     callback_data='admin_mon_notify_preview_trial_channel',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_005', '{value1} • 1 день после истечения'
-                    ).format(value1=expired_1d_status),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_005').format(
+                        value1=expired_1d_status
+                    ),
                     callback_data='admin_mon_notify_toggle_expired_1d',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_006', '🧪 Тест: 1 день после истечения'
-                    ),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_006'),
                     callback_data='admin_mon_notify_preview_expired_1d',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_007', '{value1} • 2-3 дня со скидкой'
-                    ).format(value1=second_wave_status),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_007').format(
+                        value1=second_wave_status
+                    ),
                     callback_data='admin_mon_notify_toggle_expired_2d',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_008', '🧪 Тест: скидка 2-3 день'
-                    ),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_008'),
                     callback_data='admin_mon_notify_preview_expired_2d',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_009', '✏️ Скидка 2-3 дня: {value1}%'
-                    ).format(value1=second_percent),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_009').format(
+                        value1=second_percent
+                    ),
                     callback_data='admin_mon_notify_edit_2d_percent',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_010', '⏱️ Срок скидки 2-3 дня: {value1} ч'
-                    ).format(value1=second_hours),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_010').format(
+                        value1=second_hours
+                    ),
                     callback_data='admin_mon_notify_edit_2d_hours',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_011',
-                        '{value1} • {value2} дней со скидкой',
-                    ).format(value1=third_wave_status, value2=third_days),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_011').format(
+                        value1=third_wave_status, value2=third_days
+                    ),
                     callback_data='admin_mon_notify_toggle_expired_nd',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_012', '🧪 Тест: скидка спустя дни'
-                    ),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_012'),
                     callback_data='admin_mon_notify_preview_expired_nd',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_013', '✏️ Скидка {value1} дней: {value2}%'
-                    ).format(value1=third_days, value2=third_percent),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_013').format(
+                        value1=third_days, value2=third_percent
+                    ),
                     callback_data='admin_mon_notify_edit_nd_percent',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_014',
-                        '⏱️ Срок скидки {value1} дней: {value2} ч',
-                    ).format(value1=third_days, value2=third_hours),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_014').format(
+                        value1=third_days, value2=third_hours
+                    ),
                     callback_data='admin_mon_notify_edit_nd_hours',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_015', '📆 Порог уведомления: {value1} дн.'
-                    ).format(value1=third_days),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_015').format(value1=third_days),
                     callback_data='admin_mon_notify_edit_nd_threshold',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_016', '🧪 Отправить все тесты'),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_SETTINGS_VIEW_016'),
                     callback_data='admin_mon_notify_preview_all',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                     callback_data='admin_mon_settings',
                 )
             ],
@@ -218,32 +203,17 @@ async def _build_notification_preview_message(language: str, notification_type: 
     from app.keyboards.inline import get_channel_sub_keyboard
     from app.services.channel_subscription_service import channel_subscription_service
 
-    header = texts.t(
-        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_018', '🧪 <b>Тестовое уведомление мониторинга</b>\n\n'
-    )
+    header = texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_018')
 
     if notification_type == 'trial_channel_unsubscribed':
-        template = texts.get(
-            'TRIAL_CHANNEL_UNSUBSCRIBED',
-            (
-                '🚫 <b>Доступ приостановлен</b>\n\n'
-                'Мы не нашли вашу подписку на наш канал, поэтому тестовая подписка отключена.\n\n'
-                'Подпишитесь на канал и нажмите «{check_button}», чтобы вернуть доступ.'
-            ),
-        )
-        check_button = texts.t('CHANNEL_CHECK_BUTTON', '✅ Я подписался')
+        template = texts.get('TRIAL_CHANNEL_UNSUBSCRIBED')
+        check_button = texts.t('CHANNEL_CHECK_BUTTON')
         message = template.format(check_button=check_button)
         # Use all required channels for the preview keyboard
         required_channels = await channel_subscription_service.get_required_channels()
         keyboard = get_channel_sub_keyboard(required_channels, language=language)
     elif notification_type == 'expired_1d':
-        template = texts.get(
-            'SUBSCRIPTION_EXPIRED_1D',
-            (
-                '⛔ <b>Подписка закончилась</b>\n\n'
-                'Доступ был отключён {end_date}. Продлите подписку, чтобы вернуться в сервис.'
-            ),
-        )
+        template = texts.get('SUBSCRIPTION_EXPIRED_1D')
         message = template.format(
             end_date=format_local_datetime(now - timedelta(days=1), '%d.%m.%Y %H:%M'),
             price=price_30_days,
@@ -253,19 +223,19 @@ async def _build_notification_preview_message(language: str, notification_type: 
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'),
+                        text=texts.t('SUBSCRIPTION_EXTEND'),
                         callback_data='subscription_extend',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'),
+                        text=texts.t('BALANCE_TOPUP'),
                         callback_data='balance_topup',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('SUPPORT_BUTTON', '🆘 Поддержка'),
+                        text=texts.t('SUPPORT_BUTTON'),
                         callback_data='menu_support',
                     )
                 ],
@@ -274,14 +244,7 @@ async def _build_notification_preview_message(language: str, notification_type: 
     elif notification_type == 'expired_2d':
         percent = NotificationSettingsService.get_second_wave_discount_percent()
         valid_hours = NotificationSettingsService.get_second_wave_valid_hours()
-        template = texts.get(
-            'SUBSCRIPTION_EXPIRED_SECOND_WAVE',
-            (
-                '🔥 <b>Скидка {percent}% на продление</b>\n\n'
-                'Активируйте предложение, чтобы получить дополнительную скидку. '
-                'Она суммируется с вашей промогруппой и действует до {expires_at}.'
-            ),
-        )
+        template = texts.get('SUBSCRIPTION_EXPIRED_SECOND_WAVE')
         message = template.format(
             percent=percent,
             expires_at=format_local_datetime(now + timedelta(hours=valid_hours), '%d.%m.%Y %H:%M'),
@@ -292,27 +255,25 @@ async def _build_notification_preview_message(language: str, notification_type: 
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t(
-                            'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_019', '🎁 Получить скидку'
-                        ),
+                        text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_019'),
                         callback_data='claim_discount_preview',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'),
+                        text=texts.t('SUBSCRIPTION_EXTEND'),
                         callback_data='subscription_extend',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'),
+                        text=texts.t('BALANCE_TOPUP'),
                         callback_data='balance_topup',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('SUPPORT_BUTTON', '🆘 Поддержка'),
+                        text=texts.t('SUPPORT_BUTTON'),
                         callback_data='menu_support',
                     )
                 ],
@@ -322,14 +283,7 @@ async def _build_notification_preview_message(language: str, notification_type: 
         percent = NotificationSettingsService.get_third_wave_discount_percent()
         valid_hours = NotificationSettingsService.get_third_wave_valid_hours()
         trigger_days = NotificationSettingsService.get_third_wave_trigger_days()
-        template = texts.get(
-            'SUBSCRIPTION_EXPIRED_THIRD_WAVE',
-            (
-                '🎁 <b>Индивидуальная скидка {percent}%</b>\n\n'
-                'Прошло {trigger_days} дней без подписки — возвращайтесь и активируйте дополнительную скидку. '
-                'Она суммируется с промогруппой и действует до {expires_at}.'
-            ),
-        )
+        template = texts.get('SUBSCRIPTION_EXPIRED_THIRD_WAVE')
         message = template.format(
             percent=percent,
             trigger_days=trigger_days,
@@ -340,27 +294,25 @@ async def _build_notification_preview_message(language: str, notification_type: 
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t(
-                            'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_019', '🎁 Получить скидку'
-                        ),
+                        text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_019'),
                         callback_data='claim_discount_preview',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'),
+                        text=texts.t('SUBSCRIPTION_EXTEND'),
                         callback_data='subscription_extend',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'),
+                        text=texts.t('BALANCE_TOPUP'),
                         callback_data='balance_topup',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('SUPPORT_BUTTON', '🆘 Поддержка'),
+                        text=texts.t('SUPPORT_BUTTON'),
                         callback_data='menu_support',
                     )
                 ],
@@ -369,10 +321,7 @@ async def _build_notification_preview_message(language: str, notification_type: 
     else:
         raise ValueError(f'Unsupported notification type: {notification_type}')
 
-    footer = texts.t(
-        'ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_021',
-        '\n\n<i>Сообщение отправлено только вам для проверки оформления.</i>',
-    )
+    footer = texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_021')
     return header + message + footer, keyboard
 
 
@@ -442,20 +391,17 @@ async def admin_monitoring_menu(callback: CallbackQuery, db_user: User | None = 
             status = await monitoring_service.get_monitoring_status(db)
 
             running_status = (
-                texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_022', '🟢 Работает')
+                texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_022')
                 if status['is_running']
-                else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_023', '🔴 Остановлен')
+                else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_023')
             )
             last_update = (
                 format_local_datetime(status['last_update'], '%H:%M:%S')
                 if status['last_update']
-                else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_024', 'Никогда')
+                else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_024')
             )
 
-            text = texts.t(
-                'ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_025',
-                '\n🔍 <b>Система мониторинга</b>\n\n📊 <b>Статус:</b> {value1}\n🕐 <b>Последнее обновление:</b> {value2}\n⚙️ <b>Интервал проверки:</b> {value3} мин\n\n📈 <b>Статистика за 24 часа:</b>\n• Всего событий: {value4}\n• Успешных: {value5}\n• Ошибок: {value6}\n• Успешность: {value7}%\n\n🔧 Выберите действие:\n',
-            ).format(
+            text = texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_025').format(
                 value1=running_status,
                 value2=last_update,
                 value3=settings.MONITORING_INTERVAL,
@@ -471,9 +417,7 @@ async def admin_monitoring_menu(callback: CallbackQuery, db_user: User | None = 
 
     except Exception as e:
         logger.error('Ошибка в админ меню мониторинга', error=e)
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_026', '❌ Ошибка получения данных'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_026'), show_alert=True)
 
 
 @router.callback_query(F.data == 'admin_mon_settings')
@@ -483,18 +427,17 @@ async def admin_monitoring_settings(callback: CallbackQuery, db_user: User | Non
     texts = get_texts(language)
     try:
         global_status = (
-            texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_027', '🟢 Включены')
+            texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_027')
             if NotificationSettingsService.are_notifications_globally_enabled()
-            else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_028', '🔴 Отключены')
+            else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_028')
         )
         second_percent = NotificationSettingsService.get_second_wave_discount_percent()
         third_percent = NotificationSettingsService.get_third_wave_discount_percent()
         third_days = NotificationSettingsService.get_third_wave_trigger_days()
 
-        text = texts.t(
-            'ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_029',
-            '⚙️ <b>Настройки мониторинга</b>\n\n🔔 <b>Уведомления пользователям:</b> {value1}\n• Скидка 2-3 дня: {value2}%\n• Скидка после {value3} дней: {value4}%\n\nВыберите раздел для настройки.',
-        ).format(value1=global_status, value2=second_percent, value3=third_days, value4=third_percent)
+        text = texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_029').format(
+            value1=global_status, value2=second_percent, value3=third_days, value4=third_percent
+        )
 
         from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -502,15 +445,13 @@ async def admin_monitoring_settings(callback: CallbackQuery, db_user: User | Non
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t(
-                            'ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_030', '🔔 Уведомления пользователям'
-                        ),
+                        text=texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_030'),
                         callback_data='admin_mon_notify_settings',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                         callback_data='admin_submenu_settings',
                     )
                 ],
@@ -522,7 +463,7 @@ async def admin_monitoring_settings(callback: CallbackQuery, db_user: User | Non
     except Exception as e:
         logger.error('Ошибка отображения настроек мониторинга', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_032', '❌ Не удалось открыть настройки'),
+            texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_032'),
             show_alert=True,
         )
 
@@ -537,7 +478,7 @@ async def admin_notify_settings(callback: CallbackQuery, db_user: User | None = 
     except Exception as e:
         logger.error('Ошибка отображения настроек уведомлений', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_ADMIN_NOTIFY_SETTINGS_033', '❌ Не удалось загрузить настройки'),
+            texts.t('ADMIN_MONITORING_UI_ADMIN_NOTIFY_SETTINGS_033'),
             show_alert=True,
         )
 
@@ -552,14 +493,14 @@ async def toggle_trial_channel_notification(callback: CallbackQuery, db_user: Us
         saved = await NotificationSettingsService.set_trial_channel_unsubscribed_enabled(db, not enabled)
     if not saved:
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_034', '❌ Не удалось сохранить настройку'),
+            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_034'),
             show_alert=True,
         )
         return
     await callback.answer(
-        texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035', '✅ Включено')
+        texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035')
         if not enabled
-        else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036', '⏸️ Отключено')
+        else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036')
     )
     await _render_notification_settings(callback, db_user=db_user)
 
@@ -572,13 +513,11 @@ async def preview_trial_channel_notification(callback: CallbackQuery, db_user: U
     try:
         language = _monitoring_language(callback, db_user)
         await _send_notification_preview(callback.bot, callback.from_user.id, language, 'trial_channel_unsubscribed')
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_037', '✅ Пример отправлен')
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_037'))
     except Exception as exc:
         logger.error('Failed to send trial channel preview', exc=exc)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_038', '❌ Не удалось отправить тест'),
+            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_038'),
             show_alert=True,
         )
 
@@ -593,14 +532,14 @@ async def toggle_expired_1d_notification(callback: CallbackQuery, db_user: User 
         saved = await NotificationSettingsService.set_expired_1d_enabled(db, not enabled)
     if not saved:
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_034', '❌ Не удалось сохранить настройку'),
+            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_034'),
             show_alert=True,
         )
         return
     await callback.answer(
-        texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035', '✅ Включено')
+        texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035')
         if not enabled
-        else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036', '⏸️ Отключено')
+        else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036')
     )
     await _render_notification_settings(callback, db_user=db_user)
 
@@ -613,13 +552,11 @@ async def preview_expired_1d_notification(callback: CallbackQuery, db_user: User
     try:
         language = _monitoring_language(callback, db_user)
         await _send_notification_preview(callback.bot, callback.from_user.id, language, 'expired_1d')
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_037', '✅ Пример отправлен')
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_037'))
     except Exception as exc:
         logger.error('Failed to send expired 1d preview', exc=exc)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_038', '❌ Не удалось отправить тест'),
+            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_038'),
             show_alert=True,
         )
 
@@ -634,14 +571,14 @@ async def toggle_second_wave_notification(callback: CallbackQuery, db_user: User
         saved = await NotificationSettingsService.set_second_wave_enabled(db, not enabled)
     if not saved:
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_034', '❌ Не удалось сохранить настройку'),
+            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_034'),
             show_alert=True,
         )
         return
     await callback.answer(
-        texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035', '✅ Включено')
+        texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035')
         if not enabled
-        else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036', '⏸️ Отключено')
+        else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036')
     )
     await _render_notification_settings(callback, db_user=db_user)
 
@@ -654,13 +591,11 @@ async def preview_second_wave_notification(callback: CallbackQuery, db_user: Use
     try:
         language = _monitoring_language(callback, db_user)
         await _send_notification_preview(callback.bot, callback.from_user.id, language, 'expired_2d')
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_037', '✅ Пример отправлен')
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_037'))
     except Exception as exc:
         logger.error('Failed to send second wave preview', exc=exc)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_038', '❌ Не удалось отправить тест'),
+            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_038'),
             show_alert=True,
         )
 
@@ -675,14 +610,14 @@ async def toggle_third_wave_notification(callback: CallbackQuery, db_user: User 
         saved = await NotificationSettingsService.set_third_wave_enabled(db, not enabled)
     if not saved:
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_034', '❌ Не удалось сохранить настройку'),
+            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_034'),
             show_alert=True,
         )
         return
     await callback.answer(
-        texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035', '✅ Включено')
+        texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035')
         if not enabled
-        else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036', '⏸️ Отключено')
+        else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036')
     )
     await _render_notification_settings(callback, db_user=db_user)
 
@@ -695,13 +630,11 @@ async def preview_third_wave_notification(callback: CallbackQuery, db_user: User
     try:
         language = _monitoring_language(callback, db_user)
         await _send_notification_preview(callback.bot, callback.from_user.id, language, 'expired_nd')
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_037', '✅ Пример отправлен')
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_037'))
     except Exception as exc:
         logger.error('Failed to send third wave preview', exc=exc)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_038', '❌ Не удалось отправить тест'),
+            texts.t('ADMIN_MONITORING_UI_PREVIEW_TRIAL_CHANNEL_NOTIFICATION_038'),
             show_alert=True,
         )
 
@@ -721,13 +654,11 @@ async def preview_all_notifications(callback: CallbackQuery, db_user: User | Non
             'expired_nd',
         ]:
             await _send_notification_preview(callback.bot, chat_id, language, notification_type)
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_PREVIEW_ALL_NOTIFICATIONS_054', '✅ Все тестовые уведомления отправлены')
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_PREVIEW_ALL_NOTIFICATIONS_054'))
     except Exception as exc:
         logger.error('Failed to send all notification previews', exc=exc)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_PREVIEW_ALL_NOTIFICATIONS_055', '❌ Не удалось отправить тесты'),
+            texts.t('ADMIN_MONITORING_UI_PREVIEW_ALL_NOTIFICATIONS_055'),
             show_alert=True,
         )
 
@@ -773,10 +704,7 @@ async def edit_second_wave_percent(callback: CallbackQuery, state: FSMContext, d
         'expired_second_wave',
         'percent',
         'NOTIFY_PROMPT_SECOND_PERCENT',
-        texts.t(
-            'ADMIN_MONITORING_UI_EDIT_SECOND_WAVE_PERCENT_056',
-            'Введите новый процент скидки для уведомления через 2-3 дня (0-100):',
-        ),
+        texts.t('ADMIN_MONITORING_UI_EDIT_SECOND_WAVE_PERCENT_056'),
         db_user=db_user,
     )
 
@@ -792,7 +720,7 @@ async def edit_second_wave_hours(callback: CallbackQuery, state: FSMContext, db_
         'expired_second_wave',
         'hours',
         'NOTIFY_PROMPT_SECOND_HOURS',
-        texts.t('ADMIN_MONITORING_UI_EDIT_SECOND_WAVE_HOURS_057', 'Введите количество часов действия скидки (1-168):'),
+        texts.t('ADMIN_MONITORING_UI_EDIT_SECOND_WAVE_HOURS_057'),
         db_user=db_user,
     )
 
@@ -808,10 +736,7 @@ async def edit_third_wave_percent(callback: CallbackQuery, state: FSMContext, db
         'expired_third_wave',
         'percent',
         'NOTIFY_PROMPT_THIRD_PERCENT',
-        texts.t(
-            'ADMIN_MONITORING_UI_EDIT_THIRD_WAVE_PERCENT_058',
-            'Введите новый процент скидки для позднего предложения (0-100):',
-        ),
+        texts.t('ADMIN_MONITORING_UI_EDIT_THIRD_WAVE_PERCENT_058'),
         db_user=db_user,
     )
 
@@ -827,7 +752,7 @@ async def edit_third_wave_hours(callback: CallbackQuery, state: FSMContext, db_u
         'expired_third_wave',
         'hours',
         'NOTIFY_PROMPT_THIRD_HOURS',
-        texts.t('ADMIN_MONITORING_UI_EDIT_SECOND_WAVE_HOURS_057', 'Введите количество часов действия скидки (1-168):'),
+        texts.t('ADMIN_MONITORING_UI_EDIT_SECOND_WAVE_HOURS_057'),
         db_user=db_user,
     )
 
@@ -843,10 +768,7 @@ async def edit_third_wave_threshold(callback: CallbackQuery, state: FSMContext, 
         'expired_third_wave',
         'trigger',
         'NOTIFY_PROMPT_THIRD_DAYS',
-        texts.t(
-            'ADMIN_MONITORING_UI_EDIT_THIRD_WAVE_THRESHOLD_060',
-            'Через сколько дней после истечения отправлять предложение? (минимум 2):',
-        ),
+        texts.t('ADMIN_MONITORING_UI_EDIT_THIRD_WAVE_THRESHOLD_060'),
         db_user=db_user,
     )
 
@@ -858,9 +780,7 @@ async def start_monitoring_callback(callback: CallbackQuery, db_user: User | Non
     texts = get_texts(language)
     try:
         if monitoring_service.is_running:
-            await callback.answer(
-                texts.t('ADMIN_MONITORING_UI_START_MONITORING_CALLBACK_061', 'ℹ️ Мониторинг уже запущен')
-            )
+            await callback.answer(texts.t('ADMIN_MONITORING_UI_START_MONITORING_CALLBACK_061'))
             return
 
         if not monitoring_service.bot:
@@ -868,16 +788,14 @@ async def start_monitoring_callback(callback: CallbackQuery, db_user: User | Non
 
         asyncio.create_task(monitoring_service.start_monitoring())
 
-        await callback.answer(texts.t('ADMIN_MONITORING_UI_START_MONITORING_CALLBACK_062', '✅ Мониторинг запущен!'))
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_START_MONITORING_CALLBACK_062'))
 
         await admin_monitoring_menu(callback, db_user=db_user)
 
     except Exception as e:
         logger.error('Ошибка запуска мониторинга', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_START_MONITORING_CALLBACK_063', '❌ Ошибка запуска: {value1}').format(
-                value1=str(e)
-            ),
+            texts.t('ADMIN_MONITORING_UI_START_MONITORING_CALLBACK_063').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -889,22 +807,18 @@ async def stop_monitoring_callback(callback: CallbackQuery, db_user: User | None
     texts = get_texts(language)
     try:
         if not monitoring_service.is_running:
-            await callback.answer(
-                texts.t('ADMIN_MONITORING_UI_STOP_MONITORING_CALLBACK_064', 'ℹ️ Мониторинг уже остановлен')
-            )
+            await callback.answer(texts.t('ADMIN_MONITORING_UI_STOP_MONITORING_CALLBACK_064'))
             return
 
         monitoring_service.stop_monitoring()
-        await callback.answer(texts.t('ADMIN_MONITORING_UI_STOP_MONITORING_CALLBACK_065', '⏹️ Мониторинг остановлен!'))
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_STOP_MONITORING_CALLBACK_065'))
 
         await admin_monitoring_menu(callback, db_user=db_user)
 
     except Exception as e:
         logger.error('Ошибка остановки мониторинга', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_STOP_MONITORING_CALLBACK_066', '❌ Ошибка остановки: {value1}').format(
-                value1=str(e)
-            ),
+            texts.t('ADMIN_MONITORING_UI_STOP_MONITORING_CALLBACK_066').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -915,17 +829,12 @@ async def force_check_callback(callback: CallbackQuery, db_user: User | None = N
     language = _monitoring_language(callback, db_user)
     texts = get_texts(language)
     try:
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_FORCE_CHECK_CALLBACK_067', '⏳ Выполняем проверку подписок...')
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_FORCE_CHECK_CALLBACK_067'))
 
         async with AsyncSessionLocal() as db:
             results = await monitoring_service.force_check_subscriptions(db)
 
-            text = texts.t(
-                'ADMIN_MONITORING_UI_FORCE_CHECK_CALLBACK_068',
-                '\n✅ <b>Принудительная проверка завершена</b>\n\n📊 <b>Результаты проверки:</b>\n• Истекших подписок: {value1}\n• Истекающих подписок: {value2}\n• Готовых к автооплате: {value3}\n\n🕐 <b>Время проверки:</b> {value4}\n\nНажмите "Назад" для возврата в меню мониторинга.\n',
-            ).format(
+            text = texts.t('ADMIN_MONITORING_UI_FORCE_CHECK_CALLBACK_068').format(
                 value1=results['expired'],
                 value2=results['expiring'],
                 value3=results['autopay_ready'],
@@ -938,7 +847,7 @@ async def force_check_callback(callback: CallbackQuery, db_user: User | None = N
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                            text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                             callback_data='admin_monitoring',
                         )
                     ]
@@ -950,9 +859,7 @@ async def force_check_callback(callback: CallbackQuery, db_user: User | None = N
     except Exception as e:
         logger.error('Ошибка принудительной проверки', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_FORCE_CHECK_CALLBACK_070', '❌ Ошибка проверки: {value1}').format(
-                value1=str(e)
-            ),
+            texts.t('ADMIN_MONITORING_UI_FORCE_CHECK_CALLBACK_070').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -967,17 +874,12 @@ async def traffic_check_callback(callback: CallbackQuery, db_user: User | None =
         # Проверяем, включен ли мониторинг трафика
         if not traffic_monitoring_scheduler.is_enabled():
             await callback.answer(
-                texts.t(
-                    'ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_071',
-                    '⚠️ Мониторинг трафика отключен в настройках\nВключите TRAFFIC_FAST_CHECK_ENABLED=true в .env',
-                ),
+                texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_071'),
                 show_alert=True,
             )
             return
 
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_072', '⏳ Запускаем проверку трафика (дельта)...')
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_072'))
 
         # Используем run_fast_check — он сравнивает с snapshot и отправляет уведомления
         from app.services.traffic_monitoring_service import traffic_monitoring_scheduler_v2
@@ -992,10 +894,7 @@ async def traffic_check_callback(callback: CallbackQuery, db_user: User | None =
         snapshot_age = await traffic_monitoring_scheduler_v2.service.get_snapshot_age_minutes()
         threshold_gb = traffic_monitoring_scheduler_v2.service.get_fast_check_threshold_gb()
 
-        text = texts.t(
-            'ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_073',
-            '\n📊 <b>Проверка трафика завершена</b>\n\n🔍 <b>Результаты (дельта):</b>\n• Превышений за интервал: {value1}\n• Порог дельты: {value2} ГБ\n• Возраст snapshot: {value3} мин\n\n🕐 <b>Время проверки:</b> {value4}\n',
-        ).format(
+        text = texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_073').format(
             value1=len(violations),
             value2=threshold_gb,
             value3=format(snapshot_age, '.1f'),
@@ -1003,24 +902,20 @@ async def traffic_check_callback(callback: CallbackQuery, db_user: User | None =
         )
 
         if violations:
-            text += texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_074', '\n⚠️ <b>Превышения дельты:</b>\n')
+            text += texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_074')
             for v in violations[:10]:
                 # Числовой id панели не режется срезом, а при отсутствии идентичности
                 # нельзя уронить весь экран в «❌ Ошибка» — показываем прочерк.
                 fallback = f'ID {v.user_id}' if v.user_id else '—'
                 name = html.escape(v.full_name or '') or fallback
-                text += texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_075', '• {value1}: +{value2} ГБ\n').format(
+                text += texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_075').format(
                     value1=name, value2=format(v.used_traffic_gb, '.1f')
                 )
             if len(violations) > 10:
-                text += texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_076', '... и ещё {value1}\n').format(
-                    value1=len(violations) - 10
-                )
-            text += texts.t(
-                'ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_077', '\n📨 Уведомления отправлены (с учётом кулдауна)'
-            )
+                text += texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_076').format(value1=len(violations) - 10)
+            text += texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_077')
         else:
-            text += texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_078', '\n✅ Превышений не обнаружено')
+            text += texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_078')
 
         from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -1028,13 +923,13 @@ async def traffic_check_callback(callback: CallbackQuery, db_user: User | None =
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_079', '🔄 Повторить'),
+                        text=texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_079'),
                         callback_data='admin_mon_traffic_check',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                         callback_data='admin_monitoring',
                     )
                 ],
@@ -1046,7 +941,7 @@ async def traffic_check_callback(callback: CallbackQuery, db_user: User | None =
     except Exception as e:
         logger.error('Ошибка проверки трафика', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081', '❌ Ошибка: {value1}').format(value1=str(e)),
+            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -1065,10 +960,7 @@ async def monitoring_logs_callback(callback: CallbackQuery, db_user: User | None
             all_logs = await monitoring_service.get_monitoring_logs(db, limit=1000)
 
             if not all_logs:
-                text = texts.t(
-                    'ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_082',
-                    '📋 <b>Логи мониторинга пусты</b>\n\nСистема еще не выполнила проверки.',
-                )
+                text = texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_082')
                 keyboard = get_monitoring_logs_back_keyboard(language=language)
                 await callback.message.edit_text(text, parse_mode='HTML', reply_markup=keyboard)
                 return
@@ -1076,10 +968,9 @@ async def monitoring_logs_callback(callback: CallbackQuery, db_user: User | None
             per_page = 8
             paginated_logs = paginate_list(all_logs, page=page, per_page=per_page)
 
-            text = texts.t(
-                'ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_083',
-                '📋 <b>Логи мониторинга</b> (стр. {value1}/{value2})\n\n',
-            ).format(value1=page, value2=paginated_logs.total_pages)
+            text = texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_083').format(
+                value1=page, value2=paginated_logs.total_pages
+            )
 
             for log in paginated_logs.items:
                 icon = '✅' if log['is_success'] else '❌'
@@ -1097,28 +988,18 @@ async def monitoring_logs_callback(callback: CallbackQuery, db_user: User | None
             total_failed = len(all_logs) - total_success
             success_rate = round(total_success / len(all_logs) * 100, 1) if all_logs else 0
 
-            text += texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_084', '📊 <b>Общая статистика:</b>\n')
-            text += texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_085', '• Всего событий: {value1}\n').format(
-                value1=len(all_logs)
-            )
-            text += texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_086', '• Успешных: {value1}\n').format(
-                value1=total_success
-            )
-            text += texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_087', '• Ошибок: {value1}\n').format(
-                value1=total_failed
-            )
-            text += texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_088', '• Успешность: {value1}%').format(
-                value1=success_rate
-            )
+            text += texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_084')
+            text += texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_085').format(value1=len(all_logs))
+            text += texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_086').format(value1=total_success)
+            text += texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_087').format(value1=total_failed)
+            text += texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_088').format(value1=success_rate)
 
             keyboard = get_monitoring_logs_keyboard(page, paginated_logs.total_pages, language=language)
             await callback.message.edit_text(text, parse_mode='HTML', reply_markup=keyboard)
 
     except Exception as e:
         logger.error('Ошибка получения логов', error=e)
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_089', '❌ Ошибка получения логов'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_MONITORING_LOGS_CALLBACK_089'), show_alert=True)
 
 
 @router.callback_query(F.data == 'admin_mon_clear_logs')
@@ -1133,19 +1014,17 @@ async def clear_logs_callback(callback: CallbackQuery, db_user: User | None = No
 
             if deleted_count > 0:
                 await callback.answer(
-                    texts.t('ADMIN_MONITORING_UI_CLEAR_LOGS_CALLBACK_090', '🗑️ Удалено {value1} записей логов').format(
-                        value1=deleted_count
-                    )
+                    texts.t('ADMIN_MONITORING_UI_CLEAR_LOGS_CALLBACK_090').format(value1=deleted_count)
                 )
             else:
-                await callback.answer(texts.t('ADMIN_MONITORING_UI_CLEAR_LOGS_CALLBACK_091', 'ℹ️ Логи уже пусты'))
+                await callback.answer(texts.t('ADMIN_MONITORING_UI_CLEAR_LOGS_CALLBACK_091'))
 
             await monitoring_logs_callback(callback, db_user=db_user)
 
     except Exception as e:
         logger.error('Ошибка очистки логов', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_CLEAR_LOGS_CALLBACK_092', '❌ Ошибка очистки: {value1}').format(value1=str(e)),
+            texts.t('ADMIN_MONITORING_UI_CLEAR_LOGS_CALLBACK_092').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -1156,31 +1035,24 @@ async def test_notifications_callback(callback: CallbackQuery, db_user: User | N
     language = _monitoring_language(callback, db_user)
     texts = get_texts(language)
     try:
-        test_message = texts.t(
-            'ADMIN_MONITORING_UI_TEST_NOTIFICATIONS_CALLBACK_093',
-            '\n🧪 <b>Тестовое уведомление системы мониторинга</b>\n\nЭто тестовое сообщение для проверки работы системы уведомлений.\n\n📊 <b>Статус системы:</b>\n• Мониторинг: {value1}\n• Уведомления: {value2}\n• Время теста: {value3}\n\n✅ Если вы получили это сообщение, система уведомлений работает корректно!\n',
-        ).format(
-            value1=texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_022', '🟢 Работает')
+        test_message = texts.t('ADMIN_MONITORING_UI_TEST_NOTIFICATIONS_CALLBACK_093').format(
+            value1=texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_022')
             if monitoring_service.is_running
-            else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_023', '🔴 Остановлен'),
-            value2=texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_027', '🟢 Включены')
+            else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_023'),
+            value2=texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_027')
             if settings.ENABLE_NOTIFICATIONS
-            else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_028', '🔴 Отключены'),
+            else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_SETTINGS_028'),
             value3=format_local_datetime(datetime.now(UTC), '%H:%M:%S %d.%m.%Y'),
         )
 
         await callback.bot.send_message(callback.from_user.id, test_message, parse_mode='HTML')
 
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TEST_NOTIFICATIONS_CALLBACK_098', '✅ Тестовое уведомление отправлено!')
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_TEST_NOTIFICATIONS_CALLBACK_098'))
 
     except Exception as e:
         logger.error('Ошибка отправки тестового уведомления', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TEST_NOTIFICATIONS_CALLBACK_099', '❌ Ошибка отправки: {value1}').format(
-                value1=str(e)
-            ),
+            texts.t('ADMIN_MONITORING_UI_TEST_NOTIFICATIONS_CALLBACK_099').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -1205,10 +1077,7 @@ async def monitoring_statistics_callback(callback: CallbackQuery, db_user: User 
             week_success = sum(1 for log in week_logs if log['is_success'])
             week_errors = len(week_logs) - week_success
 
-            text = texts.t(
-                'ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_100',
-                '\n📊 <b>Статистика мониторинга</b>\n\n📱 <b>Подписки:</b>\n• Всего: {value1}\n• Активных: {value2}\n• Тестовых: {value3}\n• Платных: {value4}\n\n📈 <b>За сегодня:</b>\n• Успешных операций: {value5}\n• Ошибок: {value6}\n• Успешность: {value7}%\n\n📊 <b>За неделю:</b>\n• Всего событий: {value8}\n• Успешных: {value9}\n• Ошибок: {value10}\n• Успешность: {value11}%\n\n🔧 <b>Система:</b>\n• Интервал: {value12} мин\n• Уведомления: {value13}\n• Автооплата: {value14} дней\n',
-            ).format(
+            text = texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_100').format(
                 value1=sub_stats['total_subscriptions'],
                 value2=sub_stats['active_subscriptions'],
                 value3=sub_stats['trial_subscriptions'],
@@ -1221,9 +1090,9 @@ async def monitoring_statistics_callback(callback: CallbackQuery, db_user: User 
                 value10=week_errors,
                 value11=round(week_success / len(week_logs) * 100, 1) if week_logs else 0,
                 value12=settings.MONITORING_INTERVAL,
-                value13=texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_000', '🟢 Вкл')
+                value13=texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_000')
                 if getattr(settings, 'ENABLE_NOTIFICATIONS', True)
-                else texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_001', '🔴 Выкл'),
+                else texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_001'),
                 value14=', '.join(map(str, settings.get_autopay_warning_days())),
             )
 
@@ -1236,24 +1105,20 @@ async def monitoring_statistics_callback(callback: CallbackQuery, db_user: User 
                 pending_count = nalogo_status.get('pending_verification_count', 0)
                 pending_amount = nalogo_status.get('pending_verification_amount', 0)
 
-                nalogo_section = texts.t(
-                    'ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_103',
-                    '\n🧾 <b>Чеки NaloGO:</b>\n• Сервис: {value1}\n• В очереди: {value2} чек(ов)',
-                ).format(
-                    value1=texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_022', '🟢 Работает')
+                nalogo_section = texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_103').format(
+                    value1=texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_022')
                     if running
-                    else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_023', '🔴 Остановлен'),
+                    else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_023'),
                     value2=queue_len,
                 )
                 if queue_len > 0:
-                    nalogo_section += texts.t(
-                        'ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_106', '\n• На сумму: {value1} ₽'
-                    ).format(value1=format(total_amount, ',.2f'))
+                    nalogo_section += texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_106').format(
+                        value1=format(total_amount, ',.2f')
+                    )
                 if pending_count > 0:
-                    nalogo_section += texts.t(
-                        'ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_107',
-                        '\n⚠️ <b>Требуют проверки: {value1} ({value2} ₽)</b>',
-                    ).format(value1=pending_count, value2=format(pending_amount, ',.2f'))
+                    nalogo_section += texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_107').format(
+                        value1=pending_count, value2=format(pending_amount, ',.2f')
+                    )
                 text += nalogo_section
 
             from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -1266,9 +1131,9 @@ async def monitoring_statistics_callback(callback: CallbackQuery, db_user: User 
                 if nalogo_status.get('queue_length', 0) > 0:
                     nalogo_buttons.append(
                         InlineKeyboardButton(
-                            text=texts.t(
-                                'ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_108', '🧾 Отправить ({value1})'
-                            ).format(value1=nalogo_status['queue_length']),
+                            text=texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_108').format(
+                                value1=nalogo_status['queue_length']
+                            ),
                             callback_data='admin_mon_nalogo_force_process',
                         )
                     )
@@ -1276,15 +1141,15 @@ async def monitoring_statistics_callback(callback: CallbackQuery, db_user: User 
                 if pending_count > 0:
                     nalogo_buttons.append(
                         InlineKeyboardButton(
-                            text=texts.t(
-                                'ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_109', '⚠️ Проверить ({value1})'
-                            ).format(value1=pending_count),
+                            text=texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_109').format(
+                                value1=pending_count
+                            ),
                             callback_data='admin_mon_nalogo_pending',
                         )
                     )
                 nalogo_buttons.append(
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_110', '📊 Сверка чеков'),
+                        text=texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_110'),
                         callback_data='admin_mon_receipts_missing',
                     )
                 )
@@ -1293,7 +1158,7 @@ async def monitoring_statistics_callback(callback: CallbackQuery, db_user: User 
             buttons.append(
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                         callback_data='admin_monitoring',
                     )
                 ]
@@ -1305,9 +1170,7 @@ async def monitoring_statistics_callback(callback: CallbackQuery, db_user: User 
     except Exception as e:
         logger.error('Ошибка получения статистики', error=e)
         await callback.answer(
-            texts.t(
-                'ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_112', '❌ Ошибка получения статистики: {value1}'
-            ).format(value1=str(e)),
+            texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_112').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -1320,7 +1183,7 @@ async def nalogo_force_process_callback(callback: CallbackQuery, db_user: User |
     texts = get_texts(language)
     try:
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_113', '🔄 Запускаю обработку очереди чеков...'),
+            texts.t('ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_113'),
             show_alert=False,
         )
 
@@ -1329,29 +1192,22 @@ async def nalogo_force_process_callback(callback: CallbackQuery, db_user: User |
         if 'error' in result:
             detail = result['error']
             if detail == 'NaloGO сервис не настроен':
-                detail = texts.t('NALOGO_SERVICE_NOT_CONFIGURED', 'NaloGO сервис не настроен')
+                detail = texts.t('NALOGO_SERVICE_NOT_CONFIGURED')
             await callback.answer(f'❌ {detail}', show_alert=True)
             return
 
-        result.get('message', texts.t('ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_114', 'Готово'))
+        result.get('message', texts.t('ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_114'))
         processed = result.get('processed', 0)
         remaining = result.get('remaining', 0)
 
         if processed > 0:
-            text = texts.t(
-                'ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_115', '✅ Обработано: {value1} чек(ов)'
-            ).format(value1=processed)
+            text = texts.t('ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_115').format(value1=processed)
             if remaining > 0:
-                text += texts.t(
-                    'ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_116', '\n⏳ Осталось в очереди: {value1}'
-                ).format(value1=remaining)
+                text += texts.t('ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_116').format(value1=remaining)
         elif remaining > 0:
-            text = texts.t(
-                'ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_117',
-                '⚠️ Сервис nalog.ru недоступен\n⏳ В очереди: {value1} чек(ов)',
-            ).format(value1=remaining)
+            text = texts.t('ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_117').format(value1=remaining)
         else:
-            text = texts.t('ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_118', '📭 Очередь пуста')
+            text = texts.t('ADMIN_MONITORING_UI_NALOGO_FORCE_PROCESS_CALLBACK_118')
 
         await callback.answer(text, show_alert=True)
 
@@ -1371,10 +1227,7 @@ async def nalogo_force_process_callback(callback: CallbackQuery, db_user: User |
             week_success = sum(1 for log in week_logs if log['is_success'])
             week_errors = len(week_logs) - week_success
 
-            stats_text = texts.t(
-                'ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_100',
-                '\n📊 <b>Статистика мониторинга</b>\n\n📱 <b>Подписки:</b>\n• Всего: {value1}\n• Активных: {value2}\n• Тестовых: {value3}\n• Платных: {value4}\n\n📈 <b>За сегодня:</b>\n• Успешных операций: {value5}\n• Ошибок: {value6}\n• Успешность: {value7}%\n\n📊 <b>За неделю:</b>\n• Всего событий: {value8}\n• Успешных: {value9}\n• Ошибок: {value10}\n• Успешность: {value11}%\n\n🔧 <b>Система:</b>\n• Интервал: {value12} мин\n• Уведомления: {value13}\n• Автооплата: {value14} дней\n',
-            ).format(
+            stats_text = texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_100').format(
                 value1=sub_stats['total_subscriptions'],
                 value2=sub_stats['active_subscriptions'],
                 value3=sub_stats['trial_subscriptions'],
@@ -1387,9 +1240,9 @@ async def nalogo_force_process_callback(callback: CallbackQuery, db_user: User |
                 value10=week_errors,
                 value11=round(week_success / len(week_logs) * 100, 1) if week_logs else 0,
                 value12=settings.MONITORING_INTERVAL,
-                value13=texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_000', '🟢 Вкл')
+                value13=texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_000')
                 if getattr(settings, 'ENABLE_NOTIFICATIONS', True)
-                else texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_001', '🔴 Выкл'),
+                else texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_001'),
                 value14=', '.join(map(str, settings.get_autopay_warning_days())),
             )
 
@@ -1399,19 +1252,16 @@ async def nalogo_force_process_callback(callback: CallbackQuery, db_user: User |
                 total_amount = nalogo_status.get('total_amount', 0)
                 running = nalogo_status.get('running', False)
 
-                nalogo_section = texts.t(
-                    'ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_103',
-                    '\n🧾 <b>Чеки NaloGO:</b>\n• Сервис: {value1}\n• В очереди: {value2} чек(ов)',
-                ).format(
-                    value1=texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_022', '🟢 Работает')
+                nalogo_section = texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_103').format(
+                    value1=texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_022')
                     if running
-                    else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_023', '🔴 Остановлен'),
+                    else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_023'),
                     value2=queue_len,
                 )
                 if queue_len > 0:
-                    nalogo_section += texts.t(
-                        'ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_106', '\n• На сумму: {value1} ₽'
-                    ).format(value1=format(total_amount, ',.2f'))
+                    nalogo_section += texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_106').format(
+                        value1=format(total_amount, ',.2f')
+                    )
                 stats_text += nalogo_section
 
             buttons = []
@@ -1422,15 +1272,15 @@ async def nalogo_force_process_callback(callback: CallbackQuery, db_user: User |
                 if nalogo_status.get('queue_length', 0) > 0:
                     nalogo_buttons.append(
                         InlineKeyboardButton(
-                            text=texts.t(
-                                'ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_108', '🧾 Отправить ({value1})'
-                            ).format(value1=nalogo_status['queue_length']),
+                            text=texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_108').format(
+                                value1=nalogo_status['queue_length']
+                            ),
                             callback_data='admin_mon_nalogo_force_process',
                         )
                     )
                 nalogo_buttons.append(
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_110', '📊 Сверка чеков'),
+                        text=texts.t('ADMIN_MONITORING_UI_MONITORING_STATISTICS_CALLBACK_110'),
                         callback_data='admin_mon_receipts_missing',
                     )
                 )
@@ -1439,7 +1289,7 @@ async def nalogo_force_process_callback(callback: CallbackQuery, db_user: User |
             buttons.append(
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                         callback_data='admin_monitoring',
                     )
                 ]
@@ -1451,7 +1301,7 @@ async def nalogo_force_process_callback(callback: CallbackQuery, db_user: User |
     except Exception as e:
         logger.error('Ошибка принудительной обработки чеков', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081', '❌ Ошибка: {value1}').format(value1=str(e)),
+            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -1488,17 +1338,11 @@ async def nalogo_pending_callback(callback: CallbackQuery, db_user: User | None 
         receipts = await nalogo_service.get_pending_verification_receipts()
 
         if not receipts:
-            await callback.answer(
-                texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_130', '✅ Нет чеков на проверку'), show_alert=True
-            )
+            await callback.answer(texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_130'), show_alert=True)
             return
 
-        text = texts.t(
-            'ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_131', '⚠️ <b>Чеки требующие проверки: {value1}</b>\n\n'
-        ).format(value1=len(receipts))
-        text += texts.t(
-            'ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_132', 'Проверьте в lknpd.nalog.ru созданы ли эти чеки.\n\n'
-        )
+        text = texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_131').format(value1=len(receipts))
+        text += texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_132')
 
         buttons = []
         for i, receipt in enumerate(receipts[:10], 1):
@@ -1519,29 +1363,23 @@ async def nalogo_pending_callback(callback: CallbackQuery, db_user: User | None 
             buttons.append(
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_133', '✅ Создан ({value1})').format(
-                            value1=i
-                        ),
+                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_133').format(value1=i),
                         callback_data=f'admin_nalogo_verified:{token}',
                     ),
                     InlineKeyboardButton(
-                        text=texts.t(
-                            'ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_134', '🔄 Отправить ({value1})'
-                        ).format(value1=i),
+                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_134').format(value1=i),
                         callback_data=f'admin_nalogo_retry:{token}',
                     ),
                 ]
             )
 
         if len(receipts) > 10:
-            text += texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_135', '\n... и ещё {value1} чек(ов)').format(
-                value1=len(receipts) - 10
-            )
+            text += texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_135').format(value1=len(receipts) - 10)
 
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_136', '🗑 Очистить всё (проверено)'),
+                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_136'),
                     callback_data='admin_nalogo_clear_pending',
                 )
             ]
@@ -1549,7 +1387,7 @@ async def nalogo_pending_callback(callback: CallbackQuery, db_user: User | None 
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                     callback_data='admin_mon_statistics',
                 )
             ]
@@ -1561,7 +1399,7 @@ async def nalogo_pending_callback(callback: CallbackQuery, db_user: User | None 
     except Exception as e:
         logger.error('Ошибка просмотра очереди проверки', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081', '❌ Ошибка: {value1}').format(value1=str(e)),
+            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -1581,10 +1419,7 @@ async def nalogo_mark_verified_callback(callback: CallbackQuery, db_user: User |
         payment_id = await _resolve_nalogo_pending_id(nalogo_service, token)
         if payment_id is None:
             await callback.answer(
-                texts.t(
-                    'ADMIN_MONITORING_UI_NALOGO_MARK_VERIFIED_CALLBACK_139',
-                    '❌ Чек не найден или кнопка устарела. Обновите список чеков.',
-                ),
+                texts.t('ADMIN_MONITORING_UI_NALOGO_MARK_VERIFIED_CALLBACK_139'),
                 show_alert=True,
             )
             return
@@ -1594,20 +1429,18 @@ async def nalogo_mark_verified_callback(callback: CallbackQuery, db_user: User |
 
         if removed:
             await callback.answer(
-                texts.t('ADMIN_MONITORING_UI_NALOGO_MARK_VERIFIED_CALLBACK_140', '✅ Чек помечен как созданный'),
+                texts.t('ADMIN_MONITORING_UI_NALOGO_MARK_VERIFIED_CALLBACK_140'),
                 show_alert=True,
             )
             # Обновляем список
             await nalogo_pending_callback(callback, db_user=db_user)
         else:
-            await callback.answer(
-                texts.t('ADMIN_MONITORING_UI_NALOGO_MARK_VERIFIED_CALLBACK_141', '❌ Чек не найден'), show_alert=True
-            )
+            await callback.answer(texts.t('ADMIN_MONITORING_UI_NALOGO_MARK_VERIFIED_CALLBACK_141'), show_alert=True)
 
     except Exception as e:
         logger.error('Ошибка пометки чека', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081', '❌ Ошибка: {value1}').format(value1=str(e)),
+            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -1627,39 +1460,30 @@ async def nalogo_retry_callback(callback: CallbackQuery, db_user: User | None = 
         payment_id = await _resolve_nalogo_pending_id(nalogo_service, token)
         if payment_id is None:
             await callback.answer(
-                texts.t(
-                    'ADMIN_MONITORING_UI_NALOGO_MARK_VERIFIED_CALLBACK_139',
-                    '❌ Чек не найден или кнопка устарела. Обновите список чеков.',
-                ),
+                texts.t('ADMIN_MONITORING_UI_NALOGO_MARK_VERIFIED_CALLBACK_139'),
                 show_alert=True,
             )
             return
 
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_NALOGO_RETRY_CALLBACK_144', '🔄 Отправляю чек...'), show_alert=False
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_NALOGO_RETRY_CALLBACK_144'), show_alert=False)
 
         # bot обязателен: без него чек уйдёт в ФНС, но покупатель его не получит
         receipt_uuid = await nalogo_service.retry_pending_receipt(payment_id, bot=callback.bot)
 
         if receipt_uuid:
             await callback.answer(
-                texts.t('ADMIN_MONITORING_UI_NALOGO_RETRY_CALLBACK_145', '✅ Чек создан: {value1}').format(
-                    value1=receipt_uuid
-                ),
+                texts.t('ADMIN_MONITORING_UI_NALOGO_RETRY_CALLBACK_145').format(value1=receipt_uuid),
                 show_alert=True,
             )
             # Обновляем список
             await nalogo_pending_callback(callback, db_user=db_user)
         else:
-            await callback.answer(
-                texts.t('ADMIN_MONITORING_UI_NALOGO_RETRY_CALLBACK_146', '❌ Не удалось создать чек'), show_alert=True
-            )
+            await callback.answer(texts.t('ADMIN_MONITORING_UI_NALOGO_RETRY_CALLBACK_146'), show_alert=True)
 
     except Exception as e:
         logger.error('Ошибка повторной отправки чека', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081', '❌ Ошибка: {value1}').format(value1=str(e)),
+            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -1677,19 +1501,17 @@ async def nalogo_clear_pending_callback(callback: CallbackQuery, db_user: User |
         count = await nalogo_service.clear_pending_verification()
 
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_NALOGO_CLEAR_PENDING_CALLBACK_148', '✅ Очищено: {value1} чек(ов)').format(
-                value1=count
-            ),
+            texts.t('ADMIN_MONITORING_UI_NALOGO_CLEAR_PENDING_CALLBACK_148').format(value1=count),
             show_alert=True,
         )
         # Возвращаемся на статистику
         await callback.message.edit_text(
-            texts.t('ADMIN_MONITORING_UI_NALOGO_CLEAR_PENDING_CALLBACK_149', '✅ Очередь проверки очищена'),
+            texts.t('ADMIN_MONITORING_UI_NALOGO_CLEAR_PENDING_CALLBACK_149'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                            text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                             callback_data='admin_mon_statistics',
                         )
                     ]
@@ -1700,7 +1522,7 @@ async def nalogo_clear_pending_callback(callback: CallbackQuery, db_user: User |
     except Exception as e:
         logger.error('Ошибка очистки очереди', error=e)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081', '❌ Ошибка: {value1}').format(value1=str(e)),
+            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -1727,7 +1549,7 @@ async def receipts_link_old_callback(callback: CallbackQuery, db_user: User | No
         from app.services.nalogo_service import NaloGoService
 
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_152', '🔄 Загружаю чеки из NaloGO...'),
+            texts.t('ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_152'),
             show_alert=False,
         )
 
@@ -1754,9 +1576,7 @@ async def receipts_link_old_callback(callback: CallbackQuery, db_user: User | No
 
             if not transactions:
                 await callback.answer(
-                    texts.t(
-                        'ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_153', '✅ Нет старых транзакций для привязки'
-                    ),
+                    texts.t('ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_153'),
                     show_alert=True,
                 )
                 return
@@ -1774,9 +1594,7 @@ async def receipts_link_old_callback(callback: CallbackQuery, db_user: User | No
 
             if not incomes:
                 await callback.answer(
-                    texts.t(
-                        'ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_154', '❌ Не удалось получить чеки из NaloGO'
-                    ),
+                    texts.t('ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_154'),
                     show_alert=True,
                 )
                 return
@@ -1818,25 +1636,19 @@ async def receipts_link_old_callback(callback: CallbackQuery, db_user: User | No
             if linked > 0:
                 await db.commit()
 
-            text = texts.t('ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_155', '🔗 <b>Привязка завершена</b>\n\n')
-            text += texts.t(
-                'ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_156', 'Всего транзакций: {value1}\n'
-            ).format(value1=len(transactions))
-            text += texts.t('ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_157', 'Чеков в NaloGO: {value1}\n').format(
-                value1=len(incomes)
+            text = texts.t('ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_155')
+            text += texts.t('ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_156').format(value1=len(transactions))
+            text += texts.t('ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_157').format(value1=len(incomes))
+            text += texts.t('ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_158').format(value1=linked)
+            text += texts.t('ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_159').format(
+                value1=len(transactions) - linked
             )
-            text += texts.t(
-                'ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_158', 'Привязано: <b>{value1}</b>\n'
-            ).format(value1=linked)
-            text += texts.t(
-                'ADMIN_MONITORING_UI_RECEIPTS_LINK_OLD_CALLBACK_159', 'Не удалось привязать: {value1}'
-            ).format(value1=len(transactions) - linked)
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                            text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                             callback_data='admin_mon_statistics',
                         )
                     ],
@@ -1848,7 +1660,7 @@ async def receipts_link_old_callback(callback: CallbackQuery, db_user: User | No
     except Exception as e:
         logger.error('Ошибка привязки старых чеков', error=e, exc_info=True)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081', '❌ Ошибка: {value1}').format(value1=str(e)),
+            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -1876,9 +1688,7 @@ async def _do_reconcile_logs(callback: CallbackQuery, db_user: User | None = Non
 
         from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_162', '🔄 Анализирую логи платежей...'), show_alert=False
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_162'), show_alert=False)
 
         # Путь к файлу логов платежей (logs/current/)
         log_file_path = await asyncio.to_thread(Path(settings.LOG_FILE).resolve)
@@ -1889,22 +1699,19 @@ async def _do_reconcile_logs(callback: CallbackQuery, db_user: User | None = Non
         if not await asyncio.to_thread(payments_log.exists):
             try:
                 await callback.message.edit_text(
-                    texts.t(
-                        'ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_163',
-                        '❌ <b>Файл логов не найден</b>\n\nПуть: <code>{value1}</code>\n\n<i>Логи появятся после первого успешного платежа.</i>',
-                    ).format(value1=payments_log),
+                    texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_163').format(value1=payments_log),
                     parse_mode='HTML',
                     reply_markup=InlineKeyboardMarkup(
                         inline_keyboard=[
                             [
                                 InlineKeyboardButton(
-                                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_KEYBOARD_190', '🔄 Обновить'),
+                                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_KEYBOARD_190'),
                                     callback_data='admin_mon_reconcile_logs',
                                 )
                             ],
                             [
                                 InlineKeyboardButton(
-                                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                                     callback_data='admin_mon_statistics',
                                 )
                             ],
@@ -1947,15 +1754,13 @@ async def _do_reconcile_logs(callback: CallbackQuery, db_user: User | None = Non
         except Exception as e:
             logger.error('Ошибка чтения логов', error=e)
             await callback.message.edit_text(
-                texts.t(
-                    'ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_168', '❌ <b>Ошибка чтения логов</b>\n\n{value1}'
-                ).format(value1=str(e)),
+                texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_168').format(value1=str(e)),
                 parse_mode='HTML',
                 reply_markup=InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             InlineKeyboardButton(
-                                text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                                text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                                 callback_data='admin_mon_statistics',
                             )
                         ]
@@ -1983,52 +1788,46 @@ async def _do_reconcile_logs(callback: CallbackQuery, db_user: User | None = Non
         missing_count = len(payments_without_receipts)
         missing_amount = sum(p['amount'] for p in payments_without_receipts)
 
-        text = texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_170', '📋 <b>Сверка по логам</b>\n\n')
-        text += texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_171', '📦 <b>Всего платежей:</b> {value1}\n').format(
-            value1=total_payments
-        )
-        text += texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_172', '🧾 <b>Чеков создано:</b> {value1}\n\n').format(
-            value1=total_receipts
-        )
+        text = texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_170')
+        text += texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_171').format(value1=total_payments)
+        text += texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_172').format(value1=total_receipts)
 
         if missing_count == 0:
-            text += texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_173', '✅ <b>Все платежи имеют чеки!</b>')
+            text += texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_173')
         else:
-            text += texts.t(
-                'ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_174', '⚠️ <b>Без чеков:</b> {value1} платежей на {value2} ₽\n\n'
-            ).format(value1=missing_count, value2=format(missing_amount, ',.2f'))
+            text += texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_174').format(
+                value1=missing_count, value2=format(missing_amount, ',.2f')
+            )
 
             # Показываем по датам (последние)
             sorted_dates = sorted(by_date.keys(), reverse=True)
             for date_str in sorted_dates[:7]:
                 date_payments = by_date[date_str]
                 date_amount = sum(p['amount'] for p in date_payments)
-                text += texts.t(
-                    'ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_175', '• <b>{value1}:</b> {value2} шт. на {value3} ₽\n'
-                ).format(value1=date_str, value2=len(date_payments), value3=format(date_amount, ',.2f'))
+                text += texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_175').format(
+                    value1=date_str, value2=len(date_payments), value3=format(date_amount, ',.2f')
+                )
 
             if len(sorted_dates) > 7:
-                text += texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_176', '\n<i>...и ещё {value1} дней</i>').format(
-                    value1=len(sorted_dates) - 7
-                )
+                text += texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_176').format(value1=len(sorted_dates) - 7)
 
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_KEYBOARD_190', '🔄 Обновить'),
+                        text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_KEYBOARD_190'),
                         callback_data='admin_mon_reconcile_logs',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_178', '📄 Детали'),
+                        text=texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_178'),
                         callback_data='admin_mon_reconcile_logs_details',
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                         callback_data='admin_mon_statistics',
                     )
                 ],
@@ -2045,7 +1844,7 @@ async def _do_reconcile_logs(callback: CallbackQuery, db_user: User | None = Non
     except Exception as e:
         logger.error('Ошибка сверки по логам', error=e, exc_info=True)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081', '❌ Ошибка: {value1}').format(value1=str(e)),
+            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -2070,7 +1869,7 @@ async def receipts_reconcile_logs_details_callback(callback: CallbackQuery, db_u
         from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_RECEIPTS_RECONCILE_LOGS_DETAILS_CALLBACK_181', '🔄 Загружаю детали...'),
+            texts.t('ADMIN_MONITORING_UI_RECEIPTS_RECONCILE_LOGS_DETAILS_CALLBACK_181'),
             show_alert=False,
         )
 
@@ -2082,7 +1881,7 @@ async def receipts_reconcile_logs_details_callback(callback: CallbackQuery, db_u
 
         if not await asyncio.to_thread(payments_log.exists):
             await callback.answer(
-                texts.t('ADMIN_MONITORING_UI_RECEIPTS_RECONCILE_LOGS_DETAILS_CALLBACK_182', '❌ Файл логов не найден'),
+                texts.t('ADMIN_MONITORING_UI_RECEIPTS_RECONCILE_LOGS_DETAILS_CALLBACK_182'),
                 show_alert=True,
             )
             return
@@ -2122,12 +1921,11 @@ async def receipts_reconcile_logs_details_callback(callback: CallbackQuery, db_u
         missing.sort(key=lambda x: (x['date'], x['time']), reverse=True)
 
         if not missing:
-            text = texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_173', '✅ <b>Все платежи имеют чеки!</b>')
+            text = texts.t('ADMIN_MONITORING_UI_DO_RECONCILE_LOGS_173')
         else:
-            text = texts.t(
-                'ADMIN_MONITORING_UI_RECEIPTS_RECONCILE_LOGS_DETAILS_CALLBACK_186',
-                '📄 <b>Платежи без чеков ({value1} шт.)</b>\n\n',
-            ).format(value1=len(missing))
+            text = texts.t('ADMIN_MONITORING_UI_RECEIPTS_RECONCILE_LOGS_DETAILS_CALLBACK_186').format(
+                value1=len(missing)
+            )
 
             for p in missing[:20]:
                 text += (
@@ -2137,16 +1935,15 @@ async def receipts_reconcile_logs_details_callback(callback: CallbackQuery, db_u
                 )
 
             if len(missing) > 20:
-                text += texts.t(
-                    'ADMIN_MONITORING_UI_RECEIPTS_RECONCILE_LOGS_DETAILS_CALLBACK_187',
-                    '<i>...и ещё {value1} платежей</i>',
-                ).format(value1=len(missing) - 20)
+                text += texts.t('ADMIN_MONITORING_UI_RECEIPTS_RECONCILE_LOGS_DETAILS_CALLBACK_187').format(
+                    value1=len(missing) - 20
+                )
 
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                        text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                         callback_data='admin_mon_reconcile_logs',
                     )
                 ],
@@ -2163,7 +1960,7 @@ async def receipts_reconcile_logs_details_callback(callback: CallbackQuery, db_u
     except Exception as e:
         logger.error('Ошибка детализации', error=e, exc_info=True)
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081', '❌ Ошибка: {value1}').format(value1=str(e)),
+            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081').format(value1=str(e)),
             show_alert=True,
         )
 
@@ -2191,17 +1988,17 @@ def get_monitoring_logs_keyboard(current_page: int, total_pages: int, language: 
         [
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_KEYBOARD_190', '🔄 Обновить'),
+                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_KEYBOARD_190'),
                     callback_data='admin_mon_logs',
                 ),
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_KEYBOARD_191', '🗑️ Очистить'),
+                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_KEYBOARD_191'),
                     callback_data='admin_mon_clear_logs',
                 ),
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                     callback_data='admin_monitoring',
                 )
             ],
@@ -2219,23 +2016,23 @@ def get_monitoring_logs_back_keyboard(language: str = 'ru'):
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_KEYBOARD_190', '🔄 Обновить'),
+                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_KEYBOARD_190'),
                     callback_data='admin_mon_logs',
                 ),
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_BACK_KEYBOARD_194', '🔍 Фильтры'),
+                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_BACK_KEYBOARD_194'),
                     callback_data='admin_mon_logs_filters',
                 ),
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_BACK_KEYBOARD_195', '🗑️ Очистить логи'),
+                    text=texts.t('ADMIN_MONITORING_UI_GET_MONITORING_LOGS_BACK_KEYBOARD_195'),
                     callback_data='admin_mon_clear_logs',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                     callback_data='admin_monitoring',
                 )
             ],
@@ -2253,15 +2050,12 @@ async def monitoring_command(message: Message, db_user: User | None = None):
             status = await monitoring_service.get_monitoring_status(db)
 
             running_status = (
-                texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_022', '🟢 Работает')
+                texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_022')
                 if status['is_running']
-                else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_023', '🔴 Остановлен')
+                else texts.t('ADMIN_MONITORING_UI_ADMIN_MONITORING_MENU_023')
             )
 
-            text = texts.t(
-                'ADMIN_MONITORING_UI_MONITORING_COMMAND_199',
-                '\n🔍 <b>Быстрый статус мониторинга</b>\n\n📊 <b>Статус:</b> {value1}\n📈 <b>События за 24ч:</b> {value2}\n✅ <b>Успешность:</b> {value3}%\n\nДля подробного управления используйте админ-панель.\n',
-            ).format(
+            text = texts.t('ADMIN_MONITORING_UI_MONITORING_COMMAND_199').format(
                 value1=running_status,
                 value2=status['stats_24h']['total_events'],
                 value3=status['stats_24h']['success_rate'],
@@ -2271,9 +2065,7 @@ async def monitoring_command(message: Message, db_user: User | None = None):
 
     except Exception as e:
         logger.error('Ошибка команды /monitoring', error=e)
-        await message.answer(
-            texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081', '❌ Ошибка: {value1}').format(value1=str(e))
-        )
+        await message.answer(texts.t('ADMIN_MONITORING_UI_TRAFFIC_CHECK_CALLBACK_081').format(value1=str(e)))
 
 
 @router.message(AdminStates.editing_notification_value)
@@ -2283,12 +2075,7 @@ async def process_notification_value_input(message: Message, state: FSMContext, 
     data = await state.get_data()
     if not data:
         await state.clear()
-        await message.answer(
-            texts.t(
-                'ADMIN_MONITORING_UI_PROCESS_NOTIFICATION_VALUE_INPUT_201',
-                'ℹ️ Контекст утерян, попробуйте снова из меню настроек.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_MONITORING_UI_PROCESS_NOTIFICATION_VALUE_INPUT_201'))
         return
 
     raw_value = (message.text or '').strip()
@@ -2297,7 +2084,7 @@ async def process_notification_value_input(message: Message, state: FSMContext, 
     except (TypeError, ValueError):
         language = _monitoring_language(message, db_user, data.get('settings_language'))
         texts = get_texts(language)
-        await message.answer(texts.get('NOTIFICATION_VALUE_INVALID', '❌ Введите целое число.'))
+        await message.answer(texts.get('NOTIFICATION_VALUE_INVALID'))
         return
 
     key = data.get('notification_setting_key')
@@ -2308,30 +2095,15 @@ async def process_notification_value_input(message: Message, state: FSMContext, 
     # Добавляем дополнительные проверки диапазона значений
     if (key == 'expired_second_wave' and field == 'percent') or (key == 'expired_third_wave' and field == 'percent'):
         if value < 0 or value > 100:
-            await message.answer(
-                texts.t(
-                    'ADMIN_MONITORING_UI_PROCESS_NOTIFICATION_VALUE_INPUT_202',
-                    '❌ Процент скидки должен быть от 0 до 100.',
-                )
-            )
+            await message.answer(texts.t('ADMIN_MONITORING_UI_PROCESS_NOTIFICATION_VALUE_INPUT_202'))
             return
     elif (key == 'expired_second_wave' and field == 'hours') or (key == 'expired_third_wave' and field == 'hours'):
         if value < 1 or value > 168:  # Максимум 168 часов (7 дней)
-            await message.answer(
-                texts.t(
-                    'ADMIN_MONITORING_UI_PROCESS_NOTIFICATION_VALUE_INPUT_203',
-                    '❌ Количество часов должно быть от 1 до 168.',
-                )
-            )
+            await message.answer(texts.t('ADMIN_MONITORING_UI_PROCESS_NOTIFICATION_VALUE_INPUT_203'))
             return
     elif key == 'expired_third_wave' and field == 'trigger':
         if value < 2:  # Минимум 2 дня
-            await message.answer(
-                texts.t(
-                    'ADMIN_MONITORING_UI_PROCESS_NOTIFICATION_VALUE_INPUT_204',
-                    '❌ Количество дней должно быть не менее 2.',
-                )
-            )
+            await message.answer(texts.t('ADMIN_MONITORING_UI_PROCESS_NOTIFICATION_VALUE_INPUT_204'))
             return
 
     setters = {
@@ -2348,14 +2120,14 @@ async def process_notification_value_input(message: Message, state: FSMContext, 
             success = await setter(db, value)
 
     if not success:
-        await message.answer(texts.get('NOTIFICATION_VALUE_INVALID', '❌ Некорректное значение, попробуйте снова.'))
+        await message.answer(texts.get('NOTIFICATION_VALUE_INVALID'))
         return
 
     back_keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.get('BACK', '⬅️ Назад'),
+                    text=texts.get('BACK'),
                     callback_data='admin_mon_notify_settings',
                 )
             ]
@@ -2363,7 +2135,7 @@ async def process_notification_value_input(message: Message, state: FSMContext, 
     )
 
     await message.answer(
-        texts.get('NOTIFICATION_VALUE_UPDATED', '✅ Настройки обновлены.'),
+        texts.get('NOTIFICATION_VALUE_UPDATED'),
         reply_markup=back_keyboard,
     )
 
@@ -2388,9 +2160,9 @@ async def process_notification_value_input(message: Message, state: FSMContext, 
 def _format_traffic_toggle(enabled: bool, language: str = 'ru') -> str:
     texts = get_texts(language)
     return (
-        texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_000', '🟢 Вкл')
+        texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_000')
         if enabled
-        else texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_001', '🔴 Выкл')
+        else texts.t('ADMIN_MONITORING_UI_FORMAT_TOGGLE_001')
     )
 
 
@@ -2410,63 +2182,59 @@ def _build_traffic_settings_keyboard(language: str = 'ru') -> InlineKeyboardMark
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_207', '{value1} Быстрая проверка'
-                    ).format(value1=_format_traffic_toggle(fast_enabled, language=language)),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_207').format(
+                        value1=_format_traffic_toggle(fast_enabled, language=language)
+                    ),
                     callback_data='admin_traffic_toggle_fast',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_208', '⏱ Интервал: {value1} мин'
-                    ).format(value1=fast_interval),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_208').format(
+                        value1=fast_interval
+                    ),
                     callback_data='admin_traffic_edit_fast_interval',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_209', '📊 Порог дельты: {value1} ГБ'
-                    ).format(value1=fast_threshold),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_209').format(
+                        value1=fast_threshold
+                    ),
                     callback_data='admin_traffic_edit_fast_threshold',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_210', '{value1} Суточная проверка'
-                    ).format(value1=_format_traffic_toggle(daily_enabled, language=language)),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_210').format(
+                        value1=_format_traffic_toggle(daily_enabled, language=language)
+                    ),
                     callback_data='admin_traffic_toggle_daily',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_211', '🕐 Время проверки: {value1}'
-                    ).format(value1=daily_time),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_211').format(value1=daily_time),
                     callback_data='admin_traffic_edit_daily_time',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_212', '📈 Суточный порог: {value1} ГБ'
-                    ).format(value1=daily_threshold),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_212').format(
+                        value1=daily_threshold
+                    ),
                     callback_data='admin_traffic_edit_daily_threshold',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_213', '⏳ Кулдаун: {value1} мин'
-                    ).format(value1=cooldown),
+                    text=texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_KEYBOARD_213').format(value1=cooldown),
                     callback_data='admin_traffic_edit_cooldown',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137', '⬅️ Назад'),
+                    text=texts.t('ADMIN_MONITORING_UI_NALOGO_PENDING_CALLBACK_137'),
                     callback_data='admin_monitoring',
                 )
             ],
@@ -2483,10 +2251,7 @@ def _build_traffic_settings_text(language: str = 'ru') -> str:
     fast_status = _format_traffic_toggle(fast_enabled, language=language)
     daily_status = _format_traffic_toggle(daily_enabled, language=language)
 
-    text = texts.t(
-        'ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_TEXT_215',
-        '⚙️ <b>Настройки мониторинга трафика</b>\n\n<b>Быстрая проверка:</b> {value1}\n• Интервал: {value2} мин\n• Порог дельты: {value3} ГБ\n\n<b>Суточная проверка:</b> {value4}\n• Время: {value5} UTC\n• Порог: {value6} ГБ\n\n<b>Общие:</b>\n• Кулдаун уведомлений: {value7} мин\n',
-    ).format(
+    text = texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_TEXT_215').format(
         value1=fast_status,
         value2=settings.TRAFFIC_FAST_CHECK_INTERVAL_MINUTES,
         value3=settings.TRAFFIC_FAST_CHECK_THRESHOLD_GB,
@@ -2502,17 +2267,11 @@ def _build_traffic_settings_text(language: str = 'ru') -> str:
     excluded_user_ids = settings.get_traffic_excluded_user_ids()
 
     if monitored_nodes:
-        text += texts.t(
-            'ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_TEXT_216', '• Мониторим только: {value1} нод(ы)\n'
-        ).format(value1=len(monitored_nodes))
+        text += texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_TEXT_216').format(value1=len(monitored_nodes))
     if ignored_nodes:
-        text += texts.t(
-            'ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_TEXT_217', '• Игнорируем: {value1} нод(ы)\n'
-        ).format(value1=len(ignored_nodes))
+        text += texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_TEXT_217').format(value1=len(ignored_nodes))
     if excluded_user_ids:
-        text += texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_TEXT_218', '• Исключено юзеров: {value1}\n').format(
-            value1=len(excluded_user_ids)
-        )
+        text += texts.t('ADMIN_MONITORING_UI_BUILD_TRAFFIC_SETTINGS_TEXT_218').format(value1=len(excluded_user_ids))
 
     return text
 
@@ -2529,9 +2288,7 @@ async def admin_traffic_settings(callback: CallbackQuery, db_user: User | None =
         await callback.message.edit_text(text, parse_mode='HTML', reply_markup=keyboard)
     except Exception as e:
         logger.error('Ошибка отображения настроек трафика', error=e)
-        await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_ADMIN_TRAFFIC_SETTINGS_219', '❌ Ошибка загрузки настроек'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_ADMIN_TRAFFIC_SETTINGS_219'), show_alert=True)
 
 
 @router.callback_query(F.data == 'admin_traffic_toggle_fast')
@@ -2551,9 +2308,9 @@ async def toggle_fast_check(callback: CallbackQuery, db_user: User | None = None
             await db.commit()
 
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035', '✅ Включено')
+            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035')
             if new_value
-            else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036', '⏸️ Отключено')
+            else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036')
         )
 
         # Обновляем отображение
@@ -2563,7 +2320,7 @@ async def toggle_fast_check(callback: CallbackQuery, db_user: User | None = None
 
     except Exception as e:
         logger.error('Ошибка переключения быстрой проверки', error=e)
-        await callback.answer(texts.t('ADMIN_MONITORING_UI_TOGGLE_FAST_CHECK_222', '❌ Ошибка'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_TOGGLE_FAST_CHECK_222'), show_alert=True)
 
 
 @router.callback_query(F.data == 'admin_traffic_toggle_daily')
@@ -2583,9 +2340,9 @@ async def toggle_daily_check(callback: CallbackQuery, db_user: User | None = Non
             await db.commit()
 
         await callback.answer(
-            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035', '✅ Включено')
+            texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_035')
             if new_value
-            else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036', '⏸️ Отключено')
+            else texts.t('ADMIN_MONITORING_UI_TOGGLE_TRIAL_CHANNEL_NOTIFICATION_036')
         )
 
         text = _build_traffic_settings_text(language=language)
@@ -2594,7 +2351,7 @@ async def toggle_daily_check(callback: CallbackQuery, db_user: User | None = Non
 
     except Exception as e:
         logger.error('Ошибка переключения суточной проверки', error=e)
-        await callback.answer(texts.t('ADMIN_MONITORING_UI_TOGGLE_FAST_CHECK_222', '❌ Ошибка'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_MONITORING_UI_TOGGLE_FAST_CHECK_222'), show_alert=True)
 
 
 @router.callback_query(F.data == 'admin_traffic_edit_fast_interval')
@@ -2611,11 +2368,7 @@ async def edit_fast_interval(callback: CallbackQuery, state: FSMContext, db_user
         settings_message_id=callback.message.message_id,
     )
     await callback.answer()
-    await callback.message.answer(
-        texts.t(
-            'ADMIN_MONITORING_UI_EDIT_FAST_INTERVAL_226', '⏱ Введите интервал быстрой проверки в минутах (минимум 1):'
-        )
-    )
+    await callback.message.answer(texts.t('ADMIN_MONITORING_UI_EDIT_FAST_INTERVAL_226'))
 
 
 @router.callback_query(F.data == 'admin_traffic_edit_fast_threshold')
@@ -2632,9 +2385,7 @@ async def edit_fast_threshold(callback: CallbackQuery, state: FSMContext, db_use
         settings_message_id=callback.message.message_id,
     )
     await callback.answer()
-    await callback.message.answer(
-        texts.t('ADMIN_MONITORING_UI_EDIT_FAST_THRESHOLD_227', '📊 Введите порог дельты трафика в ГБ (например: 5.0):')
-    )
+    await callback.message.answer(texts.t('ADMIN_MONITORING_UI_EDIT_FAST_THRESHOLD_227'))
 
 
 @router.callback_query(F.data == 'admin_traffic_edit_daily_time')
@@ -2651,12 +2402,7 @@ async def edit_daily_time(callback: CallbackQuery, state: FSMContext, db_user: U
         settings_message_id=callback.message.message_id,
     )
     await callback.answer()
-    await callback.message.answer(
-        texts.t(
-            'ADMIN_MONITORING_UI_EDIT_DAILY_TIME_228',
-            '🕐 Введите время суточной проверки в формате HH:MM (в часовом поясе бота):\nНапример: 00:00, 03:00, 12:30',
-        )
-    )
+    await callback.message.answer(texts.t('ADMIN_MONITORING_UI_EDIT_DAILY_TIME_228'))
 
 
 @router.callback_query(F.data == 'admin_traffic_edit_daily_threshold')
@@ -2673,11 +2419,7 @@ async def edit_daily_threshold(callback: CallbackQuery, state: FSMContext, db_us
         settings_message_id=callback.message.message_id,
     )
     await callback.answer()
-    await callback.message.answer(
-        texts.t(
-            'ADMIN_MONITORING_UI_EDIT_DAILY_THRESHOLD_229', '📈 Введите суточный порог трафика в ГБ (например: 50.0):'
-        )
-    )
+    await callback.message.answer(texts.t('ADMIN_MONITORING_UI_EDIT_DAILY_THRESHOLD_229'))
 
 
 @router.callback_query(F.data == 'admin_traffic_edit_cooldown')
@@ -2694,9 +2436,7 @@ async def edit_cooldown(callback: CallbackQuery, state: FSMContext, db_user: Use
         settings_message_id=callback.message.message_id,
     )
     await callback.answer()
-    await callback.message.answer(
-        texts.t('ADMIN_MONITORING_UI_EDIT_COOLDOWN_230', '⏳ Введите кулдаун уведомлений в минутах (минимум 1):')
-    )
+    await callback.message.answer(texts.t('ADMIN_MONITORING_UI_EDIT_COOLDOWN_230'))
 
 
 @router.message(AdminStates.editing_traffic_setting)
@@ -2709,12 +2449,7 @@ async def process_traffic_setting_input(message: Message, state: FSMContext, db_
     data = await state.get_data()
     if not data:
         await state.clear()
-        await message.answer(
-            texts.t(
-                'ADMIN_MONITORING_UI_PROCESS_NOTIFICATION_VALUE_INPUT_201',
-                'ℹ️ Контекст утерян, попробуйте снова из меню настроек.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_MONITORING_UI_PROCESS_NOTIFICATION_VALUE_INPUT_201'))
         return
 
     raw_value = (message.text or '').strip()
@@ -2726,30 +2461,21 @@ async def process_traffic_setting_input(message: Message, state: FSMContext, db_
         if setting_type == 'int':
             value = int(raw_value)
             if value < 1:
-                raise ValueError(
-                    texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_232', 'Значение должно быть >= 1')
-                )
+                raise ValueError(texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_232'))
         elif setting_type == 'float':
             value = float(raw_value.replace(',', '.'))
             if value <= 0:
-                raise ValueError(
-                    texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_233', 'Значение должно быть > 0')
-                )
+                raise ValueError(texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_233'))
         elif setting_type == 'time':
             # Валидация формата HH:MM
             import re
 
             if not re.match(r'^\d{1,2}:\d{2}$', raw_value):
-                raise ValueError(
-                    texts.t(
-                        'ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_234',
-                        'Неверный формат времени. Используйте HH:MM',
-                    )
-                )
+                raise ValueError(texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_234'))
             parts = raw_value.split(':')
             hours, minutes = int(parts[0]), int(parts[1])
             if hours < 0 or hours > 23 or minutes < 0 or minutes > 59:
-                raise ValueError(texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_235', 'Неверное время'))
+                raise ValueError(texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_235'))
             value = f'{hours:02d}:{minutes:02d}'
         else:
             value = raw_value
@@ -2767,14 +2493,14 @@ async def process_traffic_setting_input(message: Message, state: FSMContext, db_
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_236', '⬅️ К настройкам трафика'),
+                        text=texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_236'),
                         callback_data='admin_mon_traffic_settings',
                     )
                 ]
             ]
         )
         await message.answer(
-            texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_237', '✅ Настройка сохранена!'),
+            texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_237'),
             reply_markup=back_keyboard,
         )
 
@@ -2793,11 +2519,7 @@ async def process_traffic_setting_input(message: Message, state: FSMContext, db_
 
     except Exception as e:
         logger.error('Ошибка сохранения настройки трафика', error=e)
-        await message.answer(
-            texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_238', '❌ Ошибка сохранения: {value1}').format(
-                value1=str(e)
-            )
-        )
+        await message.answer(texts.t('ADMIN_MONITORING_UI_PROCESS_TRAFFIC_SETTING_INPUT_238').format(value1=str(e)))
 
     await state.clear()
 

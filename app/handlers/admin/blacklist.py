@@ -23,12 +23,10 @@ logger = structlog.get_logger(__name__)
 def _localize_blacklist_result(message: str, language: str) -> str:
     texts = get_texts(language)
     if message == 'Ошибка обновления черного списка':
-        return texts.t('ADMIN_ACCESS_BLACKLIST_UPDATE_ERROR', 'Ошибка обновления черного списка')
+        return texts.t('ADMIN_ACCESS_BLACKLIST_UPDATE_ERROR')
     match = re.fullmatch(r'Черный список обновлен успешно\. Записей: ([0-9]+)', message)
     if match:
-        return texts.t('ADMIN_ACCESS_BLACKLIST_UPDATED', 'Черный список обновлен успешно. Записей: {count}').format(
-            count=match[1]
-        )
+        return texts.t('ADMIN_ACCESS_BLACKLIST_UPDATED').format(count=match[1])
     return message
 
 
@@ -46,53 +44,52 @@ async def show_blacklist_settings(callback: types.CallbackQuery, db_user: User, 
     blacklist_count = len(await blacklist_service.get_all_blacklisted_users())
 
     status_text = (
-        texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_000', '✅ Включена')
+        texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_000')
         if is_enabled
-        else texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_001', '❌ Отключена')
+        else texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_001')
     )
-    url_text = github_url or texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_002', 'Не задан')
+    url_text = github_url or texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_002')
 
-    text = texts.t(
-        'ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_003',
-        '\n🔐 <b>Настройки черного списка</b>\n\nСтатус: {value1}\nURL к черному списку: <code>{value2}</code>\nКоличество записей: {value3}\n\nДействия:\n',
-    ).format(value1=status_text, value2=html.escape(url_text), value3=blacklist_count)
+    text = texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_003').format(
+        value1=status_text, value2=html.escape(url_text), value3=blacklist_count
+    )
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_004', '🔄 Обновить список')
+                text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_004')
                 if is_enabled
-                else texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_005', '🔄 Обновить (откл.)'),
+                else texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_005'),
                 callback_data='admin_blacklist_update',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_006', '📋 Просмотреть список')
+                text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_006')
                 if is_enabled
-                else texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_007', '📋 Просмотр (откл.)'),
+                else texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_007'),
                 callback_data='admin_blacklist_view',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_008', '✏️ URL к GitHub')
+                text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_008')
                 if not github_url
-                else texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_009', '✏️ Изменить URL'),
+                else texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_009'),
                 callback_data='admin_blacklist_set_url',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_010', '✅ Включить')
+                text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_010')
                 if not is_enabled
-                else texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_011', '❌ Отключить'),
+                else texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_011'),
                 callback_data='admin_blacklist_toggle',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_012', '⬅️ Назад к пользователям'),
+                text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_012'),
                 callback_data='admin_users',
             )
         ],
@@ -117,27 +114,24 @@ async def toggle_blacklist(callback: types.CallbackQuery, db_user: User, state: 
     # или в системе настроек, но сейчас просто покажем статус
     new_status = not is_enabled
     status_text = (
-        texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_013', 'включена')
+        texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_013')
         if new_status
-        else texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_014', 'отключена')
+        else texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_014')
     )
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_015',
-            'Статус проверки черного списка: {value1}\n\nДля изменения статуса проверки черного списка измените значение\n<code>BLACKLIST_CHECK_ENABLED</code> в файле <code>.env</code>',
-        ).format(value1=status_text),
+        texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_015').format(value1=status_text),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_016', '🔄 Обновить статус'),
+                        text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_016'),
                         callback_data='admin_blacklist_settings',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_017', '⬅️ Назад'),
+                        text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_017'),
                         callback_data='admin_blacklist_settings',
                     )
                 ],
@@ -164,19 +158,19 @@ async def update_blacklist(callback: types.CallbackQuery, db_user: User, state: 
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_006', '📋 Просмотреть список'),
+                            text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_006'),
                             callback_data='admin_blacklist_view',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_BLACKLIST_UI_UPDATE_BLACKLIST_019', '🔄 Ручное обновление'),
+                            text=texts.t('ADMIN_BLACKLIST_UI_UPDATE_BLACKLIST_019'),
                             callback_data='admin_blacklist_update',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_017', '⬅️ Назад'),
+                            text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_017'),
                             callback_data='admin_blacklist_settings',
                         )
                     ],
@@ -185,18 +179,18 @@ async def update_blacklist(callback: types.CallbackQuery, db_user: User, state: 
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_BLACKLIST_UI_UPDATE_BLACKLIST_021', '❌ Ошибка обновления: {value1}').format(value1=message),
+            texts.t('ADMIN_BLACKLIST_UI_UPDATE_BLACKLIST_021').format(value1=message),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_BLACKLIST_UI_UPDATE_BLACKLIST_022', '🔄 Повторить'),
+                            text=texts.t('ADMIN_BLACKLIST_UI_UPDATE_BLACKLIST_022'),
                             callback_data='admin_blacklist_update',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_017', '⬅️ Назад'),
+                            text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_017'),
                             callback_data='admin_blacklist_settings',
                         )
                     ],
@@ -216,20 +210,16 @@ async def show_blacklist_users(callback: types.CallbackQuery, db_user: User, sta
     blacklist_users = await blacklist_service.get_all_blacklisted_users()
 
     if not blacklist_users:
-        text = texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_USERS_024', 'Черный список пуст')
+        text = texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_USERS_024')
     else:
-        text = texts.t(
-            'ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_USERS_025', '🔐 <b>Черный список ({value1} записей)</b>\n\n'
-        ).format(value1=len(blacklist_users))
+        text = texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_USERS_025').format(value1=len(blacklist_users))
 
         # Показываем первые 20 записей
         for i, (tg_id, username, reason) in enumerate(blacklist_users[:20], 1):
             text += f'{i}. <code>{tg_id}</code> {html.escape(username or "")} — {html.escape(reason or "")}\n'
 
         if len(blacklist_users) > 20:
-            text += texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_USERS_026', '\n... и еще {value1} записей').format(
-                value1=len(blacklist_users) - 20
-            )
+            text += texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_USERS_026').format(value1=len(blacklist_users) - 20)
 
     await callback.message.edit_text(
         text,
@@ -237,13 +227,13 @@ async def show_blacklist_users(callback: types.CallbackQuery, db_user: User, sta
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_USERS_027', '🔄 Обновить'),
+                        text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_USERS_027'),
                         callback_data='admin_blacklist_view',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_017', '⬅️ Назад'),
+                        text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_017'),
                         callback_data='admin_blacklist_settings',
                     )
                 ],
@@ -261,19 +251,16 @@ async def start_set_blacklist_url(callback: types.CallbackQuery, db_user: User, 
     """
     texts = get_texts(db_user.language)
     current_url = blacklist_service.get_blacklist_github_url() or texts.t(
-        'ADMIN_BLACKLIST_UI_START_SET_BLACKLIST_URL_029', 'не задан'
+        'ADMIN_BLACKLIST_UI_START_SET_BLACKLIST_URL_029'
     )
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_BLACKLIST_UI_START_SET_BLACKLIST_URL_030',
-            'Введите новый URL к файлу черного списка на GitHub\n\nТекущий URL: {value1}\n\nПример: https://raw.githubusercontent.com/username/repository/main/blacklist.txt\n\nДля отмены используйте команду /cancel',
-        ).format(value1=html.escape(current_url)),
+        texts.t('ADMIN_BLACKLIST_UI_START_SET_BLACKLIST_URL_030').format(value1=html.escape(current_url)),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_017', '⬅️ Назад'),
+                        text=texts.t('ADMIN_BLACKLIST_UI_TOGGLE_BLACKLIST_017'),
                         callback_data='admin_blacklist_settings',
                     )
                 ]
@@ -302,12 +289,12 @@ async def process_blacklist_url(message: types.Message, db_user: User, state: FS
     # В текущей реализации просто выводим сообщение
     if url.lower() in ['/cancel', 'отмена', 'cancel']:
         await message.answer(
-            texts.t('ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_033', 'Настройка URL отменена'),
+            texts.t('ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_033'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_039', '🔐 Настройки черного списка'),
+                            text=texts.t('ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_039'),
                             callback_data='admin_blacklist_settings',
                         )
                     ]
@@ -320,15 +307,12 @@ async def process_blacklist_url(message: types.Message, db_user: User, state: FS
     # Проверяем, что URL выглядит корректно
     if not url.startswith(('http://', 'https://')):
         await message.answer(
-            texts.t(
-                'ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_035',
-                '❌ Некорректный URL. URL должен начинаться с http:// или https://',
-            ),
+            texts.t('ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_035'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_039', '🔐 Настройки черного списка'),
+                            text=texts.t('ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_039'),
                             callback_data='admin_blacklist_settings',
                         )
                     ]
@@ -341,21 +325,18 @@ async def process_blacklist_url(message: types.Message, db_user: User, state: FS
     # или в систему конфигурации
 
     await message.answer(
-        texts.t(
-            'ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_037',
-            '✅ URL к черному списку установлен:\n<code>{value1}</code>\n\nДля применения изменений перезапустите бота или измените значение\n<code>BLACKLIST_GITHUB_URL</code> в файле <code>.env</code>',
-        ).format(value1=html.escape(url)),
+        texts.t('ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_037').format(value1=html.escape(url)),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_004', '🔄 Обновить список'),
+                        text=texts.t('ADMIN_BLACKLIST_UI_SHOW_BLACKLIST_SETTINGS_004'),
                         callback_data='admin_blacklist_update',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_039', '🔐 Настройки черного списка'),
+                        text=texts.t('ADMIN_BLACKLIST_UI_PROCESS_BLACKLIST_URL_039'),
                         callback_data='admin_blacklist_settings',
                     )
                 ],

@@ -272,20 +272,20 @@ class ContestRotationService:
             prize_value = html.escape(str(tpl.prize_value or '1'))
 
             if prize_type == PrizeType.DAYS.value:
-                prize_display = f'{prize_value} {texts.t("DAYS", "дн. подписки")}'
+                prize_display = f'{prize_value} {texts.t("DAYS")}'
             elif prize_type == PrizeType.BALANCE.value:
-                prize_display = texts.t('CONTEST_PRIZE_KOPEKS', '{value} коп.').format(value=prize_value)
+                prize_display = texts.t('CONTEST_PRIZE_KOPEKS').format(value=prize_value)
             elif prize_type == PrizeType.CUSTOM.value:
                 prize_display = prize_value
             else:
                 prize_display = prize_value
 
             return (
-                f'🎲 {texts.t("CONTEST_START_ANNOUNCEMENT", "Стартует игра")}: <b>{html.escape(tpl.name)}</b>\n'
-                f'{texts.t("CONTEST_PRIZE", "Приз")}: {prize_display} • {texts.t("CONTEST_WINNERS", "Победителей")}: {tpl.max_winners}\n'
-                f'{texts.t("CONTEST_ATTEMPTS", "Попыток/польз")}: {tpl.attempts_per_user}\n\n'
-                f'{texts.t("CONTEST_ELIGIBILITY", "Участвовать могут только с активной или триальной подпиской")}.\n'
-                f'💡 <b>{texts.t("REMINDER", "Напоминание")}:</b> {texts.t("CONTEST_REMINDER_TEXT", "Не забудьте участвовать в конкурсах для получения бонусов")}!'
+                f'🎲 {texts.t("CONTEST_START_ANNOUNCEMENT")}: <b>{html.escape(tpl.name)}</b>\n'
+                f'{texts.t("CONTEST_PRIZE")}: {prize_display} • {texts.t("CONTEST_WINNERS")}: {tpl.max_winners}\n'
+                f'{texts.t("CONTEST_ATTEMPTS")}: {tpl.attempts_per_user}\n\n'
+                f'{texts.t("CONTEST_ELIGIBILITY")}.\n'
+                f'💡 <b>{texts.t("REMINDER")}:</b> {texts.t("CONTEST_REMINDER_TEXT")}!'
             )
 
         await asyncio.gather(
@@ -322,7 +322,7 @@ class ContestRotationService:
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=get_texts(settings.DEFAULT_LANGUAGE).t('CONTEST_PLAY_BUTTON', '🎲 Играть'),
+                            text=get_texts(settings.DEFAULT_LANGUAGE).t('CONTEST_PLAY_BUTTON'),
                             url=f'https://t.me/{bot_username}?start=contests',
                         )
                     ]
@@ -372,11 +372,7 @@ class ContestRotationService:
                     texts = get_texts(language)
                     keyboard = InlineKeyboardMarkup(
                         inline_keyboard=[
-                            [
-                                InlineKeyboardButton(
-                                    text=texts.t('CONTEST_PLAY_BUTTON', '🎲 Играть'), callback_data='contests_menu'
-                                )
-                            ]
+                            [InlineKeyboardButton(text=texts.t('CONTEST_PLAY_BUTTON'), callback_data='contests_menu')]
                         ]
                     )
                     async with semaphore:

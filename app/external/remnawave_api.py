@@ -17,6 +17,7 @@ from Crypto.Cipher import PKCS1_v1_5
 from Crypto.PublicKey import RSA
 
 from app.config import settings
+from app.external import remnawave_status_requests
 from app.external.remnawave_errors import RemnaWaveAPIError, RemnaWaveInvalidUserIdError, coerce_panel_user_id
 
 
@@ -1041,6 +1042,9 @@ class RemnaWaveAPI:
 
         if status:
             data['status'] = status.value
+            if status == UserStatus.DISABLED:
+                # До запроса: эхо user.disabled может опередить ответ.
+                remnawave_status_requests.note_disable_requested(panel_user_id)
         if traffic_limit_bytes is not None:
             data['trafficLimitBytes'] = traffic_limit_bytes
         if traffic_limit_strategy:
@@ -1087,6 +1091,8 @@ class RemnaWaveAPI:
                 log('PATCH /api/users FAILED — full payload', payload=data)
                 raise
         user = self._parse_user(response['response'])
+        if status == UserStatus.ACTIVE:
+            remnawave_status_requests.note_enable_done(panel_user_id)
         logger.info(
             'PATCH /api/users response',
             panel_user_id=panel_user_id,
@@ -1104,11 +1110,14 @@ class RemnaWaveAPI:
     async def enable_user(self, user_id: int) -> RemnaWaveUser:
         panel_user_id = coerce_panel_user_id(user_id)
         response = await self._make_request('POST', f'/api/users/{panel_user_id}/actions/enable')
+        remnawave_status_requests.note_enable_done(panel_user_id)
         user = self._parse_user(response['response'])
         return await self.enrich_user_with_happ_link(user)
 
     async def disable_user(self, user_id: int) -> RemnaWaveUser:
         panel_user_id = coerce_panel_user_id(user_id)
+        # До запроса: эхо user.disabled может опередить ответ.
+        remnawave_status_requests.note_disable_requested(panel_user_id)
         response = await self._make_request('POST', f'/api/users/{panel_user_id}/actions/disable')
         user = self._parse_user(response['response'])
         return await self.enrich_user_with_happ_link(user)

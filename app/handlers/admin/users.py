@@ -156,15 +156,13 @@ def _build_user_button_text(
         first_sub = next((s for s in (getattr(user, 'subscriptions', None) or []) if s.is_active), None)
         if first_sub and first_sub.end_date:
             days_left = local_days_until(first_sub.end_date)
-            button_text += texts.t('ADMIN_USERS_LIST_013', ' | 📅 {value1}д').format(value1=days_left)
+            button_text += texts.t('ADMIN_USERS_LIST_013').format(value1=days_left)
 
     elif filter_type == UserFilterType.CAMPAIGN:
         info = extra_data.get(user.id, {}) if extra_data else {}
-        campaign_name = info.get('campaign_name') or texts.t('ADMIN_USERS_LIST_015', 'Без кампании')
+        campaign_name = info.get('campaign_name') or texts.t('ADMIN_USERS_LIST_015')
         registered_at = info.get('registered_at')
-        registered_display = (
-            format_datetime(registered_at) if registered_at else texts.t('ADMIN_USERS_LIST_016', 'неизвестно')
-        )
+        registered_display = format_datetime(registered_at) if registered_at else texts.t('ADMIN_USERS_LIST_016')
         button_text = f'{status_emoji} {user.full_name} | 📢 {campaign_name} | 📅 {registered_display}'
 
     else:
@@ -236,10 +234,8 @@ async def _show_users_list_filtered(
         return
 
     # Формируем текст заголовка
-    text = texts.t('ADMIN_USERS_LIST_000', '{value1} (стр. {value2}/{value3})\n\n').format(
-        value1=config_title, value2=page, value3=users_data['total_pages']
-    )
-    text += texts.t('ADMIN_USERS_LIST_001', 'Нажмите на пользователя для управления:')
+    text = texts.t('ADMIN_USERS_LIST_000').format(value1=config_title, value2=page, value3=users_data['total_pages'])
+    text += texts.t('ADMIN_USERS_LIST_001')
 
     # Формируем клавиатуру
     keyboard = []
@@ -263,15 +259,15 @@ async def _show_users_list_filtered(
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_LIST_017', '🔍 Поиск'),
+                    text=texts.t('ADMIN_USERS_LIST_017'),
                     callback_data='admin_users_search',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_LIST_018', '📊 Статистика'),
+                    text=texts.t('ADMIN_USERS_LIST_018'),
                     callback_data='admin_users_stats',
                 ),
             ],
-            [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIST_019', '⬅️ Назад'), callback_data='admin_users')],
+            [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIST_019'), callback_data='admin_users')],
         ]
     )
 
@@ -287,10 +283,7 @@ async def show_users_menu(callback: types.CallbackQuery, db_user: User, db: Asyn
 
     text = (
         get_texts(db_user.language)
-        .t(
-            'ADMIN_USERS_LIST_002',
-            '\n👥 <b>Управление пользователями</b>\n\n📊 <b>Статистика:</b>\n• Всего: {value1}\n• Активных: {value2}\n• Заблокированных: {value3}\n\n📈 <b>Новые пользователи:</b>\n• Сегодня: {value4}\n• За неделю: {value5}\n• За месяц: {value6}\n\nВыберите действие:\n',
-        )
+        .t('ADMIN_USERS_LIST_002')
         .format(
             value1=stats['total_users'],
             value2=stats['active_users'],
@@ -308,9 +301,7 @@ async def show_users_menu(callback: types.CallbackQuery, db_user: User, db: Asyn
 @admin_required
 @error_handler
 async def show_users_filters(callback: types.CallbackQuery, db_user: User, state: FSMContext):
-    text = get_texts(db_user.language).t(
-        'ADMIN_USERS_LIST_003', '⚙️ <b>Фильтры пользователей</b>\n\nВыберите фильтр для отображения пользователей:\n'
-    )
+    text = get_texts(db_user.language).t('ADMIN_USERS_LIST_003')
 
     await callback.message.edit_text(text, reply_markup=get_admin_users_filters_keyboard(db_user.language))
     await callback.answer()
@@ -330,16 +321,14 @@ async def show_users_list(
 
     if not users_data['users']:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_LIST_008', '👥 Пользователи не найдены'),
+            texts.t('ADMIN_USERS_LIST_008'),
             reply_markup=get_admin_users_keyboard(db_user.language),
         )
         await callback.answer()
         return
 
-    text = texts.t('ADMIN_USERS_LIST_004', '👥 <b>Список пользователей</b> (стр. {value1}/{value2})\n\n').format(
-        value1=page, value2=users_data['total_pages']
-    )
-    text += texts.t('ADMIN_USERS_LIST_001', 'Нажмите на пользователя для управления:')
+    text = texts.t('ADMIN_USERS_LIST_004').format(value1=page, value2=users_data['total_pages'])
+    text += texts.t('ADMIN_USERS_LIST_001')
 
     keyboard = []
 
@@ -392,15 +381,15 @@ async def show_users_list(
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_LIST_017', '🔍 Поиск'),
+                    text=texts.t('ADMIN_USERS_LIST_017'),
                     callback_data='admin_users_search',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_LIST_018', '📊 Статистика'),
+                    text=texts.t('ADMIN_USERS_LIST_018'),
                     callback_data='admin_users_stats',
                 ),
             ],
-            [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIST_019', '⬅️ Назад'), callback_data='admin_users')],
+            [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIST_019'), callback_data='admin_users')],
         ]
     )
 
@@ -441,20 +430,11 @@ async def show_users_ready_to_renew(
     )
 
     amount_text = settings.format_price(threshold)
-    header = texts.t(
-        'ADMIN_USERS_FILTER_RENEW_READY_TITLE',
-        '♻️ Пользователи готовы к продлению',
-    )
-    description = texts.t(
-        'ADMIN_USERS_FILTER_RENEW_READY_DESC',
-        'Подписка истекла, а на балансе осталось {amount} или больше.',
-    ).format(amount=amount_text)
+    header = texts.t('ADMIN_USERS_FILTER_RENEW_READY_TITLE')
+    description = texts.t('ADMIN_USERS_FILTER_RENEW_READY_DESC').format(amount=amount_text)
 
     if not users_data['users']:
-        empty_text = texts.t(
-            'ADMIN_USERS_FILTER_RENEW_READY_EMPTY',
-            'Сейчас нет пользователей, которые подходят под этот фильтр.',
-        )
+        empty_text = texts.t('ADMIN_USERS_FILTER_RENEW_READY_EMPTY')
         await callback.message.edit_text(
             f'{header}\n\n{description}\n\n{empty_text}',
             reply_markup=get_admin_users_keyboard(db_user.language),
@@ -463,7 +443,7 @@ async def show_users_ready_to_renew(
         return
 
     text = f'{header}\n\n{description}\n\n'
-    text += texts.t('ADMIN_USERS_LIST_001', 'Нажмите на пользователя для управления:')
+    text += texts.t('ADMIN_USERS_LIST_001')
 
     keyboard = []
     current_time = datetime.now(UTC)
@@ -486,9 +466,7 @@ async def show_users_ready_to_renew(
                 delta = current_time - subscription.end_date
                 expired_days = delta.days
 
-        button_text = texts.t(
-            'ADMIN_USERS_LIST_006', '{value1} {value2} {value3} | 💰 {value4} | ⏰ {value5}д ист.'
-        ).format(
+        button_text = texts.t('ADMIN_USERS_LIST_006').format(
             value1=status_emoji,
             value2=subscription_emoji,
             value3=user.full_name,
@@ -527,17 +505,17 @@ async def show_users_ready_to_renew(
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_LIST_017', '🔍 Поиск'),
+                    text=texts.t('ADMIN_USERS_LIST_017'),
                     callback_data='admin_users_search',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_LIST_018', '📊 Статистика'),
+                    text=texts.t('ADMIN_USERS_LIST_018'),
                     callback_data='admin_users_stats',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_LIST_019', '⬅️ Назад'),
+                    text=texts.t('ADMIN_USERS_LIST_019'),
                     callback_data='admin_users',
                 )
             ],
@@ -573,20 +551,11 @@ async def show_potential_customers(
     )
 
     amount_text = settings.format_price(monthly_price)
-    header = texts.t(
-        'ADMIN_USERS_FILTER_POTENTIAL_CUSTOMERS_TITLE',
-        '💰 Потенциальные клиенты',
-    )
-    description = texts.t(
-        'ADMIN_USERS_FILTER_POTENTIAL_CUSTOMERS_DESC',
-        'Пользователи без активной подписки с балансом {amount} или больше.',
-    ).format(amount=amount_text)
+    header = texts.t('ADMIN_USERS_FILTER_POTENTIAL_CUSTOMERS_TITLE')
+    description = texts.t('ADMIN_USERS_FILTER_POTENTIAL_CUSTOMERS_DESC').format(amount=amount_text)
 
     if not users_data['users']:
-        empty_text = texts.t(
-            'ADMIN_USERS_FILTER_POTENTIAL_CUSTOMERS_EMPTY',
-            'Сейчас нет пользователей, которые подходят под этот фильтр.',
-        )
+        empty_text = texts.t('ADMIN_USERS_FILTER_POTENTIAL_CUSTOMERS_EMPTY')
         await callback.message.edit_text(
             f'{header}\n\n{description}\n\n{empty_text}',
             reply_markup=get_admin_users_keyboard(db_user.language),
@@ -595,7 +564,7 @@ async def show_potential_customers(
         return
 
     text = f'{header}\n\n{description}\n\n'
-    text += texts.t('ADMIN_USERS_LIST_001', 'Нажмите на пользователя для управления:')
+    text += texts.t('ADMIN_USERS_LIST_001')
 
     keyboard = []
 
@@ -647,17 +616,17 @@ async def show_potential_customers(
         [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_LIST_017', '🔍 Поиск'),
+                    text=texts.t('ADMIN_USERS_LIST_017'),
                     callback_data='admin_users_search',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_LIST_018', '📊 Статистика'),
+                    text=texts.t('ADMIN_USERS_LIST_018'),
                     callback_data='admin_users_stats',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_LIST_019', '⬅️ Назад'),
+                    text=texts.t('ADMIN_USERS_LIST_019'),
                     callback_data='admin_users',
                 )
             ],
@@ -753,15 +722,12 @@ async def handle_users_campaign_list_pagination(
 async def start_user_search(callback: types.CallbackQuery, db_user: User, state: FSMContext):
     texts = get_texts(db_user.language)
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_USERS_LIST_014',
-            '🔍 <b>Поиск пользователя</b>\n\nВведите для поиска:\n• Telegram ID\n• Username (без @)\n• Имя или фамилию\n\nИли нажмите /cancel для отмены',
-        ),
+        texts.t('ADMIN_USERS_LIST_014'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_LIST_020', '❌ Отмена'),
+                        text=texts.t('ADMIN_USERS_LIST_020'),
                         callback_data='admin_users',
                     )
                 ]
@@ -824,10 +790,7 @@ async def show_users_statistics(callback: types.CallbackQuery, db_user: User, db
     )
     avg_balance = avg_balance_result.scalar() or 0
 
-    text = texts.t(
-        'ADMIN_USERS_LIST_005',
-        '\n📊 <b>Детальная статистика пользователей</b>\n\n👥 <b>Общие показатели:</b>\n• Всего: {value1}\n• Активных: {value2}\n• Заблокированных: {value3}\n\n📱 <b>Подписки:</b>\n• С активной подпиской: {value4}\n• На триале: {value5}\n• Без подписки: {value6}\n\n💰 <b>Финансы:</b>\n• Средний баланс: {value7}\n\n📈 <b>Регистрации:</b>\n• Сегодня: {value8}\n• За неделю: {value9}\n• За месяц: {value10}\n\n📊 <b>Активность:</b>\n• Конверсия в подписку: {value11:.1f}%\n• Доля триальных: {value12:.1f}%\n',
-    ).format(
+    text = texts.t('ADMIN_USERS_LIST_005').format(
         value1=stats['total_users'],
         value2=stats['active_users'],
         value3=stats['blocked_users'],
@@ -848,13 +811,13 @@ async def show_users_statistics(callback: types.CallbackQuery, db_user: User, db
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_LIST_021', '🔄 Обновить'),
+                        text=texts.t('ADMIN_USERS_LIST_021'),
                         callback_data='admin_users_stats',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_LIST_019', '⬅️ Назад'),
+                        text=texts.t('ADMIN_USERS_LIST_019'),
                         callback_data='admin_users',
                     )
                 ],
@@ -876,7 +839,7 @@ async def _render_user_subscription_overview(
     profile = await user_service.get_user_profile(db, user_id)
 
     if not profile:
-        await callback.answer(texts.t('ADMIN_USERS_PROFILE_024', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PROFILE_024'), show_alert=True)
         return False
 
     user = profile['user']
@@ -893,11 +856,9 @@ async def _render_user_subscription_overview(
         if len(subs_list) > 1:
             user_link = user_html_link(user)
             user_id_display = user.telegram_id or user.email or f'#{user.id}'
-            text = texts.t('ADMIN_USERS_PROFILE_015', '📱 <b>Выберите подписку для управления</b>\n\n')
+            text = texts.t('ADMIN_USERS_PROFILE_015')
             text += f'👤 {user_link} (ID: <code>{user_id_display}</code>)\n\n'
-            text += texts.t('ADMIN_USERS_PROFILE_016', 'У пользователя <b>{value1}</b> подписок:\n\n').format(
-                value1=len(subs_list)
-            )
+            text += texts.t('ADMIN_USERS_PROFILE_016').format(value1=len(subs_list))
 
             picker_keyboard = []
             for sub in sorted(subs_list, key=lambda s: s.id):
@@ -908,7 +869,7 @@ async def _render_user_subscription_overview(
                     tariff_name = f' • {html.escape(tariff.name)}' if tariff else ''
 
                 days_left = local_days_until(sub.end_date) if sub.end_date else 0
-                btn_text = texts.t('ADMIN_USERS_PROFILE_025', '{value1} #{value2}{value3} ({value4}д.)').format(
+                btn_text = texts.t('ADMIN_USERS_PROFILE_025').format(
                     value1=status_emoji, value2=sub.id, value3=tariff_name, value4=days_left
                 )
                 picker_keyboard.append(
@@ -923,7 +884,7 @@ async def _render_user_subscription_overview(
             picker_keyboard.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_PROFILE_039', '⬅️ К пользователю'),
+                        text=texts.t('ADMIN_USERS_PROFILE_039'),
                         callback_data=f'admin_user_manage_{user_id}',
                     )
                 ]
@@ -946,7 +907,7 @@ async def _render_user_subscription_overview(
     # Suffix used to route back to this exact subscription in multi-tariff mode
     _sid = f'_s{subscription.id}' if settings.is_multi_tariff_enabled() and subscription else ''
 
-    text = texts.t('ADMIN_USERS_PROFILE_000', '📱 <b>Подписка и настройки пользователя</b>\n\n')
+    text = texts.t('ADMIN_USERS_PROFILE_000')
     user_link = user_html_link(user)
     user_id_display = user.telegram_id or user.email or f'#{user.id}'
     text += f'👤 {user_link} (ID: <code>{user_id_display}</code>)\n\n'
@@ -959,117 +920,95 @@ async def _render_user_subscription_overview(
 
         traffic_display = f'{subscription.traffic_used_gb:.1f}/'
         if subscription.traffic_limit_gb == 0:
-            traffic_display += texts.t('ADMIN_USERS_PROFILE_017', '♾️ ГБ')
+            traffic_display += texts.t('ADMIN_USERS_PROFILE_017')
         else:
-            traffic_display += texts.t('ADMIN_USERS_PROFILE_018', '{value1} ГБ').format(
-                value1=subscription.traffic_limit_gb
-            )
+            traffic_display += texts.t('ADMIN_USERS_PROFILE_018').format(value1=subscription.traffic_limit_gb)
 
-        text += texts.t('ADMIN_USERS_PROFILE_005', '<b>Статус:</b> {value1} {value2}\n').format(
+        text += texts.t('ADMIN_USERS_PROFILE_005').format(
             value1=status_emoji,
-            value2=texts.t('ADMIN_USERS_PROFILE_035', 'Активна')
-            if subscription.is_active
-            else texts.t('ADMIN_USERS_PROFILE_036', 'Неактивна'),
+            value2=texts.t('ADMIN_USERS_PROFILE_035') if subscription.is_active else texts.t('ADMIN_USERS_PROFILE_036'),
         )
-        text += texts.t('ADMIN_USERS_PROFILE_006', '<b>Тип:</b> {value1} {value2}\n').format(
+        text += texts.t('ADMIN_USERS_PROFILE_006').format(
             value1=type_emoji,
-            value2=texts.t('ADMIN_USERS_PROFILE_037', 'Триал')
-            if subscription.is_trial
-            else texts.t('ADMIN_USERS_PROFILE_038', 'Платная'),
+            value2=texts.t('ADMIN_USERS_PROFILE_037') if subscription.is_trial else texts.t('ADMIN_USERS_PROFILE_038'),
         )
 
         # Отображение тарифа
         if subscription.tariff_id:
             tariff = await get_tariff_by_id(db, subscription.tariff_id)
             if tariff:
-                text += texts.t('ADMIN_USERS_PROFILE_026', '<b>Тариф:</b> 📦 {value1}\n').format(
-                    value1=html.escape(tariff.name)
-                )
+                text += texts.t('ADMIN_USERS_PROFILE_026').format(value1=html.escape(tariff.name))
             else:
-                text += texts.t('ADMIN_USERS_PROFILE_027', '<b>Тариф:</b> ID {value1} (удалён)\n').format(
-                    value1=subscription.tariff_id
-                )
+                text += texts.t('ADMIN_USERS_PROFILE_027').format(value1=subscription.tariff_id)
 
-        text += texts.t('ADMIN_USERS_PROFILE_007', '<b>Начало:</b> {value1}\n').format(
-            value1=format_datetime(subscription.start_date)
-        )
-        text += texts.t('ADMIN_USERS_PROFILE_008', '<b>Окончание:</b> {value1}\n').format(
-            value1=format_datetime(subscription.end_date)
-        )
-        text += texts.t('ADMIN_USERS_PROFILE_009', '<b>Трафик:</b> {value1}\n').format(value1=traffic_display)
-        text += texts.t('ADMIN_USERS_PROFILE_010', '<b>Устройства:</b> {value1}\n').format(
-            value1=Texts.format_device_limit(subscription.device_limit)
-        )
+        text += texts.t('ADMIN_USERS_PROFILE_007').format(value1=format_datetime(subscription.start_date))
+        text += texts.t('ADMIN_USERS_PROFILE_008').format(value1=format_datetime(subscription.end_date))
+        text += texts.t('ADMIN_USERS_PROFILE_009').format(value1=traffic_display)
+        text += texts.t('ADMIN_USERS_PROFILE_010').format(value1=Texts.format_device_limit(subscription.device_limit))
 
         if subscription.is_active:
-            text += texts.t('ADMIN_USERS_PROFILE_019', '<b>Осталось:</b> {value1}\n').format(
-                value1=format_time_left(texts, subscription.end_date)
-            )
+            text += texts.t('ADMIN_USERS_PROFILE_019').format(value1=format_time_left(texts, subscription.end_date))
 
         current_squads = subscription.connected_squads or []
         if current_squads:
-            text += texts.t('ADMIN_USERS_PROFILE_020', '\n<b>Подключенные серверы:</b>\n')
+            text += texts.t('ADMIN_USERS_PROFILE_020')
             for squad_uuid in current_squads:
                 try:
                     server = await get_server_squad_by_uuid(db, squad_uuid)
                     if server:
                         text += f'• {html.escape(server.display_name)}\n'
                     else:
-                        text += texts.t('ADMIN_USERS_PROFILE_042', '• {value1}... (неизвестный)\n').format(
-                            value1=squad_uuid[:8]
-                        )
+                        text += texts.t('ADMIN_USERS_PROFILE_042').format(value1=squad_uuid[:8])
                 except Exception as e:
                     logger.error('Ошибка получения сервера', squad_uuid=squad_uuid, error=e)
-                    text += texts.t('ADMIN_USERS_PROFILE_043', '• {value1}... (ошибка загрузки)\n').format(
-                        value1=squad_uuid[:8]
-                    )
+                    text += texts.t('ADMIN_USERS_PROFILE_043').format(value1=squad_uuid[:8])
         else:
-            text += texts.t('ADMIN_USERS_PROFILE_021', '\n<b>Подключенные серверы:</b> отсутствуют\n')
+            text += texts.t('ADMIN_USERS_PROFILE_021')
 
         keyboard = [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_044', '⏰ Продлить'),
+                    text=texts.t('ADMIN_USERS_PROFILE_044'),
                     callback_data=f'admin_sub_extend_{user_id}{_sid}',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_045', '💳 Купить подписку'),
+                    text=texts.t('ADMIN_USERS_PROFILE_045'),
                     callback_data=f'admin_sub_buy_{user_id}{_sid}',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_046', '🔄 Тип подписки'),
+                    text=texts.t('ADMIN_USERS_PROFILE_046'),
                     callback_data=f'admin_sub_change_type_{user_id}{_sid}',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_047', '📊 Добавить трафик'),
+                    text=texts.t('ADMIN_USERS_PROFILE_047'),
                     callback_data=f'admin_sub_traffic_{user_id}{_sid}',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_048', '🌍 Сменить сервер'),
+                    text=texts.t('ADMIN_USERS_PROFILE_048'),
                     callback_data=f'admin_user_change_server_{user_id}{_sid}',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_049', '📱 Устройства'),
+                    text=texts.t('ADMIN_USERS_PROFILE_049'),
                     callback_data=f'admin_user_devices_{user_id}{_sid}',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_050', '🛠️ Лимит трафика'),
+                    text=texts.t('ADMIN_USERS_PROFILE_050'),
                     callback_data=f'admin_user_traffic_{user_id}{_sid}',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_051', '🔄 Сбросить устройства'),
+                    text=texts.t('ADMIN_USERS_PROFILE_051'),
                     callback_data=f'admin_user_reset_devices_{user_id}{_sid}',
                 ),
             ],
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_052', '💳 Автоплатёж'),
+                    text=texts.t('ADMIN_USERS_PROFILE_052'),
                     callback_data=f'admin_user_autopay_{user_id}{_sid}',
                 ),
             ],
@@ -1080,11 +1019,11 @@ async def _render_user_subscription_overview(
             keyboard.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_PROFILE_057', '📦 Сменить тариф'),
+                        text=texts.t('ADMIN_USERS_PROFILE_057'),
                         callback_data=f'admin_sub_change_tariff_{user_id}{_sid}',
                     ),
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_PROFILE_058', '💳 Купить тариф'),
+                        text=texts.t('ADMIN_USERS_PROFILE_058'),
                         callback_data=f'admin_tariff_buy_{user_id}{_sid}',
                     ),
                 ]
@@ -1094,7 +1033,7 @@ async def _render_user_subscription_overview(
             keyboard.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_PROFILE_059', '🚫 Деактивировать'),
+                        text=texts.t('ADMIN_USERS_PROFILE_059'),
                         callback_data=f'admin_sub_deactivate_{user_id}{_sid}',
                     )
                 ]
@@ -1102,14 +1041,14 @@ async def _render_user_subscription_overview(
         else:
             row = [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_053', '✅ Активировать'),
+                    text=texts.t('ADMIN_USERS_PROFILE_053'),
                     callback_data=f'admin_sub_activate_{user_id}{_sid}',
                 ),
             ]
             if settings.is_multi_tariff_enabled() and subscription_id:
                 row.append(
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_PROFILE_060', '🗑 Удалить'),
+                        text=texts.t('ADMIN_USERS_PROFILE_060'),
                         callback_data=f'admin_sub_delete_{user_id}{_sid}',
                     )
                 )
@@ -1120,23 +1059,23 @@ async def _render_user_subscription_overview(
         keyboard.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_054', '🧹 Обнулить подписку'),
+                    text=texts.t('ADMIN_USERS_PROFILE_054'),
                     callback_data=f'admin_sub_reset_{user_id}{_sid}',
                 )
             ]
         )
     else:
-        text += texts.t('ADMIN_USERS_PROFILE_011', '❌ <b>Подписка отсутствует</b>\n\n')
-        text += texts.t('ADMIN_USERS_PROFILE_012', 'Пользователь еще не активировал подписку.')
+        text += texts.t('ADMIN_USERS_PROFILE_011')
+        text += texts.t('ADMIN_USERS_PROFILE_012')
 
         keyboard = [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_055', '🎁 Выдать триал'),
+                    text=texts.t('ADMIN_USERS_PROFILE_055'),
                     callback_data=f'admin_sub_grant_trial_{user_id}',
                 ),
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PROFILE_056', '💎 Выдать подписку'),
+                    text=texts.t('ADMIN_USERS_PROFILE_056'),
                     callback_data=f'admin_sub_grant_{user_id}',
                 ),
             ]
@@ -1154,7 +1093,7 @@ async def _render_user_subscription_overview(
             keyboard.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_PROFILE_061', 'Отключить автоплатёж CisPay'),
+                        text=texts.t('ADMIN_USERS_PROFILE_061'),
                         callback_data=f'admin_cisrec_cancel:{user_id}:{subscription.id}',
                     )
                 ]
@@ -1163,7 +1102,7 @@ async def _render_user_subscription_overview(
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_USERS_PROFILE_039', '⬅️ К пользователю'),
+                text=texts.t('ADMIN_USERS_PROFILE_039'),
                 callback_data=f'admin_user_manage_{user_id}',
             )
         ]
@@ -1223,21 +1162,19 @@ async def show_user_transactions(callback: types.CallbackQuery, db_user: User, d
 
     user = await get_user_by_id(db, user_id)
     if not user:
-        await callback.answer(texts.t('ADMIN_USERS_PROFILE_024', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PROFILE_024'), show_alert=True)
         return
 
     transactions = await get_user_transactions(db, user_id, limit=10)
 
-    text = texts.t('ADMIN_USERS_PROFILE_001', '💳 <b>Транзакции пользователя</b>\n\n')
+    text = texts.t('ADMIN_USERS_PROFILE_001')
     user_link = user_html_link(user)
     user_id_display = user.telegram_id or user.email or f'#{user.id}'
     text += f'👤 {user_link} (ID: <code>{user_id_display}</code>)\n'
-    text += texts.t('ADMIN_USERS_PROFILE_002', '💰 Текущий баланс: {value1}\n\n').format(
-        value1=settings.format_price(user.balance_kopeks)
-    )
+    text += texts.t('ADMIN_USERS_PROFILE_002').format(value1=settings.format_price(user.balance_kopeks))
 
     if transactions:
-        text += texts.t('ADMIN_USERS_PROFILE_013', '<b>Последние транзакции:</b>\n\n')
+        text += texts.t('ADMIN_USERS_PROFILE_013')
 
         for transaction in transactions:
             type_emoji = '📈' if transaction.amount_kopeks > 0 else '📉'
@@ -1245,7 +1182,7 @@ async def show_user_transactions(callback: types.CallbackQuery, db_user: User, d
             text += f'📋 {html.escape(transaction.description or "")}\n'
             text += f'📅 {format_datetime(transaction.created_at)}\n\n'
     else:
-        text += texts.t('ADMIN_USERS_PROFILE_014', '📭 <b>Транзакции отсутствуют</b>')
+        text += texts.t('ADMIN_USERS_PROFILE_014')
 
     await callback.message.edit_text(
         text,
@@ -1253,7 +1190,7 @@ async def show_user_transactions(callback: types.CallbackQuery, db_user: User, d
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_PROFILE_039', '⬅️ К пользователю'),
+                        text=texts.t('ADMIN_USERS_PROFILE_039'),
                         callback_data=f'admin_user_manage_{user_id}',
                     )
                 ]
@@ -1269,10 +1206,7 @@ async def confirm_user_delete(callback: types.CallbackQuery, db_user: User):
     user_id = int(callback.data.split('_')[-1])
 
     await callback.message.edit_text(
-        get_texts(db_user.language).t(
-            'ADMIN_USERS_PROFILE_022',
-            '🗑️ <b>Удаление пользователя</b>\n\n⚠️ <b>ВНИМАНИЕ!</b>\nВы уверены, что хотите удалить этого пользователя?\n\nЭто действие:\n• Пометит пользователя как удаленного\n• Деактивирует его подписку\n• Заблокирует доступ к боту\n\nДанное действие необратимо!',
-        ),
+        get_texts(db_user.language).t('ADMIN_USERS_PROFILE_022'),
         reply_markup=get_confirmation_keyboard(
             f'admin_user_delete_confirm_{user_id}', f'admin_user_manage_{user_id}', db_user.language
         ),
@@ -1291,12 +1225,12 @@ async def delete_user_account(callback: types.CallbackQuery, db_user: User, db: 
 
     if delete_result.bot_deleted:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_PROFILE_028', '✅ Пользователь успешно удален'),
+            texts.t('ADMIN_USERS_PROFILE_028'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_PROFILE_062', '👥 К списку пользователей'),
+                            text=texts.t('ADMIN_USERS_PROFILE_062'),
                             callback_data='admin_users_list',
                         )
                     ]
@@ -1305,12 +1239,12 @@ async def delete_user_account(callback: types.CallbackQuery, db_user: User, db: 
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_PROFILE_029', '❌ Ошибка удаления пользователя'),
+            texts.t('ADMIN_USERS_PROFILE_029'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_PROFILE_063', '👤 К пользователю'),
+                            text=texts.t('ADMIN_USERS_PROFILE_063'),
                             callback_data=f'admin_user_manage_{user_id}',
                         )
                     ]
@@ -1328,7 +1262,7 @@ async def process_user_search(message: types.Message, db_user: User, state: FSMC
     query = message.text.strip()
 
     if not query:
-        await message.answer(texts.t('ADMIN_USERS_PROFILE_030', '❌ Введите корректный запрос для поиска'))
+        await message.answer(texts.t('ADMIN_USERS_PROFILE_030'))
         return
 
     user_service = UserService()
@@ -1336,14 +1270,12 @@ async def process_user_search(message: types.Message, db_user: User, state: FSMC
 
     if not search_results['users']:
         await message.answer(
-            texts.t('ADMIN_USERS_PROFILE_031', "🔍 По запросу '<b>{value1}</b>' ничего не найдено").format(
-                value1=html.escape(query)
-            ),
+            texts.t('ADMIN_USERS_PROFILE_031').format(value1=html.escape(query)),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_PROFILE_040', '⬅️ Назад'),
+                            text=texts.t('ADMIN_USERS_PROFILE_040'),
                             callback_data='admin_users',
                         )
                     ]
@@ -1353,10 +1285,8 @@ async def process_user_search(message: types.Message, db_user: User, state: FSMC
         await state.clear()
         return
 
-    text = texts.t('ADMIN_USERS_PROFILE_003', "🔍 <b>Результаты поиска:</b> '{value1}'\n\n").format(
-        value1=html.escape(query)
-    )
-    text += texts.t('ADMIN_USERS_PROFILE_004', 'Выберите пользователя:')
+    text = texts.t('ADMIN_USERS_PROFILE_003').format(value1=html.escape(query))
+    text += texts.t('ADMIN_USERS_PROFILE_004')
 
     keyboard = []
 
@@ -1397,9 +1327,7 @@ async def process_user_search(message: types.Message, db_user: User, state: FSMC
 
         keyboard.append([types.InlineKeyboardButton(text=button_text, callback_data=f'admin_user_manage_{user.id}')])
 
-    keyboard.append(
-        [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_PROFILE_040', '⬅️ Назад'), callback_data='admin_users')]
-    )
+    keyboard.append([types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_PROFILE_040'), callback_data='admin_users')])
 
     await message.answer(text, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard))
     await state.clear()
@@ -1445,9 +1373,7 @@ async def show_user_management(callback: types.CallbackQuery, db_user: User, db:
     profile = await user_service.get_user_profile(db, user_id)
 
     if not profile:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_USERS_PROFILE_024', '❌ Пользователь не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_USERS_PROFILE_024'), show_alert=True)
         return
 
     user = profile['user']
@@ -1517,10 +1443,9 @@ async def show_user_management(callback: types.CallbackQuery, db_user: User, db:
     primary_group = user.get_primary_promo_group()
     if primary_group:
         sections.append(
-            texts.t(
-                'ADMIN_USER_PROMO_GROUPS_PRIMARY',
-                '⭐ Основная: {name} (Priority: {priority})',
-            ).format(name=html.escape(primary_group.name), priority=getattr(primary_group, 'priority', 0))
+            texts.t('ADMIN_USER_PROMO_GROUPS_PRIMARY').format(
+                name=html.escape(primary_group.name), priority=getattr(primary_group, 'priority', 0)
+            )
         )
         sections.append(
             texts.ADMIN_USER_MANAGEMENT_PROMO_GROUP.format(
@@ -1539,15 +1464,10 @@ async def show_user_management(callback: types.CallbackQuery, db_user: User, db:
                 if upg.promo_group and upg.promo_group.id != primary_group.id
             ]
             if additional_groups:
-                sections.append(
-                    texts.t(
-                        'ADMIN_USER_PROMO_GROUPS_ADDITIONAL',
-                        'Дополнительные группы:',
-                    )
-                )
+                sections.append(texts.t('ADMIN_USER_PROMO_GROUPS_ADDITIONAL'))
                 for group in additional_groups:
                     sections.append(
-                        texts.t('ADMIN_USER_PROMO_GROUP_PRIORITY_ROW', '  • {name} (Приоритет: {priority})').format(
+                        texts.t('ADMIN_USER_PROMO_GROUP_PRIORITY_ROW').format(
                             name=html.escape(group.name), priority=getattr(group, 'priority', 0)
                         )
                     )
@@ -1558,17 +1478,15 @@ async def show_user_management(callback: types.CallbackQuery, db_user: User, db:
     restriction_topup = getattr(user, 'restriction_topup', False)
     restriction_subscription = getattr(user, 'restriction_subscription', False)
     if restriction_topup or restriction_subscription:
-        restriction_lines = [_ui_texts.t('ADMIN_USERS_PROFILE_023', '⚠️ <b>Ограничения:</b>')]
+        restriction_lines = [_ui_texts.t('ADMIN_USERS_PROFILE_023')]
         if restriction_topup:
-            restriction_lines.append(_ui_texts.t('ADMIN_USERS_PROFILE_032', '  • 🚫 Пополнение запрещено'))
+            restriction_lines.append(_ui_texts.t('ADMIN_USERS_PROFILE_032'))
         if restriction_subscription:
-            restriction_lines.append(_ui_texts.t('ADMIN_USERS_PROFILE_033', '  • 🚫 Продление/покупка запрещена'))
+            restriction_lines.append(_ui_texts.t('ADMIN_USERS_PROFILE_033'))
         restriction_reason = getattr(user, 'restriction_reason', None)
         if restriction_reason:
             restriction_lines.append(
-                _ui_texts.t('ADMIN_USERS_PROFILE_034', '  📝 Причина: {value1}').format(
-                    value1=html.escape(restriction_reason)
-                )
+                _ui_texts.t('ADMIN_USERS_PROFILE_034').format(value1=html.escape(restriction_reason))
             )
         sections.append('\n'.join(restriction_lines))
 
@@ -1591,7 +1509,7 @@ async def show_user_management(callback: types.CallbackQuery, db_user: User, db:
     try:
         if origin_ticket_id:
             back_to_ticket_btn = types.InlineKeyboardButton(
-                text=_ui_texts.t('ADMIN_USERS_PROFILE_041', '🎫 Вернуться к тикету'),
+                text=_ui_texts.t('ADMIN_USERS_PROFILE_041'),
                 callback_data=f'admin_view_ticket_{origin_ticket_id}',
             )
             kb.inline_keyboard.insert(0, [back_to_ticket_btn])
@@ -1602,9 +1520,7 @@ async def show_user_management(callback: types.CallbackQuery, db_user: User, db:
     if not isinstance(message, types.Message):
         # None или InaccessibleMessage (например, уведомление старше 48ч) — редактировать нельзя
         texts = get_texts(db_user.language)
-        await callback.answer(
-            texts.t('MESSAGE_TOO_OLD', '⚠️ Сообщение устарело, откройте тикет в панели.'), show_alert=True
-        )
+        await callback.answer(texts.t('MESSAGE_TOO_OLD'), show_alert=True)
         return
     await safe_edit_or_resend(message, text, kb)
     await callback.answer()
@@ -1627,14 +1543,8 @@ async def _build_user_referrals_view(
     effective_percent = get_effective_referral_commission_percent(user)
     default_percent = settings.REFERRAL_COMMISSION_PERCENT
 
-    header = texts.t(
-        'ADMIN_USER_REFERRALS_TITLE',
-        '🤝 <b>Рефералы пользователя</b>',
-    )
-    summary = texts.t(
-        'ADMIN_USER_REFERRALS_SUMMARY',
-        '👤 {name} (ID: <code>{telegram_id}</code>)\n👥 Всего рефералов: {count}',
-    ).format(
+    header = texts.t('ADMIN_USER_REFERRALS_TITLE')
+    summary = texts.t('ADMIN_USER_REFERRALS_SUMMARY').format(
         name=html.escape(user.full_name),
         telegram_id=user.telegram_id,
         count=len(referrals),
@@ -1646,37 +1556,19 @@ async def _build_user_referrals_view(
         # В многоуровневой схеме «стандартный процент» не существует: у каждого
         # уровня свой, а пустой означает ноль. Печатать REFERRAL_COMMISSION_PERCENT
         # значит называть админу ставку, по которой ничего не начисляется.
-        lines.append(
-            texts.t(
-                'ADMIN_USER_REFERRAL_COMMISSION_LEVELS',
-                '• Процент комиссии: по уровням реферальной схемы',
-            )
-        )
+        lines.append(texts.t('ADMIN_USER_REFERRAL_COMMISSION_LEVELS'))
     elif user.referral_commission_percent is None:
-        lines.append(
-            texts.t(
-                'ADMIN_USER_REFERRAL_COMMISSION_DEFAULT',
-                '• Процент комиссии: {percent}% (стандартное значение)',
-            ).format(percent=effective_percent)
-        )
+        lines.append(texts.t('ADMIN_USER_REFERRAL_COMMISSION_DEFAULT').format(percent=effective_percent))
     else:
         lines.append(
-            texts.t(
-                'ADMIN_USER_REFERRAL_COMMISSION_CUSTOM',
-                '• Индивидуальный процент: {percent}% (стандарт: {default_percent}%)',
-            ).format(
+            texts.t('ADMIN_USER_REFERRAL_COMMISSION_CUSTOM').format(
                 percent=user.referral_commission_percent,
                 default_percent=default_percent,
             )
         )
 
     if referrals:
-        lines.append(
-            texts.t(
-                'ADMIN_USER_REFERRALS_LIST_HEADER',
-                '<b>Список рефералов:</b>',
-            )
-        )
+        lines.append(texts.t('ADMIN_USER_REFERRALS_LIST_HEADER'))
         items = []
         for referral in referrals[:limit]:
             username_part = f', @{referral.username}' if referral.username else ''
@@ -1688,10 +1580,7 @@ async def _build_user_referrals_view(
                 referral_link = f'<b>{safe_name}</b>'
                 referral_id_display = referral.email or f'#{referral.id}'
             items.append(
-                texts.t(
-                    'ADMIN_USER_REFERRALS_LIST_ITEM',
-                    '• {name} (ID: <code>{telegram_id}</code>{username_part})',
-                ).format(
+                texts.t('ADMIN_USER_REFERRALS_LIST_ITEM').format(
                     name=referral_link,
                     telegram_id=referral_id_display,
                     username_part=username_part,
@@ -1702,44 +1591,23 @@ async def _build_user_referrals_view(
 
         if len(referrals) > limit:
             remaining = len(referrals) - limit
-            lines.append(
-                texts.t(
-                    'ADMIN_USER_REFERRALS_LIST_TRUNCATED',
-                    '• … и ещё {count} рефералов',
-                ).format(count=remaining)
-            )
+            lines.append(texts.t('ADMIN_USER_REFERRALS_LIST_TRUNCATED').format(count=remaining))
     else:
-        lines.append(
-            texts.t(
-                'ADMIN_USER_REFERRALS_EMPTY',
-                'Рефералов пока нет.',
-            )
-        )
+        lines.append(texts.t('ADMIN_USER_REFERRALS_EMPTY'))
 
-    lines.append(
-        texts.t(
-            'ADMIN_USER_REFERRALS_EDIT_HINT',
-            '✏️ Чтобы изменить список, нажмите «✏️ Редактировать» ниже.',
-        )
-    )
+    lines.append(texts.t('ADMIN_USER_REFERRALS_EDIT_HINT'))
 
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_USER_REFERRAL_COMMISSION_EDIT_BUTTON',
-                        '📈 Изменить процент',
-                    ),
+                    text=texts.t('ADMIN_USER_REFERRAL_COMMISSION_EDIT_BUTTON'),
                     callback_data=f'admin_user_referral_percent_{user_id}',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_USER_REFERRALS_EDIT_BUTTON',
-                        '✏️ Редактировать',
-                    ),
+                    text=texts.t('ADMIN_USER_REFERRALS_EDIT_BUTTON'),
                     callback_data=f'admin_user_referrals_edit_{user_id}',
                 )
             ],
@@ -1779,9 +1647,7 @@ async def show_user_referrals(
 
     view = await _build_user_referrals_view(db, db_user.language, user_id)
     if not view:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_003', '❌ Пользователь не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_003'), show_alert=True)
         return
 
     text, keyboard = view
@@ -1805,9 +1671,7 @@ async def start_edit_referral_percent(
 
     user = await get_user_by_id(db, user_id)
     if not user:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_003', '❌ Пользователь не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_003'), show_alert=True)
         return
 
     texts = get_texts(db_user.language)
@@ -1815,15 +1679,7 @@ async def start_edit_referral_percent(
     effective_percent = get_effective_referral_commission_percent(user)
     default_percent = settings.REFERRAL_COMMISSION_PERCENT
 
-    prompt = texts.t(
-        'ADMIN_USER_REFERRAL_COMMISSION_PROMPT',
-        (
-            '📈 <b>Индивидуальный процент реферальной комиссии</b>\n\n'
-            'Текущее значение: {current}%\n'
-            'Стандартное значение: {default}%\n\n'
-            "Отправьте новое значение от 0 до 100 или слово 'стандарт' для сброса."
-        ),
-    ).format(current=effective_percent, default=default_percent)
+    prompt = texts.t('ADMIN_USER_REFERRAL_COMMISSION_PROMPT').format(current=effective_percent, default=default_percent)
 
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
@@ -1849,10 +1705,7 @@ async def start_edit_referral_percent(
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t(
-                        'ADMIN_USER_REFERRAL_COMMISSION_RESET_BUTTON',
-                        '♻️ Сбросить на стандартный',
-                    ),
+                    text=texts.t('ADMIN_USER_REFERRAL_COMMISSION_RESET_BUTTON'),
                     callback_data=f'admin_user_referral_percent_reset_{user_id}',
                 )
             ],
@@ -1951,17 +1804,14 @@ async def set_referral_percent_button(
 
     if not success:
         await callback.answer(
-            texts.t('ADMIN_USERS_REFERRALS_004', '❌ Не удалось обновить процент'),
+            texts.t('ADMIN_USERS_REFERRALS_004'),
             show_alert=True,
         )
         return
 
     await state.clear()
 
-    success_message = texts.t(
-        'ADMIN_USER_REFERRAL_COMMISSION_UPDATED',
-        '✅ Процент обновлён: {percent}%',
-    ).format(percent=effective_percent)
+    success_message = texts.t('ADMIN_USER_REFERRAL_COMMISSION_UPDATED').format(percent=effective_percent)
 
     await _render_referrals_after_update(callback, db, db_user, user_id, success_message)
     await callback.answer()
@@ -1979,9 +1829,7 @@ async def process_referral_percent_input(
     user_id = data.get('editing_referral_percent_user_id')
 
     if not user_id:
-        await message.answer(
-            get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_005', '❌ Не удалось определить пользователя')
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_005'))
         return
 
     raw_text = message.text.strip()
@@ -1989,30 +1837,20 @@ async def process_referral_percent_input(
 
     percent_value: int | None
 
-    if normalized in {get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_002', 'стандарт'), 'standard', 'default'}:
+    if normalized in {get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_002'), 'standard', 'default'}:
         percent_value = None
     else:
         normalized_number = raw_text.replace(',', '.').strip()
         try:
             percent_float = float(normalized_number)
         except (TypeError, ValueError):
-            await message.answer(
-                get_texts(db_user.language).t(
-                    'ADMIN_USER_REFERRAL_COMMISSION_INVALID',
-                    "❌ Введите число от 0 до 100 или слово 'стандарт'",
-                )
-            )
+            await message.answer(get_texts(db_user.language).t('ADMIN_USER_REFERRAL_COMMISSION_INVALID'))
             return
 
         percent_value = int(round(percent_float))
 
         if percent_value < 0 or percent_value > 100:
-            await message.answer(
-                get_texts(db_user.language).t(
-                    'ADMIN_USER_REFERRAL_COMMISSION_INVALID',
-                    "❌ Введите число от 0 до 100 или слово 'стандарт'",
-                )
-            )
+            await message.answer(get_texts(db_user.language).t('ADMIN_USER_REFERRAL_COMMISSION_INVALID'))
             return
 
     texts = get_texts(db_user.language)
@@ -2025,15 +1863,12 @@ async def process_referral_percent_input(
     )
 
     if not success:
-        await message.answer(texts.t('ADMIN_USERS_REFERRALS_004', '❌ Не удалось обновить процент'))
+        await message.answer(texts.t('ADMIN_USERS_REFERRALS_004'))
         return
 
     await state.clear()
 
-    success_message = texts.t(
-        'ADMIN_USER_REFERRAL_COMMISSION_UPDATED',
-        '✅ Процент обновлён: {percent}%',
-    ).format(percent=effective_percent)
+    success_message = texts.t('ADMIN_USER_REFERRAL_COMMISSION_UPDATED').format(percent=effective_percent)
 
     view = await _build_user_referrals_view(db, db_user.language, int(user_id))
     if view:
@@ -2055,24 +1890,12 @@ async def start_edit_user_referrals(
 
     user = await get_user_by_id(db, user_id)
     if not user:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_003', '❌ Пользователь не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_003'), show_alert=True)
         return
 
     texts = get_texts(db_user.language)
 
-    prompt = texts.t(
-        'ADMIN_USER_REFERRALS_EDIT_PROMPT',
-        (
-            '✏️ <b>Редактирование рефералов</b>\n\n'
-            'Отправьте список рефералов для пользователя <b>{name}</b> (ID: <code>{telegram_id}</code>):\n'
-            '• Используйте TG ID или @username\n'
-            '• Значения можно указывать через запятую, пробел или с новой строки\n'
-            "• Чтобы очистить список, отправьте 0 или слово 'нет'\n\n"
-            'Или нажмите кнопку ниже, чтобы отменить.'
-        ),
-    ).format(
+    prompt = texts.t('ADMIN_USER_REFERRALS_EDIT_PROMPT').format(
         name=html.escape(user.full_name),
         telegram_id=user.telegram_id,
     )
@@ -2113,12 +1936,7 @@ async def process_edit_user_referrals(
 
     user_id = data.get('editing_referrals_user_id')
     if not user_id:
-        await message.answer(
-            texts.t(
-                'ADMIN_USER_REFERRALS_STATE_LOST',
-                '❌ Не удалось определить пользователя. Попробуйте начать сначала.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_USER_REFERRALS_STATE_LOST'))
         await state.clear()
         return
 
@@ -2126,9 +1944,9 @@ async def process_edit_user_referrals(
     lower_text = raw_text.lower()
     clear_keywords = {
         '0',
-        texts.t('ADMIN_USERS_REFERRALS_000', 'нет'),
+        texts.t('ADMIN_USERS_REFERRALS_000'),
         'none',
-        texts.t('ADMIN_USERS_REFERRALS_001', 'пусто'),
+        texts.t('ADMIN_USERS_REFERRALS_001'),
         'clear',
     }
     clear_requested = lower_text in clear_keywords
@@ -2187,26 +2005,11 @@ async def process_edit_user_referrals(
         found_users.append(user)
 
     if not found_users and not clear_requested:
-        error_lines = [
-            texts.t(
-                'ADMIN_USER_REFERRALS_NO_VALID',
-                '❌ Не удалось найти ни одного пользователя по введённым данным.',
-            )
-        ]
+        error_lines = [texts.t('ADMIN_USER_REFERRALS_NO_VALID')]
         if not_found:
-            error_lines.append(
-                texts.t(
-                    'ADMIN_USER_REFERRALS_INVALID_ENTRIES',
-                    'Не найдены: {values}',
-                ).format(values=', '.join(not_found))
-            )
+            error_lines.append(texts.t('ADMIN_USER_REFERRALS_INVALID_ENTRIES').format(values=', '.join(not_found)))
         if skipped_self:
-            error_lines.append(
-                texts.t(
-                    'ADMIN_USER_REFERRALS_SELF_SKIPPED',
-                    'Пропущены значения пользователя: {values}',
-                ).format(values=', '.join(skipped_self))
-            )
+            error_lines.append(texts.t('ADMIN_USER_REFERRALS_SELF_SKIPPED').format(values=', '.join(skipped_self)))
         await message.answer('\n'.join(error_lines))
         return
 
@@ -2222,71 +2025,31 @@ async def process_edit_user_referrals(
     )
 
     if not success:
-        await message.answer(
-            texts.t(
-                'ADMIN_USER_REFERRALS_UPDATE_ERROR',
-                '❌ Не удалось обновить рефералов. Попробуйте позже.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_USER_REFERRALS_UPDATE_ERROR'))
         return
 
-    response_lines = [
-        texts.t(
-            'ADMIN_USER_REFERRALS_UPDATED',
-            '✅ Список рефералов обновлён.',
-        )
-    ]
+    response_lines = [texts.t('ADMIN_USER_REFERRALS_UPDATED')]
 
     total_referrals = details.get('total', len(new_referral_ids))
     added = details.get('added', 0)
     removed = details.get('removed', 0)
 
-    response_lines.append(
-        texts.t(
-            'ADMIN_USER_REFERRALS_UPDATED_TOTAL',
-            '• Текущий список: {total}',
-        ).format(total=total_referrals)
-    )
+    response_lines.append(texts.t('ADMIN_USER_REFERRALS_UPDATED_TOTAL').format(total=total_referrals))
 
     if added > 0:
-        response_lines.append(
-            texts.t(
-                'ADMIN_USER_REFERRALS_UPDATED_ADDED',
-                '• Добавлено: {count}',
-            ).format(count=added)
-        )
+        response_lines.append(texts.t('ADMIN_USER_REFERRALS_UPDATED_ADDED').format(count=added))
 
     if removed > 0:
-        response_lines.append(
-            texts.t(
-                'ADMIN_USER_REFERRALS_UPDATED_REMOVED',
-                '• Удалено: {count}',
-            ).format(count=removed)
-        )
+        response_lines.append(texts.t('ADMIN_USER_REFERRALS_UPDATED_REMOVED').format(count=removed))
 
     if not_found:
-        response_lines.append(
-            texts.t(
-                'ADMIN_USER_REFERRALS_INVALID_ENTRIES',
-                'Не найдены: {values}',
-            ).format(values=', '.join(not_found))
-        )
+        response_lines.append(texts.t('ADMIN_USER_REFERRALS_INVALID_ENTRIES').format(values=', '.join(not_found)))
 
     if skipped_self:
-        response_lines.append(
-            texts.t(
-                'ADMIN_USER_REFERRALS_SELF_SKIPPED',
-                'Пропущены значения пользователя: {values}',
-            ).format(values=', '.join(skipped_self))
-        )
+        response_lines.append(texts.t('ADMIN_USER_REFERRALS_SELF_SKIPPED').format(values=', '.join(skipped_self)))
 
     if duplicate_tokens:
-        response_lines.append(
-            texts.t(
-                'ADMIN_USER_REFERRALS_DUPLICATES',
-                'Игнорированы дубли: {values}',
-            ).format(values=', '.join(duplicate_tokens))
-        )
+        response_lines.append(texts.t('ADMIN_USER_REFERRALS_DUPLICATES').format(values=', '.join(duplicate_tokens)))
 
     view = await _build_user_referrals_view(db, db_user.language, user_id)
     message_id = data.get('referrals_message_id')
@@ -2317,10 +2080,9 @@ async def _render_user_promo_group(message: types.Message, language: str, user: 
 
     # Build current groups section
     if primary_group:
-        current_line = texts.t(
-            'ADMIN_USER_PROMO_GROUPS_PRIMARY',
-            '⭐ Основная: {name} (Priority: {priority})',
-        ).format(name=html.escape(primary_group.name), priority=getattr(primary_group, 'priority', 0))
+        current_line = texts.t('ADMIN_USER_PROMO_GROUPS_PRIMARY').format(
+            name=html.escape(primary_group.name), priority=getattr(primary_group, 'priority', 0)
+        )
 
         discount_line = texts.ADMIN_USER_PROMO_GROUP_DISCOUNTS.format(
             servers=primary_group.server_discount_percent,
@@ -2336,27 +2098,17 @@ async def _render_user_promo_group(message: types.Message, language: str, user: 
                 if upg.promo_group and upg.promo_group.id != primary_group.id
             ]
             if additional_groups:
-                additional_line = (
-                    '\n'
-                    + texts.t(
-                        'ADMIN_USER_PROMO_GROUPS_ADDITIONAL',
-                        'Дополнительные группы:',
-                    )
-                    + '\n'
-                )
+                additional_line = '\n' + texts.t('ADMIN_USER_PROMO_GROUPS_ADDITIONAL') + '\n'
                 for group in additional_groups:
                     additional_line += (
-                        texts.t('ADMIN_USER_PROMO_GROUP_PRIORITY_ROW', '  • {name} (Приоритет: {priority})').format(
+                        texts.t('ADMIN_USER_PROMO_GROUP_PRIORITY_ROW').format(
                             name=html.escape(group.name), priority=getattr(group, 'priority', 0)
                         )
                         + '\n'
                     )
                 discount_line += additional_line
     else:
-        current_line = texts.t(
-            'ADMIN_USER_PROMO_GROUPS_NONE',
-            'У пользователя нет промогрупп',
-        )
+        current_line = texts.t('ADMIN_USER_PROMO_GROUPS_NONE')
         discount_line = ''
 
     text = (
@@ -2384,9 +2136,7 @@ async def show_user_promo_group(callback: types.CallbackQuery, db_user: User, db
 
     user = await get_user_by_id(db, user_id)
     if not user:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_003', '❌ Пользователь не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_USERS_REFERRALS_003'), show_alert=True)
         return
 
     promo_groups = await get_promo_groups_with_counts(db)
@@ -2418,7 +2168,7 @@ async def set_user_promo_group(callback: types.CallbackQuery, db_user: User, db:
 
     user = await get_user_by_id(db, user_id)
     if not user:
-        await callback.answer(texts.t('ADMIN_USERS_REFERRALS_003', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_REFERRALS_003'), show_alert=True)
         return
 
     # Check if user already has this group
@@ -2430,10 +2180,7 @@ async def set_user_promo_group(callback: types.CallbackQuery, db_user: User, db:
         groups_count = await count_user_promo_groups(db, user_id)
         if groups_count <= 1:
             await callback.answer(
-                texts.t(
-                    'ADMIN_USER_PROMO_GROUP_CANNOT_REMOVE_LAST',
-                    '❌ Нельзя удалить последнюю промогруппу',
-                ),
+                texts.t('ADMIN_USER_PROMO_GROUP_CANNOT_REMOVE_LAST'),
                 show_alert=True,
             )
             return
@@ -2441,10 +2188,7 @@ async def set_user_promo_group(callback: types.CallbackQuery, db_user: User, db:
         group = await get_promo_group_by_id(db, group_id)
         await remove_user_from_promo_group(db, user_id, group_id)
         await callback.answer(
-            texts.t(
-                'ADMIN_USER_PROMO_GROUP_REMOVED',
-                '🗑 Группа «{name}» удалена',
-            ).format(name=group.name if group else ''),
+            texts.t('ADMIN_USER_PROMO_GROUP_REMOVED').format(name=group.name if group else ''),
             show_alert=True,
         )
     else:
@@ -2456,10 +2200,7 @@ async def set_user_promo_group(callback: types.CallbackQuery, db_user: User, db:
 
         await add_user_to_promo_group(db, user_id, group_id, assigned_by='admin')
         await callback.answer(
-            texts.t(
-                'ADMIN_USER_PROMO_GROUP_ADDED',
-                '✅ Группа «{name}» добавлена',
-            ).format(name=group.name),
+            texts.t('ADMIN_USER_PROMO_GROUP_ADDED').format(name=group.name),
             show_alert=True,
         )
 
@@ -2478,15 +2219,12 @@ async def start_balance_edit(callback: types.CallbackQuery, db_user: User, state
     await state.update_data(editing_user_id=user_id)
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_USERS_RESTRICTIONS_016',
-            '💰 <b>Изменение баланса</b>\n\nВведите сумму для изменения баланса:\n• Положительное число для пополнения\n• Отрицательное число для списания\n• Примеры: 100, -50, 25.5\n\nИли нажмите /cancel для отмены',
-        ),
+        texts.t('ADMIN_USERS_RESTRICTIONS_016'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_RESTRICTIONS_041', '❌ Отмена'),
+                        text=texts.t('ADMIN_USERS_RESTRICTIONS_041'),
                         callback_data=f'admin_user_manage_{user_id}',
                     )
                 ]
@@ -2510,20 +2248,13 @@ async def start_send_user_message(
 
     target_user = await get_user_by_id(db, user_id)
     if not target_user:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_USERS_RESTRICTIONS_023', '❌ Пользователь не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_USERS_RESTRICTIONS_023'), show_alert=True)
         return
 
     await state.update_data(direct_message_user_id=user_id)
 
     texts = get_texts(db_user.language)
-    prompt = texts.t(
-        'ADMIN_USER_SEND_MESSAGE_PROMPT',
-        '✉️ <b>Отправка сообщения пользователю</b>\n\n'
-        'Введите текст, который бот отправит пользователю.'
-        '\n\nВы можете отменить действие командой /cancel или кнопкой ниже.',
-    )
+    prompt = texts.t('ADMIN_USER_SEND_MESSAGE_PROMPT')
 
     await callback.message.edit_text(
         prompt,
@@ -2531,7 +2262,7 @@ async def start_send_user_message(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_RESTRICTIONS_041', '❌ Отмена'),
+                        text=texts.t('ADMIN_USERS_RESTRICTIONS_041'),
                         callback_data=f'admin_user_manage_{user_id}',
                     )
                 ]
@@ -2557,30 +2288,26 @@ async def process_send_user_message(
     user_id = data.get('direct_message_user_id')
 
     if not user_id:
-        await message.answer(
-            texts.t('ADMIN_USER_SEND_MESSAGE_ERROR_NOT_FOUND', '❌ Пользователь для отправки сообщения не найден')
-        )
+        await message.answer(texts.t('ADMIN_USER_SEND_MESSAGE_ERROR_NOT_FOUND'))
         await state.clear()
         return
 
     target_user = await get_user_by_id(db, int(user_id))
     if not target_user:
-        await message.answer(
-            texts.t('ADMIN_USER_SEND_MESSAGE_ERROR_NOT_FOUND', '❌ Пользователь не найден или был удалён')
-        )
+        await message.answer(texts.t('ADMIN_USER_SEND_MESSAGE_ERROR_NOT_FOUND'))
         await state.clear()
         return
 
     text = (message.text or '').strip()
     if not text:
-        await message.answer(texts.t('ADMIN_USER_SEND_MESSAGE_EMPTY', '❌ Пожалуйста, введите непустое сообщение'))
+        await message.answer(texts.t('ADMIN_USER_SEND_MESSAGE_EMPTY'))
         return
 
     confirmation_keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_RESTRICTIONS_040', '👤 К пользователю'),
+                    text=texts.t('ADMIN_USERS_RESTRICTIONS_040'),
                     callback_data=f'admin_user_manage_{user_id}',
                 )
             ]
@@ -2590,10 +2317,7 @@ async def process_send_user_message(
     # Check if user has telegram_id (email-only users cannot receive Telegram messages)
     if not target_user.telegram_id:
         await message.answer(
-            texts.t(
-                'ADMIN_USER_NO_TELEGRAM_ID',
-                '❌ Этот пользователь зарегистрирован только по email и не может получать сообщения в Telegram.',
-            ),
+            texts.t('ADMIN_USER_NO_TELEGRAM_ID'),
             reply_markup=confirmation_keyboard,
         )
         await state.clear()
@@ -2602,23 +2326,18 @@ async def process_send_user_message(
     try:
         await message.bot.send_message(target_user.telegram_id, text, parse_mode='HTML')
         await message.answer(
-            texts.t('ADMIN_USER_SEND_MESSAGE_SUCCESS', '✅ Сообщение отправлено пользователю'),
+            texts.t('ADMIN_USER_SEND_MESSAGE_SUCCESS'),
             reply_markup=confirmation_keyboard,
         )
     except TelegramForbiddenError:
         await message.answer(
-            texts.t(
-                'ADMIN_USER_SEND_MESSAGE_FORBIDDEN', '⚠️ Пользователь заблокировал бота или не может получить сообщения.'
-            ),
+            texts.t('ADMIN_USER_SEND_MESSAGE_FORBIDDEN'),
             reply_markup=confirmation_keyboard,
         )
     except TelegramBadRequest as err:
         logger.error('Ошибка отправки сообщения пользователю', telegram_id=target_user.telegram_id, err=err)
         await message.answer(
-            texts.t(
-                'ADMIN_USER_SEND_MESSAGE_BAD_REQUEST',
-                '❌ Telegram отклонил сообщение. Проверьте текст и попробуйте ещё раз.',
-            ),
+            texts.t('ADMIN_USER_SEND_MESSAGE_BAD_REQUEST'),
             reply_markup=confirmation_keyboard,
         )
         await state.clear()
@@ -2626,7 +2345,7 @@ async def process_send_user_message(
     except Exception as err:
         logger.error('Неожиданная ошибка отправки сообщения пользователю', telegram_id=target_user.telegram_id, err=err)
         await message.answer(
-            texts.t('ADMIN_USER_SEND_MESSAGE_ERROR', '❌ Не удалось отправить сообщение. Попробуйте позже.'),
+            texts.t('ADMIN_USER_SEND_MESSAGE_ERROR'),
             reply_markup=confirmation_keyboard,
         )
         await state.clear()
@@ -2643,7 +2362,7 @@ async def process_balance_edit(message: types.Message, db_user: User, state: FSM
     user_id = data.get('editing_user_id')
 
     if not user_id:
-        await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_024', '❌ Ошибка: пользователь не найден'))
+        await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_024'))
         await state.clear()
         return
 
@@ -2652,9 +2371,7 @@ async def process_balance_edit(message: types.Message, db_user: User, state: FSM
         amount_kopeks = int(amount_rubles * 100)
 
         if abs(amount_kopeks) > 10000000:
-            await message.answer(
-                texts.t('ADMIN_USERS_RESTRICTIONS_034', '❌ Слишком большая сумма (максимум 100,000 ₽)')
-            )
+            await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_034'))
             return
 
         user_service = UserService()
@@ -2671,19 +2388,19 @@ async def process_balance_edit(message: types.Message, db_user: User, state: FSM
 
         if success:
             action = (
-                texts.t('ADMIN_USERS_RESTRICTIONS_025', 'пополнен')
+                texts.t('ADMIN_USERS_RESTRICTIONS_025')
                 if amount_kopeks > 0
-                else texts.t('ADMIN_USERS_RESTRICTIONS_026', 'списан')
+                else texts.t('ADMIN_USERS_RESTRICTIONS_026')
             )
             await message.answer(
-                texts.t('ADMIN_USERS_RESTRICTIONS_035', '✅ Баланс пользователя {value1} на {value2}').format(
+                texts.t('ADMIN_USERS_RESTRICTIONS_035').format(
                     value1=action, value2=settings.format_price(abs(amount_kopeks))
                 ),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_USERS_RESTRICTIONS_040', '👤 К пользователю'),
+                                text=texts.t('ADMIN_USERS_RESTRICTIONS_040'),
                                 callback_data=f'admin_user_manage_{user_id}',
                             )
                         ]
@@ -2691,17 +2408,10 @@ async def process_balance_edit(message: types.Message, db_user: User, state: FSM
                 ),
             )
         else:
-            await message.answer(
-                texts.t(
-                    'ADMIN_USERS_RESTRICTIONS_036',
-                    '❌ Ошибка изменения баланса (возможно, недостаточно средств для списания)',
-                )
-            )
+            await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_036'))
 
     except ValueError:
-        await message.answer(
-            texts.t('ADMIN_USERS_RESTRICTIONS_037', '❌ Введите корректную сумму (например: 100 или -50)')
-        )
+        await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_037'))
         return
 
     await state.clear()
@@ -2713,10 +2423,7 @@ async def confirm_user_block(callback: types.CallbackQuery, db_user: User):
     user_id = int(callback.data.split('_')[-1])
 
     await callback.message.edit_text(
-        get_texts(db_user.language).t(
-            'ADMIN_USERS_RESTRICTIONS_017',
-            '🚫 <b>Блокировка пользователя</b>\n\nВы уверены, что хотите заблокировать этого пользователя?\nПользователь потеряет доступ к боту.',
-        ),
+        get_texts(db_user.language).t('ADMIN_USERS_RESTRICTIONS_017'),
         reply_markup=get_confirmation_keyboard(
             f'admin_user_block_confirm_{user_id}', f'admin_user_manage_{user_id}', db_user.language
         ),
@@ -2735,12 +2442,12 @@ async def block_user(callback: types.CallbackQuery, db_user: User, db: AsyncSess
 
     if success:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_RESTRICTIONS_027', '✅ Пользователь заблокирован'),
+            texts.t('ADMIN_USERS_RESTRICTIONS_027'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_RESTRICTIONS_040', '👤 К пользователю'),
+                            text=texts.t('ADMIN_USERS_RESTRICTIONS_040'),
                             callback_data=f'admin_user_manage_{user_id}',
                         )
                     ]
@@ -2749,12 +2456,12 @@ async def block_user(callback: types.CallbackQuery, db_user: User, db: AsyncSess
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_RESTRICTIONS_028', '❌ Ошибка блокировки пользователя'),
+            texts.t('ADMIN_USERS_RESTRICTIONS_028'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_RESTRICTIONS_040', '👤 К пользователю'),
+                            text=texts.t('ADMIN_USERS_RESTRICTIONS_040'),
                             callback_data=f'admin_user_manage_{user_id}',
                         )
                     ]
@@ -2777,7 +2484,7 @@ async def show_user_restrictions(callback: types.CallbackQuery, db_user: User, d
     user = await get_user_by_id(db, user_id)
 
     if not user:
-        await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_029', 'Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_029'), show_alert=True)
         return
 
     # Формируем текст с информацией об ограничениях
@@ -2786,26 +2493,18 @@ async def show_user_restrictions(callback: types.CallbackQuery, db_user: User, d
     restriction_reason = getattr(user, 'restriction_reason', None)
 
     text_lines = [
-        texts.t('ADMIN_USERS_RESTRICTIONS_004', '⚠️ <b>Ограничения пользователя</b>'),
+        texts.t('ADMIN_USERS_RESTRICTIONS_004'),
         f'👤 {html.escape(user.full_name)}',
         '',
-        texts.t('ADMIN_USERS_RESTRICTIONS_005', '✅ — разрешено, 🚫 — запрещено'),
+        texts.t('ADMIN_USERS_RESTRICTIONS_005'),
         '',
-        texts.t('ADMIN_USERS_RESTRICTIONS_006', '{value1} Пополнение баланса').format(
-            value1='🚫' if restriction_topup else '✅'
-        ),
-        texts.t('ADMIN_USERS_RESTRICTIONS_007', '{value1} Продление/покупка подписки').format(
-            value1='🚫' if restriction_subscription else '✅'
-        ),
+        texts.t('ADMIN_USERS_RESTRICTIONS_006').format(value1='🚫' if restriction_topup else '✅'),
+        texts.t('ADMIN_USERS_RESTRICTIONS_007').format(value1='🚫' if restriction_subscription else '✅'),
     ]
 
     if restriction_reason:
         text_lines.append('')
-        text_lines.append(
-            texts.t('ADMIN_USERS_RESTRICTIONS_012', '📝 <b>Причина:</b> {value1}').format(
-                value1=html.escape(restriction_reason)
-            )
-        )
+        text_lines.append(texts.t('ADMIN_USERS_RESTRICTIONS_012').format(value1=html.escape(restriction_reason)))
 
     keyboard = get_user_restrictions_keyboard(
         user_id=user_id,
@@ -2827,7 +2526,7 @@ async def toggle_user_restriction_topup(callback: types.CallbackQuery, db_user: 
     user = await get_user_by_id(db, user_id)
 
     if not user:
-        await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_029', 'Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_029'), show_alert=True)
         return
 
     # Переключаем ограничение
@@ -2836,12 +2535,10 @@ async def toggle_user_restriction_topup(callback: types.CallbackQuery, db_user: 
     await db.commit()
 
     action = (
-        texts.t('ADMIN_USERS_RESTRICTIONS_008', 'установлено')
-        if user.restriction_topup
-        else texts.t('ADMIN_USERS_RESTRICTIONS_009', 'снято')
+        texts.t('ADMIN_USERS_RESTRICTIONS_008') if user.restriction_topup else texts.t('ADMIN_USERS_RESTRICTIONS_009')
     )
     await callback.answer(
-        texts.t('ADMIN_USERS_RESTRICTIONS_018', 'Ограничение на пополнение {value1}').format(value1=action),
+        texts.t('ADMIN_USERS_RESTRICTIONS_018').format(value1=action),
         show_alert=False,
     )
 
@@ -2858,7 +2555,7 @@ async def toggle_user_restriction_subscription(callback: types.CallbackQuery, db
     user = await get_user_by_id(db, user_id)
 
     if not user:
-        await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_029', 'Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_029'), show_alert=True)
         return
 
     # Переключаем ограничение
@@ -2867,12 +2564,12 @@ async def toggle_user_restriction_subscription(callback: types.CallbackQuery, db
     await db.commit()
 
     action = (
-        texts.t('ADMIN_USERS_RESTRICTIONS_008', 'установлено')
+        texts.t('ADMIN_USERS_RESTRICTIONS_008')
         if user.restriction_subscription
-        else texts.t('ADMIN_USERS_RESTRICTIONS_009', 'снято')
+        else texts.t('ADMIN_USERS_RESTRICTIONS_009')
     )
     await callback.answer(
-        texts.t('ADMIN_USERS_RESTRICTIONS_019', 'Ограничение на подписку {value1}').format(value1=action),
+        texts.t('ADMIN_USERS_RESTRICTIONS_019').format(value1=action),
         show_alert=False,
     )
 
@@ -2889,7 +2586,7 @@ async def ask_restriction_reason(callback: types.CallbackQuery, db_user: User, d
     user = await get_user_by_id(db, user_id)
 
     if not user:
-        await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_029', 'Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_029'), show_alert=True)
         return
 
     current_reason = getattr(user, 'restriction_reason', None) or ''
@@ -2897,15 +2594,10 @@ async def ask_restriction_reason(callback: types.CallbackQuery, db_user: User, d
     await state.set_state(AdminStates.editing_user_restriction_reason)
     await state.update_data(restriction_user_id=user_id)
 
-    text = texts.t(
-        'ADMIN_USERS_RESTRICTIONS_000',
-        '📝 <b>Введите причину ограничения</b>\n\nЭта причина будет показана пользователю при попытке выполнить запрещённое действие.\n\n',
-    )
+    text = texts.t('ADMIN_USERS_RESTRICTIONS_000')
     if current_reason:
-        text += texts.t('ADMIN_USERS_RESTRICTIONS_010', 'Текущая причина: <i>{value1}</i>\n\n').format(
-            value1=html.escape(current_reason)
-        )
-    text += texts.t('ADMIN_USERS_RESTRICTIONS_001', 'Отправьте новую причину или /cancel для отмены:')
+        text += texts.t('ADMIN_USERS_RESTRICTIONS_010').format(value1=html.escape(current_reason))
+    text += texts.t('ADMIN_USERS_RESTRICTIONS_001')
 
     await callback.message.edit_text(
         text,
@@ -2913,7 +2605,7 @@ async def ask_restriction_reason(callback: types.CallbackQuery, db_user: User, d
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_RESTRICTIONS_041', '❌ Отмена'),
+                        text=texts.t('ADMIN_USERS_RESTRICTIONS_041'),
                         callback_data=f'admin_user_restrictions_{user_id}',
                     )
                 ]
@@ -2932,13 +2624,13 @@ async def save_restriction_reason(message: types.Message, db_user: User, db: Asy
     user_id = data.get('restriction_user_id')
 
     if not user_id:
-        await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_030', 'Ошибка: пользователь не найден'))
+        await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_030'))
         await state.clear()
         return
 
     user = await get_user_by_id(db, user_id)
     if not user:
-        await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_030', 'Ошибка: пользователь не найден'))
+        await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_030'))
         await state.clear()
         return
 
@@ -2953,19 +2645,15 @@ async def save_restriction_reason(message: types.Message, db_user: User, db: Asy
     restriction_subscription = getattr(user, 'restriction_subscription', False)
 
     text_lines = [
-        texts.t('ADMIN_USERS_RESTRICTIONS_011', '✅ <b>Причина ограничения сохранена</b>'),
+        texts.t('ADMIN_USERS_RESTRICTIONS_011'),
         '',
-        texts.t('ADMIN_USERS_RESTRICTIONS_004', '⚠️ <b>Ограничения пользователя</b>'),
+        texts.t('ADMIN_USERS_RESTRICTIONS_004'),
         f'👤 {html.escape(user.full_name)}',
         '',
-        texts.t('ADMIN_USERS_RESTRICTIONS_006', '{value1} Пополнение баланса').format(
-            value1='🚫' if restriction_topup else '✅'
-        ),
-        texts.t('ADMIN_USERS_RESTRICTIONS_007', '{value1} Продление/покупка подписки').format(
-            value1='🚫' if restriction_subscription else '✅'
-        ),
+        texts.t('ADMIN_USERS_RESTRICTIONS_006').format(value1='🚫' if restriction_topup else '✅'),
+        texts.t('ADMIN_USERS_RESTRICTIONS_007').format(value1='🚫' if restriction_subscription else '✅'),
         '',
-        texts.t('ADMIN_USERS_RESTRICTIONS_012', '📝 <b>Причина:</b> {value1}').format(value1=html.escape(reason)),
+        texts.t('ADMIN_USERS_RESTRICTIONS_012').format(value1=html.escape(reason)),
     ]
 
     keyboard = get_user_restrictions_keyboard(
@@ -2987,7 +2675,7 @@ async def clear_user_restrictions(callback: types.CallbackQuery, db_user: User, 
     user = await get_user_by_id(db, user_id)
 
     if not user:
-        await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_029', 'Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_029'), show_alert=True)
         return
 
     # Снимаем все ограничения
@@ -2996,7 +2684,7 @@ async def clear_user_restrictions(callback: types.CallbackQuery, db_user: User, 
     user.restriction_reason = None
     await db.commit()
 
-    await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_020', 'Все ограничения сняты'), show_alert=True)
+    await callback.answer(texts.t('ADMIN_USERS_RESTRICTIONS_020'), show_alert=True)
 
     # Обновляем меню
     await show_user_restrictions(callback, db_user, db)
@@ -3014,14 +2702,12 @@ async def show_inactive_users(callback: types.CallbackQuery, db_user: User, db: 
 
     if not inactive_users:
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_USERS_RESTRICTIONS_031', '✅ Неактивных пользователей (более {value1} месяцев) не найдено'
-            ).format(value1=settings.INACTIVE_USER_DELETE_MONTHS),
+            texts.t('ADMIN_USERS_RESTRICTIONS_031').format(value1=settings.INACTIVE_USER_DELETE_MONTHS),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_RESTRICTIONS_039', '⬅️ Назад'),
+                            text=texts.t('ADMIN_USERS_RESTRICTIONS_039'),
                             callback_data='admin_users',
                         )
                     ]
@@ -3036,15 +2722,13 @@ async def show_inactive_users(callback: types.CallbackQuery, db_user: User, db: 
     )
     will_delete = len(inactive_users) - with_active_sub
 
-    text = texts.t('ADMIN_USERS_RESTRICTIONS_002', '🗑️ <b>Неактивные пользователи</b>\n')
-    text += texts.t('ADMIN_USERS_RESTRICTIONS_003', 'Без активности более {value1} месяцев: {value2}\n').format(
+    text = texts.t('ADMIN_USERS_RESTRICTIONS_002')
+    text += texts.t('ADMIN_USERS_RESTRICTIONS_003').format(
         value1=settings.INACTIVE_USER_DELETE_MONTHS, value2=len(inactive_users)
     )
     if with_active_sub > 0:
-        text += texts.t('ADMIN_USERS_RESTRICTIONS_013', '🛡️ С активной подпиской (не будут удалены): {value1}\n').format(
-            value1=with_active_sub
-        )
-        text += texts.t('ADMIN_USERS_RESTRICTIONS_014', '🗑️ Будет удалено: {value1}\n').format(value1=will_delete)
+        text += texts.t('ADMIN_USERS_RESTRICTIONS_013').format(value1=with_active_sub)
+        text += texts.t('ADMIN_USERS_RESTRICTIONS_014').format(value1=will_delete)
     text += '\n'
 
     for user in inactive_users[:10]:
@@ -3057,25 +2741,23 @@ async def show_inactive_users(callback: types.CallbackQuery, db_user: User, db: 
         last_activity_display = (
             format_time_ago(user.last_activity, db_user.language)
             if user.last_activity
-            else texts.t('ADMIN_USERS_RESTRICTIONS_021', 'Никогда')
+            else texts.t('ADMIN_USERS_RESTRICTIONS_021')
         )
         text += f'📅 {last_activity_display}\n\n'
 
     if len(inactive_users) > 10:
-        text += texts.t('ADMIN_USERS_RESTRICTIONS_015', '... и еще {value1} пользователей').format(
-            value1=len(inactive_users) - 10
-        )
+        text += texts.t('ADMIN_USERS_RESTRICTIONS_015').format(value1=len(inactive_users) - 10)
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_USERS_RESTRICTIONS_038', '🗑️ Очистить всех'),
+                text=texts.t('ADMIN_USERS_RESTRICTIONS_038'),
                 callback_data='admin_cleanup_inactive',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_USERS_RESTRICTIONS_039', '⬅️ Назад'),
+                text=texts.t('ADMIN_USERS_RESTRICTIONS_039'),
                 callback_data='admin_users',
             )
         ],
@@ -3091,10 +2773,7 @@ async def confirm_user_unblock(callback: types.CallbackQuery, db_user: User):
     user_id = int(callback.data.split('_')[-1])
 
     await callback.message.edit_text(
-        get_texts(db_user.language).t(
-            'ADMIN_USERS_RESTRICTIONS_022',
-            '✅ <b>Разблокировка пользователя</b>\n\nВы уверены, что хотите разблокировать этого пользователя?\nПользователь снова получит доступ к боту.',
-        ),
+        get_texts(db_user.language).t('ADMIN_USERS_RESTRICTIONS_022'),
         reply_markup=get_confirmation_keyboard(
             f'admin_user_unblock_confirm_{user_id}', f'admin_user_manage_{user_id}', db_user.language
         ),
@@ -3113,12 +2792,12 @@ async def unblock_user(callback: types.CallbackQuery, db_user: User, db: AsyncSe
 
     if success:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_RESTRICTIONS_032', '✅ Пользователь разблокирован'),
+            texts.t('ADMIN_USERS_RESTRICTIONS_032'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_RESTRICTIONS_040', '👤 К пользователю'),
+                            text=texts.t('ADMIN_USERS_RESTRICTIONS_040'),
                             callback_data=f'admin_user_manage_{user_id}',
                         )
                     ]
@@ -3127,12 +2806,12 @@ async def unblock_user(callback: types.CallbackQuery, db_user: User, db: AsyncSe
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_RESTRICTIONS_033', '❌ Ошибка разблокировки пользователя'),
+            texts.t('ADMIN_USERS_RESTRICTIONS_033'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_RESTRICTIONS_040', '👤 К пользователю'),
+                            text=texts.t('ADMIN_USERS_RESTRICTIONS_040'),
                             callback_data=f'admin_user_manage_{user_id}',
                         )
                     ]
@@ -3153,7 +2832,7 @@ async def show_user_statistics(callback: types.CallbackQuery, db_user: User, db:
     profile = await user_service.get_user_profile(db, user_id)
 
     if not profile:
-        await callback.answer(texts.t('ADMIN_USERS_STATS_043', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_STATS_043'), show_alert=True)
         return
 
     user = profile['user']
@@ -3165,130 +2844,90 @@ async def show_user_statistics(callback: types.CallbackQuery, db_user: User, db:
     if campaign_registration:
         campaign_stats = await get_campaign_statistics(db, campaign_registration.campaign_id)
 
-    text = texts.t('ADMIN_USERS_STATS_000', '📊 <b>Статистика пользователя</b>\n\n')
+    text = texts.t('ADMIN_USERS_STATS_000')
     user_link = user_html_link(user)
     user_id_display = user.telegram_id or user.email or f'#{user.id}'
     text += f'👤 {user_link} (ID: <code>{user_id_display}</code>)\n\n'
 
-    text += texts.t('ADMIN_USERS_STATS_001', '<b>Основная информация:</b>\n')
-    text += texts.t('ADMIN_USERS_STATS_002', '• Дней с регистрации: {value1}\n').format(
-        value1=profile['registration_days']
-    )
-    text += texts.t('ADMIN_USERS_STATS_003', '• Баланс: {value1}\n').format(
-        value1=settings.format_price(user.balance_kopeks)
-    )
-    text += texts.t('ADMIN_USERS_STATS_004', '• Транзакций: {value1}\n').format(value1=profile['transactions_count'])
-    text += texts.t('ADMIN_USERS_STATS_005', '• Язык: {value1}\n\n').format(value1=user.language)
+    text += texts.t('ADMIN_USERS_STATS_001')
+    text += texts.t('ADMIN_USERS_STATS_002').format(value1=profile['registration_days'])
+    text += texts.t('ADMIN_USERS_STATS_003').format(value1=settings.format_price(user.balance_kopeks))
+    text += texts.t('ADMIN_USERS_STATS_004').format(value1=profile['transactions_count'])
+    text += texts.t('ADMIN_USERS_STATS_005').format(value1=user.language)
 
-    text += texts.t('ADMIN_USERS_STATS_006', '<b>Подписка:</b>\n')
+    text += texts.t('ADMIN_USERS_STATS_006')
     if subscription:
-        sub_status = (
-            texts.t('ADMIN_USERS_STATS_032', '✅ Активна')
-            if subscription.is_active
-            else texts.t('ADMIN_USERS_STATS_033', '❌ Неактивна')
-        )
-        sub_type = (
-            texts.t('ADMIN_USERS_STATS_034', ' (пробная)')
-            if subscription.is_trial
-            else texts.t('ADMIN_USERS_STATS_035', ' (платная)')
-        )
-        text += texts.t('ADMIN_USERS_STATS_009', '• Статус: {value1}{value2}\n').format(
-            value1=sub_status, value2=sub_type
-        )
-        text += texts.t('ADMIN_USERS_STATS_010', '• Трафик: {value1:.1f}/{value2} ГБ\n').format(
+        sub_status = texts.t('ADMIN_USERS_STATS_032') if subscription.is_active else texts.t('ADMIN_USERS_STATS_033')
+        sub_type = texts.t('ADMIN_USERS_STATS_034') if subscription.is_trial else texts.t('ADMIN_USERS_STATS_035')
+        text += texts.t('ADMIN_USERS_STATS_009').format(value1=sub_status, value2=sub_type)
+        text += texts.t('ADMIN_USERS_STATS_010').format(
             value1=subscription.traffic_used_gb, value2=subscription.traffic_limit_gb
         )
-        text += texts.t('ADMIN_USERS_STATS_011', '• Устройства: {value1}\n').format(
-            value1=Texts.format_device_limit(subscription.device_limit)
-        )
-        text += texts.t('ADMIN_USERS_STATS_012', '• Стран: {value1}\n').format(
-            value1=len(subscription.connected_squads or [])
-        )
+        text += texts.t('ADMIN_USERS_STATS_011').format(value1=Texts.format_device_limit(subscription.device_limit))
+        text += texts.t('ADMIN_USERS_STATS_012').format(value1=len(subscription.connected_squads or []))
     else:
-        text += texts.t('ADMIN_USERS_STATS_013', '• Отсутствует\n')
+        text += texts.t('ADMIN_USERS_STATS_013')
 
-    text += texts.t('ADMIN_USERS_STATS_007', '\n<b>Реферальная программа:</b>\n')
+    text += texts.t('ADMIN_USERS_STATS_007')
 
     if user.referred_by_id:
         referrer = await get_user_by_id(db, user.referred_by_id)
         if referrer:
-            text += texts.t('ADMIN_USERS_STATS_036', '• Пришел по реферальной ссылке от <b>{value1}</b>\n').format(
-                value1=html.escape(referrer.full_name)
-            )
+            text += texts.t('ADMIN_USERS_STATS_036').format(value1=html.escape(referrer.full_name))
         else:
-            text += texts.t('ADMIN_USERS_STATS_037', '• Пришел по реферальной ссылке (реферер не найден)\n')
+            text += texts.t('ADMIN_USERS_STATS_037')
         if campaign_registration and campaign_registration.campaign:
-            text += texts.t(
-                'ADMIN_USERS_STATS_038', '• Дополнительно зарегистрирован через кампанию <b>{value1}</b>\n'
-            ).format(value1=html.escape(campaign_registration.campaign.name))
+            text += texts.t('ADMIN_USERS_STATS_038').format(value1=html.escape(campaign_registration.campaign.name))
     elif campaign_registration and campaign_registration.campaign:
-        text += texts.t('ADMIN_USERS_STATS_039', '• Регистрация через рекламную кампанию <b>{value1}</b>\n').format(
-            value1=html.escape(campaign_registration.campaign.name)
-        )
+        text += texts.t('ADMIN_USERS_STATS_039').format(value1=html.escape(campaign_registration.campaign.name))
         if campaign_registration.created_at:
-            text += texts.t('ADMIN_USERS_STATS_044', '• Дата регистрации по кампании: {value1}\n').format(
+            text += texts.t('ADMIN_USERS_STATS_044').format(
                 value1=format_local_datetime(campaign_registration.created_at, '%d.%m.%Y %H:%M')
             )
     else:
-        text += texts.t('ADMIN_USERS_STATS_040', '• Прямая регистрация\n')
+        text += texts.t('ADMIN_USERS_STATS_040')
 
-    text += texts.t('ADMIN_USERS_STATS_008', '• Реферальный код: <code>{value1}</code>\n\n').format(
-        value1=user.referral_code
-    )
+    text += texts.t('ADMIN_USERS_STATS_008').format(value1=user.referral_code)
 
     if campaign_registration and campaign_registration.campaign and campaign_stats:
-        text += texts.t('ADMIN_USERS_STATS_014', '<b>Рекламная кампания:</b>\n')
-        text += texts.t('ADMIN_USERS_STATS_015', '• Название: <b>{value1}</b>').format(
-            value1=html.escape(campaign_registration.campaign.name)
-        )
+        text += texts.t('ADMIN_USERS_STATS_014')
+        text += texts.t('ADMIN_USERS_STATS_015').format(value1=html.escape(campaign_registration.campaign.name))
         if campaign_registration.campaign.start_parameter:
-            text += texts.t('ADMIN_USERS_STATS_041', ' (параметр: <code>{value1}</code>)').format(
-                value1=campaign_registration.campaign.start_parameter
-            )
+            text += texts.t('ADMIN_USERS_STATS_041').format(value1=campaign_registration.campaign.start_parameter)
         text += '\n'
-        text += texts.t('ADMIN_USERS_STATS_016', '• Всего регистраций: {value1}\n').format(
-            value1=campaign_stats['registrations']
-        )
-        text += texts.t('ADMIN_USERS_STATS_017', '• Суммарный доход: {value1}\n').format(
+        text += texts.t('ADMIN_USERS_STATS_016').format(value1=campaign_stats['registrations'])
+        text += texts.t('ADMIN_USERS_STATS_017').format(
             value1=settings.format_price(campaign_stats['total_revenue_kopeks'])
         )
-        text += texts.t('ADMIN_USERS_STATS_018', '• Получили триал: {value1} (активно: {value2})\n').format(
+        text += texts.t('ADMIN_USERS_STATS_018').format(
             value1=campaign_stats['trial_users_count'], value2=campaign_stats['active_trials_count']
         )
-        text += texts.t(
-            'ADMIN_USERS_STATS_019', '• Конверсий в оплату: {value1} (оплативших пользователей: {value2})\n'
-        ).format(value1=campaign_stats['conversion_count'], value2=campaign_stats['paid_users_count'])
-        text += texts.t('ADMIN_USERS_STATS_020', '• Конверсия в оплату: {value1:.1f}%\n').format(
-            value1=campaign_stats['conversion_rate']
+        text += texts.t('ADMIN_USERS_STATS_019').format(
+            value1=campaign_stats['conversion_count'], value2=campaign_stats['paid_users_count']
         )
-        text += texts.t('ADMIN_USERS_STATS_021', '• Конверсия триала: {value1:.1f}%\n').format(
-            value1=campaign_stats['trial_conversion_rate']
-        )
-        text += texts.t('ADMIN_USERS_STATS_022', '• Средний доход на пользователя: {value1}\n').format(
+        text += texts.t('ADMIN_USERS_STATS_020').format(value1=campaign_stats['conversion_rate'])
+        text += texts.t('ADMIN_USERS_STATS_021').format(value1=campaign_stats['trial_conversion_rate'])
+        text += texts.t('ADMIN_USERS_STATS_022').format(
             value1=settings.format_price(campaign_stats['avg_revenue_per_user_kopeks'])
         )
-        text += texts.t('ADMIN_USERS_STATS_023', '• Средний первый платеж: {value1}\n').format(
+        text += texts.t('ADMIN_USERS_STATS_023').format(
             value1=settings.format_price(campaign_stats['avg_first_payment_kopeks'])
         )
         text += '\n'
 
     if referral_stats['invited_count'] > 0:
-        text += texts.t('ADMIN_USERS_STATS_024', '<b>Доходы от рефералов:</b>\n')
-        text += texts.t('ADMIN_USERS_STATS_025', '• Всего приглашено: {value1}\n').format(
-            value1=referral_stats['invited_count']
-        )
-        text += texts.t('ADMIN_USERS_STATS_026', '• Активных рефералов: {value1}\n').format(
-            value1=referral_stats['active_referrals']
-        )
-        text += texts.t('ADMIN_USERS_STATS_027', '• Общий доход: {value1}\n').format(
+        text += texts.t('ADMIN_USERS_STATS_024')
+        text += texts.t('ADMIN_USERS_STATS_025').format(value1=referral_stats['invited_count'])
+        text += texts.t('ADMIN_USERS_STATS_026').format(value1=referral_stats['active_referrals'])
+        text += texts.t('ADMIN_USERS_STATS_027').format(
             value1=settings.format_price(referral_stats['total_earned_kopeks'])
         )
-        text += texts.t('ADMIN_USERS_STATS_028', '• Доход за месяц: {value1}\n').format(
+        text += texts.t('ADMIN_USERS_STATS_028').format(
             value1=settings.format_price(referral_stats['month_earned_kopeks'])
         )
 
         if referral_stats['referrals_detail']:
-            text += texts.t('ADMIN_USERS_STATS_042', '\n<b>Детали по рефералам:</b>\n')
+            text += texts.t('ADMIN_USERS_STATS_042')
             for detail in referral_stats['referrals_detail'][:5]:
                 referral_name = html.escape(detail['referral_name'])
                 earned = settings.format_price(detail['total_earned_kopeks'])
@@ -3296,13 +2935,11 @@ async def show_user_statistics(callback: types.CallbackQuery, db_user: User, db:
                 text += f'• {status} {referral_name}: {earned}\n'
 
             if len(referral_stats['referrals_detail']) > 5:
-                text += texts.t('ADMIN_USERS_STATS_045', '• ... и еще {value1} рефералов\n').format(
-                    value1=len(referral_stats['referrals_detail']) - 5
-                )
+                text += texts.t('ADMIN_USERS_STATS_045').format(value1=len(referral_stats['referrals_detail']) - 5)
     else:
-        text += texts.t('ADMIN_USERS_STATS_029', '<b>Реферальная программа:</b>\n')
-        text += texts.t('ADMIN_USERS_STATS_030', '• Рефералов нет\n')
-        text += texts.t('ADMIN_USERS_STATS_031', '• Доходов нет\n')
+        text += texts.t('ADMIN_USERS_STATS_029')
+        text += texts.t('ADMIN_USERS_STATS_030')
+        text += texts.t('ADMIN_USERS_STATS_031')
 
     await callback.message.edit_text(
         text,
@@ -3310,7 +2947,7 @@ async def show_user_statistics(callback: types.CallbackQuery, db_user: User, db:
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_STATS_046', '⬅️ К пользователю'),
+                        text=texts.t('ADMIN_USERS_STATS_046'),
                         callback_data=f'admin_user_manage_{user_id}',
                     )
                 ]
@@ -3399,45 +3036,42 @@ async def extend_user_subscription(callback: types.CallbackQuery, db_user: User,
     )
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_USERS_SUBACTIONS_002',
-            '⏰ <b>Продление подписки</b>\n\nВведите количество дней для изменения:\n• Положительные значения продлят подписку\n• Отрицательные сократят срок подписки\n• Диапазон: от -365 до 365 дней (0 недопустимо)\n\nИли нажмите /cancel для отмены',
-        ),
+        texts.t('ADMIN_USERS_SUBACTIONS_002'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_034', '-7 дней'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_034'),
                         callback_data=f'admin_sub_extend_days_{user_id}{_sid}_-7',
                     ),
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_035', '-30 дней'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_035'),
                         callback_data=f'admin_sub_extend_days_{user_id}{_sid}_-30',
                     ),
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_036', '7 дней'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_036'),
                         callback_data=f'admin_sub_extend_days_{user_id}{_sid}_7',
                     ),
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_037', '30 дней'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_037'),
                         callback_data=f'admin_sub_extend_days_{user_id}{_sid}_30',
                     ),
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_038', '90 дней'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_038'),
                         callback_data=f'admin_sub_extend_days_{user_id}{_sid}_90',
                     ),
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_039', '180 дней'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_039'),
                         callback_data=f'admin_sub_extend_days_{user_id}{_sid}_180',
                     ),
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_040', '❌ Отмена'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_040'),
                         callback_data=back_cb,
                     )
                 ],
@@ -3472,7 +3106,7 @@ async def process_subscription_extension_days(callback: types.CallbackQuery, db_
 
     if days == 0 or days < -365 or days > 365:
         await callback.answer(
-            texts.t('ADMIN_USERS_SUBACTIONS_013', '❌ Количество дней должно быть от -365 до 365, исключая 0'),
+            texts.t('ADMIN_USERS_SUBACTIONS_013'),
             show_alert=True,
         )
         return
@@ -3481,16 +3115,16 @@ async def process_subscription_extension_days(callback: types.CallbackQuery, db_
 
     if success:
         if days > 0:
-            action_text = texts.t('ADMIN_USERS_SUBACTIONS_003', 'продлена на {value1} дней').format(value1=days)
+            action_text = texts.t('ADMIN_USERS_SUBACTIONS_003').format(value1=days)
         else:
-            action_text = texts.t('ADMIN_USERS_SUBACTIONS_004', 'уменьшена на {value1} дней').format(value1=abs(days))
+            action_text = texts.t('ADMIN_USERS_SUBACTIONS_004').format(value1=abs(days))
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_014', '✅ Подписка пользователя {value1}').format(value1=action_text),
+            texts.t('ADMIN_USERS_SUBACTIONS_014').format(value1=action_text),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=back_cb,
                         )
                     ]
@@ -3499,12 +3133,12 @@ async def process_subscription_extension_days(callback: types.CallbackQuery, db_
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_015', '❌ Ошибка продления подписки'),
+            texts.t('ADMIN_USERS_SUBACTIONS_015'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=back_cb,
                         )
                     ]
@@ -3526,7 +3160,7 @@ async def process_subscription_extension_text(
     subscription_id = data.get('admin_subscription_id')
 
     if not user_id:
-        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_016', '❌ Ошибка: пользователь не найден'))
+        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_016'))
         await state.clear()
         return
 
@@ -3540,27 +3174,23 @@ async def process_subscription_extension_text(
         days = int(message.text.strip())
 
         if days == 0 or days < -365 or days > 365:
-            await message.answer(
-                texts.t('ADMIN_USERS_SUBACTIONS_013', '❌ Количество дней должно быть от -365 до 365, исключая 0')
-            )
+            await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_013'))
             return
 
         success = await _extend_subscription_by_days(db, user_id, days, db_user.id, subscription_id=subscription_id)
 
         if success:
             if days > 0:
-                action_text = texts.t('ADMIN_USERS_SUBACTIONS_003', 'продлена на {value1} дней').format(value1=days)
+                action_text = texts.t('ADMIN_USERS_SUBACTIONS_003').format(value1=days)
             else:
-                action_text = texts.t('ADMIN_USERS_SUBACTIONS_004', 'уменьшена на {value1} дней').format(
-                    value1=abs(days)
-                )
+                action_text = texts.t('ADMIN_USERS_SUBACTIONS_004').format(value1=abs(days))
             await message.answer(
-                texts.t('ADMIN_USERS_SUBACTIONS_014', '✅ Подписка пользователя {value1}').format(value1=action_text),
+                texts.t('ADMIN_USERS_SUBACTIONS_014').format(value1=action_text),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                                text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                                 callback_data=back_cb,
                             )
                         ]
@@ -3568,10 +3198,10 @@ async def process_subscription_extension_text(
                 ),
             )
         else:
-            await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_015', '❌ Ошибка продления подписки'))
+            await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_015'))
 
     except ValueError:
-        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_029', '❌ Введите корректное число дней'))
+        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_029'))
         return
 
     await state.clear()
@@ -3593,41 +3223,38 @@ async def add_subscription_traffic(callback: types.CallbackQuery, db_user: User,
     )
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_USERS_SUBACTIONS_005',
-            '📊 <b>Добавление трафика</b>\n\nВведите количество ГБ для добавления:\n• Например: 50, 100, 500\n• Максимум: 10000 ГБ\n\nИли нажмите /cancel для отмены',
-        ),
+        texts.t('ADMIN_USERS_SUBACTIONS_005'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_041', '50 ГБ'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_041'),
                         callback_data=f'admin_sub_traffic_add_{user_id}{_sid}_50',
                     ),
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_042', '100 ГБ'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_042'),
                         callback_data=f'admin_sub_traffic_add_{user_id}{_sid}_100',
                     ),
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_043', '500 ГБ'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_043'),
                         callback_data=f'admin_sub_traffic_add_{user_id}{_sid}_500',
                     ),
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_044', '1000 ГБ'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_044'),
                         callback_data=f'admin_sub_traffic_add_{user_id}{_sid}_1000',
                     ),
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_045', '♾️ Безлимит'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_045'),
                         callback_data=f'admin_sub_traffic_add_{user_id}{_sid}_0',
                     ),
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_040', '❌ Отмена'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_040'),
                         callback_data=back_cb,
                     )
                 ],
@@ -3662,19 +3289,17 @@ async def process_traffic_addition_button(callback: types.CallbackQuery, db_user
 
     if success:
         traffic_text = (
-            texts.t('ADMIN_USERS_SUBACTIONS_006', '♾️ безлимитный')
+            texts.t('ADMIN_USERS_SUBACTIONS_006')
             if gb == 0
-            else texts.t('ADMIN_USERS_SUBACTIONS_007', '{value1} ГБ').format(value1=gb)
+            else texts.t('ADMIN_USERS_SUBACTIONS_007').format(value1=gb)
         )
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_017', '✅ К подписке пользователя добавлен трафик: {value1}').format(
-                value1=traffic_text
-            ),
+            texts.t('ADMIN_USERS_SUBACTIONS_017').format(value1=traffic_text),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=back_cb,
                         )
                     ]
@@ -3683,12 +3308,12 @@ async def process_traffic_addition_button(callback: types.CallbackQuery, db_user
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_018', '❌ Ошибка добавления трафика'),
+            texts.t('ADMIN_USERS_SUBACTIONS_018'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=back_cb,
                         )
                     ]
@@ -3708,7 +3333,7 @@ async def process_traffic_addition_text(message: types.Message, db_user: User, s
     subscription_id = data.get('admin_subscription_id')
 
     if not user_id:
-        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_016', '❌ Ошибка: пользователь не найден'))
+        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_016'))
         await state.clear()
         return
 
@@ -3722,28 +3347,24 @@ async def process_traffic_addition_text(message: types.Message, db_user: User, s
         gb = int(message.text.strip())
 
         if gb < 0 or gb > 10000:
-            await message.answer(
-                texts.t('ADMIN_USERS_SUBACTIONS_030', '❌ Количество ГБ должно быть от 0 до 10000 (0 = безлимит)')
-            )
+            await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_030'))
             return
 
         success = await _add_subscription_traffic(db, user_id, gb, db_user.id, subscription_id=subscription_id)
 
         if success:
             traffic_text = (
-                texts.t('ADMIN_USERS_SUBACTIONS_006', '♾️ безлимитный')
+                texts.t('ADMIN_USERS_SUBACTIONS_006')
                 if gb == 0
-                else texts.t('ADMIN_USERS_SUBACTIONS_007', '{value1} ГБ').format(value1=gb)
+                else texts.t('ADMIN_USERS_SUBACTIONS_007').format(value1=gb)
             )
             await message.answer(
-                texts.t('ADMIN_USERS_SUBACTIONS_017', '✅ К подписке пользователя добавлен трафик: {value1}').format(
-                    value1=traffic_text
-                ),
+                texts.t('ADMIN_USERS_SUBACTIONS_017').format(value1=traffic_text),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                                text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                                 callback_data=back_cb,
                             )
                         ]
@@ -3751,10 +3372,10 @@ async def process_traffic_addition_text(message: types.Message, db_user: User, s
                 ),
             )
         else:
-            await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_018', '❌ Ошибка добавления трафика'))
+            await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_018'))
 
     except ValueError:
-        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_031', '❌ Введите корректное число ГБ'))
+        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_031'))
         return
 
     await state.clear()
@@ -3773,10 +3394,7 @@ async def deactivate_user_subscription(callback: types.CallbackQuery, db_user: U
     )
 
     await callback.message.edit_text(
-        get_texts(db_user.language).t(
-            'ADMIN_USERS_SUBACTIONS_008',
-            '🚫 <b>Деактивация подписки</b>\n\nВы уверены, что хотите деактивировать подписку этого пользователя?\nПользователь потеряет доступ к сервису.',
-        ),
+        get_texts(db_user.language).t('ADMIN_USERS_SUBACTIONS_008'),
         reply_markup=get_confirmation_keyboard(
             f'admin_sub_deactivate_confirm_{user_id}{_sid}', back_cb, db_user.language
         ),
@@ -3800,12 +3418,12 @@ async def confirm_subscription_deactivation(callback: types.CallbackQuery, db_us
 
     if success:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_019', '✅ Подписка пользователя деактивирована'),
+            texts.t('ADMIN_USERS_SUBACTIONS_019'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=back_cb,
                         )
                     ]
@@ -3814,12 +3432,12 @@ async def confirm_subscription_deactivation(callback: types.CallbackQuery, db_us
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_020', '❌ Ошибка деактивации подписки'),
+            texts.t('ADMIN_USERS_SUBACTIONS_020'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=back_cb,
                         )
                     ]
@@ -3844,10 +3462,7 @@ async def reset_user_subscription(callback: types.CallbackQuery, db_user: User, 
     )
 
     await callback.message.edit_text(
-        get_texts(db_user.language).t(
-            'ADMIN_USERS_SUBACTIONS_009',
-            '🧹 <b>Обнуление подписки</b>\n\nПодписка будет полностью обнулена «как будто пользователь её не оформлял»:\n• срок и наспамленные дни сбрасываются\n• трафик и доступ к серверам снимаются\n• пользователь <b>отключается</b> в панели RemnaWave (не удаляется)\n\n✅ Сам пользователь и его тикеты <b>остаются</b> в боте.\nПосле этого он сможет купить тариф с нуля и выбрать срок.',
-        ),
+        get_texts(db_user.language).t('ADMIN_USERS_SUBACTIONS_009'),
         reply_markup=get_confirmation_keyboard(f'admin_sub_reset_confirm_{user_id}{_sid}', back_cb, db_user.language),
     )
     await callback.answer()
@@ -3867,18 +3482,14 @@ async def confirm_subscription_reset(callback: types.CallbackQuery, db_user: Use
 
     success = await _reset_user_subscription(db, user_id, db_user.id, subscription_id=subscription_id)
 
-    message = (
-        texts.t('ADMIN_USERS_SUBACTIONS_000', '✅ Подписка обнулена. Пользователь и его тикеты сохранены.')
-        if success
-        else texts.t('ADMIN_USERS_SUBACTIONS_001', '❌ Ошибка обнуления подписки')
-    )
+    message = texts.t('ADMIN_USERS_SUBACTIONS_000') if success else texts.t('ADMIN_USERS_SUBACTIONS_001')
     await callback.message.edit_text(
         message,
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                         callback_data=back_cb,
                     )
                 ]
@@ -3925,7 +3536,7 @@ async def delete_user_subscription(callback: types.CallbackQuery, db_user: User,
 
     if not subscription_id or not settings.is_multi_tariff_enabled():
         await callback.answer(
-            texts.t('ADMIN_USERS_SUBACTIONS_021', 'Удаление доступно только в мультитарифном режиме'),
+            texts.t('ADMIN_USERS_SUBACTIONS_021'),
             show_alert=True,
         )
         return
@@ -3934,10 +3545,7 @@ async def delete_user_subscription(callback: types.CallbackQuery, db_user: User,
     _sid = f'_s{subscription_id}'
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_USERS_SUBACTIONS_010',
-            '🗑 <b>Удаление подписки</b>\n\n⚠️ Подписка будет полностью удалена из системы.\nЭто действие необратимо!',
-        ),
+        texts.t('ADMIN_USERS_SUBACTIONS_010'),
         reply_markup=get_confirmation_keyboard(f'admin_sub_delete_confirm_{user_id}{_sid}', back_cb, db_user.language),
     )
     await callback.answer()
@@ -3952,7 +3560,7 @@ async def confirm_subscription_deletion(callback: types.CallbackQuery, db_user: 
 
     if not subscription_id or not settings.is_multi_tariff_enabled():
         await callback.answer(
-            texts.t('ADMIN_USERS_SUBACTIONS_021', 'Удаление доступно только в мультитарифном режиме'),
+            texts.t('ADMIN_USERS_SUBACTIONS_021'),
             show_alert=True,
         )
         return
@@ -3961,7 +3569,7 @@ async def confirm_subscription_deletion(callback: types.CallbackQuery, db_user: 
 
     subscription = await get_subscription_by_id_for_user(db, subscription_id, user_id)
     if not subscription:
-        await callback.answer(texts.t('ADMIN_USERS_SUBACTIONS_022', 'Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_SUBACTIONS_022'), show_alert=True)
         return
 
     from app.services.grace_access_runtime import (
@@ -3973,7 +3581,7 @@ async def confirm_subscription_deletion(callback: types.CallbackQuery, db_user: 
         await ensure_no_open_grace_for_subscriptions(db, (subscription.id,))
     except GraceAccessDeletionBlocked:
         await callback.answer(
-            texts.t('ADMIN_USERS_SUBACTIONS_032', 'Сначала завершите или восстановите активный grace-доступ.'),
+            texts.t('ADMIN_USERS_SUBACTIONS_032'),
             show_alert=True,
         )
         return
@@ -4000,7 +3608,7 @@ async def confirm_subscription_deletion(callback: types.CallbackQuery, db_user: 
         await ensure_no_open_grace_for_subscriptions(db, (subscription.id,))
     except GraceAccessDeletionBlocked:
         await callback.answer(
-            texts.t('ADMIN_USERS_SUBACTIONS_032', 'Сначала завершите или восстановите активный grace-доступ.'),
+            texts.t('ADMIN_USERS_SUBACTIONS_032'),
             show_alert=True,
         )
         return
@@ -4030,12 +3638,12 @@ async def confirm_subscription_deletion(callback: types.CallbackQuery, db_user: 
 
     back_cb = f'admin_user_subscription_{user_id}'
     await callback.message.edit_text(
-        texts.t('ADMIN_USERS_SUBACTIONS_011', '✅ Подписка удалена'),
+        texts.t('ADMIN_USERS_SUBACTIONS_011'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_047', '📱 К подпискам'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_047'),
                         callback_data=back_cb,
                     )
                 ]
@@ -4061,12 +3669,12 @@ async def activate_user_subscription(callback: types.CallbackQuery, db_user: Use
 
     if success:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_023', '✅ Подписка пользователя активирована'),
+            texts.t('ADMIN_USERS_SUBACTIONS_023'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=back_cb,
                         )
                     ]
@@ -4075,12 +3683,12 @@ async def activate_user_subscription(callback: types.CallbackQuery, db_user: Use
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_024', '❌ Ошибка активации подписки'),
+            texts.t('ADMIN_USERS_SUBACTIONS_024'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=back_cb,
                         )
                     ]
@@ -4101,12 +3709,12 @@ async def grant_trial_subscription(callback: types.CallbackQuery, db_user: User,
 
     if success:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_025', '✅ Пользователю выдан триальный период'),
+            texts.t('ADMIN_USERS_SUBACTIONS_025'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=f'admin_user_subscription_{user_id}',
                         )
                     ]
@@ -4115,12 +3723,12 @@ async def grant_trial_subscription(callback: types.CallbackQuery, db_user: User,
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_026', '❌ Ошибка выдачи триального периода'),
+            texts.t('ADMIN_USERS_SUBACTIONS_026'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=f'admin_user_subscription_{user_id}',
                         )
                     ]
@@ -4140,35 +3748,32 @@ async def grant_paid_subscription(callback: types.CallbackQuery, db_user: User, 
     await state.update_data(granting_user_id=user_id)
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_USERS_SUBACTIONS_012',
-            '💎 <b>Выдача подписки</b>\n\nВведите количество дней подписки:\n• Например: 30, 90, 180, 365\n• Максимум: 730 дней\n\nИли нажмите /cancel для отмены',
-        ),
+        texts.t('ADMIN_USERS_SUBACTIONS_012'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_037', '30 дней'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_037'),
                         callback_data=f'admin_sub_grant_days_{user_id}_30',
                     ),
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_038', '90 дней'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_038'),
                         callback_data=f'admin_sub_grant_days_{user_id}_90',
                     ),
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_039', '180 дней'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_039'),
                         callback_data=f'admin_sub_grant_days_{user_id}_180',
                     ),
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_048', '365 дней'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_048'),
                         callback_data=f'admin_sub_grant_days_{user_id}_365',
                     ),
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_SUBACTIONS_040', '❌ Отмена'),
+                        text=texts.t('ADMIN_USERS_SUBACTIONS_040'),
                         callback_data=f'admin_user_subscription_{user_id}',
                     )
                 ],
@@ -4192,14 +3797,12 @@ async def process_subscription_grant_days(callback: types.CallbackQuery, db_user
 
     if success:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_027', '✅ Пользователю выдана подписка на {value1} дней').format(
-                value1=days
-            ),
+            texts.t('ADMIN_USERS_SUBACTIONS_027').format(value1=days),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=f'admin_user_subscription_{user_id}',
                         )
                     ]
@@ -4208,12 +3811,12 @@ async def process_subscription_grant_days(callback: types.CallbackQuery, db_user
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_SUBACTIONS_028', '❌ Ошибка выдачи подписки'),
+            texts.t('ADMIN_USERS_SUBACTIONS_028'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=f'admin_user_subscription_{user_id}',
                         )
                     ]
@@ -4232,7 +3835,7 @@ async def process_subscription_grant_text(message: types.Message, db_user: User,
     user_id = data.get('granting_user_id')
 
     if not user_id:
-        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_016', '❌ Ошибка: пользователь не найден'))
+        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_016'))
         await state.clear()
         return
 
@@ -4240,21 +3843,19 @@ async def process_subscription_grant_text(message: types.Message, db_user: User,
         days = int(message.text.strip())
 
         if days <= 0 or days > 730:
-            await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_033', '❌ Количество дней должно быть от 1 до 730'))
+            await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_033'))
             return
 
         success = await _grant_paid_subscription(db, user_id, days, db_user.id)
 
         if success:
             await message.answer(
-                texts.t('ADMIN_USERS_SUBACTIONS_027', '✅ Пользователю выдана подписка на {value1} дней').format(
-                    value1=days
-                ),
+                texts.t('ADMIN_USERS_SUBACTIONS_027').format(value1=days),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                                text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                                 callback_data=f'admin_user_subscription_{user_id}',
                             )
                         ]
@@ -4262,10 +3863,10 @@ async def process_subscription_grant_text(message: types.Message, db_user: User,
                 ),
             )
         else:
-            await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_028', '❌ Ошибка выдачи подписки'))
+            await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_028'))
 
     except ValueError:
-        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_029', '❌ Введите корректное число дней'))
+        await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_029'))
         return
 
     await state.clear()
@@ -4325,24 +3926,20 @@ async def _show_servers_for_user(
 
         if not servers_to_show:
             await callback.message.edit_text(
-                texts.t('ADMIN_USERS_LIMITS_019', '❌ Доступные серверы не найдены'),
+                texts.t('ADMIN_USERS_LIMITS_019'),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
-                        [
-                            types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'), callback_data=back_cb
-                            )
-                        ]
+                        [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032'), callback_data=back_cb)]
                     ]
                 ),
             )
             return
 
-        text = texts.t('ADMIN_USERS_LIMITS_000', '🌍 <b>Управление серверами</b>\n\n')
-        text += texts.t('ADMIN_USERS_LIMITS_001', 'Нажмите на сервер чтобы добавить/убрать:\n')
-        text += texts.t('ADMIN_USERS_LIMITS_002', '✅ - выбранный сервер\n')
-        text += texts.t('ADMIN_USERS_LIMITS_003', '⚪ - доступный сервер\n')
-        text += texts.t('ADMIN_USERS_LIMITS_004', '🔒 - неактивный (только для уже назначенных)\n\n')
+        text = texts.t('ADMIN_USERS_LIMITS_000')
+        text += texts.t('ADMIN_USERS_LIMITS_001')
+        text += texts.t('ADMIN_USERS_LIMITS_002')
+        text += texts.t('ADMIN_USERS_LIMITS_003')
+        text += texts.t('ADMIN_USERS_LIMITS_004')
 
         keyboard = []
         selected_servers = [s for s in servers_to_show if s.squad_uuid in current_squads]
@@ -4363,7 +3960,7 @@ async def _show_servers_for_user(
 
             display_name = server.display_name
             if not server.is_available and not is_selected:
-                display_name += texts.t('ADMIN_USERS_LIMITS_013', ' (неактивный)')
+                display_name += texts.t('ADMIN_USERS_LIMITS_013')
 
             keyboard.append(
                 [
@@ -4375,14 +3972,12 @@ async def _show_servers_for_user(
             )
 
         if len(servers_to_show) > 20:
-            text += texts.t('ADMIN_USERS_LIMITS_006', '\n📝 Показано первых 20 из {value1} серверов').format(
-                value1=len(servers_to_show)
-            )
+            text += texts.t('ADMIN_USERS_LIMITS_006').format(value1=len(servers_to_show))
 
         keyboard.append(
             [
-                types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_031', '✅ Готово'), callback_data=back_cb),
-                types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'), callback_data=back_cb),
+                types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_031'), callback_data=back_cb),
+                types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032'), callback_data=back_cb),
             ]
         )
 
@@ -4411,14 +4006,14 @@ async def toggle_user_server(callback: types.CallbackQuery, db_user: User, db: A
             subscription = await _resolve_admin_subscription(db, user_id)
         if not user or not subscription:
             await callback.answer(
-                texts.t('ADMIN_USERS_LIMITS_020', '❌ Пользователь или подписка не найдены'),
+                texts.t('ADMIN_USERS_LIMITS_020'),
                 show_alert=True,
             )
             return
 
         server = await get_server_squad_by_id(db, server_id)
         if not server:
-            await callback.answer(texts.t('ADMIN_USERS_LIMITS_021', '❌ Сервер не найден'), show_alert=True)
+            await callback.answer(texts.t('ADMIN_USERS_LIMITS_021'), show_alert=True)
             return
         current_squads = list(subscription.connected_squads or [])
 
@@ -4452,7 +4047,7 @@ async def toggle_user_server(callback: types.CallbackQuery, db_user: User, db: A
 
     except Exception as e:
         logger.error('Ошибка переключения сервера', error=e)
-        await callback.answer(texts.t('ADMIN_USERS_LIMITS_022', '❌ Ошибка изменения сервера'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_LIMITS_022'), show_alert=True)
 
 
 async def refresh_server_selection_screen(
@@ -4487,12 +4082,12 @@ async def refresh_server_selection_screen(
 
         if not servers:
             await callback.message.edit_text(
-                texts.t('ADMIN_USERS_LIMITS_019', '❌ Доступные серверы не найдены'),
+                texts.t('ADMIN_USERS_LIMITS_019'),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'),
+                                text=texts.t('ADMIN_USERS_LIMITS_032'),
                                 callback_data=back_cb,
                             )
                         ]
@@ -4501,8 +4096,8 @@ async def refresh_server_selection_screen(
             )
             return
 
-        text = texts.t('ADMIN_USERS_LIMITS_000', '🌍 <b>Управление серверами</b>\n\n')
-        text += texts.t('ADMIN_USERS_LIMITS_005', 'Нажмите на сервер чтобы добавить/убрать:\n\n')
+        text = texts.t('ADMIN_USERS_LIMITS_000')
+        text += texts.t('ADMIN_USERS_LIMITS_005')
 
         keyboard = []
         for server in servers[:15]:
@@ -4519,14 +4114,12 @@ async def refresh_server_selection_screen(
             )
 
         if len(servers) > 15:
-            text += texts.t('ADMIN_USERS_LIMITS_007', '\n📝 Показано первых 15 из {value1} серверов').format(
-                value1=len(servers)
-            )
+            text += texts.t('ADMIN_USERS_LIMITS_007').format(value1=len(servers))
 
         keyboard.append(
             [
-                types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_031', '✅ Готово'), callback_data=back_cb),
-                types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'), callback_data=back_cb),
+                types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_031'), callback_data=back_cb),
+                types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032'), callback_data=back_cb),
             ]
         )
 
@@ -4576,16 +4169,11 @@ async def start_devices_edit(callback: types.CallbackQuery, db_user: User, state
             row = []
     if row:
         device_buttons.append(row)
-    device_buttons.append(
-        [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_023', '❌ Отмена'), callback_data=back_cb)]
-    )
+    device_buttons.append([types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_023'), callback_data=back_cb)])
     markup = types.InlineKeyboardMarkup(inline_keyboard=device_buttons)
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_USERS_LIMITS_008',
-            '📱 <b>Изменение количества устройств</b>\n\nВведите новое количество устройств (от 1 до {value1}):\n• Текущее значение будет заменено\n\nИли нажмите /cancel для отмены',
-        ).format(value1=limit_display),
+        texts.t('ADMIN_USERS_LIMITS_008').format(value1=limit_display),
         reply_markup=markup,
     )
 
@@ -4616,12 +4204,12 @@ async def set_user_devices_button(callback: types.CallbackQuery, db_user: User, 
 
     if success:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_LIMITS_014', '✅ Количество устройств изменено на: {value1}').format(value1=devices),
+            texts.t('ADMIN_USERS_LIMITS_014').format(value1=devices),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_LIMITS_038', '📱 Подписка и настройки'),
+                            text=texts.t('ADMIN_USERS_LIMITS_038'),
                             callback_data=back_cb,
                         )
                     ]
@@ -4630,12 +4218,12 @@ async def set_user_devices_button(callback: types.CallbackQuery, db_user: User, 
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_LIMITS_015', '❌ Ошибка изменения количества устройств'),
+            texts.t('ADMIN_USERS_LIMITS_015'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_LIMITS_038', '📱 Подписка и настройки'),
+                            text=texts.t('ADMIN_USERS_LIMITS_038'),
                             callback_data=back_cb,
                         )
                     ]
@@ -4659,7 +4247,7 @@ async def process_devices_edit_text(message: types.Message, db_user: User, state
     subscription_id = data.get('admin_subscription_id')
 
     if not user_id:
-        await message.answer(texts.t('ADMIN_USERS_LIMITS_016', '❌ Ошибка: пользователь не найден'))
+        await message.answer(texts.t('ADMIN_USERS_LIMITS_016'))
         await state.clear()
         return
 
@@ -4679,25 +4267,19 @@ async def process_devices_edit_text(message: types.Message, db_user: User, state
         is_unlimited = raw_limit <= 0
         if devices <= 0 or (not is_unlimited and devices > raw_limit):
             limit_display = '∞' if is_unlimited else str(raw_limit)
-            await message.answer(
-                texts.t('ADMIN_USERS_LIMITS_024', '❌ Количество устройств должно быть от 1 до {value1}').format(
-                    value1=limit_display
-                )
-            )
+            await message.answer(texts.t('ADMIN_USERS_LIMITS_024').format(value1=limit_display))
             return
 
         success = await _update_user_devices(db, user_id, devices, db_user.id, subscription_id=subscription_id)
 
         if success:
             await message.answer(
-                texts.t('ADMIN_USERS_LIMITS_014', '✅ Количество устройств изменено на: {value1}').format(
-                    value1=devices
-                ),
+                texts.t('ADMIN_USERS_LIMITS_014').format(value1=devices),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_USERS_LIMITS_038', '📱 Подписка и настройки'),
+                                text=texts.t('ADMIN_USERS_LIMITS_038'),
                                 callback_data=back_cb,
                             )
                         ]
@@ -4705,10 +4287,10 @@ async def process_devices_edit_text(message: types.Message, db_user: User, state
                 ),
             )
         else:
-            await message.answer(texts.t('ADMIN_USERS_LIMITS_015', '❌ Ошибка изменения количества устройств'))
+            await message.answer(texts.t('ADMIN_USERS_LIMITS_015'))
 
     except ValueError:
-        await message.answer(texts.t('ADMIN_USERS_LIMITS_025', '❌ Введите корректное число устройств'))
+        await message.answer(texts.t('ADMIN_USERS_LIMITS_025'))
         return
 
     await state.clear()
@@ -4730,43 +4312,36 @@ async def start_traffic_edit(callback: types.CallbackQuery, db_user: User, state
     )
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_USERS_LIMITS_009',
-            '📊 <b>Изменение лимита трафика</b>\n\nВведите новый лимит трафика в ГБ:\n• 0 - безлимитный трафик\n• Примеры: 50, 100, 500, 1000\n• Максимум: 10000 ГБ\n\nИли нажмите /cancel для отмены',
-        ),
+        texts.t('ADMIN_USERS_LIMITS_009'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_LIMITS_033', '50 ГБ'),
+                        text=texts.t('ADMIN_USERS_LIMITS_033'),
                         callback_data=f'admin_user_traffic_set_{user_id}{_sid}_50',
                     ),
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_LIMITS_034', '100 ГБ'),
+                        text=texts.t('ADMIN_USERS_LIMITS_034'),
                         callback_data=f'admin_user_traffic_set_{user_id}{_sid}_100',
                     ),
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_LIMITS_035', '500 ГБ'),
+                        text=texts.t('ADMIN_USERS_LIMITS_035'),
                         callback_data=f'admin_user_traffic_set_{user_id}{_sid}_500',
                     ),
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_LIMITS_036', '1000 ГБ'),
+                        text=texts.t('ADMIN_USERS_LIMITS_036'),
                         callback_data=f'admin_user_traffic_set_{user_id}{_sid}_1000',
                     ),
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_LIMITS_037', '♾️ Безлимит'),
+                        text=texts.t('ADMIN_USERS_LIMITS_037'),
                         callback_data=f'admin_user_traffic_set_{user_id}{_sid}_0',
                     )
                 ],
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_LIMITS_023', '❌ Отмена'), callback_data=back_cb
-                    )
-                ],
+                [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_023'), callback_data=back_cb)],
             ]
         ),
     )
@@ -4798,17 +4373,17 @@ async def set_user_traffic_button(callback: types.CallbackQuery, db_user: User, 
 
     if success:
         traffic_text = (
-            texts.t('ADMIN_USERS_LIMITS_010', '♾️ безлимитный')
+            texts.t('ADMIN_USERS_LIMITS_010')
             if traffic_gb == 0
-            else texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(value1=traffic_gb)
+            else texts.t('ADMIN_USERS_LIMITS_011').format(value1=traffic_gb)
         )
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_LIMITS_017', '✅ Лимит трафика изменен на: {value1}').format(value1=traffic_text),
+            texts.t('ADMIN_USERS_LIMITS_017').format(value1=traffic_text),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_LIMITS_038', '📱 Подписка и настройки'),
+                            text=texts.t('ADMIN_USERS_LIMITS_038'),
                             callback_data=back_cb,
                         )
                     ]
@@ -4817,12 +4392,12 @@ async def set_user_traffic_button(callback: types.CallbackQuery, db_user: User, 
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_LIMITS_018', '❌ Ошибка изменения лимита трафика'),
+            texts.t('ADMIN_USERS_LIMITS_018'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_LIMITS_038', '📱 Подписка и настройки'),
+                            text=texts.t('ADMIN_USERS_LIMITS_038'),
                             callback_data=back_cb,
                         )
                     ]
@@ -4842,7 +4417,7 @@ async def process_traffic_edit_text(message: types.Message, db_user: User, state
     subscription_id = data.get('admin_subscription_id')
 
     if not user_id:
-        await message.answer(texts.t('ADMIN_USERS_LIMITS_016', '❌ Ошибка: пользователь не найден'))
+        await message.answer(texts.t('ADMIN_USERS_LIMITS_016'))
         await state.clear()
         return
 
@@ -4856,26 +4431,24 @@ async def process_traffic_edit_text(message: types.Message, db_user: User, state
         traffic_gb = int(message.text.strip())
 
         if traffic_gb < 0 or traffic_gb > 10000:
-            await message.answer(
-                texts.t('ADMIN_USERS_LIMITS_026', '❌ Лимит трафика должен быть от 0 до 10000 ГБ (0 = безлимит)')
-            )
+            await message.answer(texts.t('ADMIN_USERS_LIMITS_026'))
             return
 
         success = await _update_user_traffic(db, user_id, traffic_gb, db_user.id, subscription_id=subscription_id)
 
         if success:
             traffic_text = (
-                texts.t('ADMIN_USERS_LIMITS_010', '♾️ безлимитный')
+                texts.t('ADMIN_USERS_LIMITS_010')
                 if traffic_gb == 0
-                else texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(value1=traffic_gb)
+                else texts.t('ADMIN_USERS_LIMITS_011').format(value1=traffic_gb)
             )
             await message.answer(
-                texts.t('ADMIN_USERS_LIMITS_017', '✅ Лимит трафика изменен на: {value1}').format(value1=traffic_text),
+                texts.t('ADMIN_USERS_LIMITS_017').format(value1=traffic_text),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_USERS_LIMITS_038', '📱 Подписка и настройки'),
+                                text=texts.t('ADMIN_USERS_LIMITS_038'),
                                 callback_data=back_cb,
                             )
                         ]
@@ -4883,10 +4456,10 @@ async def process_traffic_edit_text(message: types.Message, db_user: User, state
                 ),
             )
         else:
-            await message.answer(texts.t('ADMIN_USERS_LIMITS_018', '❌ Ошибка изменения лимита трафика'))
+            await message.answer(texts.t('ADMIN_USERS_LIMITS_018'))
 
     except ValueError:
-        await message.answer(texts.t('ADMIN_USERS_LIMITS_027', '❌ Введите корректное число ГБ'))
+        await message.answer(texts.t('ADMIN_USERS_LIMITS_027'))
         return
 
     await state.clear()
@@ -4905,10 +4478,7 @@ async def confirm_reset_devices(callback: types.CallbackQuery, db_user: User):
     )
 
     await callback.message.edit_text(
-        get_texts(db_user.language).t(
-            'ADMIN_USERS_LIMITS_012',
-            '🔄 <b>Сброс устройств пользователя</b>\n\n⚠️ <b>ВНИМАНИЕ!</b>\nВы уверены, что хотите сбросить все HWID устройства этого пользователя?\n\nЭто действие:\n• Удалит все привязанные устройства\n• Пользователь сможет заново подключить устройства\n• Действие необратимо!\n\nПродолжить?',
-        ),
+        get_texts(db_user.language).t('ADMIN_USERS_LIMITS_012'),
         reply_markup=get_confirmation_keyboard(
             f'admin_user_reset_devices_confirm_{user_id}{_sid}', back_cb, db_user.language
         ),
@@ -4943,7 +4513,7 @@ async def reset_user_devices(callback: types.CallbackQuery, db_user: User, db: A
             panel_user_id = getattr(user, 'remnawave_id', None)
         if not user or not panel_user_id:
             await callback.answer(
-                texts.t('ADMIN_USERS_LIMITS_028', '❌ Пользователь не найден или не связан с RemnaWave'),
+                texts.t('ADMIN_USERS_LIMITS_028'),
                 show_alert=True,
             )
             return
@@ -4954,12 +4524,12 @@ async def reset_user_devices(callback: types.CallbackQuery, db_user: User, db: A
 
         if success:
             await callback.message.edit_text(
-                texts.t('ADMIN_USERS_LIMITS_029', '✅ Устройства пользователя успешно сброшены'),
+                texts.t('ADMIN_USERS_LIMITS_029'),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_USERS_LIMITS_038', '📱 Подписка и настройки'),
+                                text=texts.t('ADMIN_USERS_LIMITS_038'),
                                 callback_data=back_cb,
                             )
                         ]
@@ -4969,12 +4539,12 @@ async def reset_user_devices(callback: types.CallbackQuery, db_user: User, db: A
             logger.info('Админ сбросил устройства пользователя', db_user_id=db_user.id, user_id=user_id)
         else:
             await callback.message.edit_text(
-                texts.t('ADMIN_USERS_LIMITS_030', '❌ Ошибка сброса устройств'),
+                texts.t('ADMIN_USERS_LIMITS_030'),
                 reply_markup=types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('ADMIN_USERS_LIMITS_038', '📱 Подписка и настройки'),
+                                text=texts.t('ADMIN_USERS_LIMITS_038'),
                                 callback_data=back_cb,
                             )
                         ]
@@ -4984,7 +4554,7 @@ async def reset_user_devices(callback: types.CallbackQuery, db_user: User, db: A
 
     except Exception as e:
         logger.error('Ошибка сброса устройств', error=e)
-        await callback.answer(texts.t('ADMIN_USERS_LIMITS_030', '❌ Ошибка сброса устройств'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_LIMITS_030'), show_alert=True)
 
 
 async def _push_narrow_change_to_panel(db, user, subscription, *, fields: set[str]) -> None:
@@ -5455,23 +5025,15 @@ async def cleanup_inactive_users(callback: types.CallbackQuery, db_user: User, d
     user_service = UserService()
     deleted_count, skipped_count = await user_service.cleanup_inactive_users(db)
 
-    text = texts.t(
-        'ADMIN_USERS_PURCHASE_000', '✅ Очистка завершена\n\nУдалено неактивных пользователей: {value1}'
-    ).format(value1=deleted_count)
+    text = texts.t('ADMIN_USERS_PURCHASE_000').format(value1=deleted_count)
     if skipped_count > 0:
-        text += texts.t('ADMIN_USERS_PURCHASE_036', '\n⏭️ Пропущено (активная подписка): {value1}').format(
-            value1=skipped_count
-        )
+        text += texts.t('ADMIN_USERS_PURCHASE_036').format(value1=skipped_count)
 
     await callback.message.edit_text(
         text,
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'), callback_data='admin_users'
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032'), callback_data='admin_users')]
             ]
         ),
     )
@@ -5495,9 +5057,7 @@ async def change_subscription_type(callback: types.CallbackQuery, db_user: User,
     profile = await user_service.get_user_profile(db, user_id)
 
     if not profile:
-        await callback.answer(
-            texts.t('ADMIN_USERS_LIMITS_020', '❌ Пользователь или подписка не найдены'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_USERS_LIMITS_020'), show_alert=True)
         return
 
     if subscription_id and settings.is_multi_tariff_enabled():
@@ -5508,21 +5068,15 @@ async def change_subscription_type(callback: types.CallbackQuery, db_user: User,
         subscription = profile['subscription']
 
     if not subscription:
-        await callback.answer(
-            texts.t('ADMIN_USERS_LIMITS_020', '❌ Пользователь или подписка не найдены'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_USERS_LIMITS_020'), show_alert=True)
         return
 
-    current_type = (
-        texts.t('ADMIN_USERS_PURCHASE_037', '🎁 Триал')
-        if subscription.is_trial
-        else texts.t('ADMIN_USERS_PURCHASE_038', '💎 Платная')
-    )
+    current_type = texts.t('ADMIN_USERS_PURCHASE_037') if subscription.is_trial else texts.t('ADMIN_USERS_PURCHASE_038')
 
-    text = texts.t('ADMIN_USERS_PURCHASE_001', '🔄 <b>Смена типа подписки</b>\n\n')
+    text = texts.t('ADMIN_USERS_PURCHASE_001')
     text += f'👤 {html.escape(profile["user"].full_name)}\n'
-    text += texts.t('ADMIN_USERS_PURCHASE_002', '📱 Текущий тип: {value1}\n\n').format(value1=current_type)
-    text += texts.t('ADMIN_USERS_PURCHASE_003', 'Выберите новый тип подписки:')
+    text += texts.t('ADMIN_USERS_PURCHASE_002').format(value1=current_type)
+    text += texts.t('ADMIN_USERS_PURCHASE_003')
 
     keyboard = []
 
@@ -5530,7 +5084,7 @@ async def change_subscription_type(callback: types.CallbackQuery, db_user: User,
         keyboard.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PURCHASE_108', '💎 Сделать платной'),
+                    text=texts.t('ADMIN_USERS_PURCHASE_108'),
                     callback_data=f'admin_sub_type_paid_{user_id}{_sid}',
                 )
             ]
@@ -5539,13 +5093,13 @@ async def change_subscription_type(callback: types.CallbackQuery, db_user: User,
         keyboard.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PURCHASE_109', '🎁 Сделать триальной'),
+                    text=texts.t('ADMIN_USERS_PURCHASE_109'),
                     callback_data=f'admin_sub_type_trial_{user_id}{_sid}',
                 )
             ]
         )
 
-    keyboard.append([InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'), callback_data=back_cb)])
+    keyboard.append([InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032'), callback_data=back_cb)])
 
     await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard))
     await callback.answer()
@@ -5589,7 +5143,7 @@ async def admin_buy_subscription(callback: types.CallbackQuery, db_user: User, d
     profile = await user_service.get_user_profile(db, user_id)
 
     if not profile:
-        await callback.answer(texts.t('ADMIN_USERS_STATS_043', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_STATS_043'), show_alert=True)
         return
 
     target_user = profile['user']
@@ -5602,14 +5156,12 @@ async def admin_buy_subscription(callback: types.CallbackQuery, db_user: User, d
         subscription = profile['subscription']
 
     if not subscription:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063', '❌ У пользователя нет подписки'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063'), show_alert=True)
         return
 
     available_periods = await _admin_buy_periods(db, subscription)
     if available_periods is None:
-        await callback.answer(
-            texts.t('ADMIN_USERS_PURCHASE_064', '❌ Сначала выберите тариф для подписки'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_064'), show_alert=True)
         return
 
     subscription_service = SubscriptionService()
@@ -5636,7 +5188,7 @@ async def admin_buy_subscription(callback: types.CallbackQuery, db_user: User, d
         period_buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PURCHASE_110', '{value1} дней ({value2})').format(
+                    text=texts.t('ADMIN_USERS_PURCHASE_110').format(
                         value1=period, value2=settings.format_price(price_kopeks)
                     ),
                     callback_data=f'admin_buy_sub_confirm_{user_id}_{period}_{price_kopeks}{_sid}',
@@ -5645,37 +5197,29 @@ async def admin_buy_subscription(callback: types.CallbackQuery, db_user: User, d
         )
 
     if not period_buttons:
-        await callback.answer(
-            texts.t('ADMIN_USERS_PURCHASE_065', '❌ Не удалось рассчитать стоимость подписки'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_065'), show_alert=True)
         return
 
-    period_buttons.append(
-        [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_023', '❌ Отмена'), callback_data=back_cb)]
-    )
+    period_buttons.append([types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_023'), callback_data=back_cb)])
 
-    text = texts.t('ADMIN_USERS_PURCHASE_004', '💳 <b>Покупка подписки для пользователя</b>\n\n')
+    text = texts.t('ADMIN_USERS_PURCHASE_004')
     target_user_link = user_html_link(target_user)
     target_user_id_display = target_user.telegram_id or target_user.email or f'#{target_user.id}'
     text += f'👤 {target_user_link} (ID: {target_user_id_display})\n'
-    text += texts.t('ADMIN_USERS_PURCHASE_005', '💰 Баланс пользователя: {value1}\n\n').format(
-        value1=settings.format_price(target_user.balance_kopeks)
-    )
+    text += texts.t('ADMIN_USERS_PURCHASE_005').format(value1=settings.format_price(target_user.balance_kopeks))
     traffic_text = (
-        texts.t('ADMIN_USERS_PURCHASE_039', 'Безлимит')
+        texts.t('ADMIN_USERS_PURCHASE_039')
         if (subscription.traffic_limit_gb or 0) <= 0
-        else texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(value1=subscription.traffic_limit_gb)
+        else texts.t('ADMIN_USERS_LIMITS_011').format(value1=subscription.traffic_limit_gb)
     )
     devices_limit = subscription.device_limit
     if devices_limit is None:
         devices_limit = settings.DEFAULT_DEVICE_LIMIT
     servers_count = len(subscription.connected_squads or [])
-    text += texts.t('ADMIN_USERS_PURCHASE_006', '📶 Трафик: {value1}\n').format(value1=traffic_text)
-    text += texts.t('ADMIN_USERS_PURCHASE_007', '📱 Устройства: {value1}\n').format(
-        value1=Texts.format_device_limit(devices_limit)
-    )
-    text += texts.t('ADMIN_USERS_PURCHASE_008', '🌐 Серверов: {value1}\n\n').format(value1=servers_count)
-    text += texts.t('ADMIN_USERS_PURCHASE_009', 'Выберите период подписки:\n')
+    text += texts.t('ADMIN_USERS_PURCHASE_006').format(value1=traffic_text)
+    text += texts.t('ADMIN_USERS_PURCHASE_007').format(value1=Texts.format_device_limit(devices_limit))
+    text += texts.t('ADMIN_USERS_PURCHASE_008').format(value1=servers_count)
+    text += texts.t('ADMIN_USERS_PURCHASE_009')
 
     await callback.message.edit_text(text, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=period_buttons))
     await callback.answer()
@@ -5697,7 +5241,7 @@ async def admin_buy_subscription_confirm(callback: types.CallbackQuery, db_user:
     profile = await user_service.get_user_profile(db, user_id)
 
     if not profile:
-        await callback.answer(texts.t('ADMIN_USERS_STATS_043', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_STATS_043'), show_alert=True)
         return
 
     target_user = profile['user']
@@ -5709,18 +5253,16 @@ async def admin_buy_subscription_confirm(callback: types.CallbackQuery, db_user:
         subscription = profile['subscription']
 
     if not subscription:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063', '❌ У пользователя нет подписки'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063'), show_alert=True)
         return
 
     available_periods = await _admin_buy_periods(db, subscription)
     if available_periods is None:
-        await callback.answer(
-            texts.t('ADMIN_USERS_PURCHASE_064', '❌ Сначала выберите тариф для подписки'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_064'), show_alert=True)
         return
     if period_days not in available_periods:
         await callback.answer(
-            texts.t('ADMIN_USERS_PURCHASE_066', '❌ Этот период больше недоступен. Выберите период заново'),
+            texts.t('ADMIN_USERS_PURCHASE_066'),
             show_alert=True,
         )
         return
@@ -5741,9 +5283,7 @@ async def admin_buy_subscription_confirm(callback: types.CallbackQuery, db_user:
             telegram_id=target_user.telegram_id,
             e=e,
         )
-        await callback.answer(
-            texts.t('ADMIN_USERS_PURCHASE_065', '❌ Не удалось рассчитать стоимость подписки'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_065'), show_alert=True)
         return
 
     if price_kopeks_from_callback is not None and price_kopeks_from_callback != price_kopeks:
@@ -5759,64 +5299,51 @@ async def admin_buy_subscription_confirm(callback: types.CallbackQuery, db_user:
         # Без округления — иначе при не хватке <50 копеек все три суммы покажутся
         # одинаковыми и админ увидит «не хватает 0 ₽».
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_USERS_PURCHASE_067',
-                '❌ Недостаточно средств на балансе пользователя\n\n💰 Баланс пользователя: {value1}\n💳 Стоимость подписки: {value2}\n📉 Не хватает: {value3}\n\nПополните баланс пользователя перед покупкой.',
-            ).format(
+            texts.t('ADMIN_USERS_PURCHASE_067').format(
                 value1=settings.format_price(target_user.balance_kopeks, round_kopeks=False),
                 value2=settings.format_price(price_kopeks, round_kopeks=False),
                 value3=settings.format_price(missing_kopeks, round_kopeks=False),
             ),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_PURCHASE_116', '⬅️ Назад к подписке'), callback_data=back_cb
-                        )
-                    ]
+                    [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_PURCHASE_116'), callback_data=back_cb)]
                 ]
             ),
         )
         await callback.answer()
         return
 
-    text = texts.t('ADMIN_USERS_PURCHASE_010', '💳 <b>Подтверждение покупки подписки</b>\n\n')
+    text = texts.t('ADMIN_USERS_PURCHASE_010')
     target_user_link = user_html_link(target_user)
     target_user_id_display = target_user.telegram_id or target_user.email or f'#{target_user.id}'
     text += f'👤 {target_user_link} (ID: {target_user_id_display})\n'
-    text += texts.t('ADMIN_USERS_PURCHASE_011', '📅 Период подписки: {value1} дней\n').format(value1=period_days)
-    text += texts.t('ADMIN_USERS_PURCHASE_012', '💰 Стоимость: {value1}\n').format(
-        value1=settings.format_price(price_kopeks)
-    )
-    text += texts.t('ADMIN_USERS_PURCHASE_005', '💰 Баланс пользователя: {value1}\n\n').format(
-        value1=settings.format_price(target_user.balance_kopeks)
-    )
+    text += texts.t('ADMIN_USERS_PURCHASE_011').format(value1=period_days)
+    text += texts.t('ADMIN_USERS_PURCHASE_012').format(value1=settings.format_price(price_kopeks))
+    text += texts.t('ADMIN_USERS_PURCHASE_005').format(value1=settings.format_price(target_user.balance_kopeks))
     traffic_text = (
-        texts.t('ADMIN_USERS_PURCHASE_039', 'Безлимит')
+        texts.t('ADMIN_USERS_PURCHASE_039')
         if (subscription.traffic_limit_gb or 0) <= 0
-        else texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(value1=subscription.traffic_limit_gb)
+        else texts.t('ADMIN_USERS_LIMITS_011').format(value1=subscription.traffic_limit_gb)
     )
     devices_limit = subscription.device_limit
     if devices_limit is None:
         devices_limit = settings.DEFAULT_DEVICE_LIMIT
     servers_count = len(subscription.connected_squads or [])
-    text += texts.t('ADMIN_USERS_PURCHASE_006', '📶 Трафик: {value1}\n').format(value1=traffic_text)
-    text += texts.t('ADMIN_USERS_PURCHASE_007', '📱 Устройства: {value1}\n').format(
-        value1=Texts.format_device_limit(devices_limit)
-    )
-    text += texts.t('ADMIN_USERS_PURCHASE_008', '🌐 Серверов: {value1}\n\n').format(value1=servers_count)
-    text += texts.t('ADMIN_USERS_PURCHASE_013', 'Вы уверены, что хотите купить подписку для этого пользователя?')
+    text += texts.t('ADMIN_USERS_PURCHASE_006').format(value1=traffic_text)
+    text += texts.t('ADMIN_USERS_PURCHASE_007').format(value1=Texts.format_device_limit(devices_limit))
+    text += texts.t('ADMIN_USERS_PURCHASE_008').format(value1=servers_count)
+    text += texts.t('ADMIN_USERS_PURCHASE_013')
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_BLOCKED_BUTTON_CONFIRM', '✅ Подтвердить'),
+                text=texts.t('ADMIN_BLOCKED_BUTTON_CONFIRM'),
                 callback_data=f'admin_buy_sub_execute_{user_id}_{period_days}_{price_kopeks}{_sid}',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_USERS_LIMITS_023', '❌ Отмена'), callback_data=f'admin_sub_buy_{user_id}{_sid}'
+                text=texts.t('ADMIN_USERS_LIMITS_023'), callback_data=f'admin_sub_buy_{user_id}{_sid}'
             )
         ],
     ]
@@ -5840,7 +5367,7 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
     profile = await user_service.get_user_profile(db, user_id)
 
     if not profile:
-        await callback.answer(texts.t('ADMIN_USERS_STATS_043', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_STATS_043'), show_alert=True)
         return
 
     target_user = profile['user']
@@ -5852,18 +5379,16 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
         subscription = profile['subscription']
 
     if not subscription:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063', '❌ У пользователя нет подписки'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063'), show_alert=True)
         return
 
     available_periods = await _admin_buy_periods(db, subscription)
     if available_periods is None:
-        await callback.answer(
-            texts.t('ADMIN_USERS_PURCHASE_064', '❌ Сначала выберите тариф для подписки'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_064'), show_alert=True)
         return
     if period_days not in available_periods:
         await callback.answer(
-            texts.t('ADMIN_USERS_PURCHASE_066', '❌ Этот период больше недоступен. Выберите период заново'),
+            texts.t('ADMIN_USERS_PURCHASE_066'),
             show_alert=True,
         )
         return
@@ -5893,9 +5418,7 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
             if grace_open or subscription.traffic_accounting_mode != 'managed':
                 await db.rollback()
                 await callback.answer(
-                    texts.t(
-                        'ADMIN_USERS_PURCHASE_111', '❌ Дождитесь завершения временного доступа или обновления трафика'
-                    ),
+                    texts.t('ADMIN_USERS_PURCHASE_111'),
                     show_alert=True,
                 )
                 return
@@ -5909,9 +5432,7 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
         subscription = result.scalar_one_or_none()
         if subscription is None:
             await db.rollback()
-            await callback.answer(
-                texts.t('ADMIN_USERS_PURCHASE_089', '❌ У пользователя нет выбранной подписки'), show_alert=True
-            )
+            await callback.answer(texts.t('ADMIN_USERS_PURCHASE_089'), show_alert=True)
             return
         from app.services.cispay_recurrent_guard import require_no_cispay
 
@@ -5925,7 +5446,7 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
         if available_periods is None or period_days not in available_periods:
             await db.rollback()
             await callback.answer(
-                texts.t('ADMIN_USERS_PURCHASE_090', '❌ Период или тариф больше недоступен. Выберите заново'),
+                texts.t('ADMIN_USERS_PURCHASE_090'),
                 show_alert=True,
             )
             return
@@ -5945,27 +5466,20 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
                 e=e,
             )
             await db.rollback()
-            await callback.answer(
-                texts.t('ADMIN_USERS_PURCHASE_065', '❌ Не удалось рассчитать стоимость подписки'), show_alert=True
-            )
+            await callback.answer(texts.t('ADMIN_USERS_PURCHASE_065'), show_alert=True)
             return
 
         if price_kopeks_from_callback is not None and price_kopeks_from_callback != price_kopeks:
             await db.rollback()
             await callback.answer(
-                texts.t(
-                    'ADMIN_USERS_PURCHASE_091',
-                    '❌ Стоимость изменилась. Выберите период заново и подтвердите новую цену',
-                ),
+                texts.t('ADMIN_USERS_PURCHASE_091'),
                 show_alert=True,
             )
             return
 
         if target_user.balance_kopeks < price_kopeks:
             await db.rollback()
-            await callback.answer(
-                texts.t('ADMIN_USERS_PURCHASE_092', '❌ Недостаточно средств на балансе пользователя'), show_alert=True
-            )
+            await callback.answer(texts.t('ADMIN_USERS_PURCHASE_092'), show_alert=True)
             return
 
         from app.database.crud.user import subtract_user_balance
@@ -5981,7 +5495,7 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
 
         if not success:
             await db.rollback()
-            await callback.answer(texts.t('ADMIN_USERS_PURCHASE_093', '❌ Ошибка списания средств'), show_alert=True)
+            await callback.answer(texts.t('ADMIN_USERS_PURCHASE_093'), show_alert=True)
             return
 
         if subscription:
@@ -6103,19 +5617,14 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
             except Exception as e:
                 logger.error('Ошибка работы с RemnaWave для пользователя', telegram_id=target_user.telegram_id, error=e)
 
-            message = texts.t('ADMIN_USERS_PURCHASE_052', '✅ Подписка пользователя продлена на {value1} дней').format(
-                value1=period_days
-            )
+            message = texts.t('ADMIN_USERS_PURCHASE_052').format(value1=period_days)
         else:
-            message = texts.t('ADMIN_USERS_PURCHASE_053', '❌ Ошибка: у пользователя нет существующей подписки')
+            message = texts.t('ADMIN_USERS_PURCHASE_053')
 
         target_user_link = user_html_link(target_user)
         target_user_id_display = target_user.telegram_id or target_user.email or f'#{target_user.id}'
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_USERS_PURCHASE_068',
-                '{value1}\n\n👤 {value2} (ID: {value3})\n💰 Списано: {value4}\n📅 Подписка действительна до: {value5}',
-            ).format(
+            texts.t('ADMIN_USERS_PURCHASE_068').format(
                 value1=message,
                 value2=target_user_link,
                 value3=target_user_id_display,
@@ -6124,11 +5633,7 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
             ),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_PURCHASE_116', '⬅️ Назад к подписке'), callback_data=back_cb
-                        )
-                    ]
+                    [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_PURCHASE_116'), callback_data=back_cb)]
                 ]
             ),
             parse_mode='HTML',
@@ -6139,15 +5644,10 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
                 recipient_texts = get_texts(getattr(target_user, 'language', None))
                 tariff_line = ''
                 if settings.is_multi_tariff_enabled() and getattr(subscription, 'tariff', None):
-                    tariff_line = recipient_texts.t('ADMIN_USERS_PURCHASE_094', '\n📦 Тариф: «{value1}»').format(
-                        value1=subscription.tariff.name
-                    )
+                    tariff_line = recipient_texts.t('ADMIN_USERS_PURCHASE_094').format(value1=subscription.tariff.name)
                 await callback.bot.send_message(
                     chat_id=target_user.telegram_id,
-                    text=recipient_texts.t(
-                        'ADMIN_USERS_PURCHASE_114',
-                        '💳 <b>Администратор продлил вашу подписку</b>\n\n📅 Подписка продлена на {value1} дней\n💰 Списано с баланса: {value2}\n📅 Подписка действительна до: {value3}{value4}',
-                    ).format(
+                    text=recipient_texts.t('ADMIN_USERS_PURCHASE_114').format(
                         value1=period_days,
                         value2=settings.format_price(price_kopeks),
                         value3=format_datetime(subscription.end_date),
@@ -6167,7 +5667,7 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
     except Exception as e:
         logger.error('Ошибка покупки подписки администратором', error=e)
         await db.rollback()
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_095', '❌ Ошибка при покупке подписки'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_095'), show_alert=True)
 
 
 # ==================== Покупка тарифа администратором ====================
@@ -6190,7 +5690,7 @@ async def admin_buy_tariff(callback: types.CallbackQuery, db_user: User, db: Asy
     profile = await user_service.get_user_profile(db, user_id)
 
     if not profile:
-        await callback.answer(texts.t('ADMIN_USERS_STATS_043', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_STATS_043'), show_alert=True)
         return
 
     target_user = profile['user']
@@ -6202,17 +5702,10 @@ async def admin_buy_tariff(callback: types.CallbackQuery, db_user: User, db: Asy
 
     if not tariffs:
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_USERS_PURCHASE_069',
-                '❌ <b>Нет доступных тарифов</b>\n\nСоздайте тарифы в разделе управления тарифами.',
-            ),
+            texts.t('ADMIN_USERS_PURCHASE_069'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'), callback_data=back_cb
-                        )
-                    ]
+                    [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032'), callback_data=back_cb)]
                 ]
             ),
         )
@@ -6221,22 +5714,20 @@ async def admin_buy_tariff(callback: types.CallbackQuery, db_user: User, db: Asy
 
     target_user_link = user_html_link(target_user)
     target_user_id_display = target_user.telegram_id or target_user.email or f'#{target_user.id}'
-    text = texts.t('ADMIN_USERS_PURCHASE_014', '💳 <b>Покупка тарифа для пользователя</b>\n\n')
+    text = texts.t('ADMIN_USERS_PURCHASE_014')
     text += f'👤 {target_user_link} (ID: {target_user_id_display})\n'
-    text += texts.t('ADMIN_USERS_PURCHASE_015', '💰 Баланс: {value1}\n\n').format(
-        value1=settings.format_price(target_user.balance_kopeks)
-    )
-    text += texts.t('ADMIN_USERS_PURCHASE_016', '📦 <b>Выберите тариф:</b>\n\n')
+    text += texts.t('ADMIN_USERS_PURCHASE_015').format(value1=settings.format_price(target_user.balance_kopeks))
+    text += texts.t('ADMIN_USERS_PURCHASE_016')
 
     for tariff in tariffs:
         traffic = (
             '♾️'
             if tariff.traffic_limit_gb == 0
-            else texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(value1=tariff.traffic_limit_gb)
+            else texts.t('ADMIN_USERS_LIMITS_011').format(value1=tariff.traffic_limit_gb)
         )
         prices = tariff.period_prices or {}
         min_price = min(prices.values()) if prices else 0
-        text += texts.t('ADMIN_USERS_PURCHASE_041', '<b>{value1}</b> — {value2} / {value3} 📱 от {value4}\n').format(
+        text += texts.t('ADMIN_USERS_PURCHASE_041').format(
             value1=html.escape(tariff.name),
             value2=traffic,
             value3=tariff.device_limit,
@@ -6253,9 +5744,7 @@ async def admin_buy_tariff(callback: types.CallbackQuery, db_user: User, db: Asy
             ]
         )
 
-    keyboard.append(
-        [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'), callback_data=back_cb)]
-    )
+    keyboard.append([types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032'), callback_data=back_cb)])
 
     await callback.message.edit_text(
         text, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard), parse_mode='HTML'
@@ -6303,7 +5792,7 @@ async def admin_buy_tariff_period(callback: types.CallbackQuery, db_user: User, 
     profile = await user_service.get_user_profile(db, user_id)
 
     if not profile:
-        await callback.answer(texts.t('ADMIN_USERS_STATS_043', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_STATS_043'), show_alert=True)
         return
 
     target_user = profile['user']
@@ -6313,7 +5802,7 @@ async def admin_buy_tariff_period(callback: types.CallbackQuery, db_user: User, 
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_070', '❌ Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_070'), show_alert=True)
         return
 
     initial_period = 1 if tariff.is_daily else next(iter(tariff.period_prices or {}), None)
@@ -6323,25 +5812,21 @@ async def admin_buy_tariff_period(callback: types.CallbackQuery, db_user: User, 
     target_user_link = user_html_link(target_user)
     target_user_id_display = target_user.telegram_id or target_user.email or f'#{target_user.id}'
     traffic = (
-        texts.t('ADMIN_USERS_LIMITS_037', '♾️ Безлимит')
+        texts.t('ADMIN_USERS_LIMITS_037')
         if tariff.traffic_limit_gb == 0
-        else texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(value1=tariff.traffic_limit_gb)
+        else texts.t('ADMIN_USERS_LIMITS_011').format(value1=tariff.traffic_limit_gb)
     )
 
-    text = texts.t('ADMIN_USERS_PURCHASE_014', '💳 <b>Покупка тарифа для пользователя</b>\n\n')
+    text = texts.t('ADMIN_USERS_PURCHASE_014')
     text += f'👤 {target_user_link} (ID: {target_user_id_display})\n'
-    text += texts.t('ADMIN_USERS_PURCHASE_015', '💰 Баланс: {value1}\n\n').format(
-        value1=settings.format_price(target_user.balance_kopeks)
-    )
-    text += texts.t('ADMIN_USERS_PURCHASE_017', '📦 <b>Тариф: {value1}</b>\n').format(value1=html.escape(tariff.name))
-    text += texts.t('ADMIN_USERS_PURCHASE_018', '📊 Трафик: {value1}\n').format(value1=traffic)
-    text += texts.t('ADMIN_USERS_PURCHASE_019', '📱 Устройств: {value1}\n').format(
-        value1=Texts.format_device_limit(device_limit)
-    )
-    text += texts.t('ADMIN_USERS_PURCHASE_008', '🌐 Серверов: {value1}\n\n').format(
+    text += texts.t('ADMIN_USERS_PURCHASE_015').format(value1=settings.format_price(target_user.balance_kopeks))
+    text += texts.t('ADMIN_USERS_PURCHASE_017').format(value1=html.escape(tariff.name))
+    text += texts.t('ADMIN_USERS_PURCHASE_018').format(value1=traffic)
+    text += texts.t('ADMIN_USERS_PURCHASE_019').format(value1=Texts.format_device_limit(device_limit))
+    text += texts.t('ADMIN_USERS_PURCHASE_008').format(
         value1=len(tariff.allowed_squads) if tariff.allowed_squads else 0
     )
-    text += texts.t('ADMIN_USERS_PURCHASE_020', 'Выберите период:')
+    text += texts.t('ADMIN_USERS_PURCHASE_020')
 
     prices = {'1': tariff.daily_price_kopeks} if tariff.is_daily else (tariff.period_prices or {})
     keyboard = []
@@ -6353,9 +5838,7 @@ async def admin_buy_tariff_period(callback: types.CallbackQuery, db_user: User, 
         keyboard.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PURCHASE_112', '{value1} дней — {value2}').format(
-                        value1=period, value2=settings.format_price(price)
-                    ),
+                    text=texts.t('ADMIN_USERS_PURCHASE_112').format(value1=period, value2=settings.format_price(price)),
                     callback_data=f'admin_tariff_buy_confirm_{user_id}_{tariff_id}_{period}_{price}',
                 )
             ]
@@ -6364,7 +5847,7 @@ async def admin_buy_tariff_period(callback: types.CallbackQuery, db_user: User, 
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_USERS_PURCHASE_096', '⬅️ К тарифам'), callback_data=f'admin_tariff_buy_{user_id}'
+                text=texts.t('ADMIN_USERS_PURCHASE_096'), callback_data=f'admin_tariff_buy_{user_id}'
             )
         ]
     )
@@ -6390,7 +5873,7 @@ async def admin_buy_tariff_confirm(callback: types.CallbackQuery, db_user: User,
     profile = await user_service.get_user_profile(db, user_id)
 
     if not profile:
-        await callback.answer(texts.t('ADMIN_USERS_STATS_043', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_STATS_043'), show_alert=True)
         return
 
     target_user = profile['user']
@@ -6400,24 +5883,21 @@ async def admin_buy_tariff_confirm(callback: types.CallbackQuery, db_user: User,
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_070', '❌ Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_070'), show_alert=True)
         return
 
     try:
         _, device_limit, pricing = await _admin_tariff_purchase_quote(db, target_user, tariff, period)
         price_kopeks = pricing.final_total
     except ValueError:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_097', 'Период тарифа недоступен'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_097'), show_alert=True)
         return
 
     # Проверяем баланс
     if target_user.balance_kopeks < price_kopeks:
         missing = price_kopeks - target_user.balance_kopeks
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_USERS_PURCHASE_071',
-                '❌ <b>Недостаточно средств</b>\n\n💰 Баланс: {value1}\n💳 Стоимость: {value2}\n📉 Не хватает: {value3}\n\nПополните баланс пользователя перед покупкой.',
-            ).format(
+            texts.t('ADMIN_USERS_PURCHASE_071').format(
                 value1=settings.format_price(target_user.balance_kopeks, round_kopeks=False),
                 value2=settings.format_price(price_kopeks, round_kopeks=False),
                 value3=settings.format_price(missing, round_kopeks=False),
@@ -6426,7 +5906,7 @@ async def admin_buy_tariff_confirm(callback: types.CallbackQuery, db_user: User,
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'),
+                            text=texts.t('ADMIN_USERS_LIMITS_032'),
                             callback_data=f'admin_tariff_buy_select_{user_id}_{tariff_id}',
                         )
                     ]
@@ -6440,37 +5920,31 @@ async def admin_buy_tariff_confirm(callback: types.CallbackQuery, db_user: User,
     target_user_link = user_html_link(target_user)
     target_user_id_display = target_user.telegram_id or target_user.email or f'#{target_user.id}'
     traffic = (
-        texts.t('ADMIN_USERS_LIMITS_037', '♾️ Безлимит')
+        texts.t('ADMIN_USERS_LIMITS_037')
         if tariff.traffic_limit_gb == 0
-        else texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(value1=tariff.traffic_limit_gb)
+        else texts.t('ADMIN_USERS_LIMITS_011').format(value1=tariff.traffic_limit_gb)
     )
 
-    text = texts.t('ADMIN_USERS_PURCHASE_021', '💳 <b>Подтверждение покупки тарифа</b>\n\n')
+    text = texts.t('ADMIN_USERS_PURCHASE_021')
     text += f'👤 {target_user_link} (ID: {target_user_id_display})\n'
-    text += texts.t('ADMIN_USERS_PURCHASE_015', '💰 Баланс: {value1}\n\n').format(
-        value1=settings.format_price(target_user.balance_kopeks)
-    )
-    text += texts.t('ADMIN_USERS_PURCHASE_017', '📦 <b>Тариф: {value1}</b>\n').format(value1=html.escape(tariff.name))
-    text += texts.t('ADMIN_USERS_PURCHASE_018', '📊 Трафик: {value1}\n').format(value1=traffic)
-    text += texts.t('ADMIN_USERS_PURCHASE_019', '📱 Устройств: {value1}\n').format(
-        value1=Texts.format_device_limit(device_limit)
-    )
-    text += texts.t('ADMIN_USERS_PURCHASE_022', '📅 Период: {value1} дней\n').format(value1=period)
-    text += texts.t('ADMIN_USERS_PURCHASE_023', '💰 Стоимость: {value1}\n\n').format(
-        value1=settings.format_price(price_kopeks)
-    )
-    text += texts.t('ADMIN_USERS_PURCHASE_024', 'Подтвердить покупку?')
+    text += texts.t('ADMIN_USERS_PURCHASE_015').format(value1=settings.format_price(target_user.balance_kopeks))
+    text += texts.t('ADMIN_USERS_PURCHASE_017').format(value1=html.escape(tariff.name))
+    text += texts.t('ADMIN_USERS_PURCHASE_018').format(value1=traffic)
+    text += texts.t('ADMIN_USERS_PURCHASE_019').format(value1=Texts.format_device_limit(device_limit))
+    text += texts.t('ADMIN_USERS_PURCHASE_022').format(value1=period)
+    text += texts.t('ADMIN_USERS_PURCHASE_023').format(value1=settings.format_price(price_kopeks))
+    text += texts.t('ADMIN_USERS_PURCHASE_024')
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_BLOCKED_BUTTON_CONFIRM', '✅ Подтвердить'),
+                text=texts.t('ADMIN_BLOCKED_BUTTON_CONFIRM'),
                 callback_data=f'admin_tariff_buy_exec_{user_id}_{tariff_id}_{period}_{price_kopeks}',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_USERS_LIMITS_023', '❌ Отмена'),
+                text=texts.t('ADMIN_USERS_LIMITS_023'),
                 callback_data=f'admin_tariff_buy_select_{user_id}_{tariff_id}',
             )
         ],
@@ -6497,7 +5971,7 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
     profile = await user_service.get_user_profile(db, user_id)
 
     if not profile:
-        await callback.answer(texts.t('ADMIN_USERS_STATS_043', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_STATS_043'), show_alert=True)
         return
 
     target_user = profile['user']
@@ -6507,7 +5981,7 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_070', '❌ Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_070'), show_alert=True)
         return
 
     # TOCTOU protection: lock user row before pricing to prevent concurrent balance modifications
@@ -6526,9 +6000,7 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
             telegram_id=target_user.telegram_id,
             e=e,
         )
-        await callback.answer(
-            texts.t('ADMIN_USERS_PURCHASE_098', '❌ Не удалось рассчитать стоимость тарифа'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_098'), show_alert=True)
         return
 
     if price_kopeks_from_callback != price_kopeks:
@@ -6538,15 +6010,11 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
             price_kopeks_from_callback=price_kopeks_from_callback,
             price_kopeks=price_kopeks,
         )
-        await callback.answer(
-            texts.t('ADMIN_USERS_PURCHASE_072', 'Стоимость изменилась. Откройте подтверждение заново.'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_072'), show_alert=True)
         return
 
     if target_user.balance_kopeks < price_kopeks:
-        await callback.answer(
-            texts.t('ADMIN_USERS_PURCHASE_073', '❌ Недостаточно средств на балансе'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_073'), show_alert=True)
         return
 
     try:
@@ -6570,7 +6038,7 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
         )
 
         if not success:
-            await callback.answer(texts.t('ADMIN_USERS_PURCHASE_093', '❌ Ошибка списания средств'), show_alert=True)
+            await callback.answer(texts.t('ADMIN_USERS_PURCHASE_093'), show_alert=True)
             return
 
         # Получаем серверы из тарифа
@@ -6649,16 +6117,13 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
         target_user_link = user_html_link(target_user)
         target_user_id_display = target_user.telegram_id or target_user.email or f'#{target_user.id}'
         traffic = (
-            texts.t('ADMIN_USERS_LIMITS_037', '♾️ Безлимит')
+            texts.t('ADMIN_USERS_LIMITS_037')
             if tariff.traffic_limit_gb == 0
-            else texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(value1=tariff.traffic_limit_gb)
+            else texts.t('ADMIN_USERS_LIMITS_011').format(value1=tariff.traffic_limit_gb)
         )
 
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_USERS_PURCHASE_074',
-                '✅ <b>Тариф успешно куплен!</b>\n\n👤 {value1} (ID: {value2})\n📦 Тариф: {value3}\n📊 Трафик: {value4}\n📱 Устройств: {value5}\n📅 Период: {value6} дней\n💰 Списано: {value7}\n📅 Действует до: {value8}',
-            ).format(
+            texts.t('ADMIN_USERS_PURCHASE_074').format(
                 value1=target_user_link,
                 value2=target_user_id_display,
                 value3=html.escape(tariff.name),
@@ -6672,7 +6137,7 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'),
+                            text=texts.t('ADMIN_USERS_SUBACTIONS_046'),
                             callback_data=f'admin_user_subscription_{user_id}',
                         )
                     ]
@@ -6687,17 +6152,12 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
                 recipient_texts = get_texts(getattr(target_user, 'language', None))
                 await callback.bot.send_message(
                     chat_id=target_user.telegram_id,
-                    text=recipient_texts.t(
-                        'ADMIN_USERS_PURCHASE_115',
-                        '💳 <b>Администратор оформил вам тариф</b>\n\n📦 Тариф: {value1}\n📊 Трафик: {value2}\n📱 Устройств: {value3}\n📅 Период: {value4} дней\n💰 Списано с баланса: {value5}\n📅 Действует до: {value6}',
-                    ).format(
+                    text=recipient_texts.t('ADMIN_USERS_PURCHASE_115').format(
                         value1=html.escape(tariff.name),
                         value2=(
-                            recipient_texts.t('ADMIN_USERS_LIMITS_037', '♾️ Безлимит')
+                            recipient_texts.t('ADMIN_USERS_LIMITS_037')
                             if tariff.traffic_limit_gb == 0
-                            else recipient_texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(
-                                value1=tariff.traffic_limit_gb
-                            )
+                            else recipient_texts.t('ADMIN_USERS_LIMITS_011').format(value1=tariff.traffic_limit_gb)
                         ),
                         value3=Texts.format_device_limit(subscription.device_limit),
                         value4=period,
@@ -6709,11 +6169,11 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
         except Exception as e:
             logger.error('Ошибка отправки уведомления пользователю', error=e)
 
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_075', '✅ Тариф куплен!'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_075'), show_alert=True)
 
     except Exception as e:
         logger.error('Ошибка покупки тарифа администратором', error=e, exc_info=True)
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_099', '❌ Ошибка при покупке тарифа'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_099'), show_alert=True)
         await db.rollback()
 
 
@@ -6735,33 +6195,21 @@ async def change_subscription_type_confirm(callback: types.CallbackQuery, db_use
     success = await _change_subscription_type(db, user_id, new_type, db_user.id, subscription_id)
 
     if success:
-        type_text = (
-            texts.t('ADMIN_USERS_PURCHASE_054', 'платной')
-            if new_type == 'paid'
-            else texts.t('ADMIN_USERS_PURCHASE_055', 'триальной')
-        )
+        type_text = texts.t('ADMIN_USERS_PURCHASE_054') if new_type == 'paid' else texts.t('ADMIN_USERS_PURCHASE_055')
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_PURCHASE_076', '✅ Тип подписки успешно изменен на {value1}').format(value1=type_text),
+            texts.t('ADMIN_USERS_PURCHASE_076').format(value1=type_text),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'), callback_data=back_cb
-                        )
-                    ]
+                    [InlineKeyboardButton(text=texts.t('ADMIN_USERS_SUBACTIONS_046'), callback_data=back_cb)]
                 ]
             ),
         )
     else:
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_PURCHASE_077', '❌ Ошибка изменения типа подписки'),
+            texts.t('ADMIN_USERS_PURCHASE_077'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'), callback_data=back_cb
-                        )
-                    ]
+                    [InlineKeyboardButton(text=texts.t('ADMIN_USERS_SUBACTIONS_046'), callback_data=back_cb)]
                 ]
             ),
         )
@@ -6841,7 +6289,7 @@ async def show_admin_tariff_change(callback: types.CallbackQuery, db_user: User,
 
     user = await get_user_by_id(db, user_id)
     if not user:
-        await callback.answer(texts.t('ADMIN_USERS_STATS_043', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_STATS_043'), show_alert=True)
         return
 
     if subscription_id and settings.is_multi_tariff_enabled():
@@ -6852,7 +6300,7 @@ async def show_admin_tariff_change(callback: types.CallbackQuery, db_user: User,
         subscription = await _resolve_admin_subscription(db, user_id)
 
     if not subscription:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063', '❌ У пользователя нет подписки'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063'), show_alert=True)
         return
 
     # Получаем все активные тарифы
@@ -6860,17 +6308,10 @@ async def show_admin_tariff_change(callback: types.CallbackQuery, db_user: User,
 
     if not tariffs:
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_USERS_PURCHASE_069',
-                '❌ <b>Нет доступных тарифов</b>\n\nСоздайте тарифы в разделе управления тарифами.',
-            ),
+            texts.t('ADMIN_USERS_PURCHASE_069'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'), callback_data=back_cb
-                        )
-                    ]
+                    [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032'), callback_data=back_cb)]
                 ]
             ),
         )
@@ -6882,18 +6323,16 @@ async def show_admin_tariff_change(callback: types.CallbackQuery, db_user: User,
     if subscription.tariff_id:
         current_tariff = await get_tariff_by_id(db, subscription.tariff_id)
 
-    text = texts.t('ADMIN_USERS_PURCHASE_025', '📦 <b>Смена тарифа пользователя</b>\n\n')
+    text = texts.t('ADMIN_USERS_PURCHASE_025')
     user_link = user_html_link(user)
     text += f'👤 {user_link}\n\n'
 
     if current_tariff:
-        text += texts.t('ADMIN_USERS_PURCHASE_043', '<b>Текущий тариф:</b> {value1}\n\n').format(
-            value1=html.escape(current_tariff.name)
-        )
+        text += texts.t('ADMIN_USERS_PURCHASE_043').format(value1=html.escape(current_tariff.name))
     else:
-        text += texts.t('ADMIN_USERS_PURCHASE_044', '<b>Текущий тариф:</b> не установлен\n\n')
+        text += texts.t('ADMIN_USERS_PURCHASE_044')
 
-    text += texts.t('ADMIN_USERS_PURCHASE_026', 'Выберите новый тариф:\n')
+    text += texts.t('ADMIN_USERS_PURCHASE_026')
 
     keyboard = []
     for tariff in tariffs:
@@ -6904,13 +6343,11 @@ async def show_admin_tariff_change(callback: types.CallbackQuery, db_user: User,
         traffic_str = (
             '♾️'
             if tariff.traffic_limit_gb == 0
-            else texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(value1=tariff.traffic_limit_gb)
+            else texts.t('ADMIN_USERS_LIMITS_011').format(value1=tariff.traffic_limit_gb)
         )
         servers_count = len(tariff.allowed_squads) if tariff.allowed_squads else 0
 
-        button_text = texts.t(
-            'ADMIN_USERS_PURCHASE_045', '{value1}{value2} ({value3} устр., {value4}, {value5} серв.)'
-        ).format(
+        button_text = texts.t('ADMIN_USERS_PURCHASE_045').format(
             value1=prefix,
             value2=tariff.name,
             value3=Texts.format_device_limit(tariff.device_limit),
@@ -6926,9 +6363,7 @@ async def show_admin_tariff_change(callback: types.CallbackQuery, db_user: User,
             ]
         )
 
-    keyboard.append(
-        [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'), callback_data=back_cb)]
-    )
+    keyboard.append([types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_032'), callback_data=back_cb)])
 
     await callback.message.edit_text(text, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard))
     await callback.answer()
@@ -6957,12 +6392,12 @@ async def select_admin_tariff_change(callback: types.CallbackQuery, db_user: Use
 
     user = await get_user_by_id(db, user_id)
     if not user:
-        await callback.answer(texts.t('ADMIN_USERS_STATS_043', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_STATS_043'), show_alert=True)
         return
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_078', '❌ Тариф не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_078'), show_alert=True)
         return
 
     if subscription_id and settings.is_multi_tariff_enabled():
@@ -6973,34 +6408,30 @@ async def select_admin_tariff_change(callback: types.CallbackQuery, db_user: Use
         subscription = await _resolve_admin_subscription(db, user_id)
 
     if not subscription:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063', '❌ У пользователя нет подписки'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063'), show_alert=True)
         return
 
     # Проверяем, если это тот же тариф
     if subscription.tariff_id == tariff_id:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_079', 'ℹ️ Этот тариф уже установлен'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_079'), show_alert=True)
         return
 
     traffic_str = (
         '♾️'
         if tariff.traffic_limit_gb == 0
-        else texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(value1=tariff.traffic_limit_gb)
+        else texts.t('ADMIN_USERS_LIMITS_011').format(value1=tariff.traffic_limit_gb)
     )
     servers_count = len(tariff.allowed_squads) if tariff.allowed_squads else 0
 
-    text = texts.t('ADMIN_USERS_PURCHASE_027', '📦 <b>Подтверждение смены тарифа</b>\n\n')
+    text = texts.t('ADMIN_USERS_PURCHASE_027')
     user_link = user_html_link(user)
     text += f'👤 {user_link}\n\n'
-    text += texts.t('ADMIN_USERS_PURCHASE_028', '<b>Новый тариф:</b> {value1}\n').format(
-        value1=html.escape(tariff.name)
-    )
-    text += texts.t('ADMIN_USERS_STATS_011', '• Устройства: {value1}\n').format(
-        value1=Texts.format_device_limit(tariff.device_limit)
-    )
-    text += texts.t('ADMIN_USERS_PURCHASE_030', '• Трафик: {value1}\n').format(value1=traffic_str)
-    text += texts.t('ADMIN_USERS_PURCHASE_031', '• Серверы: {value1}\n\n').format(value1=servers_count)
-    text += texts.t('ADMIN_USERS_PURCHASE_032', '⚠️ Параметры подписки будут обновлены в соответствии с тарифом.\n')
-    text += texts.t('ADMIN_USERS_PURCHASE_033', 'Дата окончания подписки не изменится.')
+    text += texts.t('ADMIN_USERS_PURCHASE_028').format(value1=html.escape(tariff.name))
+    text += texts.t('ADMIN_USERS_STATS_011').format(value1=Texts.format_device_limit(tariff.device_limit))
+    text += texts.t('ADMIN_USERS_PURCHASE_030').format(value1=traffic_str)
+    text += texts.t('ADMIN_USERS_PURCHASE_031').format(value1=servers_count)
+    text += texts.t('ADMIN_USERS_PURCHASE_032')
+    text += texts.t('ADMIN_USERS_PURCHASE_033')
 
     confirmation_data = f'admin_sub_tariff_confirm_{tariff_id}_{user_id}{_sid}'
     if getattr(subscription, 'traffic_accounting_mode', None) == 'managed':
@@ -7010,10 +6441,8 @@ async def select_admin_tariff_change(callback: types.CallbackQuery, db_user: Use
 
     keyboard = [
         [
-            types.InlineKeyboardButton(
-                text=texts.t('ADMIN_BLOCKED_BUTTON_CONFIRM', '✅ Подтвердить'), callback_data=confirmation_data
-            ),
-            types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_023', '❌ Отмена'), callback_data=back_cb),
+            types.InlineKeyboardButton(text=texts.t('ADMIN_BLOCKED_BUTTON_CONFIRM'), callback_data=confirmation_data),
+            types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_LIMITS_023'), callback_data=back_cb),
         ]
     ]
 
@@ -7038,14 +6467,12 @@ async def confirm_admin_tariff_change(callback: types.CallbackQuery, db_user: Us
             or len(parts[3]) != 16
             or any(c not in '0123456789abcdef' for c in parts[3])
         ):
-            await callback.answer(
-                texts.t('ADMIN_USERS_PURCHASE_100', 'Откройте подтверждение смены тарифа ещё раз.'), show_alert=True
-            )
+            await callback.answer(texts.t('ADMIN_USERS_PURCHASE_100'), show_alert=True)
             return
         subscription_id, tariff_id = int(parts[1]), int(parts[2])
         selected = await get_subscription_by_id(db, subscription_id)
         if selected is None:
-            await callback.answer(texts.t('ADMIN_USERS_PURCHASE_101', 'Подписка не найдена.'), show_alert=True)
+            await callback.answer(texts.t('ADMIN_USERS_PURCHASE_101'), show_alert=True)
             return
         user_id = selected.user_id
         confirmation_token = parts[3]
@@ -7066,12 +6493,12 @@ async def confirm_admin_tariff_change(callback: types.CallbackQuery, db_user: Us
 
     user = await get_user_by_id(db, user_id)
     if not user:
-        await callback.answer(texts.t('ADMIN_USERS_STATS_043', '❌ Пользователь не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_STATS_043'), show_alert=True)
         return
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_078', '❌ Тариф не найден'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_078'), show_alert=True)
         return
 
     if subscription_id and (settings.is_multi_tariff_enabled() or confirmation_token):
@@ -7082,7 +6509,7 @@ async def confirm_admin_tariff_change(callback: types.CallbackQuery, db_user: Us
         subscription = await _resolve_admin_subscription(db, user_id)
 
     if not subscription:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063', '❌ У пользователя нет подписки'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_063'), show_alert=True)
         return
 
     from app.services.cispay_recurrent_guard import require_no_cispay
@@ -7112,15 +6539,13 @@ async def confirm_admin_tariff_change(callback: types.CallbackQuery, db_user: Us
             from app.database.models import Transaction
 
             if not confirmation_token:
-                await callback.answer(
-                    texts.t('ADMIN_USERS_PURCHASE_100', 'Откройте подтверждение смены тарифа ещё раз.'), show_alert=True
-                )
+                await callback.answer(texts.t('ADMIN_USERS_PURCHASE_100'), show_alert=True)
                 return
             source = f'{db_user.id}:{subscription.id}:{tariff.id}:{confirmation_token}'
             confirmation_key = f'admin-tariff:{sha256(source.encode()).hexdigest()}'
             previous = await db.scalar(select(Transaction.id).where(Transaction.external_id == confirmation_key))
             if previous is not None or subscription.tariff_id == tariff.id:
-                await callback.answer(texts.t('ADMIN_USERS_PURCHASE_113', 'Изменение уже применено.'), show_alert=True)
+                await callback.answer(texts.t('ADMIN_USERS_PURCHASE_113'), show_alert=True)
                 return
 
         old_tariff = await get_tariff_by_id(db, subscription.tariff_id) if subscription.tariff_id else None
@@ -7198,24 +6623,17 @@ async def confirm_admin_tariff_change(callback: types.CallbackQuery, db_user: Us
         )
 
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_USERS_PURCHASE_080',
-                '✅ <b>Тариф успешно изменен</b>\n\nНовый тариф: <b>{value1}</b>\n• Устройства: {value2}\n• Трафик: {value3}\n• Серверы: {value4}',
-            ).format(
+            texts.t('ADMIN_USERS_PURCHASE_080').format(
                 value1=html.escape(tariff.name),
                 value2=Texts.format_device_limit(subscription.device_limit),
                 value3='♾️'
                 if tariff.traffic_limit_gb == 0
-                else texts.t('ADMIN_USERS_LIMITS_011', '{value1} ГБ').format(value1=tariff.traffic_limit_gb),
+                else texts.t('ADMIN_USERS_LIMITS_011').format(value1=tariff.traffic_limit_gb),
                 value4=len(tariff.allowed_squads) if tariff.allowed_squads else 0,
             ),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'), callback_data=back_cb
-                        )
-                    ]
+                    [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_SUBACTIONS_046'), callback_data=back_cb)]
                 ]
             ),
         )
@@ -7225,16 +6643,10 @@ async def confirm_admin_tariff_change(callback: types.CallbackQuery, db_user: Us
         await db.rollback()
 
         await callback.message.edit_text(
-            texts.t('ADMIN_USERS_PURCHASE_102', '❌ <b>Ошибка смены тарифа</b>\n\nДетали: {value1}').format(
-                value1=html.escape(str(e))
-            ),
+            texts.t('ADMIN_USERS_PURCHASE_102').format(value1=html.escape(str(e))),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_USERS_SUBACTIONS_046', '📱 К подписке'), callback_data=back_cb
-                        )
-                    ]
+                    [types.InlineKeyboardButton(text=texts.t('ADMIN_USERS_SUBACTIONS_046'), callback_data=back_cb)]
                 ]
             ),
         )
@@ -7280,7 +6692,7 @@ async def show_admin_user_autopay(callback: types.CallbackQuery, db_user: User, 
     user_id, subscription_id = _extract_admin_sub_context(callback.data)
     subscription = await _load_admin_subscription(db, user_id, subscription_id)
     if subscription is None:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_081', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_081'), show_alert=True)
         return
 
     try:
@@ -7290,50 +6702,42 @@ async def show_admin_user_autopay(callback: types.CallbackQuery, db_user: User, 
 
     _sid = f'_s{subscription.id}' if subscription_id and settings.is_multi_tariff_enabled() else ''
     status_text = (
-        texts.t('ADMIN_USERS_PURCHASE_046', '✅ Включён')
-        if subscription.autopay_enabled
-        else texts.t('ADMIN_USERS_PURCHASE_047', '❌ Выключен')
+        texts.t('ADMIN_USERS_PURCHASE_046') if subscription.autopay_enabled else texts.t('ADMIN_USERS_PURCHASE_047')
     )
     period_value = getattr(subscription, 'autopay_period_days', None)
     period_text = (
-        texts.t('ADMIN_USERS_PURCHASE_048', '{value1} дн.').format(value1=period_value)
+        texts.t('ADMIN_USERS_PURCHASE_048').format(value1=period_value)
         if period_value
-        else texts.t('ADMIN_USERS_PURCHASE_049', 'по умолчанию (самый дешёвый период тарифа)')
+        else texts.t('ADMIN_USERS_PURCHASE_049')
     )
 
-    text = texts.t(
-        'ADMIN_USERS_PURCHASE_034',
-        '💳 <b>Настройки автоплатежа</b>\n\n<b>Статус:</b> {value1}\n<b>Списание за:</b> {value2} дн. до окончания\n<b>Период продления:</b> {value3}\n\nГлобальный дефолт периода: {value4}',
-    ).format(
+    text = texts.t('ADMIN_USERS_PURCHASE_034').format(
         value1=status_text,
         value2=subscription.autopay_days_before,
         value3=period_text,
-        value4=getattr(settings, 'DEFAULT_AUTOPAY_PERIOD_DAYS', 0)
-        or texts.t('ADMIN_USERS_PURCHASE_082', 'самый короткий период тарифа'),
+        value4=getattr(settings, 'DEFAULT_AUTOPAY_PERIOD_DAYS', 0) or texts.t('ADMIN_USERS_PURCHASE_082'),
     )
 
     toggle_label = (
-        texts.t('ADMIN_USERS_PURCHASE_050', '❌ Выключить')
-        if subscription.autopay_enabled
-        else texts.t('ADMIN_USERS_PURCHASE_051', '✅ Включить')
+        texts.t('ADMIN_USERS_PURCHASE_050') if subscription.autopay_enabled else texts.t('ADMIN_USERS_PURCHASE_051')
     )
     keyboard = [
         [types.InlineKeyboardButton(text=toggle_label, callback_data=f'admin_user_autopay_toggle_{user_id}{_sid}')],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_USERS_PURCHASE_103', '⏰ Дни до списания'),
+                text=texts.t('ADMIN_USERS_PURCHASE_103'),
                 callback_data=f'admin_user_autopay_days_{user_id}{_sid}',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_USERS_PURCHASE_104', '📅 Период продления'),
+                text=texts.t('ADMIN_USERS_PURCHASE_104'),
                 callback_data=f'admin_user_autopay_period_{user_id}{_sid}',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_USERS_PURCHASE_105', '⬅️ К подписке'),
+                text=texts.t('ADMIN_USERS_PURCHASE_105'),
                 callback_data=_admin_autopay_back_cb(user_id, subscription_id),
             )
         ],
@@ -7353,11 +6757,11 @@ async def toggle_admin_user_autopay(callback: types.CallbackQuery, db_user: User
     user_id, subscription_id = _extract_admin_sub_context(callback.data)
     subscription = await _load_admin_subscription(db, user_id, subscription_id)
     if subscription is None:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_081', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_081'), show_alert=True)
         return
 
     await update_subscription_autopay(db, subscription, not subscription.autopay_enabled)
-    await callback.answer(texts.t('ADMIN_USERS_PURCHASE_056', '✅ Сохранено'))
+    await callback.answer(texts.t('ADMIN_USERS_PURCHASE_056'))
     refreshed_callback = callback.model_copy(
         update={
             'data': f'admin_user_autopay_{user_id}'
@@ -7380,7 +6784,7 @@ async def show_admin_user_autopay_days(callback: types.CallbackQuery, db_user: U
         keyboard.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_USERS_PURCHASE_048', '{value1} дн.').format(value1=days),
+                    text=texts.t('ADMIN_USERS_PURCHASE_048').format(value1=days),
                     callback_data=f'admin_user_autopay_days_set_{user_id}{_sid}_{days}',
                 )
             ]
@@ -7388,13 +6792,13 @@ async def show_admin_user_autopay_days(callback: types.CallbackQuery, db_user: U
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'), callback_data=f'admin_user_autopay_{user_id}{_sid}'
+                text=texts.t('ADMIN_USERS_LIMITS_032'), callback_data=f'admin_user_autopay_{user_id}{_sid}'
             )
         ]
     )
 
     await callback.message.edit_text(
-        texts.t('ADMIN_USERS_PURCHASE_057', '⏰ <b>За сколько дней до окончания списывать средства?</b>'),
+        texts.t('ADMIN_USERS_PURCHASE_057'),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
     )
     await callback.answer()
@@ -7418,11 +6822,11 @@ async def set_admin_user_autopay_days(callback: types.CallbackQuery, db_user: Us
 
     subscription = await _load_admin_subscription(db, user_id, subscription_id)
     if subscription is None:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_081', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_081'), show_alert=True)
         return
 
     await update_subscription_autopay(db, subscription, subscription.autopay_enabled, days_before=days)
-    await callback.answer(texts.t('ADMIN_USERS_PURCHASE_058', '✅ Установлено: {value1} дн.').format(value1=days))
+    await callback.answer(texts.t('ADMIN_USERS_PURCHASE_058').format(value1=days))
 
     _sid = f'_s{subscription_id}' if subscription_id and settings.is_multi_tariff_enabled() else ''
     refreshed_callback = callback.model_copy(update={'data': f'admin_user_autopay_{user_id}{_sid}'}).as_(callback.bot)
@@ -7437,7 +6841,7 @@ async def show_admin_user_autopay_period(callback: types.CallbackQuery, db_user:
     user_id, subscription_id = _extract_admin_sub_context(callback.data)
     subscription = await _load_admin_subscription(db, user_id, subscription_id)
     if subscription is None:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_081', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_081'), show_alert=True)
         return
 
     try:
@@ -7449,7 +6853,7 @@ async def show_admin_user_autopay_period(callback: types.CallbackQuery, db_user:
     current = getattr(subscription, 'autopay_period_days', None)
     periods = _admin_autopay_available_periods(subscription)
 
-    default_label = texts.t('ADMIN_USERS_PURCHASE_035', '⚙️ По умолчанию (самый дешёвый)')
+    default_label = texts.t('ADMIN_USERS_PURCHASE_035')
     if current is None:
         default_label = f'✅ {default_label}'
 
@@ -7462,7 +6866,7 @@ async def show_admin_user_autopay_period(callback: types.CallbackQuery, db_user:
         ]
     ]
     for days in periods:
-        label = texts.t('ADMIN_USERS_PURCHASE_048', '{value1} дн.').format(value1=days)
+        label = texts.t('ADMIN_USERS_PURCHASE_048').format(value1=days)
         if current == days:
             label = f'✅ {label}'
         keyboard.append(
@@ -7475,16 +6879,13 @@ async def show_admin_user_autopay_period(callback: types.CallbackQuery, db_user:
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_USERS_LIMITS_032', '⬅️ Назад'), callback_data=f'admin_user_autopay_{user_id}{_sid}'
+                text=texts.t('ADMIN_USERS_LIMITS_032'), callback_data=f'admin_user_autopay_{user_id}{_sid}'
             )
         ]
     )
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_USERS_PURCHASE_059',
-            '📅 <b>Период автоплатежа</b>\n\nВыберите период, на который автоплатёж будет продлевать подписку.\n<i>"По умолчанию" — глобальный дефолт из .env, иначе самый дешёвый период тарифа.</i>',
-        ),
+        texts.t('ADMIN_USERS_PURCHASE_059'),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
     )
     await callback.answer()
@@ -7508,12 +6909,12 @@ async def set_admin_user_autopay_period(callback: types.CallbackQuery, db_user: 
 
     subscription = await _load_admin_subscription(db, user_id, subscription_id)
     if subscription is None:
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_081', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_081'), show_alert=True)
         return
 
     if days == 0:
         await update_subscription_autopay(db, subscription, subscription.autopay_enabled, period_days=None)
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_083', '✅ Используется период по умолчанию'))
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_083'))
     else:
         try:
             await db.refresh(subscription, ['tariff'])
@@ -7522,13 +6923,11 @@ async def set_admin_user_autopay_period(callback: types.CallbackQuery, db_user: 
 
         available = _admin_autopay_available_periods(subscription)
         if days not in available:
-            await callback.answer(
-                texts.t('ADMIN_USERS_PURCHASE_106', '❌ Период недоступен для этой подписки'), show_alert=True
-            )
+            await callback.answer(texts.t('ADMIN_USERS_PURCHASE_106'), show_alert=True)
             return
 
         await update_subscription_autopay(db, subscription, subscription.autopay_enabled, period_days=days)
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_084', '✅ Период: {value1} дн.').format(value1=days))
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_084').format(value1=days))
 
     _sid = f'_s{subscription_id}' if subscription_id and settings.is_multi_tariff_enabled() else ''
     refreshed_callback = callback.model_copy(update={'data': f'admin_user_autopay_{user_id}{_sid}'}).as_(callback.bot)
@@ -7543,13 +6942,13 @@ async def cancel_admin_cispay(callback: types.CallbackQuery, db_user: User, db: 
 
     parts = callback.data.split(':')
     if len(parts) != 3 or not all(part.isdecimal() for part in parts[1:]):
-        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_085', 'Некорректная подписка'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_PURCHASE_085'), show_alert=True)
         return
     user_id, subscription_id = map(int, parts[1:])
     try:
         result = await cancel_cispay_agreement(db, user_id=user_id, subscription_id=subscription_id, reason='admin')
     except ValueError:
-        await callback.answer(texts.t('ADMIN_USERS_SUBACTIONS_022', 'Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_USERS_SUBACTIONS_022'), show_alert=True)
         return
     logger.info(
         'Admin requested CisPay cancellation',
@@ -7561,7 +6960,7 @@ async def cancel_admin_cispay(callback: types.CallbackQuery, db_user: User, db: 
     await _render_user_subscription_overview(
         callback, db, user_id, subscription_id=subscription_id, language=db_user.language
     )
-    await callback.answer(texts.t('ADMIN_USERS_PURCHASE_060', 'Запрос на отключение обработан'))
+    await callback.answer(texts.t('ADMIN_USERS_PURCHASE_060'))
 
 
 def register_handlers(dp: Dispatcher):

@@ -392,15 +392,12 @@ class DailySubscriptionService:
         if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
             tariff_label = (
                 get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                .t('PAYMENT_NOTICE_010')
                 .format(v0=subscription.tariff.name)
             )
         message = (
             get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-            .t(
-                'DAILY_NOTICE_000',
-                '💳 <b>Суточное списание</b>\n\nСписано: {v0:.2f} ₽\nОстаток баланса: {v1:.2f} ₽{v2}\n\nСледующее списание через 24 часа.',
-            )
+            .t('DAILY_NOTICE_000')
             .format(v0=amount_rubles, v1=balance_rubles, v2=tariff_label)
         )
 
@@ -429,10 +426,7 @@ class DailySubscriptionService:
             tariff_label = f' «{subscription.tariff.name}»'
         message = (
             get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-            .t(
-                'DAILY_NOTICE_001',
-                '⚠️ <b>Подписка{v0} приостановлена</b>\n\nНедостаточно средств для суточной оплаты.\n\nТребуется: {v1:.2f} ₽\nБаланс: {v2:.2f} ₽\n\nПополните баланс, чтобы возобновить подписку.',
-            )
+            .t('DAILY_NOTICE_001')
             .format(v0=tariff_label, v1=required_rubles, v2=balance_rubles)
         )
 
@@ -440,16 +434,14 @@ class DailySubscriptionService:
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                            'BALANCE_TOPUP', '💳 Пополнить баланс'
-                        ),
+                        text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t('BALANCE_TOPUP'),
                         callback_data='menu_balance',
                     )
                 ],
                 [
                     InlineKeyboardButton(
                         text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                            'MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'
+                            'MY_SUBSCRIPTION_BUTTON'
                         ),
                         callback_data='menu_subscription',
                     )
@@ -834,15 +826,12 @@ class DailySubscriptionService:
         if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
             tariff_label = (
                 get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                .t('PAYMENT_NOTICE_010')
                 .format(v0=subscription.tariff.name)
             )
         message = (
             get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-            .t(
-                'DAILY_NOTICE_002',
-                'ℹ️ <b>Сброс докупленного трафика</b>\n\nВаш докупленный трафик ({v0} ГБ) был сброшен, так как прошло 30 дней с момента первой докупки.{v1}\n\nТекущий лимит трафика: {v2} ГБ\n\nВы можете докупить трафик снова в любое время.',
-            )
+            .t('DAILY_NOTICE_002')
             .format(v0=reset_gb, v1=tariff_label, v2=subscription.traffic_limit_gb)
         )
 
