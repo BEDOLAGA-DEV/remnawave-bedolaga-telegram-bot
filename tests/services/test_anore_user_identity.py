@@ -74,3 +74,15 @@ def test_guest_without_email_gets_opaque_purchase_id(contact_type, contact_value
 
 def test_no_buyer_and_no_purchase_sends_nothing():
     assert anore_user_identity(None, None, None) is None
+
+
+def test_identity_setting_is_on_by_default_and_listed_with_anore():
+    from app.config import Settings
+    from app.services.system_settings_service import bot_configuration_service
+
+    assert Settings.model_fields['ANORE_SEND_USER_IDENTITY'].default is True
+    bot_configuration_service.initialize_definitions()
+    definition = bot_configuration_service.get_definition('ANORE_SEND_USER_IDENTITY')
+    assert definition.category_key == 'ANORE'
+    assert definition.python_type is bool
+    assert 'telegram_id' in bot_configuration_service.get_setting_guidance('ANORE_SEND_USER_IDENTITY')['warning']

@@ -229,6 +229,28 @@ async def test_invoice_sends_buyer_identity_in_shared_creation(postgres_database
         assert sent == [expected]
 
 
+@pytest.mark.parametrize('send_identity,expected', [(True, {'type': 'telegram_id', 'value': '123'}), (False, None)])
+async def test_invoice_identity_follows_live_setting(postgres_database, service, monkeypatch, send_identity, expected):
+    """ANORE_SEND_USER_IDENTITY читается при создании счёта: false — поля в запросе нет."""
+    monkeypatch.setattr(settings, 'ANORE_ENABLED', True)
+    monkeypatch.setattr(settings, 'ANORE_API_KEY', 'an_live_example')
+    monkeypatch.setattr(settings, 'ANORE_SECRET_KEY', 'example')
+    monkeypatch.setattr(settings, 'ANORE_SHOP_ID', 1)
+    monkeypatch.setattr(settings, 'ANORE_SEND_USER_IDENTITY', send_identity)
+    async with postgres_sessions(postgres_database, list(Base.metadata.sorted_tables)) as (db, _):
+        db.add(User(id=1, telegram_id=123))
+        await db.commit()
+        sent = []
+
+        async def create(**kwargs):
+            sent.append(kwargs['user_identity'])
+            return {**payload(orderId=kwargs['order_id'], status='new'), 'paymentUrl': 'https://pay.example/invoice'}
+
+        monkeypatch.setattr(anore_service, 'create_payment', create)
+        assert await service.create_anore_payment(db, user_id=1, amount_kopeks=10001)
+        assert sent == [expected]
+
+
 @pytest.mark.parametrize(
     'updates',
     [

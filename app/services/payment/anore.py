@@ -121,6 +121,7 @@ class AnorePaymentMixin:
         config = anore_service.snapshot()
         # Capture operation settings before the first await (DB overrides can change).
         success_url = return_url or settings.ANORE_SUCCESS_URL
+        send_user_identity = settings.ANORE_SEND_USER_IDENTITY
         failure_url = fail_url or settings.ANORE_FAIL_URL or success_url
         callback_url = (
             f'{settings.WEBHOOK_URL.rstrip("/")}/{settings.ANORE_WEBHOOK_PATH.lstrip("/")}'
@@ -182,7 +183,7 @@ class AnorePaymentMixin:
             if not payment_email and payer.telegram_id and payer.telegram_id > 0:
                 payment_email = f'{payer.telegram_id}@telegram.org'
         # До commit в create_record: после него атрибуты ORM истекают.
-        user_identity = anore_user_identity(payer, purchase, purchase_token)
+        user_identity = anore_user_identity(payer, purchase, purchase_token) if send_user_identity else None
         local = await create_record(
             db,
             user_id=user_id,

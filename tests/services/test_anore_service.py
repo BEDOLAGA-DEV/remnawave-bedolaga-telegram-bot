@@ -121,6 +121,13 @@ async def test_invoice_transmits_user_identity_in_signed_json(anore_http, identi
     assert calls[0][2]['Anore-Signature'] == hmac.new(b'synthetic-secret', raw, hashlib.sha256).hexdigest()
 
 
+@pytest.mark.asyncio
+async def test_invoice_without_user_identity_omits_the_field(anore_http):
+    service, config, calls, _ = anore_http
+    await service.create_payment(amount_kopeks=10001, description='Test', order_id='order-1', config=config)
+    assert 'user_identity' not in json.loads(calls[0][3])
+
+
 @pytest.mark.parametrize(
     'identity',
     [
