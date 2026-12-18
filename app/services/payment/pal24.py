@@ -219,11 +219,13 @@ class Pal24PaymentMixin:
                 callback.get('BillId'),
                 callback.get('BillID'),
             )
+            # InvId входит в подпись SignatureValue = MD5(OutSum:InvId:token), BillId — нет.
+            # Поэтому платёж ищется по подписанному InvId, а BillId только сверяется.
+            signed_order_id = _first_non_empty(callback.get('InvId'), callback.get('InvID'))
             order_id = _first_non_empty(
+                signed_order_id,
                 callback.get('order_id'),
                 callback.get('orderId'),
-                callback.get('InvId'),
-                callback.get('InvID'),
             )
             status = (callback.get('status') or callback.get('Status') or '').upper()
 
@@ -232,13 +234,22 @@ class Pal24PaymentMixin:
                 return False
 
             payment = None
-            if bill_id:
-                payment = await payment_module.get_pal24_payment_by_bill_id(db, bill_id)
-            if not payment and order_id:
+            if order_id:
                 payment = await payment_module.get_pal24_payment_by_order_id(db, order_id)
+            if not payment and bill_id and not signed_order_id:
+                payment = await payment_module.get_pal24_payment_by_bill_id(db, bill_id)
 
             if not payment:
                 logger.error('Pal24 платеж не найден: /', bill_id=bill_id, order_id=order_id)
+                return False
+
+            if bill_id and payment.bill_id and str(bill_id) != str(payment.bill_id):
+                logger.warning(
+                    'Pal24 callback: BillId не совпадает со счётом по InvId, отклоняем',
+                    order_id=order_id,
+                    callback_bill_id=bill_id,
+                    payment_bill_id=payment.bill_id,
+                )
                 return False
 
             # Lock payment row immediately to prevent concurrent webhook processing (TOCTOU race)
@@ -271,6 +282,12 @@ class Pal24PaymentMixin:
                             return False
                     except (ValueError, TypeError) as e:
                         logger.warning('Pal24: не удалось распарсить сумму из callback', error=str(e))
+
+                # Status в подпись не входит: подпись любого постбэка по этому счёту
+                # (FAIL, UNDERPAID) годится и для Status=SUCCESS. Оплату подтверждает
+                # только статус счёта в API Pal24.
+                if not await self._pal24_bill_confirmed_paid(payment):
+                    return False
 
                 metadata = getattr(payment, 'metadata_json', {}) or {}
                 if not isinstance(metadata, dict):
@@ -337,6 +354,39 @@ class Pal24PaymentMixin:
         except Exception as error:
             logger.error('Ошибка обработки Pal24 callback', error=error, exc_info=True)
             return False
+
+    async def _pal24_bill_confirmed_paid(self, payment: Any) -> bool:
+        """Счёт оплачен по данным API Pal24 (а не по телу постбэка)."""
+        service = getattr(self, 'pal24_service', None)
+        if not service or not payment.bill_id:
+            logger.warning(
+                'Pal24 callback: нечем подтвердить оплату через API, не зачисляем',
+                payment_id=payment.id,
+                bill_id=payment.bill_id,
+            )
+            return False
+        try:
+            response = await service.get_bill_status(str(payment.bill_id))
+        except Exception as error:
+            logger.warning(
+                'Pal24 callback: API статуса счёта недоступен, не зачисляем — Pal24 повторит',
+                bill_id=payment.bill_id,
+                error=error,
+            )
+            return False
+
+        response = response if isinstance(response, dict) else {}
+        bill = response.get('bill') if isinstance(response.get('bill'), dict) else {}
+        remote_status = str(response.get('status') or bill.get('status') or '').upper()
+        success_states = getattr(service, 'BILL_SUCCESS_STATES', None) or {'SUCCESS', 'OVERPAID'}
+        if remote_status not in success_states:
+            logger.warning(
+                'Pal24 callback: API не подтверждает оплату счёта, не зачисляем',
+                bill_id=payment.bill_id,
+                remote_status=remote_status or None,
+            )
+            return False
+        return True
 
     async def _finalize_pal24_payment(
         self,

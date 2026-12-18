@@ -485,6 +485,34 @@ class YooKassaService:
             )
             return None
 
+    async def get_refund_info(self, refund_id: str) -> dict[str, Any] | None:
+        """Возврат из API ЮKassa: уведомление refund.succeeded не подписано, верим только API."""
+        if not self.configured:
+            logger.error('YooKassa не сконфигурирован. Невозможно получить информацию о возврате.')
+            return None
+
+        try:
+            from yookassa import Refund as YooKassaRefund
+
+            loop = asyncio.get_running_loop()
+            async with asyncio.timeout(30):
+                refund = await loop.run_in_executor(_yookassa_executor, lambda: YooKassaRefund.find_one(refund_id))
+            if not refund:
+                return None
+            return {
+                'id': refund.id,
+                'payment_id': refund.payment_id,
+                'status': refund.status,
+                'amount_value': str(refund.amount.value),
+                'amount_currency': refund.amount.currency,
+            }
+        except YooKassaNotFoundError:
+            logger.warning('Возврат не найден в YooKassa (404)', refund_id=refund_id)
+            return None
+        except Exception as e:
+            logger.error('Ошибка получения информации о возврате YooKassa', refund_id=refund_id, error=e)
+            return None
+
     async def create_autopayment(
         self,
         amount: float,

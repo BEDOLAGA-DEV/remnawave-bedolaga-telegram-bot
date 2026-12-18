@@ -1279,7 +1279,10 @@ async def test_process_yookassa_webhook_skip_ip_credits_when_confirmed(monkeypat
 async def test_process_pal24_callback_success(monkeypatch: pytest.MonkeyPatch) -> None:
     bot = DummyBot()
     service = _make_service(bot)
-    service.pal24_service = SimpleNamespace(is_configured=True)
+    # Постбэк подтверждается статусом счёта в API Pal24.
+    service.pal24_service = SimpleNamespace(
+        is_configured=True, get_bill_status=AsyncMock(return_value={'success': True, 'status': 'SUCCESS'})
+    )
     fake_session = FakeSession()
     payment = SimpleNamespace(
         id=1,

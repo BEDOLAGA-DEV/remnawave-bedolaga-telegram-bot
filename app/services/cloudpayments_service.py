@@ -333,7 +333,9 @@ class CloudPaymentsService:
         return {
             'transaction_id': int(form_data.get('TransactionId', 0)),
             'amount': float(form_data.get('Amount', 0)),
-            'currency': form_data.get('Currency', 'RUB'),
+            # Без значения по умолчанию: валюту сверяем со счётом, и её отсутствие —
+            # не «RUB», а несовпадение.
+            'currency': form_data.get('Currency'),
             'invoice_id': form_data.get('InvoiceId', ''),
             'account_id': form_data.get('AccountId', ''),
             'token': form_data.get('Token'),
@@ -349,4 +351,7 @@ class CloudPaymentsService:
             'card_holder_message': form_data.get('CardHolderMessage'),
             'auth_code': form_data.get('AuthCode'),  # Auth code present only in Pay notifications
             'data': form_data.get('Data'),  # JSON string with custom data
+            # Только в уведомлении Refund: TransactionId исходной оплаты и тип операции.
+            'payment_transaction_id': form_data.get('PaymentTransactionId'),
+            'operation_type': form_data.get('OperationType'),
         }

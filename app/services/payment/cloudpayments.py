@@ -17,6 +17,37 @@ from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
 
+# Коды ответа на уведомление Check (https://developers.cloudpayments.ru/#check).
+CHECK_CODE_OK = 0
+CHECK_CODE_BAD_INVOICE = 10
+CHECK_CODE_BAD_ACCOUNT = 11
+CHECK_CODE_BAD_AMOUNT = 12
+CHECK_CODE_REJECTED = 13
+
+
+def cloudpayments_currency_matches(currency: Any) -> bool:
+    """Валюта уведомления совпадает с валютой, в которой выставляются счета.
+
+    Сумма сверяется числом, поэтому без сверки валюты счёт на 1000 RUB
+    засчитывался бы оплаченным 1000 UZS. Нет валюты в уведомлении — не совпала.
+    """
+    expected = str(settings.CLOUDPAYMENTS_CURRENCY or 'RUB').strip().upper()
+    received = str(currency or '').strip().upper()
+    return bool(received) and received == expected
+
+
+def cloudpayments_account_matches(account_id: Any, payment: Any) -> bool:
+    """AccountId уведомления — тот пользователь, на которого выставлен счёт.
+
+    Счёт гостевой покупки выставляется без пользователя (AccountId «None»),
+    его сверять не с чем: такой платёж держат сумма, валюта и InvoiceId.
+    """
+    user_id = getattr(payment, 'user_id', None)
+    if user_id is None:
+        return True
+    return str(account_id or '').strip() == str(user_id)
+
+
 class CloudPaymentsPaymentMixin:
     """Encapsulates creation and webhook handling for CloudPayments."""
 
@@ -207,6 +238,24 @@ class CloudPaymentsPaymentMixin:
             )
             return False
 
+        if not cloudpayments_currency_matches(webhook_data.get('currency')):
+            logger.warning(
+                'CloudPayments: валюта уведомления не совпадает с валютой счёта, не зачисляем',
+                invoice_id=invoice_id,
+                received_currency=webhook_data.get('currency'),
+                expected_currency=settings.CLOUDPAYMENTS_CURRENCY,
+            )
+            return False
+
+        if not cloudpayments_account_matches(account_id, payment):
+            logger.warning(
+                'CloudPayments: AccountId уведомления не совпадает с владельцем счёта, не зачисляем',
+                invoice_id=invoice_id,
+                account_id=account_id,
+                payment_user_id=payment.user_id,
+            )
+            return False
+
         # --- Guest purchase flow (landing page) ---
         cp_metadata = dict(getattr(payment, 'metadata_json', {}) or {})
         from app.services.payment.common import try_fulfill_guest_purchase
@@ -373,6 +422,130 @@ class CloudPaymentsPaymentMixin:
         except Exception as error:
             logger.exception('Ошибка автопокупки после CloudPayments', error=error)
 
+        return True
+
+    async def check_cloudpayments_payment(
+        self,
+        db: AsyncSession,
+        webhook_data: dict[str, Any],
+    ) -> int:
+        """Ответ на уведомление Check: можно ли принять эту оплату.
+
+        Разрешаем только оплату нашего неоплаченного счёта его же владельцем,
+        на его сумму и в валюте магазина. Иначе CloudPayments отклонит платёж
+        до списания денег.
+        """
+        invoice_id = webhook_data.get('invoice_id')
+        if not invoice_id:
+            logger.warning('CloudPayments check: нет InvoiceId, отклоняем')
+            return CHECK_CODE_BAD_INVOICE
+
+        payment_module = import_module('app.services.payment_service')
+        payment = await payment_module.get_cloudpayments_payment_by_invoice_id(db, invoice_id)
+        if not payment:
+            logger.warning('CloudPayments check: счёт не найден, отклоняем', invoice_id=invoice_id)
+            return CHECK_CODE_BAD_INVOICE
+
+        if payment.is_paid or payment.transaction_id:
+            logger.warning('CloudPayments check: счёт уже оплачен, отклоняем', invoice_id=invoice_id)
+            return CHECK_CODE_REJECTED
+
+        account_id = webhook_data.get('account_id')
+        if not cloudpayments_account_matches(account_id, payment):
+            logger.warning(
+                'CloudPayments check: AccountId не совпадает с владельцем счёта, отклоняем',
+                invoice_id=invoice_id,
+                account_id=account_id,
+            )
+            return CHECK_CODE_BAD_ACCOUNT
+
+        from app.utils.payment_utils import verify_payment_amount
+
+        amount_kopeks = int(round(float(webhook_data.get('amount') or 0) * 100))
+        if not verify_payment_amount(amount_kopeks, payment.amount_kopeks):
+            logger.warning(
+                'CloudPayments check: сумма не совпадает со счётом, отклоняем',
+                invoice_id=invoice_id,
+                received_kopeks=amount_kopeks,
+                expected_kopeks=payment.amount_kopeks,
+            )
+            return CHECK_CODE_BAD_AMOUNT
+
+        if not cloudpayments_currency_matches(webhook_data.get('currency')):
+            logger.warning(
+                'CloudPayments check: валюта не совпадает с валютой магазина, отклоняем',
+                invoice_id=invoice_id,
+                received_currency=webhook_data.get('currency'),
+                expected_currency=settings.CLOUDPAYMENTS_CURRENCY,
+            )
+            return CHECK_CODE_BAD_AMOUNT
+
+        return CHECK_CODE_OK
+
+    async def process_cloudpayments_refund_webhook(
+        self,
+        db: AsyncSession,
+        webhook_data: dict[str, Any],
+    ) -> bool:
+        """Уведомление Refund: возврат по зачисленной оплате списывает её с баланса.
+
+        Уведомление подписано тем же HMAC, что и Pay. Возврат может быть частичным
+        и не одним: каждый учитывается по своему TransactionId, не больше суммы счёта.
+        """
+        from app.database.crud.cloudpayments import (
+            get_cloudpayments_payment_by_id_for_update,
+            get_cloudpayments_payment_by_transaction_id,
+        )
+        from app.services.payment.provider_refunds import (
+            alert_provider_refund,
+            apply_provider_refund,
+            emit_provider_refund_side_effects,
+        )
+
+        refund_operation_id = webhook_data.get('transaction_id')
+        payment_transaction_id = webhook_data.get('payment_transaction_id')
+        invoice_id = webhook_data.get('invoice_id')
+        if not refund_operation_id:
+            logger.warning('CloudPayments refund без TransactionId', invoice_id=invoice_id)
+            return False
+
+        payment = None
+        if payment_transaction_id:
+            try:
+                payment = await get_cloudpayments_payment_by_transaction_id(db, int(payment_transaction_id))
+            except (TypeError, ValueError):
+                payment = None
+        if payment is None and invoice_id:
+            payment_module = import_module('app.services.payment_service')
+            payment = await payment_module.get_cloudpayments_payment_by_invoice_id(db, invoice_id)
+        if payment is None:
+            logger.warning(
+                'CloudPayments refund: платёж не найден',
+                invoice_id=invoice_id,
+                payment_transaction_id=payment_transaction_id,
+            )
+            return True
+
+        payment = await get_cloudpayments_payment_by_id_for_update(db, payment.id) or payment
+        if not payment.is_paid:
+            logger.warning('CloudPayments refund по неоплаченному счёту, пропускаем', invoice_id=payment.invoice_id)
+            return True
+
+        refund_kopeks = min(int(round(float(webhook_data.get('amount') or 0) * 100)), payment.amount_kopeks)
+        result = await apply_provider_refund(
+            db,
+            user_id=payment.user_id if payment.transaction_id else None,
+            payment_method=PaymentMethod.CLOUDPAYMENTS,
+            refund_external_id=f'cp_refund:{refund_operation_id}',
+            refund_kopeks=refund_kopeks,
+            description=f'Возврат платежа CloudPayments {payment.invoice_id}',
+        )
+        if result.applied:
+            payment.status = 'refunded'
+        await db.commit()
+
+        await emit_provider_refund_side_effects(db, result, PaymentMethod.CLOUDPAYMENTS)
+        alert_provider_refund('cloudpayments', result, invoice_id=payment.invoice_id)
         return True
 
     async def process_cloudpayments_fail_webhook(
@@ -579,6 +752,7 @@ class CloudPaymentsPaymentMixin:
                     'invoice_id': payment.invoice_id,
                     'transaction_id': transaction_id_cp,
                     'amount': model.get('Amount', 0),
+                    'currency': model.get('Currency'),
                     'account_id': model.get('AccountId', ''),
                     'token': model.get('Token'),
                     'card_first_six': model.get('CardFirstSix'),

@@ -80,6 +80,29 @@ def transliterate_cyrillic(value: str) -> str:
     return ''.join(result)
 
 
+# Значения-заглушки из `.env.example` и документации. Токен CryptoBot — пример из
+# репозитория: HMAC вебхука выводится из токена, и подпись подделал бы кто угодно.
+_PLACEHOLDER_CREDENTIALS = frozenset(
+    {
+        '123456789:aazqczwqqqabsfgpnolr4fhc8doa4l7kryc',
+        'your_webhook_secret_here',
+        'your_api_key_here',
+        'your_secret_here',
+        'your_token_here',
+        'changeme',
+        'change_me',
+    }
+)
+
+
+def _is_placeholder_credential(value: str) -> bool:
+    normalized = value.strip().lower()
+    if normalized in _PLACEHOLDER_CREDENTIALS:
+        return True
+    # <ID магазина>, <token> и т.п.
+    return normalized.startswith('<') and normalized.endswith('>')
+
+
 def _credentials_present(*values: object) -> bool:
     """Все учётные данные провайдера заданы и не пустые.
 
@@ -87,11 +110,12 @@ def _credentials_present(*values: object) -> bool:
     поставляет ключи провайдеров пустыми (`KEY=`), и pydantic оставляет там ''.
     Считать такое кредами нельзя — маршрут вебхука смонтировался бы у
     ненастроенной платёжки, а подпись с пустым секретом не защищает ничего.
+    Заглушка из примера (`your_..._here`, `<...>`, токен-пример) — тоже «не задано».
     """
     for value in values:
         if value is None:
             return False
-        if isinstance(value, str) and not value.strip():
+        if isinstance(value, str) and (not value.strip() or _is_placeholder_credential(value)):
             return False
     return True
 

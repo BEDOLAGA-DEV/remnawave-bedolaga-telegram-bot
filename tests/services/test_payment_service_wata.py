@@ -336,6 +336,8 @@ async def test_process_wata_webhook_finalizes_paid(monkeypatch: pytest.MonkeyPat
         'orderId': payment.order_id,
         'transactionStatus': 'Paid',
         'transactionId': 'tx-001',
+        'amount': 150.0,
+        'currency': 'RUB',
     }
 
     processed = await service.process_wata_webhook(db, payload)
