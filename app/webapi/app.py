@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.cabinet.apple_iap import apple_iap_only_router
 from app.config import settings
-from app.webapi.docs import add_redoc_endpoint
+from app.webapi.docs import add_docs_endpoints
 
 from .middleware import RequestLoggingMiddleware, RequestPathContextMiddleware
 from .routes import (
@@ -179,19 +179,21 @@ def create_web_api_app(lifespan: Any = None) -> FastAPI:
     app = FastAPI(
         title=settings.WEB_API_TITLE,
         version=settings.WEB_API_VERSION,
-        docs_url=docs_config.get('docs_url'),
+        # Встроенные /docs и /redoc FastAPI грузят ассеты с CDN — регистрируем свои.
+        docs_url=None,
         redoc_url=None,
         openapi_url=docs_config.get('openapi_url'),
-        swagger_ui_parameters={'persistAuthorization': True},
         redirect_slashes=False,
         lifespan=lifespan,
     )
 
-    add_redoc_endpoint(
+    add_docs_endpoints(
         app,
+        docs_url=docs_config.get('docs_url'),
         redoc_url=docs_config.get('redoc_url'),
         openapi_url=docs_config.get('openapi_url'),
         title=settings.WEB_API_TITLE,
+        swagger_ui_parameters={'persistAuthorization': True},
     )
 
     allowed_origins = settings.get_web_api_allowed_origins()
