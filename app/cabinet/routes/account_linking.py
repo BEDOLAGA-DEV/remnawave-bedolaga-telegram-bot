@@ -46,6 +46,7 @@ from app.services.rbac_bootstrap_service import (
     is_admin_contact_email,
 )
 from app.utils.cache import RateLimitCache, TokenReplayCache, cache, cache_key
+from app.utils.validators import sanitize_telegram_name
 
 from ..auth.jwt_handler import IDENTITY_AUTH_METHODS, current_auth_version
 from ..auth.merge_service import (
@@ -818,9 +819,9 @@ async def link_telegram(
     if telegram_username and not user.username:
         user.username = telegram_username
     if telegram_first_name and not user.first_name:
-        user.first_name = telegram_first_name
+        user.first_name = sanitize_telegram_name(telegram_first_name)
     if telegram_last_name and not user.last_name:
-        user.last_name = telegram_last_name
+        user.last_name = sanitize_telegram_name(telegram_last_name)
     user.updated_at = datetime.now(UTC)
 
     try:

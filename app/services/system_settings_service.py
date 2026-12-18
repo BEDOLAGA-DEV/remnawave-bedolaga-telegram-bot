@@ -1291,6 +1291,16 @@ class BotConfigurationService:
             'warning': 'Слишком низкое значение может вызвать частые напоминания, слишком высокое — ухудшить SLA.',
             'dependencies': 'SUPPORT_TICKET_SLA_ENABLED, SUPPORT_TICKET_SLA_REMINDER_COOLDOWN_MINUTES',
         },
+        'REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP': {
+            'description': (
+                'Сколько рефералов одного пригласившего за скользящие сутки получают бонус за первое '
+                'пополнение. Сверх лимита начисляется только комиссия.'
+            ),
+            'format': 'Целое число; 0 — без лимита.',
+            'example': '5',
+            'warning': 'Защищает от ферм фейковых аккаунтов по собственной ссылке; честным партнёрам нужен запас.',
+            'dependencies': 'REFERRAL_FIRST_TOPUP_BONUS_KOPEKS, REFERRAL_INVITER_BONUS_KOPEKS',
+        },
         'REFERRAL_WITHDRAWAL_REMINDER_ENABLED': {
             'description': (
                 'Повторно напоминать админам о заявках на вывод, которые ждут решения (аналог SLA тикетов).'

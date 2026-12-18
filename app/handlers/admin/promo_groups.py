@@ -548,6 +548,7 @@ async def start_create_promo_group(
     await callback.answer()
 
 
+@admin_required
 async def process_create_group_name(message: types.Message, state: FSMContext):
     name = message.text.strip()
     if not name:
@@ -561,6 +562,7 @@ async def process_create_group_name(message: types.Message, state: FSMContext):
     await message.answer(texts.t('ADMIN_PROMO_GROUP_CREATE_PRIORITY_PROMPT'))
 
 
+@admin_required
 async def process_create_group_priority(message: types.Message, state: FSMContext):
     texts = get_texts((await state.get_data()).get('language', 'ru'))
     try:
@@ -581,6 +583,7 @@ async def process_create_group_priority(message: types.Message, state: FSMContex
     )
 
 
+@admin_required
 async def process_create_group_traffic(message: types.Message, state: FSMContext):
     texts = get_texts((await state.get_data()).get('language', 'ru'))
     try:
@@ -599,6 +602,7 @@ async def process_create_group_traffic(message: types.Message, state: FSMContext
     )
 
 
+@admin_required
 async def process_create_group_servers(message: types.Message, state: FSMContext):
     texts = get_texts((await state.get_data()).get('language', 'ru'))
     try:

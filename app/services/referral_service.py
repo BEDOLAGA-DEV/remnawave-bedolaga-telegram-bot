@@ -1,5 +1,6 @@
 import html
 import json
+from datetime import UTC, datetime, timedelta
 
 import redis.asyncio as aioredis
 import structlog
@@ -8,7 +9,12 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database.crud.referral import create_referral_earning, get_commission_payment_count, get_user_campaign_id
+from app.database.crud.referral import (
+    create_referral_earning,
+    get_commission_payment_count,
+    get_user_campaign_id,
+    not_referee_directed,
+)
 from app.database.crud.user import add_user_balance, get_user_by_id
 from app.database.models import ReferralEarning, TransactionType, User
 from app.localization.texts import Texts, get_texts
@@ -484,6 +490,41 @@ async def clear_pending_campaign(telegram_id: int) -> None:
         await client.delete(f'pending_campaign:{telegram_id}')
     except Exception:
         pass
+
+
+async def _is_daily_first_topup_bonus_cap_reached(db: AsyncSession, referrer_id: int) -> bool:
+    """Per-referrer cap on first-top-up rewards within the last 24 hours.
+
+    Sockpuppet farms (one person, many accounts behind their own link) turn
+    every fixed first-top-up bonus into credit worth more than the deposit.
+    ``REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP`` limits how many referees may
+    trigger it per referrer per rolling day; 0 disables the cap. Counted from
+    the referrer's ``referral_first_topup`` earnings, the record every scheme
+    writes for this reward.
+    """
+    cap = settings.REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP
+    if cap <= 0:
+        return False
+    since = datetime.now(UTC) - timedelta(days=1)
+    awarded = await db.scalar(
+        select(func.count(func.distinct(ReferralEarning.referral_id))).where(
+            ReferralEarning.user_id == referrer_id,
+            ReferralEarning.reason == 'referral_first_topup',
+            ReferralEarning.created_at >= since,
+            ReferralEarning.level == 1,  # direct referees; deeper levels are not this referrer's farm
+            # Mirrored rows (the referrer's own reward as someone's referee) are not their referrals.
+            not_referee_directed(),
+        )
+    )
+    if (awarded or 0) < cap:
+        return False
+    logger.warning(
+        'Дневной лимит бонусов за первое пополнение рефералов исчерпан, бонус не начислен',
+        referrer_id=referrer_id,
+        awarded_last_24h=awarded,
+        cap=cap,
+    )
+    return True
 
 
 async def _is_commission_limit_reached(db: AsyncSession, referrer_id: int, referral_id: int) -> bool:
@@ -996,6 +1037,9 @@ async def _process_topup_levels(
             logger.error('Ошибка удаления записи ожидания', error=error)
 
     event = RewardEvent.FIRST_TOPUP if is_first else RewardEvent.REPEAT_TOPUP
+    if is_first and user.referred_by_id and await _is_daily_first_topup_bonus_cap_reached(db, user.referred_by_id):
+        # Over the daily cap the top-up earns only the every-top-up rewards.
+        event = RewardEvent.REPEAT_TOPUP
     outcomes = await award_referral_rewards(
         db,
         user,
@@ -1127,6 +1171,7 @@ async def process_referral_topup(
         if commission_percent > 0:
             commission_amount = int(topup_amount_kopeks * commission_percent / 100)
 
+        pay_first_topup_bonus = False
         if not user.has_made_first_topup:
             if not qualifies_for_first_bonus:
                 logger.info(
@@ -1197,6 +1242,11 @@ async def process_referral_topup(
             except Exception as e:
                 logger.error('Ошибка удаления записи ожидания', error=e)
 
+            # Over the per-referrer daily cap the first top-up still counts as
+            # first (has_made_first_topup), but only the commission is paid.
+            pay_first_topup_bonus = not await _is_daily_first_topup_bonus_cap_reached(db, referrer.id)
+
+        if pay_first_topup_bonus:
             if settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS > 0:
                 bonus_ok = await add_user_balance(
                     db,
