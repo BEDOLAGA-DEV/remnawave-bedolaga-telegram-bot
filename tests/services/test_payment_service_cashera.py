@@ -260,6 +260,56 @@ async def test_refund_after_credit_debits_balance_once(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_refund_reverses_inviter_commission_from_that_payment(monkeypatch):
+    """Комиссия пригласившего ссылается на пополнение и сторнируется вместе с его возвратом."""
+    from app.database.models import ReferralEarning
+
+    _enable(monkeypatch)
+    for key, value in {
+        'REFERRAL_PROGRAM_ENABLED': True,
+        'REFERRAL_REWARD_SCHEME': 'legacy',
+        'REFERRAL_COMMISSION_PERCENT': 20,
+        'REFERRAL_FIRST_PAYMENT_COMMISSION_PERCENT': None,
+        'REFERRAL_RECURRING_COMMISSION_TIERS': '',
+        'REFERRAL_MINIMUM_TOPUP_KOPEKS': 10_000_000,  # порог не взят: только комиссия
+        'REFERRAL_MAX_COMMISSION_PAYMENTS': 0,
+    }.items():
+        monkeypatch.setattr(settings, key, value, raising=False)
+    async with memory_session(monkeypatch, TABLES) as db:
+        inviter = User(telegram_id=777, username='inviter', language='ru', balance_kopeks=0)
+        db.add(inviter)
+        await db.commit()
+        inviter_id = inviter.id
+        user_id, result = await _create(db, monkeypatch, StubCashera())
+        payer = await db.get(User, user_id)
+        payer.referred_by_id = inviter_id
+        await db.commit()
+
+        service = _service()
+        await service.process_cashera_webhook(db, _event(result['order_id']))
+        deposit_id = (await db.execute(select(CasheraPayment.transaction_id))).scalar_one()
+        earning = (await db.execute(select(ReferralEarning))).scalar_one()
+        assert deposit_id is not None
+        assert earning.source_transaction_id == deposit_id
+        assert earning.amount_kopeks == 9980  # 20% от 49 900
+        assert await _balance(db, inviter_id) == 9980
+
+        await service.process_cashera_webhook(db, _event(result['order_id'], status='refunded'))
+
+        earning = (await db.execute(select(ReferralEarning))).scalar_one()
+        assert earning.reversed_at is not None
+        assert earning.reversal_reason == 'payment_refund'
+        assert await _balance(db, inviter_id) == 0
+        reversal = (
+            await db.execute(
+                select(Transaction).where(Transaction.user_id == inviter_id, Transaction.amount_kopeks < 0)
+            )
+        ).scalar_one()
+        assert reversal.description == f'Сторно комиссии по платежу #{deposit_id}'
+        assert reversal.amount_kopeks == -9980
+
+
+@pytest.mark.asyncio
 async def test_chargeback_after_balance_was_spent_records_shortfall(monkeypatch):
     """Отрицательного баланса нет: списываем сколько есть, недостачу — в платёж и тревогу."""
     _enable(monkeypatch)

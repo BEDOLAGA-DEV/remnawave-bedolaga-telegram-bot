@@ -402,7 +402,10 @@ class AnorePaymentMixin:
         from app.services.referral_service import process_referral_topup
 
         amount = payment.amount_kopeks
-        transaction = await db.get(Transaction, payment.transaction_id)
+        # Plain values captured up front: an effect's rollback expires ORM instances.
+        source_transaction_id = payment.transaction_id
+        is_test_payment = bool(payment.is_test)
+        transaction = await db.get(Transaction, source_transaction_id)
 
         # A notification failure must not suppress independent referral/cart work.
         async def effects():
@@ -417,7 +420,14 @@ class AnorePaymentMixin:
             )
 
         async def referral():
-            await process_referral_topup(db, target_id, amount, getattr(self, 'bot', None))
+            await process_referral_topup(
+                db,
+                target_id,
+                amount,
+                getattr(self, 'bot', None),
+                source_transaction_id=source_transaction_id,
+                is_test_payment=is_test_payment,
+            )
             fresh = await db.get(User, target_id)
             if not fresh.has_made_first_topup and not fresh.referred_by_id:
                 fresh.has_made_first_topup = True

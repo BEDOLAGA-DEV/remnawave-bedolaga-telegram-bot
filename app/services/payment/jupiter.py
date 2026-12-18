@@ -407,6 +407,7 @@ class JupiterPaymentMixin:
                 user.id,
                 payment.amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения Jupiter', error=error)

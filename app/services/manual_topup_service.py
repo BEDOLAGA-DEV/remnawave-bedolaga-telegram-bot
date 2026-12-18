@@ -213,7 +213,14 @@ async def credit_manual_topup(
         )
 
         if apply_topup_bonuses:
-            await _apply_referral_topup(db, locked, amount_kopeks, was_first_topup=was_first_topup, bot=bot)
+            await _apply_referral_topup(
+                db,
+                locked,
+                amount_kopeks,
+                was_first_topup=was_first_topup,
+                bot=bot,
+                source_transaction_id=transaction.id,
+            )
 
         await _notify_admins(db, locked, transaction, old_balance, bot=bot)
 
@@ -250,11 +257,12 @@ async def _apply_referral_topup(
     *,
     was_first_topup: bool,
     bot: Bot | None,
+    source_transaction_id: int | None = None,
 ) -> None:
     try:
         from app.services.referral_service import process_referral_topup
 
-        await process_referral_topup(db, user.id, amount_kopeks, bot)
+        await process_referral_topup(db, user.id, amount_kopeks, bot, source_transaction_id=source_transaction_id)
     except Exception as error:
         logger.error('Ошибка реферальной обработки ручного пополнения', user_id=user.id, error=error)
 

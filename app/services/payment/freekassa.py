@@ -342,7 +342,9 @@ class FreekassaPaymentMixin:
         try:
             from app.services.referral_service import process_referral_topup
 
-            await process_referral_topup(db, user.id, payment.amount_kopeks, getattr(self, 'bot', None))
+            await process_referral_topup(
+                db, user.id, payment.amount_kopeks, getattr(self, 'bot', None), source_transaction_id=transaction.id
+            )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения Freekassa', error=error)
 

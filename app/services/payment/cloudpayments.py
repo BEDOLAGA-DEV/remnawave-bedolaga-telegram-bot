@@ -334,6 +334,8 @@ class CloudPaymentsPaymentMixin:
                 user.id,
                 amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
+                is_test_payment=bool(test_mode),
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения CloudPayments', error=error)
