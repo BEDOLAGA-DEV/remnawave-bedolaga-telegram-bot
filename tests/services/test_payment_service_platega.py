@@ -238,3 +238,195 @@ def test_platega_method_display_helpers() -> None:
     assert settings.get_platega_method_display_title(11) == '💳 Карты (RUB)'
     assert settings.get_platega_method_display_name(999) == 'Метод 999'
     assert settings.get_platega_method_display_title(999) == 'Platega 999'
+
+
+@pytest.mark.anyio('asyncio')
+async def test_late_failed_webhook_preserves_is_paid_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Поздний CANCELED-коллбек поверх уже зачисленного платежа не сбрасывает is_paid,
+    а повторный CONFIRMED не начисляет баланс второй раз."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    service = _make_service(StubPlategaService())
+    db = DummySession()
+    payment = SimpleNamespace(
+        id=55,
+        correlation_id='corr-55',
+        platega_transaction_id='tx-55',
+        status='CONFIRMED',
+        is_paid=True,
+        transaction_id=900,
+        callback_payload=None,
+        updated_at=datetime.now(UTC),
+    )
+
+    monkeypatch.setattr(
+        'app.database.crud.platega.get_platega_payment_by_transaction_id',
+        AsyncMock(return_value=payment),
+    )
+    monkeypatch.setattr(
+        'app.database.crud.platega.get_platega_payment_by_id_for_update',
+        AsyncMock(return_value=payment),
+    )
+    saved_updates: list[dict[str, Any]] = []
+
+    async def fake_update(db_arg: Any, *, payment: Any, **kwargs: Any) -> Any:
+        saved_updates.append(kwargs)
+        for k, v in kwargs.items():
+            setattr(payment, k, v)
+        return payment
+
+    monkeypatch.setattr('app.services.payment_service.update_platega_payment', fake_update, raising=False)
+    finalize_mock = AsyncMock()
+    monkeypatch.setattr(service, '_finalize_platega_payment', finalize_mock)
+
+    ok = await service.process_platega_webhook(db, {'id': 'tx-55', 'status': 'CANCELED'})
+    assert ok is True
+    assert saved_updates and saved_updates[-1]['is_paid'] is True
+    assert payment.is_paid is True
+
+    # Даже если is_paid по какой-то причине был сброшен, наличие transaction_id блокирует повторное зачисление.
+    payment.is_paid = False
+    ok_dup = await service.process_platega_webhook(db, {'id': 'tx-55', 'status': 'CONFIRMED'})
+    assert ok_dup is True
+    finalize_mock.assert_not_awaited()
+    assert payment.is_paid is True
+
+
+def _paid_platega_payment(status: str) -> Any:
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        id=77,
+        user_id=7,
+        amount_kopeks=50000,
+        correlation_id='corr-77',
+        platega_transaction_id='tx-77',
+        status=status,
+        is_paid=True,
+        transaction_id=901,
+        callback_payload=None,
+        updated_at=datetime.now(UTC),
+    )
+
+
+def _patch_platega_webhook_lookups(monkeypatch: pytest.MonkeyPatch, payment: Any) -> list[dict[str, Any]]:
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(
+        'app.database.crud.platega.get_platega_payment_by_transaction_id',
+        AsyncMock(return_value=payment),
+    )
+    monkeypatch.setattr(
+        'app.database.crud.platega.get_platega_payment_by_id_for_update',
+        AsyncMock(return_value=payment),
+    )
+    saved_updates: list[dict[str, Any]] = []
+
+    async def fake_update(db_arg: Any, *, payment: Any, **kwargs: Any) -> Any:
+        saved_updates.append(kwargs)
+        for key, value in kwargs.items():
+            if value is not None:
+                setattr(payment, key, value)
+        return payment
+
+    monkeypatch.setattr('app.services.payment_service.update_platega_payment', fake_update, raising=False)
+    return saved_updates
+
+
+@pytest.mark.anyio('asyncio')
+@pytest.mark.parametrize('dispute_status', ['DISPUTED', 'CHARGEBACKED', 'PARTIALLY_REFUNDED'])
+async def test_repeated_confirmed_keeps_post_payment_status(
+    monkeypatch: pytest.MonkeyPatch, dispute_status: str
+) -> None:
+    """Ретрай CONFIRMED по уже зачисленному платежу не стирает спор/возврат."""
+    from unittest.mock import AsyncMock
+
+    service = _make_service(StubPlategaService())
+    payment = _paid_platega_payment(dispute_status)
+    _patch_platega_webhook_lookups(monkeypatch, payment)
+    finalize_mock = AsyncMock()
+    monkeypatch.setattr(service, '_finalize_platega_payment', finalize_mock)
+
+    ok = await service.process_platega_webhook(DummySession(), {'id': 'tx-77', 'status': 'CONFIRMED'})
+
+    assert ok is True
+    assert payment.status == dispute_status
+    assert payment.is_paid is True
+    finalize_mock.assert_not_awaited()
+
+
+@pytest.mark.anyio('asyncio')
+async def test_confirmed_restoring_is_paid_by_transaction_updates_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Если is_paid был сброшен, а зачисление есть (transaction_id), CONFIRMED
+    восстанавливает и флаг, и статус — без повторного зачисления."""
+    from unittest.mock import AsyncMock
+
+    service = _make_service(StubPlategaService())
+    payment = _paid_platega_payment('CANCELED')
+    payment.is_paid = False
+    _patch_platega_webhook_lookups(monkeypatch, payment)
+    finalize_mock = AsyncMock()
+    monkeypatch.setattr(service, '_finalize_platega_payment', finalize_mock)
+
+    ok = await service.process_platega_webhook(DummySession(), {'id': 'tx-77', 'status': 'CONFIRMED'})
+
+    assert ok is True
+    assert payment.is_paid is True
+    assert payment.status == 'CONFIRMED'
+    finalize_mock.assert_not_awaited()
+
+
+@pytest.mark.anyio('asyncio')
+async def test_chargeback_on_paid_payment_keeps_is_paid_and_alerts_admins_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CHARGEBACKED по зачисленному платежу: is_paid остаётся True, админы получают
+    тревогу (логгер вне app.payments) один раз — ретрай того же статуса молчит."""
+    from unittest.mock import MagicMock
+
+    from app.services.payment import platega as platega_module
+
+    alert = MagicMock()
+    monkeypatch.setattr(platega_module, 'alert_logger', alert)
+    service = _make_service(StubPlategaService())
+    payment = _paid_platega_payment('CONFIRMED')
+    saved_updates = _patch_platega_webhook_lookups(monkeypatch, payment)
+
+    ok = await service.process_platega_webhook(DummySession(), {'id': 'tx-77', 'status': 'CHARGEBACKED'})
+
+    assert ok is True
+    assert payment.status == 'CHARGEBACKED'
+    assert payment.is_paid is True
+    assert saved_updates[-1].get('is_paid') in (None, True)
+    assert alert.error.call_count == 1
+    kwargs = alert.error.call_args.kwargs
+    assert kwargs['payment_id'] == 77
+    assert kwargs['user_id'] == 7
+    assert kwargs['amount_kopeks'] == 50000
+    assert kwargs['new_status'] == 'CHARGEBACKED'
+
+    await service.process_platega_webhook(DummySession(), {'id': 'tx-77', 'status': 'CHARGEBACKED'})
+    assert alert.error.call_count == 1
+    assert payment.is_paid is True
+
+
+@pytest.mark.anyio('asyncio')
+async def test_status_check_chargeback_alerts_admins(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ручная проверка статуса, увидевшая CHARGEBACKED у провайдера, тоже поднимает тревогу
+    и не сбрасывает is_paid."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.services.payment import platega as platega_module
+
+    alert = MagicMock()
+    monkeypatch.setattr(platega_module, 'alert_logger', alert)
+    payment = _paid_platega_payment('CONFIRMED')
+    payment.metadata_json = {}
+    monkeypatch.setattr('app.database.crud.platega.get_platega_payment_by_id', AsyncMock(return_value=payment))
+    service = _make_service(StubPlategaService(transaction_payload={'id': 'tx-77', 'status': 'CHARGEBACKED'}))
+
+    result = await service.get_platega_payment_status(DummySession(), 77)
+
+    assert result is not None
+    assert result['status'] == 'CHARGEBACKED'
+    assert result['is_paid'] is True
+    assert alert.error.call_count == 1
