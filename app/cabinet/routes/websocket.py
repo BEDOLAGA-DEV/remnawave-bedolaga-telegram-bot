@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 import structlog
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.cabinet.auth.jwt_handler import get_token_payload
+from app.cabinet.auth.jwt_handler import get_token_payload, token_matches_auth_version
 from app.cabinet.ws_manager import CabinetConnectionManager, cabinet_ws_manager  # noqa: F401  реэкспорт
 from app.database.crud.user import get_user_by_id
 from app.database.database import AsyncSessionLocal
@@ -44,7 +44,7 @@ async def verify_cabinet_ws_token(token: str) -> tuple[int | None, bool]:
     try:
         async with AsyncSessionLocal() as db:
             user = await get_user_by_id(db, user_id)
-            if not user or user.status != 'active':
+            if not user or user.status != 'active' or not token_matches_auth_version(payload, user):
                 return None, False
 
             # Только через trust guard: email, подтверждённый VK/Yandex, админом не делает,

@@ -23,7 +23,7 @@ from app.services.registration_access_service import (
 from app.services.user_action_log_service import mark_user_seen, schedule_cabinet_action_log
 from app.services.user_revival_service import NotDeletedError, revive_deleted_user
 
-from .auth.jwt_handler import get_token_payload
+from .auth.jwt_handler import get_token_payload, token_auth_method, token_matches_auth_version
 from .auth.telegram_auth import validate_telegram_init_data
 from .ip_utils import get_client_ip
 
@@ -99,6 +99,16 @@ async def get_current_cabinet_user(
             status_code=status.HTTP_404_NOT_FOUND,
             detail='User not found',
         )
+
+    # Входы, открытые до сброса пароля или перехода аккаунта к владельцу ящика,
+    # больше не действуют.
+    if not token_matches_auth_version(payload, user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail='Invalid or expired token',
+            headers={'WWW-Authenticate': 'Bearer'},
+        )
+    request.state.cabinet_auth_method = token_auth_method(payload)
 
     # Validate Telegram initData first — we need its outcome both for the
     # cross-account guard (existing) and for the DELETED auto-revival
@@ -318,8 +328,9 @@ async def get_optional_cabinet_user(
 
     user = await get_user_by_id(db, user_id)
 
-    if not user or user.status != 'active':
+    if not user or user.status != 'active' or not token_matches_auth_version(payload, user):
         return None
+    request.state.cabinet_auth_method = token_auth_method(payload)
 
     # Cross-validate Telegram identity (same as get_current_cabinet_user)
     init_data_raw = request.headers.get('X-Telegram-Init-Data')
@@ -335,6 +346,17 @@ async def get_optional_cabinet_user(
             return None
 
     return user
+
+
+def current_cabinet_auth_method(request: Request) -> str | None:
+    """Чем открыт вход текущего запроса (claim ``am``); None — неизвестно.
+
+    Заполняется зависимостью ``get_current_cabinet_user`` или
+    ``get_optional_cabinet_user``: в списке параметров ручки эта зависимость
+    должна идти после неё.
+    """
+    value = getattr(request.state, 'cabinet_auth_method', None)
+    return value if isinstance(value, str) else None
 
 
 async def get_current_admin_user(

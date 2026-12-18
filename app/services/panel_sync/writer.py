@@ -572,6 +572,27 @@ async def patch_panel_account(
     return await update(**kwargs)
 
 
+async def rotate_subscription_link(api, subscription, *, panel_user_id: int) -> bool:
+    """Выдать подписке новую ссылку: прежняя перестаёт работать, устройства сброшены.
+
+    Пишет новую ссылку в строку подписки без commit. Возвращает False, если панель
+    не вернула ссылку — тогда строка не меняется.
+    """
+    updated = await api.revoke_user_subscription(panel_user_id)
+    if not updated.subscription_url:
+        return False
+    subscription.remnawave_short_uuid = updated.short_uuid
+    subscription.subscription_url = updated.subscription_url
+    subscription.subscription_crypto_link = updated.happ_crypto_link
+    try:
+        await api.reset_user_devices(panel_user_id)
+    except Exception as error:
+        logger.warning(
+            'Subscription link rotated, devices were not reset', panel_user_id=panel_user_id, error=str(error)
+        )
+    return True
+
+
 async def patch_panel_squads(
     api,
     *,
