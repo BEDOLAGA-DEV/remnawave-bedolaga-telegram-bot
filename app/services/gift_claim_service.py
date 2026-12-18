@@ -79,7 +79,7 @@ async def claim_gift_for_user(
     if len(token_candidate) >= 64:
         token_filter = GuestPurchase.token == token_candidate
     else:
-        token_filter = GuestPurchase.token.startswith(token_candidate)
+        token_filter = GuestPurchase.token.startswith(token_candidate, autoescape=True)
 
     result = await db.execute(
         select(GuestPurchase)

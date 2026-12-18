@@ -745,10 +745,19 @@ async def process_referral_registration(db: AsyncSession, new_user_id: int, refe
         if bot:
             texts = get_texts(getattr(referrer, 'language', None))
             referee_texts = get_texts(getattr(new_user, 'language', None))
-            commission_percent = get_effective_referral_commission_percent(referrer)
-            referral_notification = referee_texts.t('REFERRAL_GIFT_UI_007').format(
-                value1=html.escape(referrer.full_name)
+            first_payment_commission_percent = await calculate_referral_commission_percent(
+                db,
+                referrer,
+                is_first_payment=True,
             )
+            recurring_commission_percent = await calculate_referral_commission_percent(
+                db,
+                referrer,
+                is_first_payment=False,
+            )
+            referral_notification = referee_texts.t(
+                'REFERRAL_GIFT_UI_007',
+            ).format(value1=html.escape(referrer.full_name))
             # Обещание приглашённому одной фразой — общее для Telegram и письма.
             referee_promise = ''
             if settings.is_referral_levels_scheme():
@@ -808,20 +817,23 @@ async def process_referral_registration(db: AsyncSession, new_user_id: int, refe
                 value1=html.escape(new_user.full_name),
                 value2=settings.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
             )
-            if settings.REFERRAL_INVITER_BONUS_KOPEKS > 0 and commission_percent > 0:
+            if settings.REFERRAL_INVITER_BONUS_KOPEKS > 0 and first_payment_commission_percent > 0:
                 inviter_notification += texts.t('REFERRAL_GIFT_UI_012').format(
-                    value1=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS), value2=commission_percent
+                    value1=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS),
+                    value2=first_payment_commission_percent,
                 )
             elif settings.REFERRAL_INVITER_BONUS_KOPEKS > 0:
                 inviter_notification += texts.t('REFERRAL_GIFT_UI_017').format(
                     value1=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS)
                 )
-            elif commission_percent > 0:
-                inviter_notification += texts.t('REFERRAL_GIFT_UI_019').format(value1=commission_percent)
+            elif first_payment_commission_percent > 0:
+                inviter_notification += texts.t('REFERRAL_GIFT_UI_019').format(value1=first_payment_commission_percent)
             else:
                 inviter_notification += texts.t('REFERRAL_GIFT_UI_020')
-            if commission_percent > 0:
-                inviter_notification += texts.t('REFERRAL_GIFT_UI_013').format(value1=commission_percent)
+            if recurring_commission_percent > 0:
+                inviter_notification += texts.t(
+                    'REFERRAL_GIFT_UI_013',
+                ).format(value1=recurring_commission_percent)
             await send_referral_notification(
                 bot,
                 referrer.telegram_id,
@@ -1199,10 +1211,15 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
                             value3=settings.format_price(inviter_bonus),
                             value4=bonus_breakdown,
                         )
-                        if commission_percent > 0:
-                            inviter_bonus_notification += texts.t('REFERRAL_GIFT_UI_027').format(
-                                value1=commission_percent
-                            )
+                        recurring_commission_percent = await calculate_referral_commission_percent(
+                            db,
+                            referrer,
+                            is_first_payment=False,
+                        )
+                        if recurring_commission_percent > 0:
+                            inviter_bonus_notification += texts.t(
+                                'REFERRAL_GIFT_UI_027',
+                            ).format(value1=recurring_commission_percent)
                         await send_referral_notification(
                             bot,
                             referrer.telegram_id,

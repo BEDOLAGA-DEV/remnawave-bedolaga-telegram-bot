@@ -704,7 +704,7 @@ async def main():
                     if not await telegram_startup_request_or_stop(
                         lambda: bot.set_webhook(
                             url=webhook_url,
-                            secret_token=settings.WEBHOOK_SECRET_TOKEN,
+                            secret_token=settings.get_telegram_webhook_secret(),
                             drop_pending_updates=False,  # Обрабатываем накопившиеся обновления
                             allowed_updates=allowed_updates,
                             **({'ip_address': settings.WEBHOOK_IP} if settings.WEBHOOK_IP else {}),
