@@ -91,11 +91,19 @@ def test_photo_album_with_long_caption_keeps_every_file(message_to_response) -> 
 
 @pytest.mark.parametrize(('request_model', 'extra'), REQUEST_MODELS)
 def test_request_rejects_audio_media_item(request_model, extra) -> None:
-    with pytest.raises(ValidationError):
+    request_model(**extra, media_items=[{'type': 'photo', 'file_id': 'P1'}])
+
+    with pytest.raises(ValidationError) as exc_info:
         request_model(**extra, media_items=[{'type': 'audio', 'file_id': 'A1'}])
+
+    assert [error['loc'][:2] for error in exc_info.value.errors()] == [('media_items', 0)]
 
 
 @pytest.mark.parametrize(('request_model', 'extra'), REQUEST_MODELS)
 def test_request_rejects_media_item_caption_over_1000(request_model, extra) -> None:
-    with pytest.raises(ValidationError):
+    request_model(**extra, media_items=[{'type': 'photo', 'file_id': 'P1', 'caption': 'x' * 1000}])
+
+    with pytest.raises(ValidationError) as exc_info:
         request_model(**extra, media_items=[{'type': 'photo', 'file_id': 'P1', 'caption': 'x' * 1001}])
+
+    assert [error['loc'][:2] for error in exc_info.value.errors()] == [('media_items', 0)]
