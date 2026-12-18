@@ -268,6 +268,9 @@ async def test_trial_bonus_keeps_complete_expiry_pending(postgres_database, monk
                 db,
             )
         else:
+            # Классическая покупка не трогает тарифную подписку — у классической тарифа нет.
+            subscription.tariff_id = None
+            await db.commit()
             pricing = SimpleNamespace(
                 final_total=PRICE,
                 base_original_total=PRICE,
