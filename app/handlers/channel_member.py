@@ -64,7 +64,7 @@ async def on_user_joined_channel(event: ChatMemberUpdated, bot: Bot) -> None:
             db_user = await get_user_by_telegram_id(db, user.id)
             if not db_user:
                 return
-            if db_user.status == UserStatus.BLOCKED.value:
+            if db_user.status != UserStatus.ACTIVE.value:
                 return
 
             subs = getattr(db_user, 'subscriptions', None) or []
@@ -80,20 +80,29 @@ async def on_user_joined_channel(event: ChatMemberUpdated, bot: Bot) -> None:
             if not disabled_subs:
                 return
 
+            reactivated_subs = []
             for subscription in disabled_subs:
-                await reactivate_subscription(db, subscription)
+                await reactivate_subscription(db, subscription, commit=False)
+                if subscription.status != SubscriptionStatus.ACTIVE.value:
+                    # reactivate_subscription refused (managed traffic accounting,
+                    # panel disable): keep the panel account disabled too.
+                    continue
+                reactivated_subs.append(subscription)
                 # Ставим штамп чтобы webhook user.disabled (echo от нашего disable)
                 # не переотключил подписку при быстрой реподписке
                 subscription.last_webhook_update_at = datetime.now(UTC)
+            if not reactivated_subs:
+                return
+            await db.commit()
             logger.info(
                 'Subscriptions reactivated via channel event',
                 telegram_id=user.id,
-                count=len(disabled_subs),
+                count=len(reactivated_subs),
             )
 
             # Re-enable in RemnaWave panel
             service = SubscriptionService()
-            for subscription in disabled_subs:
+            for subscription in reactivated_subs:
                 # Сначала id самой подписки, потом пользователя — в ОБОИХ режимах.
                 # Раньше в single-tariff колонка подписки игнорировалась, и если
                 # бэкфилл оставил строку пользователя неразрешённой (штатный

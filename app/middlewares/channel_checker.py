@@ -566,9 +566,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                 if not user or not subs:
                     return
 
-                # Do NOT reactivate for blocked users
-                if user.status == UserStatus.BLOCKED.value:
-                    logger.info('Skipping reactivation for blocked user', telegram_id=telegram_id)
+                # Do NOT reactivate for blocked (or otherwise inactive) users
+                if user.status != UserStatus.ACTIVE.value:
+                    logger.info('Skipping reactivation for inactive user', telegram_id=telegram_id, status=user.status)
                     return
 
                 # Только пауза за выход из канала: DISABLED от админа, панели
@@ -583,8 +583,14 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                 if not disabled_subs:
                     return
 
+                reactivated_subs = []
                 for subscription in disabled_subs:
-                    await reactivate_subscription(db, subscription)
+                    await reactivate_subscription(db, subscription, commit=False)
+                    if subscription.status != SubscriptionStatus.ACTIVE.value:
+                        # reactivate_subscription refused (managed traffic accounting,
+                        # panel disable): the panel account must stay disabled too.
+                        continue
+                    reactivated_subs.append(subscription)
                     # Штамп для защиты от echo-webhook user.disabled
                     subscription.last_webhook_update_at = datetime.now(UTC)
                     sub_type = 'trial' if subscription.is_trial else 'paid'
@@ -594,9 +600,13 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                         telegram_id=telegram_id,
                     )
 
+                if not reactivated_subs:
+                    return
+                await db.commit()
+
                 # Enable in RemnaWave
                 service = SubscriptionService()
-                for subscription in disabled_subs:
+                for subscription in reactivated_subs:
                     panel_user_id = (
                         subscription.remnawave_id
                         if settings.is_multi_tariff_enabled() and subscription.remnawave_id
@@ -618,7 +628,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                         await db.commit()
                         return
                     texts = get_texts(user.language or DEFAULT_LANGUAGE)
-                    if settings.is_multi_tariff_enabled() and len(disabled_subs) > 1:
+                    if settings.is_multi_tariff_enabled() and len(reactivated_subs) > 1:
                         notification_text = texts.t('SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE_MULTI')
                     else:
                         notification_text = texts.t('SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE')
