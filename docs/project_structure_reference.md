@@ -3981,7 +3981,7 @@
   Функции: `free_trial`, `test_owner_cannot_delete_expired_trial_subscription`, `test_second_trial_refused_after_trial_row_is_gone` — Строка триала пропала (удалена раньше, до запрета) — триал всё равно получен., `test_regular_expired_subscription_can_still_be_deleted`
 - `tests/cabinet/test_trial_used_marker_reset.py` — Python-модуль
   Классы: нет
-  Функции: `classic_mode`, `test_trial_mark_alone_closes_the_trial`, `test_admin_reset_after_the_mark_reopens_the_trial`, `test_deleted_trial_row_keeps_trial_used`, `test_cabinet_admin_reset_reopens_trial_without_rows`, `test_bot_bulk_trial_reset_reopens_trial`, `test_rolled_back_activation_returns_the_trial`, `test_claim_refuses_a_used_trial`, `test_activation_failed_before_subscription_returns_the_trial`
+  Функции: `classic_mode`, `test_trial_mark_alone_closes_the_trial`, `test_admin_reset_after_the_mark_reopens_the_trial`, `test_deleted_trial_row_keeps_trial_used`, `test_cabinet_admin_reset_reopens_trial_without_rows`, `test_bot_bulk_trial_reset_reopens_trial`, `test_rolled_back_activation_returns_the_trial`, `test_claim_refuses_a_used_trial`, `test_activation_failed_before_subscription_returns_the_trial`, `test_claim_keeps_unsaved_changes_of_the_user`, `test_paid_trial_activated_by_payment_is_marked`, `test_paid_trial_activation_is_not_repeated`, `test_pending_trial_activated_as_order_is_marked`
 - `tests/cabinet/test_unlink_forgets_provider_email.py` — Python-модуль
   Классы: нет
   Функции: `test_unlink_forgets_the_email_that_only_this_provider_attested`, `test_unlink_keeps_the_email_once_a_password_made_it_a_login`, `test_unlink_keeps_an_email_verified_elsewhere`, `test_unlinking_another_provider_leaves_the_email_alone`
@@ -4573,7 +4573,7 @@
   Функции: `seed`, `stage_purchase`, `test_parallel_purchase_never_loses_quota_or_partially_charges`, `test_telegram_accounting_failure_preserves_language_after_rollback`
 - `tests/database/test_trial_used_at_postgres.py` — Python-модуль
   Классы: нет
-  Функции: `test_parallel_trial_activations_grant_one_trial`, `test_migration_matches_fresh_schema_and_backfills`
+  Функции: `test_parallel_trial_activations_grant_one_trial`, `test_parallel_payment_activations_activate_paid_trial_once`, `test_migration_matches_fresh_schema_and_backfills`
 - `tests/database/test_trial_warning_hours_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_trial_window_boundaries_and_repeat_cycle`, `test_third_wave_reaches_configured_day_on_postgres`

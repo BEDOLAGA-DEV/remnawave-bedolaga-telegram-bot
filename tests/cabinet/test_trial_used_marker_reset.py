@@ -16,7 +16,13 @@ from sqlalchemy import delete
 
 from app.cabinet.routes import admin_users
 from app.config import settings
-from app.database.crud.subscription import create_trial_subscription, reset_trials_for_users_without_paid_subscription
+from app.database.crud.subscription import (
+    activate_pending_subscription,
+    activate_pending_trial_subscription,
+    create_pending_trial_subscription,
+    create_trial_subscription,
+    reset_trials_for_users_without_paid_subscription,
+)
 from app.database.models import Base, Subscription, SubscriptionStatus, User, UserStatus
 from app.services.trial_activation_service import (
     claim_trial_for_user,
@@ -164,3 +170,62 @@ async def test_activation_failed_before_subscription_returns_the_trial(monkeypat
         await db.refresh(user, ['subscriptions'])
         assert user.trial_used_at is None
         assert user.is_trial_already_used() is False
+
+
+async def test_claim_keeps_unsaved_changes_of_the_user(monkeypatch) -> None:
+    async with memory_session(monkeypatch, TABLES) as db:
+        user = _user()
+        db.add(user)
+        await db.commit()
+
+        user.balance_kopeks = 500  # ещё не сохранено
+        assert await claim_trial_for_user(db, user.id) is user
+        await db.commit()
+
+        await db.refresh(user)
+        assert user.balance_kopeks == 500
+        assert user.trial_used_at is not None
+
+
+async def test_paid_trial_activated_by_payment_is_marked(monkeypatch) -> None:
+    async with memory_session(monkeypatch, TABLES) as db:
+        user = _user()
+        db.add(user)
+        await db.commit()
+        pending = await create_pending_trial_subscription(db, user.id, duration_days=3)
+        await db.refresh(user, ['subscriptions'])
+        assert user.is_trial_already_used() is False
+
+        activated = await activate_pending_trial_subscription(db, pending.id, user.id)
+
+        assert activated is not None
+        assert activated.status == SubscriptionStatus.ACTIVE.value
+        await db.refresh(user, ['subscriptions'])
+        assert user.trial_used_at is not None
+        assert user.is_trial_already_used() is True
+
+
+async def test_paid_trial_activation_is_not_repeated(monkeypatch) -> None:
+    async with memory_session(monkeypatch, TABLES) as db:
+        user = _user()
+        db.add(user)
+        await db.commit()
+        pending = await create_pending_trial_subscription(db, user.id, duration_days=3)
+        pending_id = pending.id
+
+        assert await activate_pending_trial_subscription(db, pending_id, user.id) is not None
+        assert await activate_pending_trial_subscription(db, pending_id, user.id) is None
+
+
+async def test_pending_trial_activated_as_order_is_marked(monkeypatch) -> None:
+    async with memory_session(monkeypatch, TABLES) as db:
+        user = _user()
+        db.add(user)
+        await db.commit()
+        pending = await create_pending_trial_subscription(db, user.id, duration_days=3)
+
+        activated = await activate_pending_subscription(db, user.id, period_days=3, subscription_id=pending.id)
+
+        assert activated is not None
+        await db.refresh(user, ['subscriptions'])
+        assert user.trial_used_at is not None

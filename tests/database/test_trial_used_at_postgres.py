@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.cabinet.routes.subscription_modules import purchase
 from app.config import settings
+from app.database.crud.subscription import activate_pending_trial_subscription, create_pending_trial_subscription
 from app.database.models import Base, Subscription, User
 from tests.database.test_retired_gateway_migration_postgres import _load
 from tests.fixtures.postgres_db import postgres_engine
@@ -82,6 +83,42 @@ async def test_parallel_trial_activations_grant_one_trial(postgres_database, mon
             subscriptions = (await db.scalars(select(Subscription))).all()
             assert len(subscriptions) == 1
             assert subscriptions[0].is_trial
+            assert (await db.get(User, 1)).trial_used_at is not None
+
+
+async def test_parallel_payment_activations_activate_paid_trial_once(postgres_database):
+    async with postgres_engine(postgres_database, TABLES) as engine:
+        maker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+        async with maker() as db:
+            db.add(User(id=1, telegram_id=101, first_name='T', status='active', language='ru', balance_kopeks=0))
+            await db.commit()
+            pending = await create_pending_trial_subscription(db, 1, duration_days=3)
+            pending_id = pending.id
+
+        # Оба обработчика платежа успевают прочитать ещё не активированную
+        # подписку, прежде чем любой из них её изменит.
+        both_read = asyncio.Barrier(2)
+
+        async def activate():
+            async with maker() as db:
+                original_execute = db.execute
+                calls = 0
+
+                async def execute(*args, **kwargs):
+                    nonlocal calls
+                    result = await original_execute(*args, **kwargs)
+                    calls += 1
+                    if calls == 1:
+                        await both_read.wait()
+                    return result
+
+                db.execute = execute
+                return await activate_pending_trial_subscription(db, pending_id, 1)
+
+        results = await asyncio.wait_for(asyncio.gather(activate(), activate()), timeout=30)
+
+        assert sorted(result is None for result in results) == [False, True]
+        async with maker() as db:
             assert (await db.get(User, 1)).trial_used_at is not None
 
 

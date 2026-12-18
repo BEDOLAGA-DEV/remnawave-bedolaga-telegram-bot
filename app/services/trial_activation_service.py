@@ -55,6 +55,8 @@ async def claim_trial_for_user(db: AsyncSession, user_id: int) -> User | None:
     the lock is kept until the request's session ends: rolling back here would
     expire objects the caller still reads.
     """
+    # populate_existing inside the lock would overwrite unsaved changes.
+    await db.flush()
     user = await lock_user_for_pricing(db, user_id)
     if user.is_trial_already_used():
         return None
