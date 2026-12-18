@@ -337,7 +337,7 @@ async def download_media(
     # Validate the id shape, then require a valid, unexpired signed token. The
     # token is minted only inside an authenticated, owner-scoped ticket response,
     # so a leaked raw file_id is not downloadable on its own and the URL expires.
-    if not _FILE_ID_RE.match(file_id) or not _verify_media_token(file_id, token, purpose=MEDIA_DOWNLOAD_PURPOSE):
+    if not _FILE_ID_RE.fullmatch(file_id) or not _verify_media_token(file_id, token, purpose=MEDIA_DOWNLOAD_PURPOSE):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail='Media file not found',

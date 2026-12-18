@@ -59,7 +59,7 @@ def _validate_media_bundle(
     """Shared validator for media-attached request bodies."""
     # Attachments are Telegram file_ids returned by /cabinet/media/upload; any other
     # string would be stored and later signed as a download subject.
-    if any(not _FILE_ID_RE.match(file_id) for file_id in attachment_file_ids(media_file_id, media_items)):
+    if any(not _FILE_ID_RE.fullmatch(file_id) for file_id in attachment_file_ids(media_file_id, media_items)):
         raise ValueError('file_id must be a Telegram file_id returned by media upload')
 
     if media_items is not None:

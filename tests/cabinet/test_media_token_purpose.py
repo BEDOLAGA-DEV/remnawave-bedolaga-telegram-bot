@@ -25,7 +25,13 @@ from app.database.models import TicketMessage
 
 
 FID = 'BQACAgIAAxkBAAIBY2Zabcdef_-1234567890'
-NON_FILE_IDS = ['dpichecker:report:1', 'https://example.com/a.png', 'short', 'a/b/c/d/e/f/g/h/i/j']
+NON_FILE_IDS = [
+    'dpichecker:report:1',
+    'https://example.com/a.png',
+    'short',
+    'a/b/c/d/e/f/g/h/i/j',
+    f'{FID}\n',
+]
 
 
 @pytest.fixture
@@ -113,3 +119,19 @@ def test_ticket_requests_accept_only_telegram_file_ids(schema, bad) -> None:
 
     assert schema(message='hi', media_type='photo', media_file_id=FID, **extra).media_file_id == FID
     assert schema(message='hi', media_items=[{'type': 'photo', 'file_id': FID}], **extra).media_items[0].file_id == FID
+
+
+@pytest.mark.asyncio
+async def test_download_refuses_file_id_with_trailing_newline(monkeypatch) -> None:
+    from app.cabinet.routes import media
+
+    bot_created = []
+    monkeypatch.setattr(media, 'create_bot', lambda: bot_created.append(True))
+    file_id = f'{FID}\n'
+    token = make_media_token(file_id, purpose=MEDIA_DOWNLOAD_PURPOSE)
+
+    with pytest.raises(HTTPException) as info:
+        await media.download_media(file_id, token=token)
+
+    assert info.value.status_code == status.HTTP_404_NOT_FOUND
+    assert bot_created == []

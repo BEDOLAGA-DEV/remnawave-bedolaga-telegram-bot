@@ -3785,7 +3785,7 @@
   Функции: `test_google_row_names_the_email_that_unlinking_forgets`, `test_nothing_is_forgotten_once_a_password_exists`, `test_email_verified_elsewhere_is_not_tied_to_the_provider`
 - `tests/cabinet/test_media_token_purpose.py` — Python-модуль
   Классы: нет
-  Функции: `dpichecker_service`, `test_ticket_media_token_does_not_open_dpichecker_download` — Токен из ответа по тикету (даже для старой строки в БД) не годится для CSV DPI//CHECKER., `test_tokens_are_bound_to_purpose`, `test_dpichecker_link_still_downloads`, `test_ticket_message_response_token_matches_media_download`, `test_ticket_requests_accept_only_telegram_file_ids`
+  Функции: `dpichecker_service`, `test_ticket_media_token_does_not_open_dpichecker_download` — Токен из ответа по тикету (даже для старой строки в БД) не годится для CSV DPI//CHECKER., `test_tokens_are_bound_to_purpose`, `test_dpichecker_link_still_downloads`, `test_ticket_message_response_token_matches_media_download`, `test_ticket_requests_accept_only_telegram_file_ids`, `test_download_refuses_file_id_with_trailing_newline`
 - `tests/cabinet/test_media_token_security.py` — Python-модуль
   Классы: нет
   Функции: `test_token_roundtrip`, `test_token_is_bound_to_file_id`, `test_token_rejects_tampered_and_garbage`, `test_token_rejects_expired`, `test_download_rejects_missing_token`, `test_token_lifetime_can_be_shortened`, `test_signed_media_url_is_https_behind_proxy`
