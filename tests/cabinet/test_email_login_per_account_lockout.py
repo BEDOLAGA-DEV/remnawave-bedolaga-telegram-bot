@@ -92,6 +92,28 @@ async def test_lock_expires_and_grows_on_further_failures(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_failure_counter_always_expires(monkeypatch):
+    lockout = login_throttle.EMAIL_LOGIN_LOCKOUT
+    subject = 'digest'
+
+    with memory_redis(monkeypatch) as redis:
+        # A counter left without a TTL (e.g. its window expired between two commands).
+        fail_key = lockout._fail_key(subject)
+        await redis.set(fail_key, 3)
+        assert await redis.ttl(fail_key) == -1
+
+        await lockout.record_failure(subject)
+
+        assert 0 < await redis.ttl(fail_key) <= lockout.max_lock_seconds
+
+
+def test_email_lock_is_capped_at_fifteen_minutes():
+    lockout = login_throttle.EMAIL_LOGIN_LOCKOUT
+
+    assert lockout.lock_seconds_for(lockout.max_failures + 50) <= 15 * 60
+
+
+@pytest.mark.asyncio
 async def test_unknown_and_passwordless_accounts_answer_like_a_wrong_password(monkeypatch, email_auth_on):
     checks: list[str] = []
     real_verify = password_utils.verify_password

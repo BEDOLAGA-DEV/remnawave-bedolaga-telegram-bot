@@ -23,6 +23,17 @@ from app.utils.cache import cache, cache_key
 
 logger = structlog.get_logger(__name__)
 
+# INCR и TTL окна одной операцией: между отдельными SET NX и INCR ключ мог истечь,
+# и INCR создал бы счётчик без TTL, который уже никогда не сбросится сам.
+# TTL == -1 (ключ без срока) тоже получает окно, поэтому такие ключи лечатся.
+_RECORD_FAILURE_SCRIPT = """
+local failures = redis.call('INCR', KEYS[1])
+if redis.call('TTL', KEYS[1]) < 0 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return failures
+"""
+
 
 def subject_digest(value: str) -> str:
     """Ключ субъекта без исходного значения (email и т. п. не должны попадать в Redis)."""
@@ -73,8 +84,7 @@ class FailureLockout:
         fail_key = self._fail_key(subject)
         try:
             # TTL ставится один раз при создании ключа: окно не продлевается каждой попыткой.
-            await client.set(fail_key, 0, ex=self.window_seconds, nx=True)
-            failures = int(await client.incr(fail_key))
+            failures = int(await client.eval(_RECORD_FAILURE_SCRIPT, 1, fail_key, self.window_seconds))
             lock_seconds = self.lock_seconds_for(failures)
             if lock_seconds:
                 await client.set(self._lock_key(subject), 1, ex=lock_seconds)

@@ -1,4 +1,4 @@
-"""In-memory Redis subset for counters and locks: set/incr/expire/ttl/delete and the rate-limit script.
+"""In-memory Redis subset for counters and locks: set/incr/expire/ttl/delete, the rate-limit and failure-lockout scripts.
 
 Time is a manual clock (``advance``), so lock expiry is tested without sleeping.
 Not a model of Redis atomicity; that needs a real server.
@@ -63,6 +63,13 @@ class MemoryRedis:
             self.values.pop(key, None)
             self.expires.pop(key, None)
         return removed
+
+    async def eval(self, _script, _numkeys, key, window):
+        # Only the failure-lockout script: INCR, then the window TTL if the key has none.
+        current = await self.incr(key)
+        if await self.ttl(key) < 0:
+            await self.expire(key, int(window))
+        return current
 
     async def script_load(self, _script):
         return 'rate-limit-sha'
