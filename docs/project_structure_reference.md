@@ -3522,6 +3522,9 @@
 - `tests/cabinet/test_abuse_api_service.py` — Python-модуль
   Классы: нет
   Функции: `test_disabled_service_is_not_configured`, `test_missing_key_is_not_configured`, `test_unconfigured_service_answers_nothing` — Не настроен — вопросов к клиенту нет, а не «неизвестно, подозрительный»., `test_unreachable_service_does_not_block_anyone` — Сеть легла — клиент остаётся чистым, экраны кабинета работают., `test_limited_level_is_recognised`, `test_warned_customer_is_not_limited` — «Замечен» — повод написать человеку, а не отказывать ему в триале., `test_client_response_cannot_carry_detection_details` — Схема клиентского ответа не содержит полей со скорингом и видами., `test_malformed_notice_does_not_break_dashboard` — Поле не того типа от чужого сервиса — молчание, а не 500 на главной., `test_malformed_violations_do_not_break_admin_card`
+- `tests/cabinet/test_admin_add_traffic_preflight_errors.py` — Python-модуль
+  Классы: нет
+  Функции: `route`, `test_accounting_conflict_is_reported_as_conflict`, `test_panel_failure_is_reported_as_conflict`, `test_unexpected_preflight_error_is_not_masked`
 - `tests/cabinet/test_admin_check_trust_guard.py` — Python-модуль
   Классы: нет
   Функции: `test_cabinet_never_checks_admin_by_email_through_settings`, `admin_email`, `test_ws_does_not_make_untrusted_email_an_admin`, `test_ws_keeps_trusted_email_admin`
@@ -4093,6 +4096,9 @@
 - `tests/database/test_addon_cart_purchase_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_saved_addon_cart_postgres`
+- `tests/database/test_admin_add_traffic_lock_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `panel`, `test_admin_add_traffic_completes_while_accounting_preflight_takes_owner_lock`, `test_admin_add_traffic_rechecks_recurring_billing_under_owner_lock`
 - `tests/database/test_admin_buy_subscription_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_selected_tariff_trial_purchase_is_atomic`
