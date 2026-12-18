@@ -22,7 +22,6 @@ from app.database.crud.subscription import (
 from app.database.models import Subscription, SubscriptionStatus, User
 from app.keyboards.inline import add_subscription_mirror_selector
 from app.localization.texts import Texts, get_texts
-from app.services.gift_purchase_service import is_gift_enabled
 from app.utils.legacy_subscription import is_legacy_subscription
 from app.utils.subscription_utils import get_display_subscription_link
 from app.utils.timezone import format_local_datetime
@@ -239,7 +238,7 @@ async def show_my_subscriptions(
         return
 
     texts = get_texts(db_user.language)
-    gift_enabled = await is_gift_enabled(db)
+    gift_enabled = True
     subscriptions = await get_all_subscriptions_by_user_id(db, db_user.id)
     subscriptions = [sub for sub in subscriptions if not sub.is_pending_trial]
 

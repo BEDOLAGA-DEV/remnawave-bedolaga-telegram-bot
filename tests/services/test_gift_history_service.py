@@ -30,6 +30,7 @@ from app.services.gift_history_service import (
     GiftHistoryItem,
     format_safe_recipient,
     get_sender_gift,
+    has_sender_gifts,
     list_sender_gifts,
 )
 from app.utils.gift_links import build_gift_claim_artifacts, build_gift_public_code
@@ -687,6 +688,55 @@ async def test_get_sender_gift_exact_owner_and_status_checks(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_has_sender_gifts_lightweight_existence_query(monkeypatch):
+    """has_sender_gifts returns boolean indicating if buyer owns any eligible gifts."""
+    async with memory_session(monkeypatch, _TABLES) as db:
+        buyer = await _create_test_user(db, telegram_id=1001)
+        other_user = await _create_test_user(db, telegram_id=1002)
+        tariff = await _create_test_tariff(db)
+
+        # Initially no purchases
+        assert await has_sender_gifts(db, buyer_id=buyer.id) is False
+
+        # Add an unpaid pending purchase -> still False
+        p_pending = GuestPurchase(
+            token=TOKEN_1,
+            buyer_user_id=buyer.id,
+            tariff_id=tariff.id,
+            is_gift=True,
+            source='bot',
+            status=GuestPurchaseStatus.PENDING.value,
+            period_days=30,
+            amount_kopeks=30000,
+            contact_type='telegram',
+            contact_value='@buyer',
+        )
+        db.add(p_pending)
+        await db.commit()
+        assert await has_sender_gifts(db, buyer_id=buyer.id) is False
+
+        # Add a paid gift -> now True
+        p_paid = GuestPurchase(
+            token=TOKEN_2,
+            buyer_user_id=buyer.id,
+            tariff_id=tariff.id,
+            is_gift=True,
+            source='cabinet',
+            status=GuestPurchaseStatus.PAID.value,
+            period_days=30,
+            amount_kopeks=30000,
+            contact_type='telegram',
+            contact_value='@buyer',
+        )
+        db.add(p_paid)
+        await db.commit()
+        assert await has_sender_gifts(db, buyer_id=buyer.id) is True
+
+        # other_user has no gifts -> False
+        assert await has_sender_gifts(db, buyer_id=other_user.id) is False
+
+
+@pytest.mark.asyncio
 async def test_gift_history_item_immutability_and_artifacts(monkeypatch):
     """GiftHistoryItem is a frozen immutable dataclass that builds canonical claim artifacts."""
     async with memory_session(monkeypatch, _TABLES) as db:
@@ -749,6 +799,7 @@ async def test_gift_history_service_is_purely_read_only(monkeypatch):
         # Run all read queries
         await list_sender_gifts(db, buyer_id=buyer.id)
         await get_sender_gift(db, buyer_id=buyer.id, purchase_id=p.id)
+        await has_sender_gifts(db, buyer_id=buyer.id)
 
         # Confirm no transactions or changes
         tx_count = (await db.execute(select(Transaction))).scalars().all()

@@ -157,26 +157,20 @@ def _make_gift_history_item(
 
 
 class TestGiftMenuVisibilityAndEmptyHistory:
-    """Test the subscription-menu entry gated by sales and in-section sales gating (Step 1)."""
+    """Test persistent subscription-menu entry and in-section sales gating (Step 1)."""
 
     @pytest.mark.asyncio
-    async def test_single_tariff_menu_hides_gift_entry_by_default(
-        self, mock_callback, mock_db_user, mock_db, monkeypatch
-    ):
-        # No CABINET_GIFT_ENABLED row: the default, sales off.
+    async def test_single_tariff_menu_always_shows_gift_entry(self, mock_callback, mock_db_user, mock_db, monkeypatch):
         mock_db_user.subscription = None
         monkeypatch.setattr(Settings, 'is_multi_tariff_enabled', lambda self: False)
         await show_subscription_info(mock_callback, mock_db_user, mock_db)
         assert mock_callback.message.edit_text.called
         _, kwargs = mock_callback.message.edit_text.call_args
         reply_markup = kwargs.get('reply_markup')
-        assert 'subscription_gift' not in _callbacks(reply_markup)
+        assert 'subscription_gift' in _callbacks(reply_markup)
 
     @pytest.mark.asyncio
-    async def test_multi_tariff_menu_hides_gift_entry_by_default(
-        self, mock_callback, mock_db_user, mock_db, monkeypatch
-    ):
-        # No CABINET_GIFT_ENABLED row: the default, sales off.
+    async def test_multi_tariff_menu_always_shows_gift_entry(self, mock_callback, mock_db_user, mock_db, monkeypatch):
         monkeypatch.setattr(Settings, 'is_multi_tariff_enabled', lambda self: True)
         with patch(
             'app.handlers.subscription.my_subscriptions.get_all_subscriptions_by_user_id',
@@ -186,8 +180,42 @@ class TestGiftMenuVisibilityAndEmptyHistory:
             assert mock_callback.message.edit_text.called
             _, kwargs = mock_callback.message.edit_text.call_args
             reply_markup = kwargs.get('reply_markup')
-            assert 'subscription_gift' not in _callbacks(reply_markup)
-            assert 'menu_buy' in _callbacks(reply_markup)
+            assert 'subscription_gift' in _callbacks(reply_markup)
+
+    @pytest.mark.asyncio
+    async def test_gift_catalog_disabled_sales_with_history_renders_history_only_view(
+        self, mock_callback, mock_db_user, mock_db, memory_state
+    ):
+        mock_callback.data = 'subscription_gift'
+        with (
+            patch('app.handlers.subscription.gift.is_gift_enabled', AsyncMock(return_value=False)),
+            patch('app.handlers.subscription.gift.has_sender_gifts', AsyncMock(return_value=True)),
+        ):
+            await handle_gift_catalog(mock_callback, mock_db_user, mock_db, memory_state)
+            assert mock_callback.message.edit_text.called
+            _, kwargs = mock_callback.message.edit_text.call_args
+            reply_markup = kwargs.get('reply_markup')
+            callbacks = _callbacks(reply_markup)
+            assert 'gift_my' in callbacks
+            assert 'gift_enter_code' in callbacks
+            assert any(value.startswith('gift_cancel:') for value in callbacks)
+
+    @pytest.mark.asyncio
+    async def test_gift_catalog_disabled_sales_without_history_renders_activation_hub(
+        self, mock_callback, mock_db_user, mock_db, memory_state
+    ):
+        mock_callback.data = 'subscription_gift'
+        with (
+            patch('app.handlers.subscription.gift.is_gift_enabled', AsyncMock(return_value=False)),
+            patch('app.handlers.subscription.gift.has_sender_gifts', AsyncMock(return_value=False)),
+        ):
+            await handle_gift_catalog(mock_callback, mock_db_user, mock_db, memory_state)
+            assert mock_callback.message.edit_text.called
+            _, kwargs = mock_callback.message.edit_text.call_args
+            reply_markup = kwargs.get('reply_markup')
+            callbacks = _callbacks(reply_markup)
+            assert 'gift_enter_code' in callbacks
+            assert any(value.startswith('gift_cancel:') for value in callbacks)
 
     @pytest.mark.asyncio
     async def test_gift_catalog_no_tariffs_includes_my_gifts_button(

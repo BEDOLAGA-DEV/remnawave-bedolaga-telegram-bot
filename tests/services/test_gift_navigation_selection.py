@@ -19,6 +19,7 @@ from app.handlers.subscription import gift
         'catalog',
         'catalog_empty',
         'catalog_disabled',
+        'catalog_disabled_history',
         'back_tariffs',
         'tariff',
         'tariff_missing',
@@ -47,11 +48,10 @@ async def test_gift_navigation_preserves_selection_changed_during_loading(monkey
         if change in ('data', 'both'):
             await state.set_data({'gift_checkout_id': 'new', 'gift_tariff_id': 2})
 
-    async def sales_enabled(*args):
-        if action == 'catalog_disabled':
+    async def history(*args):
+        if action.startswith('catalog_disabled'):
             await replace()
-            return False
-        return True
+        return action == 'catalog_disabled_history'
 
     quote = gift.GiftQuote(1, 'Gift', 30, 100, 1, 100, 100, 0, 0, False)
     offer = gift.GiftTariffOffer(
@@ -68,7 +68,8 @@ async def test_gift_navigation_preserves_selection_changed_during_loading(monkey
         await replace()
         return [] if action in ('catalog_empty', 'tariff_missing') else [offer]
 
-    monkeypatch.setattr(gift, 'is_gift_enabled', sales_enabled)
+    monkeypatch.setattr(gift, 'is_gift_enabled', AsyncMock(return_value=not action.startswith('catalog_disabled')))
+    monkeypatch.setattr(gift, 'has_sender_gifts', history)
     monkeypatch.setattr(gift, 'list_gift_offers', offers)
     payload = {
         'tariff': 'gift_tariff:1',
@@ -94,11 +95,6 @@ async def test_gift_navigation_preserves_selection_changed_during_loading(monkey
             {'gift_checkout_id': 'new', 'gift_tariff_id': 2} if change in ('data', 'both') else data
         )
         callback.message.edit_text.assert_not_awaited()
-    elif action == 'catalog_disabled':
-        callback.message.edit_text.assert_not_awaited()
-        assert callback.answer.await_args.kwargs.get('show_alert') is True
-        assert await state.get_state() == gift.GiftPurchaseStates.confirming_purchase.state
-        assert await state.get_data() == data
     else:
         callback.message.edit_text.assert_awaited_once()
         expected_state = gift.GiftPurchaseStates.confirming_purchase.state

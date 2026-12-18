@@ -605,6 +605,7 @@ async def test_navigation_rejects_selection_changed_at_redis_write(carts, monkey
         return [offer]
 
     monkeypatch.setattr(gift, 'is_gift_enabled', AsyncMock(return_value=True))
+    monkeypatch.setattr(gift, 'has_sender_gifts', AsyncMock(return_value=False))
     monkeypatch.setattr(gift, 'list_gift_offers', offers)
     payload, handler = {
         'catalog': ('subscription_gift', gift.handle_gift_catalog),
@@ -651,6 +652,7 @@ async def test_readonly_navigation_does_not_extend_fsm_ttl_or_cart_permission(ca
     await service.save_user_cart(uid, {'cart_mode': 'gift_purchase', 'gift_checkout_id': 'old', 'return_to_cart': True})
     cart = await service.get_user_cart(uid)
     monkeypatch.setattr(gift, 'is_gift_enabled', AsyncMock(return_value=branch != 'disabled'))
+    monkeypatch.setattr(gift, 'has_sender_gifts', AsyncMock(return_value=False))
     monkeypatch.setattr(gift, 'list_gift_offers', AsyncMock(return_value=[]))
     callback = SimpleNamespace(
         data='gift_tariff:1' if branch == 'missing_tariff' else 'subscription_gift',
@@ -666,10 +668,6 @@ async def test_readonly_navigation_does_not_extend_fsm_ttl_or_cart_permission(ca
         assert 0 < await client.pttl(builder.build(key, 'data')) <= 20000
         assert await service.get_user_cart(uid) == cart
         assert await service.has_topup_intent(uid, cart)
-        if branch == 'disabled':
-            callback.message.edit_text.assert_not_awaited()
-            assert callback.answer.await_args.kwargs.get('show_alert') is True
-        else:
-            callback.message.edit_text.assert_awaited_once()
+        callback.message.edit_text.assert_awaited_once()
     finally:
         await client.delete(builder.build(key, 'state'), builder.build(key, 'data'))
