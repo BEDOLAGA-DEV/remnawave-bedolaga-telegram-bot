@@ -79,3 +79,24 @@ def test_incomplete_default_language_falls_back_to_builtin_russian(operator_dir,
 @pytest.mark.parametrize('language', ['ru', 'en'])
 def test_lowercase_key_finds_its_translation(operator_dir, language):
     assert texts.Texts(language).t('registration_invite_required') == _builtin(language, 'registration_invite_required')
+
+
+def test_fingerprint_accepts_non_json_yaml_values():
+    import datetime
+
+    from app.localization.locale_keys import locale_text_fingerprint
+
+    assert len(locale_text_fingerprint('ru', 'SYNTHETIC_DATE', datetime.date(2026, 1, 1))) == 16
+
+
+def test_yaml_override_with_unquoted_date_keeps_texts_working(operator_dir):
+    pytest.importorskip('yaml')
+    (operator_dir / 'ru.yml').write_text(
+        'SYNTHETIC_RELEASE_DATE: 2026-01-01\nTICKET_TITLE_INPUT: "Synthetic operator title prompt:"\n', encoding='utf-8'
+    )
+
+    ru = texts.Texts('ru')
+
+    assert ru.t('TICKET_TITLE_INPUT') == 'Synthetic operator title prompt:'
+    assert texts.Texts('en').t('TICKET_TITLE_INPUT') == _builtin('en', 'TICKET_TITLE_INPUT')
+

@@ -51,5 +51,9 @@ def normalize_locale_dict(data: dict[str, Any]) -> dict[str, Any]:
 
 def locale_text_fingerprint(language: str, key: str, value: Any) -> str:
     """Отпечаток текста локали: код языка, нормализованный ключ и значение."""
-    payload = json.dumps([normalize_language_code(language), key, value], ensure_ascii=False, sort_keys=True)
+    # YAML-оверрайд даёт и не-JSON значения (дата без кавычек — datetime.date): default=str
+    # не даёт им уронить загрузку локали, а отпечатки обычных строк не меняет.
+    payload = json.dumps(
+        [normalize_language_code(language), key, value], ensure_ascii=False, sort_keys=True, default=str
+    )
     return hashlib.sha256(payload.encode('utf-8')).hexdigest()[:16]
