@@ -176,6 +176,10 @@ class RollyPayService:
         Headers: X-Signature, X-Timestamp
         """
         try:
+            if not self.signing_secret.strip():
+                # Пустой ключ подписи — отказ: HMAC с ключом b'' посчитает кто угодно.
+                logger.warning('RollyPay webhook: секрет подписи не задан, отклоняем')
+                return False
             if not received_signature or not timestamp:
                 logger.warning('RollyPay webhook: отсутствует signature или timestamp')
                 return False

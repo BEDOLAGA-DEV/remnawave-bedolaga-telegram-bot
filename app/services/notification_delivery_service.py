@@ -881,6 +881,7 @@ class NotificationDeliveryService:
         ticket_id: int,
         reply_preview: str,
         has_photo: bool = False,
+        has_attachment: bool = False,
         bot: Bot | None = None,
         telegram_message: str | None = None,
         telegram_markup: Any | None = None,
@@ -894,6 +895,7 @@ class NotificationDeliveryService:
             'ticket_id': ticket_id,
             'reply_preview': reply_preview or '',
             'has_photo': has_photo,
+            'has_attachment': has_attachment,
         }
 
         # WebSocket-событие об ответе кабинет шлёт сам (``ticket.admin_reply``),
