@@ -118,3 +118,18 @@ async def test_conflict_ignores_copies_and_the_chosen_live_row(monkeypatch, mult
         # Новая обычная вставка рядом с любой живой строкой тарифа — отказ, как раньше.
         assert await sub_crud.find_tariff_purchase_conflict(db, 1, 1, None) is not None
         assert await sub_crud.find_tariff_purchase_conflict(db, 1, 1, None, as_copy=True) is None
+
+
+@pytest.mark.parametrize('daily', [False, True])
+async def test_copy_cart_at_the_subscription_limit_stops_before_pricing(monkeypatch, multi_tariff, daily):
+    monkeypatch.setattr(settings, 'MAX_ACTIVE_SUBSCRIPTIONS', 2)
+    quote = AsyncMock(side_effect=_ReachedPricing())
+    monkeypatch.setattr(pricing_engine, 'calculate_tariff_purchase_price', quote)
+    handler = auto._auto_purchase_daily_tariff if daily else auto._auto_purchase_tariff
+    async with memory_session(monkeypatch, _TABLES) as db:
+        user = await _seed(db, daily=daily, rows=[_row(10, days=5), _row(11, days=25, copy_key='c' * 32)])
+        cart = {'tariff_id': 1, 'period_days': 1 if daily else 30, 'copy_key': 'n' * 32}
+
+        assert await handler(db, user, cart) is False
+
+        quote.assert_not_awaited()

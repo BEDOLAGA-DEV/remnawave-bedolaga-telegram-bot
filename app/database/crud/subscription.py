@@ -138,7 +138,7 @@ async def _copy_key_taken(db: AsyncSession, copy_key: str) -> bool:
     return result.scalar_one_or_none() is not None
 
 
-async def _guard_new_tariff_copy(db: AsyncSession, user_id: int, copy_key: str | None) -> None:
+async def ensure_new_tariff_copy_allowed(db: AsyncSession, user_id: int, copy_key: str | None) -> None:
     """Страховка лимита для строки, которая станет новой копией.
 
     Повтор той же покупки (ключ уже стоит на строке) не проверяется: он упрётся
@@ -900,7 +900,7 @@ async def create_paid_subscription(
         copy_key = None
     as_copy = copy_key is not None
     if as_copy and not is_trial:
-        await _guard_new_tariff_copy(db, user_id, copy_key)
+        await ensure_new_tariff_copy_allowed(db, user_id, copy_key)
     if not is_trial and tariff_id is not None and settings.is_multi_tariff_enabled():
         _existing = await _same_tariff_purchase_target(db, user_id, tariff_id, as_copy=as_copy)
         if _existing is not None and _existing.status == SubscriptionStatus.EXPIRED.value:
@@ -3143,7 +3143,7 @@ async def create_sbp_pending_subscription(
     """
     if copy_key is not None and not settings.is_multi_tariff_enabled():
         copy_key = None
-    await _guard_new_tariff_copy(db, user_id, copy_key)
+    await ensure_new_tariff_copy_allowed(db, user_id, copy_key)
     squads = list(tariff.allowed_squads or [])
     if not squads:
         # Пустой allowed_squads = «все серверы» — зеркально покупке с баланса

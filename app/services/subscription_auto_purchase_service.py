@@ -828,6 +828,24 @@ def _saved_tariff_checkout_external_id(user_id: int, cart_data: dict) -> str:
     return f'tariff-cart:{user_id}:{checkout_hash}'
 
 
+async def _tariff_copy_fits_limit(db: AsyncSession, user_id: int, copy_key: str | None) -> bool:
+    """Корзина новой копии тарифа — в пределах MAX_ACTIVE_SUBSCRIPTIONS, до списания."""
+    if not copy_key:
+        return True
+    from app.database.crud.subscription import TariffCopyLimitError, ensure_new_tariff_copy_allowed
+
+    try:
+        await ensure_new_tariff_copy_allowed(db, user_id, copy_key)
+    except TariffCopyLimitError as error:
+        logger.warning(
+            'Saved tariff copy cart exceeds the subscription limit',
+            user_id=user_id,
+            max_subscriptions=error.max_subscriptions,
+        )
+        return False
+    return True
+
+
 async def _auto_purchase_tariff(
     db: AsyncSession,
     user: User,
@@ -1007,6 +1025,8 @@ async def _auto_purchase_tariff(
         logger.warning(
             'Tariff purchase conflicts with another owned subscription', user_id=user.id, tariff_id=tariff_id
         )
+        return False
+    if not await _tariff_copy_fits_limit(db, user.id, copy_key):
         return False
 
     from app.services.tariff_switch_policy import paid_to_free_switch_blocked_for
@@ -1557,6 +1577,8 @@ async def _auto_purchase_daily_tariff(
 
     if await find_tariff_purchase_conflict(db, user.id, tariff_id, existing_subscription, as_copy=copy_key is not None):
         logger.warning('Daily purchase conflicts with another owned subscription', user_id=user.id, tariff_id=tariff_id)
+        return False
+    if not await _tariff_copy_fits_limit(db, user.id, copy_key):
         return False
     effective_device_limit = resolve_tariff_purchase_device_limit(tariff, existing_subscription)
     pricing_result = await pricing_engine.calculate_tariff_purchase_price(

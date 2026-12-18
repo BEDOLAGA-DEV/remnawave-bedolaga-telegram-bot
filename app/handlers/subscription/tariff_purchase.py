@@ -2481,6 +2481,19 @@ async def confirm_daily_tariff_purchase(
         from app.database.crud.subscription import new_tariff_copy_key
 
         copy_key = ((bound or {}).get('cart') or {}).get('copy_key') or new_tariff_copy_key()
+    if copy_key is not None:
+        from app.database.crud.subscription import TariffCopyLimitError, ensure_new_tariff_copy_allowed
+
+        try:
+            await ensure_new_tariff_copy_allowed(db, db_user.id, copy_key)
+        except TariffCopyLimitError as error:
+            await callback.answer(
+                texts.t('TARIFF_PURCHASE_MAX_SUBSCRIPTIONS', '❌ Максимум подписок: {max}').format(
+                    max=error.max_subscriptions
+                ),
+                show_alert=True,
+            )
+            return
     active_target = await find_tariff_purchase_conflict(
         db, db_user.id, tariff.id, existing_subscription, as_copy=copy_key is not None
     )
