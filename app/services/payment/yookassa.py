@@ -27,6 +27,16 @@ if TYPE_CHECKING:
 _INT32_MAX = 2_147_483_647
 
 
+def _yookassa_amount_kopeks(value: Any) -> int | None:
+    """Сумма из ответа ЮKassa в копейках; ``None``, если её нет или она не число."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int((Decimal(str(value)) * 100).quantize(Decimal(1)))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+
+
 class YooKassaPaymentMixin:
     """Mixin с операциями по созданию и подтверждению платежей YooKassa."""
 
@@ -104,7 +114,6 @@ class YooKassaPaymentMixin:
         metadata: dict[str, Any] | None = None,
         return_url: str | None = None,
         *,
-        bank_card_only: bool = False,
         save_method: bool = False,
         link_type: str | None = None,
         saved_method_id: str | None = None,
@@ -164,12 +173,25 @@ class YooKassaPaymentMixin:
                     receipt_email=receipt_email,
                     receipt_phone=receipt_phone,
                     return_url=return_url,
-                    bank_card_only=bank_card_only,
                     **({'save_method': True, 'link_type': link_type} if save_method else {}),
                 )
 
             if not yookassa_response or yookassa_response.get('error'):
                 logger.error('Ошибка создания платежа YooKassa', yookassa_response=yookassa_response)
+                return None
+
+            # Crediting later uses the local amount_kopeks, so it must match what the
+            # provider actually created (e.g. a reused idempotence key with another sum).
+            response_kopeks = _yookassa_amount_kopeks(yookassa_response.get('amount_value'))
+            if response_kopeks != amount_kopeks or yookassa_response.get('amount_currency') != 'RUB':
+                logger.error(
+                    'Сумма платежа YooKassa не совпадает с запрошенной',
+                    yookassa_payment_id=yookassa_response.get('id'),
+                    requested_kopeks=amount_kopeks,
+                    response_kopeks=response_kopeks,
+                    response_currency=yookassa_response.get('amount_currency'),
+                    user_id=user_id,
+                )
                 return None
 
             yookassa_created_at: datetime | None = None

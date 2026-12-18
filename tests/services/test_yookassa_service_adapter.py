@@ -50,15 +50,15 @@ def test_init_without_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.anyio('asyncio')
 @pytest.mark.parametrize(
-    ('bank_card_only', 'save_method', 'link_type'),
+    ('save_method', 'link_type'),
     [
-        (True, False, None),
-        (False, False, None),
-        (False, True, None),
-        (False, True, 'sbp'),
+        (False, None),
+        (True, None),
+        (True, 'sbp'),
+        (True, 'bank_card'),
     ],
 )
-async def test_create_payment_success(monkeypatch, bank_card_only, save_method, link_type) -> None:
+async def test_create_payment_success(monkeypatch, save_method, link_type) -> None:
     monkeypatch.setattr(settings, 'YOOKASSA_RECURRENT_ENABLED', True)
     monkeypatch.setattr(settings, 'YOOKASSA_RECURRENT_REQUIRED', False)
     _prepare_config(monkeypatch)
@@ -86,8 +86,7 @@ async def test_create_payment_success(monkeypatch, bank_card_only, save_method, 
     )
 
     def create(payload, key):
-        kind = 'bank_card' if bank_card_only else link_type
-        assert dict(payload).get('payment_method_data') == ({'type': kind} if kind else None)
+        assert dict(payload).get('payment_method_data') == ({'type': link_type} if link_type else None)
         assert bool(dict(payload).get('save_payment_method')) is save_method
         return response_obj
 
@@ -102,7 +101,6 @@ async def test_create_payment_success(monkeypatch, bank_card_only, save_method, 
         description='Пополнение',
         metadata={'order': '1'},
         receipt_email='user@example.com',
-        bank_card_only=bank_card_only,
         save_method=save_method,
         link_type=link_type,
     )

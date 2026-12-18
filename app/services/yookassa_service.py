@@ -191,7 +191,6 @@ class YooKassaService:
         receipt_phone: str | None = None,
         return_url: str | None = None,
         *,
-        bank_card_only: bool = False,
         save_method: bool = False,
         link_type: str | None = None,
     ) -> dict[str, Any] | None:
@@ -224,8 +223,6 @@ class YooKassaService:
             builder.set_confirmation({'type': ConfirmationType.REDIRECT, 'return_url': return_url or self.return_url})
             if save_method and link_type:
                 builder.set_payment_method_data({'type': link_type})
-            elif bank_card_only:
-                builder.set_payment_method_data({'type': 'bank_card'})
             builder.set_description(description)
             builder.set_metadata(metadata)
 

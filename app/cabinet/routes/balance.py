@@ -390,11 +390,14 @@ async def create_topup(
             description = settings.get_balance_payment_description(
                 request.amount_kopeks, telegram_user_id=user.telegram_id, user_db_id=user.id
             )
+            # The receipt goes only to an address the user has proven; otherwise
+            # YOOKASSA_DEFAULT_RECEIPT_EMAIL applies, as for the other YooKassa options.
+            receipt_email = user.email if user.email and getattr(user, 'email_verified', False) else None
             if option == 'saved_card':
                 if not settings.YOOKASSA_RECURRENT_ENABLED:
                     raise HTTPException(status_code=400, detail='Saved payments are unavailable')
-                methods = await get_active_payment_methods_by_user(db, user.id)
-                card = next((item for item in methods if item.id == request.saved_card_id), None)
+                saved_methods = await get_active_payment_methods_by_user(db, user.id)
+                card = next((item for item in saved_methods if item.id == request.saved_card_id), None)
                 if card is None or card.method_type not in {
                     'bank_card',
                     'sbp',
@@ -408,35 +411,40 @@ async def create_topup(
                 if not any(item['id'] == required_option for item in (method.options or [])):
                     raise HTTPException(status_code=400, detail='Saved payment method is disabled')
                 # The provider deduplicates concurrent requests and ambiguous network retries.
-                key = uuid5(NAMESPACE_URL, f'bedolaga:balance:{user.id}:{request.checkout_id}')
+                # The key covers the method and the amount, so one checkout_id cannot charge
+                # a different sum or card under an earlier request's key.
+                key = uuid5(
+                    NAMESPACE_URL,
+                    f'bedolaga:balance:{user.id}:{card.id}:{request.amount_kopeks}:{request.checkout_id}',
+                )
                 result = await payment_service.create_yookassa_payment(
                     db=db,
                     user_id=user.id,
                     amount_kopeks=request.amount_kopeks,
                     description=description,
-                    receipt_email=user.email,
+                    receipt_email=receipt_email,
                     metadata=yookassa_metadata,
                     saved_method_id=card.yookassa_payment_method_id,
                     idempotence_key=str(key),
                 )
-            elif option == 'link_method' or (settings.YOOKASSA_RECURRENT_ENABLED and option in ('sbp', 'card')):
+            elif option == 'link_method':
+                # Only an explicit link request forces saving; plain card/SBP keep
+                # YOOKASSA_RECURRENT_REQUIRED semantics (the YooKassa checkbox).
                 allowed = {item['id'] for item in method.options or []}
                 if not settings.YOOKASSA_RECURRENT_ENABLED or 'link_method' not in allowed:
                     raise HTTPException(status_code=400, detail='Payment method linking is unavailable')
                 # With both channels enabled the hosted page lists the merchant's eligible methods.
                 link_type = None
-                if option in ('card', 'sbp') and option not in allowed:
-                    raise HTTPException(status_code=400, detail='Payment method is unavailable')
-                if option == 'sbp' or 'card' not in allowed:
+                if 'card' not in allowed:
                     link_type = 'sbp'
-                elif option == 'card' or 'sbp' not in allowed:
+                elif 'sbp' not in allowed:
                     link_type = 'bank_card'
                 result = await payment_service.create_yookassa_payment(
                     db=db,
                     user_id=user.id,
                     amount_kopeks=request.amount_kopeks,
                     description=description,
-                    receipt_email=user.email,
+                    receipt_email=receipt_email,
                     metadata=yookassa_metadata,
                     return_url=cabinet_return_url,
                     save_method=True,
@@ -459,7 +467,6 @@ async def create_topup(
                     description=description,
                     metadata=yookassa_metadata,
                     return_url=cabinet_return_url,
-                    bank_card_only=option == 'card',
                 )
 
             if result:
