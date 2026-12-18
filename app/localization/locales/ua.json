@@ -2508,7 +2508,6 @@
   "SUBSCRIPTION_UI_BUY": "🛒 Купити підписку",
   "SUBSCRIPTION_UI_NOT_FOUND": "Підписку не знайдено",
   "SUBSCRIPTION_UI_MANAGE_DEVICES": "📱 Керування пристроями",
-  "SUBSCRIPTION_UI_MANAGE_BUTTON": "⚙️ Налаштувати {name}",
   "SUBSCRIPTION_UI_BUY_DEVICES": "➕ Докупити пристрої",
   "SUBSCRIPTION_UI_DELETE_EXPIRED_ONLY": "Можна видалити лише прострочену або вимкнену підписку",
   "SUBSCRIPTION_UI_CONFIRM_DELETE": "🗑 Так, видалити",

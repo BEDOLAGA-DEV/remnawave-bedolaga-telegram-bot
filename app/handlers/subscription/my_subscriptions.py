@@ -106,7 +106,7 @@ def _build_subscriptions_keyboard(
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_MANAGE_BUTTON').format(name=tariff_name),
+                    text=f'⚙️ {tariff_name}',
                     callback_data=f'sm:{sub.id}',
                 )
             ]
