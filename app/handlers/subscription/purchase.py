@@ -756,6 +756,18 @@ def _get_trial_payment_keyboard(language: str, can_pay_from_balance: bool = Fals
         platega_name = settings.get_platega_display_name()
         keyboard.append([types.InlineKeyboardButton(text=f'💳 {platega_name}', callback_data='trial_payment_platega')])
 
+    # Прямой оплаты триала есть не у всех платёжек. Общее меню пополнения показывает
+    # все включённые способы в настроенном порядке; после пополнения триал
+    # оплачивается кнопкой «Оплатить с баланса».
+    keyboard.append(
+        [
+            types.InlineKeyboardButton(
+                text=texts.t('SUBSCRIPTION_UI_TRIAL_TOPUP_BALANCE', '💳 Пополнить баланс'),
+                callback_data='balance_topup',
+            )
+        ]
+    )
+
     # Кнопка назад
     keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_trial')])
 

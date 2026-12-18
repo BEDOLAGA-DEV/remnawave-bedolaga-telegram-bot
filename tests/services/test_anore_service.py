@@ -102,6 +102,60 @@ async def test_invoice_transmits_email_in_signed_json(anore_http, email):
     assert calls[0][2]['Anore-Signature'] == hmac.new(b'synthetic-secret', raw, hashlib.sha256).hexdigest()
 
 
+@pytest.mark.parametrize(
+    'identity',
+    [
+        {'type': 'telegram_id', 'value': '123456789'},
+        {'type': 'email', 'value': 'buyer@example.com'},
+        {'type': 'external_id', 'value': 'user-42'},
+    ],
+)
+@pytest.mark.asyncio
+async def test_invoice_transmits_user_identity_in_signed_json(anore_http, identity):
+    service, config, calls, _ = anore_http
+    await service.create_payment(
+        amount_kopeks=10001, description='Test', order_id='order-1', user_identity=identity, config=config
+    )
+    raw = calls[0][3]
+    assert json.loads(raw)['user_identity'] == identity
+    assert calls[0][2]['Anore-Signature'] == hmac.new(b'synthetic-secret', raw, hashlib.sha256).hexdigest()
+
+
+@pytest.mark.asyncio
+async def test_invoice_without_user_identity_omits_the_field(anore_http):
+    service, config, calls, _ = anore_http
+    await service.create_payment(amount_kopeks=10001, description='Test', order_id='order-1', config=config)
+    assert 'user_identity' not in json.loads(calls[0][3])
+
+
+@pytest.mark.parametrize(
+    'identity',
+    [
+        {'type': 'telegram_username', 'value': 'buyer'},
+        {'type': 'phone', 'value': '79990000000'},
+        {'type': 'telegram_id', 'value': '0'},
+        {'type': 'telegram_id', 'value': '-1'},
+        {'type': 'telegram_id', 'value': '0123'},
+        {'type': 'telegram_id', 'value': 'buyer'},
+        {'type': 'telegram_id', 'value': 123},
+        {'type': 'email', 'value': ''},
+        {'type': 'email', 'value': ' buyer@example.com'},
+        {'type': 'external_id', 'value': 'user-1\n'},
+        {'type': 'external_id', 'value': 'x' * 255},
+        {'type': 'email'},
+        'telegram_id:123',
+    ],
+)
+@pytest.mark.asyncio
+async def test_invalid_user_identity_is_not_sent(anore_http, identity):
+    service, config, calls, _ = anore_http
+    with pytest.raises(ValueError):
+        await service.create_payment(
+            amount_kopeks=10001, description='Test', order_id='order-1', user_identity=identity, config=config
+        )
+    assert not calls
+
+
 @pytest.mark.parametrize('code', [400, 401, 403, 404, 429, 503])
 @pytest.mark.asyncio
 async def test_errors_are_safe_and_creation_is_never_retried(anore_http, code):

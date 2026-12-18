@@ -1308,7 +1308,16 @@ async def update_user_subscription(
         from app.services.cispay_recurrent_guard import require_no_cispay
 
         try:
-            await require_no_cispay(db, user_id=user_id, subscription_id=subscription.id)
+            # add_traffic first runs the accounting preflight in its own
+            # transactions, which take the same User lock; holding it here would
+            # make that preflight wait for this request. The branch rechecks
+            # under the User lock before it mutates the subscription.
+            await require_no_cispay(
+                db,
+                user_id=user_id,
+                subscription_id=subscription.id,
+                lock_user=request.action != 'add_traffic',
+            )
         except ValueError as error:
             await db.rollback()
             raise HTTPException(status_code=409, detail=str(error)) from None
@@ -1823,11 +1832,38 @@ async def update_user_subscription(
             )
 
         from app.database.crud.subscription import reactivate_subscription
+        from app.external.remnawave_errors import RemnaWaveAPIError
+        from app.services.cispay_recurrent_guard import require_no_cispay
+        from app.services.traffic_accounting import AccountingConflict
         from app.services.traffic_purchase_service import add_subscription_traffic, prepare_traffic_purchase
 
         accounting_panel = None
         if subscription.traffic_limit_gb:
-            subscription, accounting_panel = await prepare_traffic_purchase(db, subscription)
+            # Migration runs before any lock is held in this transaction; the
+            # returned subscription is locked User → grace → Subscription.
+            try:
+                subscription, accounting_panel = await prepare_traffic_purchase(db, subscription)
+            except AccountingConflict as error:
+                # Includes AccountingAccountMissing. The preflight stops before the
+                # grant; an accounting migration it already committed stays in place.
+                await db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f'Traffic was not added: {error}',
+                ) from error
+            except (RemnaWaveAPIError, TimeoutError) as error:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail='Traffic was not added: panel is unavailable, try again later',
+                ) from error
+        try:
+            # Recheck the unlocked preflight under the User lock (already held
+            # after prepare_traffic_purchase) before the Subscription row lock.
+            await require_no_cispay(db, user_id=user_id, subscription_id=subscription.id)
+        except ValueError as error:
+            await db.rollback()
+            raise HTTPException(status_code=409, detail=str(error)) from None
         await add_subscription_traffic(db, subscription, request.traffic_gb, panel=accounting_panel)
 
         # Реактивируем подписку если она была DISABLED/EXPIRED (например, после LIMITED/EXPIRED в RemnaWave)

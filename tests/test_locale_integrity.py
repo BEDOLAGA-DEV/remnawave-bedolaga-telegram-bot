@@ -163,6 +163,19 @@ def test_invite_only_keys_exist_in_every_locale(locales, key):
     assert all(key in locales[lang] for lang in LANGS)
 
 
+@pytest.mark.parametrize('lang', LANGS)
+def test_every_locale_key_resolves_as_written(locales, lang):
+    """Загрузчик нормализует ключи (верхний регистр), а код ищет ключ так, как он
+    записан в локали. Ключ с другим регистром не должен теряться: без запасного
+    текста это KeyError, с запасным — чужой язык."""
+    from app.localization.texts import get_texts
+
+    texts = get_texts(lang)
+    absent = object()
+    missing = sorted(key for key in locales[lang] if texts.get(key, absent) is absent)
+    assert not missing, f'{lang}: keys not resolvable as written: {missing[:15]}'
+
+
 def test_admin_keyboard_wrapper_keys_exist_in_all_locales(locales):
     """The _t(texts, key, fallback) wrapper must not bypass the locale guard."""
     path = APP_DIR / 'keyboards' / 'admin.py'

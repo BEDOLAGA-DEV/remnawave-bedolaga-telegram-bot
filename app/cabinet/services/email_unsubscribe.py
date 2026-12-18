@@ -116,10 +116,15 @@ def build_unsubscribe_mailto() -> str:
     address = (getattr(settings, 'EMAIL_UNSUBSCRIBE_MAILTO', '') or '').strip()
     if not address:
         return ''
-    if any(ch in address for ch in '\r\n<>,') or '@' not in address:
+    # Домен IDN — в punycode, как в From и Reply-To: заголовок с Unicode-адресом
+    # кодируется целиком в RFC 2047, и почтовик не находит в нём ссылку отписки.
+    from .email_service import EmailService
+
+    smtp_address = None if '@' not in address else EmailService._smtp_address(address)
+    if any(ch in address for ch in '\r\n<>,') or smtp_address is None or not smtp_address.isascii():
         logger.warning('Некорректный EMAIL_UNSUBSCRIBE_MAILTO — mailto в заголовок не добавлен')
         return ''
-    return f'mailto:{address}?subject=unsubscribe'
+    return f'mailto:{smtp_address}?subject=unsubscribe'
 
 
 async def apply_unsubscribe(db: AsyncSession, token: str) -> bool:

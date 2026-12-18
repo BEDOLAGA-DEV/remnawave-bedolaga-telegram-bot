@@ -180,6 +180,16 @@ async def update_campaign(
     return campaign
 
 
+async def count_campaign_registrations(db: AsyncSession, campaign_id: int) -> int:
+    """Сколько пользователей пришло по кампании."""
+    result = await db.execute(
+        select(func.count(AdvertisingCampaignRegistration.id)).where(
+            AdvertisingCampaignRegistration.campaign_id == campaign_id
+        )
+    )
+    return int(result.scalar() or 0)
+
+
 async def delete_campaign(db: AsyncSession, campaign: AdvertisingCampaign) -> bool:
     await db.execute(delete(AdvertisingCampaign).where(AdvertisingCampaign.id == campaign.id))
     await db.commit()

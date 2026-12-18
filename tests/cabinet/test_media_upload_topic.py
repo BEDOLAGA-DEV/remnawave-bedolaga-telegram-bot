@@ -52,7 +52,7 @@ async def test_upload_staging_respects_notification_destination(monkeypatch, med
     )
 
     result = await media.upload_media(
-        request=SimpleNamespace(), user=SimpleNamespace(telegram_id=1), file=uploaded, media_type=media_type
+        request=SimpleNamespace(), user=SimpleNamespace(id=1, telegram_id=1), file=uploaded, media_type=media_type
     )
 
     assert result.file_id == 'test_file_id'

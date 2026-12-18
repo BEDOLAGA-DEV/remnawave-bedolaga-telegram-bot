@@ -71,6 +71,8 @@ def test_media_file_id_must_look_like_a_telegram_file_id() -> None:
         BroadcastMediaRequest(type='photo', file_id='https://example.com/photo.png')
     with pytest.raises(ValidationError):
         BroadcastMediaRequest(type='photo', file_id='')
+    with pytest.raises(ValidationError):
+        BroadcastMediaRequest(type='photo', file_id=f'{FILE_ID}\n')
 
 
 @pytest.mark.parametrize('text', ['<b>' + 'x' * 1024 + '</b>', '&amp;' * 1024], ids=['tags', 'entities'])

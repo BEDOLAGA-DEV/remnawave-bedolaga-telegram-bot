@@ -792,6 +792,15 @@ class BotConfigurationService:
             'но не отменяет действующие автоплатежи: отключайте их в карточке подписки.',
             'dependencies': 'CISPAY_ENABLED, CISPAY_SBP_ENABLED, CISPAY_SHOP_ID, CISPAY_API_KEY',
         },
+        'ANORE_SEND_USER_IDENTITY': {
+            'description': 'Передавать в счёт Anore идентификатор покупателя (user_identity).',
+            'format': 'Булево значение (да/нет).',
+            'example': 'true',
+            'warning': 'Пользователь с Telegram передаётся по telegram_id, а его Anore сопоставляет между '
+            'всеми магазинами. Аккаунт без Telegram передаётся подтверждённой почтой или внутренним id, '
+            'гость — хэшем. Выключение убирает поле из новых счетов.',
+            'dependencies': 'ANORE_ENABLED',
+        },
         'SUPPORT_ADMIN_TICKET_NOTIFICATIONS_ENABLED': {
             'description': 'Сообщать администраторам в Telegram о новых тикетах и ответах пользователей.',
             'format': 'Булево значение (да/нет).',

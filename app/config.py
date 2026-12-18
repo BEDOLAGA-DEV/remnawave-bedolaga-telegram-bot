@@ -861,6 +861,8 @@ class Settings(BaseSettings):
     ANORE_WEBHOOK_PATH: str = '/anore-webhook'
     ANORE_SUCCESS_URL: str | None = None
     ANORE_FAIL_URL: str | None = None
+    # user_identity в счёте: telegram_id Anore сопоставляет между магазинами.
+    ANORE_SEND_USER_IDENTITY: bool = True
 
     WATA_ENABLED: bool = False
     WATA_DISPLAY_NAME: str = 'Wata'

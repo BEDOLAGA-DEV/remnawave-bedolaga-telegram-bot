@@ -57,6 +57,9 @@ async def toggle_subscription_pause(
         subscription = await lock_daily_accounting_subscription(db, subscription, user.id)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    # The accounting lock reloads the account without its promo groups; reload
+    # them (the row is already locked) before pricing, as the bot handler does.
+    user = await lock_user_for_pricing(db, user.id)
 
     if subscription.is_trial:
         raise HTTPException(status_code=400, detail='Trial subscriptions must be converted through tariff purchase')
@@ -82,8 +85,6 @@ async def toggle_subscription_pause(
             detail='Subscription was disabled by an administrator and cannot be resumed',
         )
     transaction = None
-
-    subscription.is_daily_paused = new_paused_state
 
     # Apply group discount to daily price (consistent with DailySubscriptionService and miniapp resume)
     from app.services.pricing_engine import PricingEngine
@@ -144,6 +145,10 @@ async def toggle_subscription_pause(
             subscription.last_daily_charge_at = datetime.now(UTC)
             subscription.end_date = datetime.now(UTC) + timedelta(days=1)
             subscription.pending_panel_expire_at = subscription.end_date
+
+    # Set after the charge: the balance lock reloads the subscription from the
+    # database and would discard an earlier assignment.
+    subscription.is_daily_paused = new_paused_state
 
     if not new_paused_state and was_disabled:
         from app.services.traffic_purchase_service import stage_daily_resume_grant
