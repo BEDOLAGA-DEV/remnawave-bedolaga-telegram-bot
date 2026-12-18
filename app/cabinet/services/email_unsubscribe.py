@@ -20,6 +20,7 @@ import hmac
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cabinet.auth.subkeys import derive_subkey
 from app.config import settings
 from app.database.constants import POSTGRES_INT4_MAX, POSTGRES_INT4_MIN
 
@@ -40,13 +41,18 @@ CATEGORY_PREF_KEYS: dict[str, tuple[str, ...]] = {
 
 
 def _secret() -> str:
-    """Секрет для подписи. Тот же, что у сессий кабинета."""
+    """Секрет кабинета; сама подпись идёт на выведенном из него ключе."""
     return settings.get_cabinet_jwt_secret()
 
 
-def _sign(user_id: int, category: str, email: str) -> str:
+def _signing_key() -> bytes:
+    """Отдельный HKDF-ключ отписки: подпись не годится ни для чего другого."""
+    return derive_subkey('unsubscribe', secret=_secret())
+
+
+def _sign(user_id: int, category: str, email: str, *, key: bytes | None = None) -> str:
     payload = f'{user_id}:{category}:{email.strip().lower()}'.encode()
-    digest = hmac.new(_secret().encode(), payload, hashlib.sha256).digest()
+    digest = hmac.new(key if key is not None else _signing_key(), payload, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(digest).decode().rstrip('=')
 
 
@@ -85,8 +91,12 @@ def verify_token(token: str, email: str) -> bool:
     if not parsed or not email:
         return False
     user_id, category = parsed
-    expected = _sign(user_id, category, email)
-    return hmac.compare_digest(token.split('.')[2], expected)
+    signature = token.split('.')[2]
+    if hmac.compare_digest(signature, _sign(user_id, category, email)):
+        return True
+    # Письма, отправленные до выделения ключа, подписаны самим секретом. Срока жизни
+    # у ссылки нет, поэтому старая подпись принимается и дальше.
+    return hmac.compare_digest(signature, _sign(user_id, category, email, key=_secret().encode()))
 
 
 def build_unsubscribe_url(user_id: int, email: str, category: str = 'all') -> str:

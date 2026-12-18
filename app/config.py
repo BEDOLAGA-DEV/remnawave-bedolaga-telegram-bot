@@ -4453,6 +4453,29 @@ class Settings(BaseSettings):
         )
         return self.BOT_TOKEN
 
+    def get_cabinet_jwt_secret_error(self) -> str | None:
+        """Why the configured CABINET_JWT_SECRET must not be used; None when it is acceptable.
+
+        Checked at startup with the cabinet enabled. An unset secret still falls back to
+        BOT_TOKEN with a warning (see ``collect_insecure_default_warnings``); a secret that
+        is set explicitly must be a separate value of at least 32 bytes.
+        """
+        if not self.is_cabinet_enabled() or not self.CABINET_JWT_SECRET:
+            return None
+        secret = self.CABINET_JWT_SECRET
+        fix = 'Generate one with: python -c "import secrets; print(secrets.token_urlsafe(64))"'
+        if self.BOT_TOKEN and hmac.compare_digest(secret.strip().encode(), self.BOT_TOKEN.strip().encode()):
+            return (
+                'CABINET_JWT_SECRET equals BOT_TOKEN: anyone who has the bot token could sign '
+                f'cabinet sessions for any user. Set a separate secret. {fix}'
+            )
+        if len(secret.encode()) < 32:
+            return (
+                f'CABINET_JWT_SECRET is {len(secret.encode())} bytes long; at least 32 bytes are '
+                f'required, a shorter secret can be cracked offline from any issued token. {fix}'
+            )
+        return None
+
     def collect_insecure_default_warnings(self) -> list[str]:
         """Return warnings about insecure default/secret configuration.
 

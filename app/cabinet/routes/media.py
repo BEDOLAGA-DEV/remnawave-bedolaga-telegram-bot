@@ -16,6 +16,7 @@ from app.config import settings
 from app.database.models import User
 from app.utils.public_url import public_url
 
+from ..auth.subkeys import derive_subkey
 from ..dependencies import get_current_cabinet_user
 from ..schemas.media import TELEGRAM_FILE_ID_PATTERN
 
@@ -104,12 +105,13 @@ _FILE_ID_RE = re.compile(TELEGRAM_FILE_ID_PATTERN)
 # inside authenticated, owner-scoped ticket responses. (Attachments load via
 # <img src>, which can't carry the Authorization header, so a short-lived signed
 # URL is the right primitive.)
-_MEDIA_TOKEN_TTL_SECONDS = 24 * 60 * 60
+# A page re-fetches its links when it loads, so an hour is enough and a leaked
+# link stops working soon.
+_MEDIA_TOKEN_TTL_SECONDS = 60 * 60
 
 
 def _media_signature(file_id: str, exp: int) -> str:
-    secret = (settings.get_cabinet_jwt_secret() or '').encode()
-    return hmac.new(secret, f'{file_id}.{exp}'.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(derive_subkey('media'), f'{file_id}.{exp}'.encode(), hashlib.sha256).hexdigest()
 
 
 def make_media_token(file_id: str, *, ttl_seconds: int = _MEDIA_TOKEN_TTL_SECONDS) -> str:
