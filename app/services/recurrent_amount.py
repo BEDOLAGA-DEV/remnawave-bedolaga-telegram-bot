@@ -47,6 +47,12 @@ async def resolve_true_renewal_amount(
     try:
         from app.services.pricing_engine import pricing_engine
 
+        tariff = getattr(subscription, 'tariff', None) if getattr(subscription, 'tariff_id', None) else None
+        if tariff is not None and getattr(tariff, 'is_daily', False):
+            # Суточный тариф движок оценивает только за день: шаг привязки
+            # (например, месячный продукт Lava) — charge_days таких дней.
+            pricing = await pricing_engine.calculate_renewal_price(db, subscription, 1)
+            return int(pricing.final_total) * charge_days
         pricing = await pricing_engine.calculate_renewal_price(db, subscription, charge_days)
         return int(pricing.final_total)
     except Exception as error:  # pragma: no cover - defensive

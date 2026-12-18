@@ -255,6 +255,9 @@ class PurchaseOptionsContext:
     period_map: dict[str, PurchasePeriodConfig]
     server_uuid_to_id: dict[str, int]
     payload: dict[str, Any]
+    # Серверы, которые уже есть у подписки: их можно оставить при продлении,
+    # даже если сервер с тех пор переполнен или закрыт для новых подключений.
+    owned_server_uuids: frozenset[str] = frozenset()
 
 
 class PurchaseValidationError(Exception):
@@ -497,6 +500,7 @@ class MiniAppSubscriptionPurchaseService:
             period_map=period_map,
             server_uuid_to_id=server_uuid_to_id,
             payload=payload,
+            owned_server_uuids=frozenset(own_squads),
         )
 
     def _build_traffic_config(
@@ -690,7 +694,18 @@ class MiniAppSubscriptionPurchaseService:
             raise PurchaseValidationError('Select at least one server', code='invalid_servers')
 
         if period.servers.max_selectable and len(servers) > period.servers.max_selectable:
-            servers = servers[: period.servers.max_selectable]
+            raise PurchaseValidationError('Too many servers selected', code='invalid_servers')
+
+        # Только предложенные серверы: каталог собран по промогруппе пользователя
+        # плюс его собственные серверы. Недоступный или переполненный сервер можно
+        # лишь оставить, если он уже есть у подписки, — но не подключить заново.
+        offered = {option.uuid: option for option in period.servers.options}
+        for uuid in servers:
+            option = offered.get(uuid)
+            if option is None:
+                raise PurchaseValidationError('Selected server is not available', code='invalid_servers')
+            if not option.is_available and uuid not in context.owned_server_uuids:
+                raise PurchaseValidationError('Selected server is not available', code='server_unavailable')
 
         devices = (
             selection_payload.get('devices')
@@ -726,16 +741,20 @@ class MiniAppSubscriptionPurchaseService:
 
         # PricingEngine — single source of truth (includes promo-offer internally).
         # Server validation is done via breakdown (avoids a duplicate DB query).
-        from app.services.pricing_engine import PricingEngine, pricing_engine
+        from app.services.pricing_engine import PricingEngine, ServerSelectionError, pricing_engine
 
-        pricing = await pricing_engine.calculate_classic_new_subscription_price(
-            db,
-            selection.period.days,
-            list(selection.servers),
-            selection.traffic_value,
-            selection.devices,
-            user=context.user,
-        )
+        try:
+            pricing = await pricing_engine.calculate_classic_new_subscription_price(
+                db,
+                selection.period.days,
+                list(selection.servers),
+                selection.traffic_value,
+                selection.devices,
+                user=context.user,
+                kept_squads=context.owned_server_uuids,
+            )
+        except ServerSelectionError as error:
+            raise PurchaseValidationError('Some selected servers are not available', code='invalid_servers') from error
 
         # Validate all requested servers were found
         server_ids = pricing.breakdown.get('server_ids', [])
@@ -1036,6 +1055,20 @@ class MiniAppSubscriptionPurchaseService:
                 subscription = result.scalar_one_or_none()
                 if subscription is not None:
                     context.subscription = subscription
+
+            # Состав и срок тарифной подписки задаёт тариф — и в режиме classic
+            # тоже (бот ведёт её тарифным flow). Классическая покупка поверх неё
+            # переписала бы трафик, устройства и серверы по классическим ценам.
+            # Пробная подписка с тарифом триала по-прежнему конвертируется.
+            if (
+                subscription is not None
+                and getattr(subscription, 'tariff_id', None) is not None
+                and not getattr(subscription, 'is_trial', False)
+            ):
+                raise PurchaseValidationError(
+                    'This subscription is defined by its tariff. Renew it with the tariff instead.',
+                    code='tariff_subscription',
+                )
 
             description = f'Покупка подписки на {pricing.selection.period.days} дней'
             success = await subtract_user_balance(

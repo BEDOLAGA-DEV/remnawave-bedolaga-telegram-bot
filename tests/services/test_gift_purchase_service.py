@@ -267,6 +267,52 @@ async def test_quote_gift_purchase_success_and_errors(monkeypatch):
             await quote_gift_purchase(db, None, tariff.id, 30)
 
 
+@pytest.mark.asyncio
+async def test_gift_catalog_skips_daily_tariff_with_leftover_period_prices(monkeypatch):
+    """A daily tariff that kept period_prices is not offered for gifting and does not break the catalog."""
+    async with memory_session(monkeypatch, _TABLES) as db:
+        db.add(SystemSetting(key=GIFT_ENABLED_KEY, value='true'))
+        buyer = User(telegram_id=333444, username='daily_gift_sender', balance_kopeks=100000)
+        daily = Tariff(
+            name='Daily',
+            is_active=True,
+            show_in_gift=True,
+            is_daily=True,
+            daily_price_kopeks=1000,
+            device_limit=1,
+            period_prices={'30': 30000},
+            display_order=1,
+        )
+        regular = Tariff(
+            name='Std',
+            is_active=True,
+            show_in_gift=True,
+            device_limit=1,
+            period_prices={'30': 30000},
+            display_order=2,
+        )
+        db.add_all([buyer, daily, regular])
+        await db.commit()
+
+        offers = await list_gift_offers(db)
+        assert [(offer.tariff_name, [q.period_days for q in offer.quotes]) for offer in offers] == [('Std', [30])]
+
+        with pytest.raises(GiftPeriodUnavailableError):
+            await quote_gift_purchase(db, None, daily.id, 30)
+
+        with pytest.raises(GiftPeriodUnavailableError):
+            await purchase_gift_from_balance(
+                db,
+                buyer.id,
+                daily.id,
+                30,
+                expected_price_kopeks=30000,
+                idempotency_key='daily-gift-key-001',
+            )
+        await db.refresh(buyer)
+        assert buyer.balance_kopeks == 100000
+
+
 # ── Step 2: Financial Transactions, Failures, and Idempotency ────────────────
 
 

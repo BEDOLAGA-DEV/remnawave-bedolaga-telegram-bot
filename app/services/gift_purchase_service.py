@@ -26,6 +26,7 @@ from app.database.models import (
 )
 from app.services.guest_purchase_service import create_purchase
 from app.services.pricing_engine import RenewalPricing, pricing_engine
+from app.services.tariff_period_validation import TariffPeriodError, is_tariff_period_offered
 
 
 logger = structlog.get_logger(__name__)
@@ -266,15 +267,20 @@ async def list_gift_offers(db: AsyncSession, buyer: User | None = None) -> list[
         quotes: list[GiftQuote] = []
         for days in period_days_list:
             base_price = tariff.get_price_for_period(days)
-            if base_price is None:
+            if base_price is None or not is_tariff_period_offered(tariff, days):
+                # Суточный тариф может хранить старые period_prices после
+                # переключения is_daily — такие периоды не продаются.
                 continue
 
-            pricing_result = await pricing_engine.calculate_tariff_purchase_price(
-                tariff,
-                days,
-                device_limit=tariff.device_limit,
-                user=buyer,
-            )
+            try:
+                pricing_result = await pricing_engine.calculate_tariff_purchase_price(
+                    tariff,
+                    days,
+                    device_limit=tariff.device_limit,
+                    user=buyer,
+                )
+            except TariffPeriodError:
+                continue
             quotes.append(_build_quote_from_pricing(tariff, days, base_price, pricing_result))
 
         if not quotes:
@@ -312,15 +318,18 @@ async def quote_gift_purchase(
         raise GiftTariffUnavailableError('Tariff not found or inactive')
 
     base_price = tariff.get_price_for_period(period_days)
-    if base_price is None:
+    if base_price is None or not is_tariff_period_offered(tariff, period_days):
         raise GiftPeriodUnavailableError(f'Price is not configured for period {period_days} days')
 
-    pricing_result = await pricing_engine.calculate_tariff_purchase_price(
-        tariff,
-        period_days,
-        device_limit=tariff.device_limit,
-        user=buyer,
-    )
+    try:
+        pricing_result = await pricing_engine.calculate_tariff_purchase_price(
+            tariff,
+            period_days,
+            device_limit=tariff.device_limit,
+            user=buyer,
+        )
+    except TariffPeriodError as error:
+        raise GiftPeriodUnavailableError(f'Period {period_days} days is not available for this tariff') from error
     return _build_quote_from_pricing(tariff, period_days, base_price, pricing_result)
 
 
@@ -397,16 +406,19 @@ async def purchase_gift_from_balance(
         raise GiftTariffUnavailableError('Tariff not found or inactive')
 
     base_price = tariff.get_price_for_period(period_days)
-    if base_price is None:
+    if base_price is None or not is_tariff_period_offered(tariff, period_days):
         raise GiftPeriodUnavailableError(f'Price is not configured for period {period_days} days')
 
     # 5. Requote under sender lock
-    pricing_result = await pricing_engine.calculate_tariff_purchase_price(
-        tariff,
-        period_days,
-        device_limit=tariff.device_limit,
-        user=buyer,
-    )
+    try:
+        pricing_result = await pricing_engine.calculate_tariff_purchase_price(
+            tariff,
+            period_days,
+            device_limit=tariff.device_limit,
+            user=buyer,
+        )
+    except TariffPeriodError as error:
+        raise GiftPeriodUnavailableError(f'Period {period_days} days is not available for this tariff') from error
     fresh_quote = _build_quote_from_pricing(tariff, period_days, base_price, pricing_result)
     fresh_price = fresh_quote.final_price_kopeks
 

@@ -276,13 +276,18 @@ async def get_subscription_cost(subscription, db: AsyncSession) -> int:
             return 0
 
         from app.services.pricing_engine import pricing_engine
+        from app.services.tariff_period_validation import TariffPeriodError
 
         try:
             owner = subscription.user
         except AttributeError:
             owner = None
 
-        result = await pricing_engine.calculate_renewal_price(db, subscription, 30, user=owner)
+        try:
+            result = await pricing_engine.calculate_renewal_price(db, subscription, 30, user=owner)
+        except TariffPeriodError:
+            # У тарифа нет 30-дневного периода (или он суточный) — месячной цены нет.
+            return 0
         total_cost = result.final_total
 
         logger.info('Monthly subscription cost', subscription_id=subscription.id, total_cost_kopeks=total_cost)

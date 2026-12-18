@@ -1408,6 +1408,12 @@ async def handle_activate_button(callback: types.CallbackQuery, db_user: User, d
 
     balance = db_user.balance_kopeks
     available_periods = sorted(settings.get_available_subscription_periods(), reverse=True)
+    if subscription is not None and subscription.tariff_id and subscription.tariff is not None:
+        # Тарифная подписка продлевается только на периоды своего тарифа:
+        # остальные PricingEngine не оценивает (раньше они выходили «бесплатными»).
+        from app.services.tariff_period_validation import is_tariff_period_offered
+
+        available_periods = [p for p in available_periods if is_tariff_period_offered(subscription.tariff, p)]
 
     subscription_service = SubscriptionService()
 

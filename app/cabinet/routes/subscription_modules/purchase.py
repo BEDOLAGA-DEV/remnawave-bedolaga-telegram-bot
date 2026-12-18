@@ -51,6 +51,11 @@ from app.services.subscription_purchase_service import (
     PurchaseValidationError,
 )
 from app.services.subscription_service import SubscriptionService
+from app.services.tariff_period_validation import (
+    TariffPeriodError,
+    ensure_tariff_total_payable,
+    resolve_tariff_purchase_period,
+)
 from app.services.tariff_switch_policy import paid_to_free_switch_blocked_for, paid_to_free_switch_error
 from app.services.traffic_reset_policy import should_reset_traffic_on_tariff_purchase
 from app.services.user_cart_service import user_cart_service
@@ -983,32 +988,16 @@ async def purchase_tariff(
                 detail='This tariff is not available for your promo group',
             )
 
-        # Handle daily tariffs specially
+        # Суточный тариф покупается на день; остальные — только на предложенный
+        # период (общее правило для кабинета, Mini App и бота).
         is_daily_tariff = getattr(tariff, 'is_daily', False)
-        if is_daily_tariff:
-            period_days = 1
-        else:
-            period_days = request.period_days
-
-        # Validate period_days against tariff's configured periods (prevent arbitrary periods)
-        if not is_daily_tariff:
-            if tariff.period_prices:
-                available_periods = [int(p) for p in tariff.period_prices.keys()]
-            else:
-                available_periods = []
-
-            custom_days_allowed = (
-                hasattr(tariff, 'can_purchase_custom_days')
-                and tariff.can_purchase_custom_days()
-                and hasattr(tariff, 'get_price_for_custom_days')
-                and tariff.get_price_for_custom_days(period_days) is not None
-            )
-
-            if period_days not in available_periods and not custom_days_allowed:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail='Selected period is not available for this tariff',
-                )
+        try:
+            period_days = resolve_tariff_purchase_period(tariff, request.period_days)
+        except TariffPeriodError as error:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail='Selected period is not available for this tariff',
+            ) from error
 
         # Determine traffic limit (custom traffic support)
         traffic_limit_gb = tariff.traffic_limit_gb
@@ -1118,16 +1107,15 @@ async def purchase_tariff(
         # проекте штатный, и бот его продаёт. Признак настроенности — наличие
         # цены периода, а не её величина; раньше здесь стояла проверка «> 0», и
         # тариф, показанный кабинетом как «Бесплатно», купить было нельзя.
-        if (
-            price_kopeks <= 0
-            and result.original_total <= 0
-            and not is_daily_tariff
-            and not tariff.has_configured_price_for_period(period_days)
-        ):
+        try:
+            ensure_tariff_total_payable(
+                tariff, period_days, final_total=price_kopeks, original_total=result.original_total
+            )
+        except TariffPeriodError as error:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail='Invalid tariff period or pricing configuration',
-            )
+            ) from error
 
         # Check balance
         if price_kopeks > 0 and user.balance_kopeks < price_kopeks:
