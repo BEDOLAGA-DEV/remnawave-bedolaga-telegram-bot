@@ -23,7 +23,7 @@ from ..schemas.tickets import (
     TicketCreateRequest,
     TicketDetailResponse,
     TicketListResponse,
-    TicketMediaItem,
+    TicketMediaItemResponse,
     TicketMessageCreateRequest,
     TicketMessageResponse,
     TicketResponse,
@@ -77,7 +77,7 @@ def _message_to_response(message: TicketMessage) -> TicketMessageResponse:
     items = None
     if raw_items:
         try:
-            items = [TicketMediaItem(**it) for it in raw_items]
+            items = [TicketMediaItemResponse(**it) for it in raw_items]
             for it in items:
                 it.token = make_media_token(it.file_id)
         except (TypeError, KeyError, ValueError) as exc:
