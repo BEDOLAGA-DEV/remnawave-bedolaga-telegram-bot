@@ -150,6 +150,10 @@ class UserResponse(BaseModel):
     last_name: str | None = None
     email: str | None = None
     email_verified: bool = False
+    # Владение адресом подтверждено письмом (или Google/Discord). Пока False, а адрес
+    # есть, кабинет предлагает подтвердить почту: /email/resend это разрешает даже при
+    # email_verified=True.
+    email_proven: bool = False
     balance_kopeks: int = 0
     balance_rubles: float = 0.0
     referral_code: str | None = None
@@ -209,6 +213,9 @@ class AuthResponse(BaseModel):
     expires_in: int
     user: UserResponse
     campaign_bonus: CampaignBonusInfo | None = None
+    # Подтверждение адреса передало аккаунт владельцу ящика: пароль, заданный до
+    # подтверждения, снят, новый задаётся через «Забыли пароль».
+    password_cleared: bool = False
 
 
 class RegisterResponse(BaseModel):

@@ -106,7 +106,7 @@ def _call(handler_name: str, db):
 
     handler = getattr(auth, handler_name)
     if handler_name == 'resend_verification':
-        return handler(user=object(), db=db)
+        return handler(raw_request=object(), user=object(), db=db)
     kwargs = {'request': object(), 'raw_request': object(), 'db': db}
     if handler_name in {'register_email', 'verify_email_merge'}:
         kwargs['user'] = object()

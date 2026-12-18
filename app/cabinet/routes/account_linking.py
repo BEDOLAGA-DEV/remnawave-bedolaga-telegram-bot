@@ -35,8 +35,14 @@ from app.services.account_merge_service import (
     flush_remnawave_deletions,
     get_merge_preview,
 )
+from app.services.rbac_bootstrap_service import (
+    TRUSTED_EMAIL_VERIFICATION_SOURCES,
+    has_proven_email,
+    is_admin_contact_email,
+)
 from app.utils.cache import RateLimitCache, TokenReplayCache
 
+from ..auth.jwt_handler import IDENTITY_AUTH_METHODS, current_auth_version
 from ..auth.merge_service import (
     MERGE_TOKEN_TTL_SECONDS,
     consume_merge_token,
@@ -55,10 +61,10 @@ from ..auth.telegram_auth import (
     validate_telegram_login_widget,
     validate_telegram_oidc_token,
 )
-from ..dependencies import get_cabinet_db, get_current_cabinet_user
+from ..dependencies import current_cabinet_auth_method, get_cabinet_db, get_current_cabinet_user
 from ..ip_utils import get_client_ip
 from ..schemas.auth import UserResponse
-from .auth import _create_auth_response, _store_refresh_token, _user_to_response
+from .auth import _complete_email_proof, _create_auth_response, _store_refresh_token, _user_to_response
 
 
 logger = structlog.get_logger(__name__)
@@ -82,6 +88,8 @@ class OAuthStateData(TypedDict):
     linking: NotRequired[str]  # 'true' if account linking flow
     user_id: NotRequired[str]  # ID of user who initiated linking
     code_verifier: NotRequired[str]  # PKCE code verifier (VK)
+    auth_version: NotRequired[str]  # users.cabinet_auth_version of the session that started linking
+    auth_method: NotRequired[str]  # how that session was opened (AUTH_METHOD_CLAIM)
 
 
 async def _get_active_providers(db: AsyncSession) -> list[str]:
@@ -223,6 +231,11 @@ def _get_provider_identifier(user: User, provider: str) -> str | None:
             return str(value) if value else None
 
 
+def _state_matches_auth_version(state_data: OAuthStateData, user: User) -> bool:
+    """Привязку начали при текущей версии входов пользователя."""
+    return str(state_data.get('auth_version', '0')) == str(current_auth_version(user))
+
+
 def _count_auth_methods(user: User) -> int:
     """Count how many auth methods the user has linked."""
     return len(compute_auth_methods(user))
@@ -335,6 +348,30 @@ async def _exchange_and_link_oauth(
             merge_token=merge_token,
         )
 
+    trusted_provider_email = bool(
+        user_info.email and user_info.email_verified and f'oauth_{provider}' in TRUSTED_EMAIL_VERIFICATION_SOURCES
+    )
+
+    # Google или Discord подтвердили тот же адрес, что записан на аккаунте, — адрес
+    # подтверждён. У аккаунта с Telegram или другой соцсетью — только если привязку
+    # начали из входа через них (как и подтверждение ссылкой из письма).
+    email_proven_now = False
+    if (
+        trusted_provider_email
+        and user.email
+        and user.email.strip().lower() == user_info.email.strip().lower()
+        and not has_proven_email(user)
+        and (
+            not (set(compute_auth_methods(user)) - {'email'}) or state_data.get('auth_method') in IDENTITY_AUTH_METHODS
+        )
+    ):
+        user.email_verified = True
+        user.email_verified_at = datetime.now(UTC)
+        user.email_verification_source = f'oauth_{provider}'
+        user.email_verification_token = None
+        user.email_verification_expires = None
+        email_proven_now = True
+
     # Backfill the account email from the provider when a Telegram-first (or any
     # no-email) account links Google/Yandex and the IdP attests a verified address.
     # Without this the linked user has no email on their card and email-based
@@ -342,10 +379,19 @@ async def _exchange_and_link_oauth(
     # Only fill an empty slot; never overwrite an existing email, and never adopt an
     # address already owned by another account (that needs the explicit merge flow) —
     # just skip the backfill so linking the social login still succeeds.
+    email_backfilled = False
     if not user.email and user_info.email and user_info.email_verified:
         normalized_email = user_info.email.strip().lower()
         email_owner = await get_user_by_email(db, normalized_email)
-        if email_owner is not None and email_owner.id != user.id:
+        if not trusted_provider_email and is_admin_contact_email(normalized_email):
+            # Адрес из ADMIN_EMAILS от провайдера, который владение ящиком не проверяет.
+            logger.info(
+                'OAuth link: email backfill skipped for an administrator address from an unconfirming provider',
+                context=log_context,
+                provider=provider,
+                user_id=user.id,
+            )
+        elif email_owner is not None and email_owner.id != user.id:
             logger.info(
                 'OAuth link: email backfill skipped, address already owned by another account',
                 context=log_context,
@@ -358,6 +404,7 @@ async def _exchange_and_link_oauth(
             user.email_verified = True
             user.email_verified_at = datetime.now(UTC)
             user.email_verification_source = f'oauth_{provider}'
+            email_backfilled = True
 
     # Link the provider to current user
     await set_user_oauth_provider_id(db, user, provider, user_info.provider_id)
@@ -377,6 +424,10 @@ async def _exchange_and_link_oauth(
         provider_id=user_info.provider_id,
         user_id=user.id,
     )
+    if email_backfilled or email_proven_now:
+        # Адрес от Google/Discord подтверждён — выдаём то, что ждало подтверждения почты.
+        # Для VK/Yandex функция ничего не делает: их адрес подтверждённым не считается.
+        await _complete_email_proof(db, user)
     return LinkCallbackResponse(success=True, message='linked')
 
 
@@ -412,6 +463,7 @@ async def link_provider_init(
     provider: OAuthProviderName,
     http_request: Request,
     user: User = Depends(get_current_cabinet_user),
+    session_method: str | None = Depends(current_cabinet_auth_method),
 ) -> LinkInitResponse:
     """Start OAuth flow for linking a new provider to the current account."""
 
@@ -440,6 +492,10 @@ async def link_provider_init(
         'linking': 'true',
         'user_id': str(user.id),
         'oauth_redirect_uri': redirect_uri,
+        # Привязка, начатая до сброса пароля или перехода аккаунта к владельцу
+        # ящика, не завершается.
+        'auth_version': str(current_auth_version(user)),
+        'auth_method': session_method if isinstance(session_method, str) else '',
     }
     if auth_extra:
         extra_data.update(auth_extra)
@@ -487,6 +543,12 @@ async def link_provider_callback(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='OAuth state was initiated by a different user',
+        )
+
+    if not _state_matches_auth_version(state_data, user):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Invalid or expired OAuth state',
         )
 
     # 2-7. Exchange code, fetch user info, link or merge
@@ -813,6 +875,11 @@ async def link_server_complete(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='User not found',
         )
+    if not _state_matches_auth_version(state_data, user):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Invalid or expired OAuth state',
+        )
 
     # 5-9. Exchange code, fetch user info, link or merge
     result = await _exchange_and_link_oauth(
@@ -1022,7 +1089,7 @@ async def execute_merge_endpoint(
 
     # 5. Create auth tokens for the merged user
     try:
-        auth_response = await _create_auth_response(merged_user, db)
+        auth_response = await _create_auth_response(merged_user, db, auth_method='merge')
         await _store_refresh_token(db, merged_user.id, auth_response.refresh_token, device_info='merge')
     except Exception as exc:
         logger.exception('Failed to create auth tokens after merge')

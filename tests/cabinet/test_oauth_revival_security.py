@@ -24,30 +24,24 @@ from pathlib import Path
 OAUTH_FILE = Path(__file__).resolve().parents[2] / 'app' / 'cabinet' / 'routes' / 'oauth.py'
 
 
-def test_email_merge_requires_local_user_email_verified() -> None:
-    """Source-level guard: the email-merge branch checks user.email_verified.
+def test_email_merge_requires_a_confirmed_mailbox() -> None:
+    """Source-level guard: the email-merge branch decides by the confirmed mailbox.
 
-    A literal AST/source check is enough — the branch is small and a
-    full integration test would need to mock the entire OAuth stack
-    (state cache, provider HTTP, JWT signing, finalize). The
-    source-level pin is sufficient to catch a regression where someone
-    deletes the `user.email_verified` guard and reopens the bug.
+    Behaviour is covered in ``test_oauth_email_merge_revival.py``; this pin keeps
+    the two decisive conditions from disappearing in a refactor: VK/Yandex
+    (untrusted sources) never reach the merge, and an address nobody confirmed
+    on the local row is handled separately from a confirmed one.
     """
     source = OAUTH_FILE.read_text(encoding='utf-8')
 
-    # Find the email-merge branch block.
     assert 'get_user_by_email(db, user_info.email)' in source, (
         'email-merge branch helper call missing — test obsolete or oauth.py refactored'
     )
-
-    # The line establishing the local user must also enforce
-    # `user.email_verified` before any provider-link or revival action.
-    # We assert the precise condition shape — adding the local guard
-    # was the security audit fix.
-    assert 'if user and user.email_verified:' in source, (
-        'oauth.py email-merge branch must guard on local user.email_verified '
-        '— without it, an IdP-verified attacker email can take over an '
-        'unverified-email DELETED row (HIGH severity audit finding).'
+    assert "f'oauth_{provider}' not in TRUSTED_EMAIL_VERIFICATION_SOURCES" in source, (
+        'oauth.py must refuse the email merge for providers whose address is not confirmed (VK, Yandex)'
+    )
+    assert 'takes_over_unconfirmed = not has_proven_email(user)' in source, (
+        'oauth.py must treat an unconfirmed local address separately from a confirmed one'
     )
 
 
