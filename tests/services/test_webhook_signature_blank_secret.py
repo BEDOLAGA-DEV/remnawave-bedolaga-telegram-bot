@@ -2,6 +2,9 @@
 
 MD5/HMAC по известным полям с пустым секретным словом посчитает кто угодно,
 поэтому пустой секрет — отказ, а не «подпись совпала».
+
+Эталонные MD5-подписи Freekassa/KassaAI (``shop_id:amount:secret:order_id``)
+посчитаны заранее, чтобы тест не зависел от кода подписи в сервисах.
 """
 
 from __future__ import annotations
@@ -18,8 +21,12 @@ from app.services.kassa_ai_service import KassaAiService
 from app.services.severpay_service import SeverPayService
 
 
-def _md5_sign(shop_id: int, amount: int, secret: str, order_id: str) -> str:
-    return hashlib.md5(f'{shop_id}:{amount}:{secret}:{order_id}'.encode()).hexdigest()
+# MD5 строки '1:100:<секретное слово>:order-1' (shop_id=1, amount=100, order_id='order-1').
+_SIGN_BY_SECRET_WORD = {
+    '': 'e1f6b84621350ac3813fe08202d66984',
+    '   ': 'ae526c8c82e17923a361863b3dd1b5c4',
+    'word-2': '899f5d53d3a98c2887376e960ab422b2',
+}
 
 
 @pytest.mark.parametrize('service_cls', [FreekassaService, KassaAiService])
@@ -28,7 +35,7 @@ def test_md5_signature_with_blank_secret_word_is_rejected(service_cls, blank: st
     service = service_cls()
     service._secret2 = blank
 
-    sign = _md5_sign(1, 100, blank, 'order-1')
+    sign = _SIGN_BY_SECRET_WORD[blank]
 
     assert service.verify_webhook_signature(1, 100.0, 'order-1', sign) is False
 
@@ -38,8 +45,8 @@ def test_md5_signature_with_real_secret_word_is_accepted(service_cls) -> None:
     service = service_cls()
     service._secret2 = 'word-2'
 
-    assert service.verify_webhook_signature(1, 100.0, 'order-1', _md5_sign(1, 100, 'word-2', 'order-1')) is True
-    assert service.verify_webhook_signature(1, 100.0, 'order-1', _md5_sign(1, 100, '', 'order-1')) is False
+    assert service.verify_webhook_signature(1, 100.0, 'order-1', _SIGN_BY_SECRET_WORD['word-2']) is True
+    assert service.verify_webhook_signature(1, 100.0, 'order-1', _SIGN_BY_SECRET_WORD['']) is False
 
 
 def _severpay_body(token: str) -> bytes:
