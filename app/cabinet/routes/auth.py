@@ -93,6 +93,7 @@ from ..auth.merge_service import (
     get_email_merge_otp,
     store_email_merge_otp,
 )
+from ..auth.telegram_auth import LOGIN_INIT_DATA_MAX_AGE_SECONDS
 from ..dependencies import get_cabinet_db, get_current_cabinet_user
 from ..ip_utils import get_client_ip
 from ..schemas.auth import (
@@ -733,11 +734,8 @@ async def auth_telegram(
             detail='Too many requests',
             headers={'Retry-After': '60'},
         )
-    # Telegram Desktop/iOS cache initData with stale auth_date (known Telegram bug:
-    # https://github.com/telegramdesktop/tdesktop/issues/28303).
-    # Use generous max_age: HMAC signature proves authenticity,
-    # JWT tokens handle actual session expiration after login.
-    user_data = validate_telegram_init_data(request.init_data, max_age_seconds=86400 * 30)
+    # initData is a bearer credential here: a leaked value must not open sessions for weeks.
+    user_data = validate_telegram_init_data(request.init_data, max_age_seconds=LOGIN_INIT_DATA_MAX_AGE_SECONDS)
 
     if not user_data:
         raise HTTPException(

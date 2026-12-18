@@ -21,6 +21,15 @@ logger = structlog.get_logger(__name__)
 # Maximum allowed clock skew (seconds) for auth_date — tolerates minor drift between Telegram servers and ours.
 _MAX_CLOCK_SKEW_SECONDS = 300
 
+#: initData as a login or account-linking credential: one day, like Telegram's own guidance.
+LOGIN_INIT_DATA_MAX_AGE_SECONDS = 86400
+
+#: initData only cross-checks the Telegram account of an already authenticated session.
+#: Telegram Desktop caches initData (tdesktop#28303), so the window stays long here:
+#: stale data may still reveal a different account, but it never vouches for the session
+#: (see ``init_data_is_fresh``).
+IDENTITY_CHECK_INIT_DATA_MAX_AGE_SECONDS = 86400 * 30
+
 
 def validate_telegram_login_widget(data: dict[str, Any], max_age_seconds: int = 86400) -> bool:
     """
@@ -144,6 +153,19 @@ def validate_telegram_init_data(init_data: str, max_age_seconds: int = 86400) ->
 
     except (ValueError, TypeError, json.JSONDecodeError):
         return None
+
+
+def init_data_is_fresh(init_data: str, max_age_seconds: int = LOGIN_INIT_DATA_MAX_AGE_SECONDS) -> bool:
+    """auth_date of initData is within ``max_age_seconds``.
+
+    Reads auth_date only: call it for data whose signature is already verified.
+    """
+    try:
+        auth_date = int(dict(parse_qsl(init_data or '', keep_blank_values=True)).get('auth_date') or '')
+    except (TypeError, ValueError):
+        return False
+    age = datetime.now(UTC).timestamp() - auth_date
+    return -_MAX_CLOCK_SKEW_SECONDS <= age <= max_age_seconds
 
 
 def extract_telegram_user_from_init_data(init_data: str) -> dict[str, Any] | None:

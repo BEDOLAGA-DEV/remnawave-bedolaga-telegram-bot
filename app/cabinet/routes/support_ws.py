@@ -25,7 +25,11 @@ from starlette.websockets import WebSocketState
 from app.bot_factory import create_bot
 from app.cabinet.auth.jwt_handler import get_token_payload
 from app.cabinet.auth.registration_access import evaluate_public_registration
-from app.cabinet.auth.telegram_auth import validate_telegram_init_data
+from app.cabinet.auth.telegram_auth import (
+    IDENTITY_CHECK_INIT_DATA_MAX_AGE_SECONDS,
+    init_data_is_fresh,
+    validate_telegram_init_data,
+)
 from app.cabinet.routes.media import (
     _BLOCKED_UPLOAD_CONTENT_TYPES,
     _BLOCKED_UPLOAD_EXTENSIONS,
@@ -502,14 +506,15 @@ async def _authenticate_ws(
     init_data_raw = websocket.headers.get('x-telegram-init-data')
     init_data_matches_user = False
     if init_data_raw and user.telegram_id is not None:
-        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=86400 * 30)
+        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=IDENTITY_CHECK_INIT_DATA_MAX_AGE_SECONDS)
         if not tg_user or tg_user.get('id') != user.telegram_id:
             return None, _shared_error(
                 'AUTH_REQUIRED',
                 'Session belongs to a different Telegram account',
                 resource_type='auth',
             )
-        init_data_matches_user = True
+        # Stale initData still identifies the account, but only fresh data vouches for it.
+        init_data_matches_user = init_data_is_fresh(init_data_raw)
 
     account_error = await _apply_cabinet_account_guards(db, user, init_data_matches_user=init_data_matches_user)
     if account_error is not None:

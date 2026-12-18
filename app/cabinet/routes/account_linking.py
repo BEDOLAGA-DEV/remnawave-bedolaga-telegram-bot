@@ -51,6 +51,7 @@ from ..auth.oauth_providers import (
     validate_oauth_state,
 )
 from ..auth.telegram_auth import (
+    LOGIN_INIT_DATA_MAX_AGE_SECONDS,
     validate_telegram_init_data,
     validate_telegram_login_widget,
     validate_telegram_oidc_token,
@@ -560,8 +561,8 @@ async def link_telegram(
 
     if request.init_data:
         # Mini App flow: validate initData
-        # Generous max_age: Telegram Desktop/iOS cache initData with stale auth_date
-        user_data = validate_telegram_init_data(request.init_data, max_age_seconds=86400 * 30)
+        # Linking pulls a Telegram account into this one: same freshness as a login.
+        user_data = validate_telegram_init_data(request.init_data, max_age_seconds=LOGIN_INIT_DATA_MAX_AGE_SECONDS)
         if not user_data or not user_data.get('id'):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

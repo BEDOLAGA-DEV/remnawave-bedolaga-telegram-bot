@@ -10,6 +10,10 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 
+#: Tolerated drift between Telegram's clock and ours for auth_date in the future.
+MAX_CLOCK_SKEW_SECONDS = 300
+
+
 class TelegramWebAppAuthError(Exception):
     """Raised when Telegram WebApp init data fails validation."""
 
@@ -64,19 +68,22 @@ def parse_webapp_init_data(
     if not hmac.compare_digest(computed_hash, received_hash):
         raise TelegramWebAppAuthError('Invalid init data signature')
 
+    # Telegram always signs auth_date: data without it is not a launch payload.
     auth_date_raw = data.get('auth_date')
-    if auth_date_raw is not None:
-        try:
-            auth_date = int(auth_date_raw)
-        except (TypeError, ValueError):
-            raise TelegramWebAppAuthError('Invalid auth_date value') from None
+    if auth_date_raw is None:
+        raise TelegramWebAppAuthError('Missing auth_date')
+    try:
+        auth_date = int(auth_date_raw)
+    except (TypeError, ValueError):
+        raise TelegramWebAppAuthError('Invalid auth_date value') from None
 
-        if max_age_seconds and auth_date:
-            current_ts = int(time.time())
-            if current_ts - auth_date > max_age_seconds:
-                raise TelegramWebAppAuthError('Init data is too old')
+    current_ts = int(time.time())
+    if auth_date - current_ts > MAX_CLOCK_SKEW_SECONDS:
+        raise TelegramWebAppAuthError('Init data is from the future')
+    if max_age_seconds and current_ts - auth_date > max_age_seconds:
+        raise TelegramWebAppAuthError('Init data is too old')
 
-        data['auth_date'] = auth_date
+    data['auth_date'] = auth_date
 
     user_payload = data.get('user')
     if user_payload is not None:
