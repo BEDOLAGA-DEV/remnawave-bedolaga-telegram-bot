@@ -32,6 +32,15 @@ ENTRY_POINTS: dict[tuple[str, str], set[str]] = {
     ('app/services/tariff_purchase_quote.py', 'calculate_purchase_quote'): {
         'is_tariff_period_offered',
     },
+    ('app/services/gift_purchase_service.py', 'list_gift_offers'): {
+        'is_tariff_period_offered',
+    },
+    ('app/services/gift_purchase_service.py', 'quote_gift_purchase'): {
+        'is_tariff_period_offered',
+    },
+    ('app/services/gift_purchase_service.py', 'purchase_gift_from_balance'): {
+        'is_tariff_period_offered',
+    },
     ('app/webapi/routes/miniapp.py', 'purchase_tariff_endpoint'): {
         'resolve_tariff_purchase_period',
         'ensure_tariff_total_payable',
