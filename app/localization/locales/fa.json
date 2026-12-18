@@ -2646,6 +2646,7 @@
   "SUBSCRIPTION_UI_COST_VALUE": "💰 هزینه: {amount}",
   "SUBSCRIPTION_UI_BALANCE_VALUE": "💳 موجودی شما: {amount}",
   "SUBSCRIPTION_UI_TOPUP_PROVIDER": "💳 شارژ موجودی: {provider}",
+  "SUBSCRIPTION_UI_TRIAL_TOPUP_BALANCE": "💳 شارژ موجودی",
   "SUBSCRIPTION_UI_DEBIT_VALUE": "💰 برداشت از موجودی: {amount}",
   "SUBSCRIPTION_UI_AMOUNT_VALUE": "💰 مبلغ: {amount}",
   "SUBSCRIPTION_UI_PAYMENT_ID_SHORT": "🆔 شناسه پرداخت: {payment_id}...",

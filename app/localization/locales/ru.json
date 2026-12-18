@@ -2646,6 +2646,7 @@
   "SUBSCRIPTION_UI_COST_VALUE": "💰 Стоимость: {amount}",
   "SUBSCRIPTION_UI_BALANCE_VALUE": "💳 Ваш баланс: {amount}",
   "SUBSCRIPTION_UI_TOPUP_PROVIDER": "💳 Пополнить баланс: {provider}",
+  "SUBSCRIPTION_UI_TRIAL_TOPUP_BALANCE": "💳 Пополнить баланс",
   "SUBSCRIPTION_UI_DEBIT_VALUE": "💰 Списано с баланса: {amount}",
   "SUBSCRIPTION_UI_AMOUNT_VALUE": "💰 Сумма: {amount}",
   "SUBSCRIPTION_UI_PAYMENT_ID_SHORT": "🆔 ID платежа: {payment_id}...",

@@ -2646,6 +2646,7 @@
   "SUBSCRIPTION_UI_COST_VALUE": "💰 Cost: {amount}",
   "SUBSCRIPTION_UI_BALANCE_VALUE": "💳 Your balance: {amount}",
   "SUBSCRIPTION_UI_TOPUP_PROVIDER": "💳 Top up: {provider}",
+  "SUBSCRIPTION_UI_TRIAL_TOPUP_BALANCE": "💳 Top up balance",
   "SUBSCRIPTION_UI_DEBIT_VALUE": "💰 Debited from balance: {amount}",
   "SUBSCRIPTION_UI_AMOUNT_VALUE": "💰 Amount: {amount}",
   "SUBSCRIPTION_UI_PAYMENT_ID_SHORT": "🆔 Payment ID: {payment_id}...",

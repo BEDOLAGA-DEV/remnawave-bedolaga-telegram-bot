@@ -2646,6 +2646,7 @@
   "SUBSCRIPTION_UI_COST_VALUE": "💰 费用：{amount}",
   "SUBSCRIPTION_UI_BALANCE_VALUE": "💳 您的余额：{amount}",
   "SUBSCRIPTION_UI_TOPUP_PROVIDER": "💳 充值余额：{provider}",
+  "SUBSCRIPTION_UI_TRIAL_TOPUP_BALANCE": "💳 充值余额",
   "SUBSCRIPTION_UI_DEBIT_VALUE": "💰 余额已扣款：{amount}",
   "SUBSCRIPTION_UI_AMOUNT_VALUE": "💰 金额：{amount}",
   "SUBSCRIPTION_UI_PAYMENT_ID_SHORT": "🆔 付款编号：{payment_id}...",
