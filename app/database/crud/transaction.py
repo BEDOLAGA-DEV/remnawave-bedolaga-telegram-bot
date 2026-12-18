@@ -432,6 +432,12 @@ async def get_transactions_statistics(
                 Transaction.created_at >= start_date,
                 Transaction.created_at <= end_date,
                 Transaction.id.not_in(released_hold_transaction_ids()),
+                # Списание с методом «баланс» — трата пользователя внутри сервиса
+                # (спин колеса за эквивалент Stars), а не расход: деньги не ушли.
+                or_(
+                    Transaction.payment_method.is_(None),
+                    Transaction.payment_method != PaymentMethod.BALANCE.value,
+                ),
             )
         )
     )
