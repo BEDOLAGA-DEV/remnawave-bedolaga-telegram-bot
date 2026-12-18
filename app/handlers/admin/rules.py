@@ -30,47 +30,44 @@ logger = structlog.get_logger(__name__)
 @admin_required
 @error_handler
 async def show_rules_management(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    text = get_texts(db_user.language).t(
-        'ADMIN_RULES_UI_000',
-        '\n📋 <b>Управление правилами сервиса</b>\n\nТекущие правила показываются пользователям при регистрации и в главном меню.\n\nВыберите действие:\n',
-    )
+    text = get_texts(db_user.language).t('ADMIN_RULES_UI_000')
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_RULES_UI_017', '📝 Редактировать правила'),
+                text=get_texts(db_user.language).t('ADMIN_RULES_UI_017'),
                 callback_data='admin_edit_rules',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_RULES_UI_018', '👀 Просмотр правил'),
+                text=get_texts(db_user.language).t('ADMIN_RULES_UI_018'),
                 callback_data='admin_view_rules',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_RULES_UI_019', '🗑️ Очистить правила'),
+                text=get_texts(db_user.language).t('ADMIN_RULES_UI_019'),
                 callback_data='admin_clear_rules',
             )
         ],
         [
             types.InlineKeyboardButton(
                 text=get_texts(db_user.language)
-                .t('ADMIN_RULES_UI_020', '👁 Отображение: {v0}')
+                .t('ADMIN_RULES_UI_020')
                 .format(v0=display_mode_label(settings.SERVICE_RULES_DISPLAY_MODE, language=db_user.language)),
                 callback_data='admin_rules_display_mode',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_RULES_UI_021', 'ℹ️ Помощь по HTML'),
+                text=get_texts(db_user.language).t('ADMIN_RULES_UI_021'),
                 callback_data='admin_rules_help',
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=get_texts(db_user.language).t('ADMIN_RULES_UI_022', '⬅️ Назад'),
+                text=get_texts(db_user.language).t('ADMIN_RULES_UI_022'),
                 callback_data='admin_submenu_settings',
             )
         ],
@@ -88,7 +85,7 @@ async def cycle_rules_display_mode(callback: types.CallbackQuery, db_user: User,
         return
     await callback.answer(
         get_texts(db_user.language)
-        .t('ADMIN_RULES_UI_005', 'Отображение: {v0}')
+        .t('ADMIN_RULES_UI_005')
         .format(v0=display_mode_label(new_mode, language=db_user.language))
     )
     await show_rules_management(callback, db_user=db_user, db=db)
@@ -103,33 +100,27 @@ async def view_current_rules(callback: types.CallbackQuery, db_user: User, db: A
         is_valid, error_msg = validate_html_tags(current_rules, language=db_user.language)
         warning = ''
         if not is_valid:
-            warning = (
-                get_texts(db_user.language)
-                .t('ADMIN_RULES_UI_006', '\n\n⚠️ <b>Внимание:</b> В правилах найдена ошибка HTML: {v0}')
-                .format(v0=error_msg)
-            )
+            warning = get_texts(db_user.language).t('ADMIN_RULES_UI_006').format(v0=error_msg)
 
         await callback.message.edit_text(
-            get_texts(db_user.language)
-            .t('ADMIN_RULES_UI_010', '📋 <b>Текущие правила сервиса</b>\n\n{v0}{v1}')
-            .format(v0=current_rules, v1=warning),
+            get_texts(db_user.language).t('ADMIN_RULES_UI_010').format(v0=current_rules, v1=warning),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_030', '✏️ Редактировать'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_030'),
                             callback_data='admin_edit_rules',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_031', '🗑️ Очистить'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_031'),
                             callback_data='admin_clear_rules',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_022', '⬅️ Назад'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_022'),
                             callback_data='admin_rules',
                         )
                     ],
@@ -140,20 +131,18 @@ async def view_current_rules(callback: types.CallbackQuery, db_user: User, db: A
     except Exception as e:
         logger.error('Ошибка при показе правил', error=e)
         await callback.message.edit_text(
-            get_texts(db_user.language).t(
-                'ADMIN_RULES_UI_023', '❌ Ошибка при загрузке правил. Возможно, в тексте есть некорректные HTML теги.'
-            ),
+            get_texts(db_user.language).t('ADMIN_RULES_UI_023'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_019', '🗑️ Очистить правила'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_019'),
                             callback_data='admin_clear_rules',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_022', '⬅️ Назад'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_022'),
                             callback_data='admin_rules',
                         )
                     ],
@@ -171,14 +160,7 @@ async def start_edit_rules(callback: types.CallbackQuery, db_user: User, state: 
 
         preview = _safe_preview(current_rules, 500)
 
-        text = (
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_RULES_UI_001',
-                '✏️ <b>Редактирование правил</b>\n\n<b>Текущие правила:</b>\n<code>{v0}</code>\n\nОтправьте новый текст правил сервиса.\n\n<i>Поддерживается HTML разметка. Все теги будут проверены перед сохранением.</i>\n\n💡 <b>Совет:</b> Нажмите /html_help для просмотра поддерживаемых тегов',
-            )
-            .format(v0=preview)
-        )
+        text = get_texts(db_user.language).t('ADMIN_RULES_UI_001').format(v0=preview)
 
         await callback.message.edit_text(
             text,
@@ -186,13 +168,13 @@ async def start_edit_rules(callback: types.CallbackQuery, db_user: User, state: 
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_032', 'ℹ️ HTML помощь'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_032'),
                             callback_data='admin_rules_help',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_029', '❌ Отмена'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_029'),
                             callback_data='admin_rules',
                         )
                     ],
@@ -206,7 +188,7 @@ async def start_edit_rules(callback: types.CallbackQuery, db_user: User, state: 
     except Exception as e:
         logger.error('Ошибка при начале редактирования правил', error=e)
         await callback.answer(
-            get_texts(db_user.language).t('ADMIN_RULES_UI_024', '❌ Ошибка при загрузке правил для редактирования'),
+            get_texts(db_user.language).t('ADMIN_RULES_UI_024'),
             show_alert=True,
         )
 
@@ -217,33 +199,24 @@ async def process_rules_edit(message: types.Message, db_user: User, state: FSMCo
     new_rules = message.text
 
     if len(new_rules) > 4000:
-        await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_RULES_UI_011', '❌ Текст правил слишком длинный (максимум 4000 символов)'
-            )
-        )
+        await message.answer(get_texts(db_user.language).t('ADMIN_RULES_UI_011'))
         return
 
     is_valid, error_msg = validate_html_tags(new_rules, language=db_user.language)
     if not is_valid:
         await message.answer(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_RULES_UI_012',
-                '❌ <b>Ошибка в HTML разметке:</b>\n{v0}\n\nПожалуйста, исправьте ошибки и отправьте текст заново.\n\n💡 Используйте /html_help для просмотра правильного синтаксиса',
-            )
-            .format(v0=error_msg),
+            get_texts(db_user.language).t('ADMIN_RULES_UI_012').format(v0=error_msg),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_032', 'ℹ️ HTML помощь'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_032'),
                             callback_data='admin_rules_help',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_029', '❌ Отмена'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_029'),
                             callback_data='admin_rules',
                         )
                     ],
@@ -253,23 +226,14 @@ async def process_rules_edit(message: types.Message, db_user: User, state: FSMCo
         return
 
     try:
-        preview_text = (
-            get_texts(db_user.language)
-            .t('ADMIN_RULES_UI_002', '📋 <b>Предварительный просмотр новых правил:</b>\n\n{v0}\n\n')
-            .format(v0=new_rules)
-        )
-        preview_text += get_texts(db_user.language).t(
-            'ADMIN_RULES_UI_003', '⚠️ <b>Внимание!</b> Новые правила будут показываться всем пользователям.\n\n'
-        )
-        preview_text += get_texts(db_user.language).t('ADMIN_RULES_UI_004', 'Сохранить изменения?')
+        preview_text = get_texts(db_user.language).t('ADMIN_RULES_UI_002').format(v0=new_rules)
+        preview_text += get_texts(db_user.language).t('ADMIN_RULES_UI_003')
+        preview_text += get_texts(db_user.language).t('ADMIN_RULES_UI_004')
 
         if len(preview_text) > 4000:
             preview_text = (
                 get_texts(db_user.language)
-                .t(
-                    'ADMIN_RULES_UI_007',
-                    '📋 <b>Предварительный просмотр новых правил:</b>\n\n{v0}\n\n⚠️ <b>Внимание!</b> Новые правила будут показываться всем пользователям.\n\nТекст правил: {v1} символов\nСохранить изменения?',
-                )
+                .t('ADMIN_RULES_UI_007')
                 .format(v0=_safe_preview(new_rules, 500), v1=len(new_rules))
             )
 
@@ -279,11 +243,11 @@ async def process_rules_edit(message: types.Message, db_user: User, state: FSMCo
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_033', '✅ Сохранить'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_033'),
                             callback_data='admin_save_rules',
                         ),
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_029', '❌ Отмена'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_029'),
                             callback_data='admin_rules',
                         ),
                     ]
@@ -296,21 +260,16 @@ async def process_rules_edit(message: types.Message, db_user: User, state: FSMCo
     except Exception as e:
         logger.error('Ошибка при показе превью правил', error=e)
         await message.answer(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_RULES_UI_025',
-                '⚠️ <b>Подтверждение сохранения правил</b>\n\nНовые правила готовы к сохранению ({v0} символов).\nHTML теги проверены и корректны.\n\nСохранить изменения?',
-            )
-            .format(v0=len(new_rules)),
+            get_texts(db_user.language).t('ADMIN_RULES_UI_025').format(v0=len(new_rules)),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_033', '✅ Сохранить'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_033'),
                             callback_data='admin_save_rules',
                         ),
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_029', '❌ Отмена'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_029'),
                             callback_data='admin_rules',
                         ),
                     ]
@@ -328,31 +287,24 @@ async def save_rules(callback: types.CallbackQuery, db_user: User, state: FSMCon
     new_rules = data.get('new_rules')
 
     if not new_rules:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_RULES_UI_013', '❌ Ошибка: текст правил не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_RULES_UI_013'), show_alert=True)
         return
 
     is_valid, error_msg = validate_html_tags(new_rules, language=db_user.language)
     if not is_valid:
         await callback.message.edit_text(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_RULES_UI_014',
-                '❌ <b>Ошибка при сохранении:</b>\n{v0}\n\nПравила не были сохранены из-за ошибок в HTML разметке.',
-            )
-            .format(v0=error_msg),
+            get_texts(db_user.language).t('ADMIN_RULES_UI_014').format(v0=error_msg),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_034', '🔄 Попробовать снова'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_034'),
                             callback_data='admin_edit_rules',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_035', '📋 К правилам'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_035'),
                             callback_data='admin_rules',
                         )
                     ],
@@ -375,23 +327,18 @@ async def save_rules(callback: types.CallbackQuery, db_user: User, state: FSMCon
         await refresh_rules_cache(db_user.language)
 
         await callback.message.edit_text(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_RULES_UI_015',
-                '✅ <b>Правила сервиса успешно обновлены!</b>\n\n✓ Новые правила сохранены в базе данных\n✓ HTML теги проверены и корректны\n✓ Кеш правил очищен и обновлен\n✓ Правила будут показываться пользователям\n\n📊 Размер текста: {v0} символов',
-            )
-            .format(v0=len(new_rules)),
+            get_texts(db_user.language).t('ADMIN_RULES_UI_015').format(v0=len(new_rules)),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_036', '👀 Просмотреть'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_036'),
                             callback_data='admin_view_rules',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_035', '📋 К правилам'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_035'),
                             callback_data='admin_rules',
                         )
                     ],
@@ -406,21 +353,18 @@ async def save_rules(callback: types.CallbackQuery, db_user: User, state: FSMCon
     except Exception as e:
         logger.error('Ошибка сохранения правил', error=e)
         await callback.message.edit_text(
-            get_texts(db_user.language).t(
-                'ADMIN_RULES_UI_026',
-                '❌ <b>Ошибка при сохранении правил</b>\n\nПроизошла ошибка при записи в базу данных. Попробуйте еще раз.',
-            ),
+            get_texts(db_user.language).t('ADMIN_RULES_UI_026'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_034', '🔄 Попробовать снова'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_034'),
                             callback_data='admin_save_rules',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_035', '📋 К правилам'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_035'),
                             callback_data='admin_rules',
                         )
                     ],
@@ -434,19 +378,16 @@ async def save_rules(callback: types.CallbackQuery, db_user: User, state: FSMCon
 @error_handler
 async def clear_rules_confirmation(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     await callback.message.edit_text(
-        get_texts(db_user.language).t(
-            'ADMIN_RULES_UI_008',
-            '🗑️ <b>Очистка правил сервиса</b>\n\n⚠️ <b>ВНИМАНИЕ!</b> Вы собираетесь полностью удалить все правила сервиса.\n\nПосле очистки пользователи будут видеть стандартные правила по умолчанию.\n\nЭто действие нельзя отменить. Продолжить?',
-        ),
+        get_texts(db_user.language).t('ADMIN_RULES_UI_008'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_RULES_UI_028', '✅ Да, очистить'),
+                        text=get_texts(db_user.language).t('ADMIN_RULES_UI_028'),
                         callback_data='admin_confirm_clear_rules',
                     ),
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_RULES_UI_029', '❌ Отмена'),
+                        text=get_texts(db_user.language).t('ADMIN_RULES_UI_029'),
                         callback_data='admin_rules',
                     ),
                 ]
@@ -467,27 +408,24 @@ async def confirm_clear_rules(callback: types.CallbackQuery, db_user: User, db: 
         clear_rules_cache()
 
         await callback.message.edit_text(
-            get_texts(db_user.language).t(
-                'ADMIN_RULES_UI_016',
-                '✅ <b>Правила успешно очищены!</b>\n\n✓ Все пользовательские правила удалены\n✓ Теперь используются стандартные правила\n✓ Кеш правил очищен\n\nПользователи будут видеть правила по умолчанию.',
-            ),
+            get_texts(db_user.language).t('ADMIN_RULES_UI_016'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_037', '📝 Создать новые'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_037'),
                             callback_data='admin_edit_rules',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_038', '👀 Посмотреть текущие'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_038'),
                             callback_data='admin_view_rules',
                         )
                     ],
                     [
                         types.InlineKeyboardButton(
-                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_035', '📋 К правилам'),
+                            text=get_texts(db_user.language).t('ADMIN_RULES_UI_035'),
                             callback_data='admin_rules',
                         )
                     ],
@@ -500,9 +438,7 @@ async def confirm_clear_rules(callback: types.CallbackQuery, db_user: User, db: 
 
     except Exception as e:
         logger.error('Ошибка при очистке правил', error=e)
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_RULES_UI_027', '❌ Ошибка при очистке правил'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_RULES_UI_027'), show_alert=True)
 
 
 @admin_required
@@ -511,20 +447,18 @@ async def show_html_help(callback: types.CallbackQuery, db_user: User, db: Async
     help_text = get_html_help_text(language=db_user.language)
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
-        .t('ADMIN_RULES_UI_009', 'ℹ️ <b>Справка по HTML форматированию</b>\n\n{v0}')
-        .format(v0=help_text),
+        get_texts(db_user.language).t('ADMIN_RULES_UI_009').format(v0=help_text),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_RULES_UI_017', '📝 Редактировать правила'),
+                        text=get_texts(db_user.language).t('ADMIN_RULES_UI_017'),
                         callback_data='admin_edit_rules',
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('ADMIN_RULES_UI_022', '⬅️ Назад'), callback_data='admin_rules'
+                        text=get_texts(db_user.language).t('ADMIN_RULES_UI_022'), callback_data='admin_rules'
                     )
                 ],
             ]

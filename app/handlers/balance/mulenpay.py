@@ -31,27 +31,17 @@ async def start_mulenpay_payment(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await callback.message.edit_text(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
         )
         await callback.answer()
@@ -62,21 +52,12 @@ async def start_mulenpay_payment(
 
     if not settings.is_mulenpay_enabled():
         await callback.answer(
-            texts.t('PAYMENT_UI_PROVIDER_UNAVAILABLE', '❌ Оплата через {value1} временно недоступна').format(
-                value1=mulenpay_name
-            ),
+            texts.t('PAYMENT_UI_PROVIDER_UNAVAILABLE').format(value1=mulenpay_name),
             show_alert=True,
         )
         return
 
-    message_template = texts.t(
-        'MULENPAY_TOPUP_PROMPT',
-        (
-            '💳 <b>Оплата через {mulenpay_name_html}</b>\n\n'
-            'Введите сумму для пополнения от 100 до 100 000 ₽.\n'
-            'Оплата происходит через защищенную платформу {mulenpay_name}.'
-        ),
-    )
+    message_template = texts.t('MULENPAY_TOPUP_PROMPT')
     message_text = message_template.format(
         mulenpay_name=mulenpay_name,
         mulenpay_name_html=mulenpay_name_html,
@@ -111,27 +92,17 @@ async def process_mulenpay_payment_amount(
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
-        reason = html.escape(
-            getattr(db_user, 'restriction_reason', None)
-            or texts.t('USER_RESTRICTION_DEFAULT_REASON', 'Действие ограничено администратором')
-        )
+        reason = html.escape(getattr(db_user, 'restriction_reason', None) or texts.t('USER_RESTRICTION_DEFAULT_REASON'))
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
-                [
-                    types.InlineKeyboardButton(
-                        text=texts.t('USER_RESTRICTION_APPEAL_BUTTON', '🆘 Обжаловать'), url=support_url
-                    )
-                ]
+                [types.InlineKeyboardButton(text=texts.t('USER_RESTRICTION_APPEAL_BUTTON'), url=support_url)]
             )
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_balance')])
 
         await message.answer(
-            texts.t(
-                'USER_RESTRICTION_TOPUP_BLOCKED',
-                '🚫 <b>Пополнение ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
-            ).format(reason=reason),
+            texts.t('USER_RESTRICTION_TOPUP_BLOCKED').format(reason=reason),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard),
             parse_mode='HTML',
         )
@@ -142,11 +113,7 @@ async def process_mulenpay_payment_amount(
     mulenpay_name_html = settings.get_mulenpay_display_name_html()
 
     if not settings.is_mulenpay_enabled():
-        await message.answer(
-            texts.t('PAYMENT_UI_PROVIDER_UNAVAILABLE', '❌ Оплата через {value1} временно недоступна').format(
-                value1=mulenpay_name
-            )
-        )
+        await message.answer(texts.t('PAYMENT_UI_PROVIDER_UNAVAILABLE').format(value1=mulenpay_name))
         return
 
     if amount_kopeks < settings.MULENPAY_MIN_AMOUNT_KOPEKS:
@@ -198,12 +165,7 @@ async def process_mulenpay_payment_amount(
         )
 
         if not payment_result or not payment_result.get('payment_url'):
-            await message.answer(
-                texts.t(
-                    'MULENPAY_PAYMENT_ERROR',
-                    '❌ Ошибка создания платежа {mulenpay_name}. Попробуйте позже или обратитесь в поддержку.',
-                ).format(mulenpay_name=mulenpay_name)
-            )
+            await message.answer(texts.t('MULENPAY_PAYMENT_ERROR').format(mulenpay_name=mulenpay_name))
             await state.clear()
             return
 
@@ -215,16 +177,13 @@ async def process_mulenpay_payment_amount(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t(
-                            'MULENPAY_PAY_BUTTON',
-                            '💳 Оплатить через {mulenpay_name}',
-                        ).format(mulenpay_name=mulenpay_name),
+                        text=texts.t('MULENPAY_PAY_BUTTON').format(mulenpay_name=mulenpay_name),
                         url=payment_url,
                     )
                 ],
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('CHECK_STATUS_BUTTON', '📊 Проверить статус'),
+                        text=texts.t('CHECK_STATUS_BUTTON'),
                         callback_data=f'check_mulenpay_{local_payment_id}',
                     )
                 ],
@@ -234,20 +193,7 @@ async def process_mulenpay_payment_amount(
 
         payment_id_display = mulen_payment_id if mulen_payment_id is not None else local_payment_id
 
-        message_template = texts.t(
-            'MULENPAY_PAYMENT_INSTRUCTIONS',
-            (
-                '💳 <b>Оплата через {mulenpay_name_html}</b>\n\n'
-                '💰 Сумма: {amount}\n'
-                '🆔 ID платежа: {payment_id}\n\n'
-                '📱 <b>Инструкция:</b>\n'
-                "1. Нажмите кнопку 'Оплатить через {mulenpay_name}'\n"
-                '2. Следуйте подсказкам платежной системы\n'
-                '3. Подтвердите перевод\n'
-                '4. Средства зачислятся автоматически\n\n'
-                '❓ Если возникнут проблемы, обратитесь в {support}'
-            ),
-        )
+        message_template = texts.t('MULENPAY_PAYMENT_INSTRUCTIONS')
 
         message_text = message_template.format(
             amount=settings.format_price(amount_kopeks),
@@ -298,12 +244,7 @@ async def process_mulenpay_payment_amount(
 
     except Exception as e:
         logger.error('Ошибка создания платежа', mulenpay_name=mulenpay_name, error=e)
-        await message.answer(
-            texts.t(
-                'MULENPAY_PAYMENT_ERROR',
-                '❌ Ошибка создания платежа {mulenpay_name}. Попробуйте позже или обратитесь в поддержку.',
-            ).format(mulenpay_name=mulenpay_name)
-        )
+        await message.answer(texts.t('MULENPAY_PAYMENT_ERROR').format(mulenpay_name=mulenpay_name))
         await state.clear()
 
 
@@ -315,7 +256,7 @@ async def check_mulenpay_payment_status(callback: types.CallbackQuery, db: Async
         or DEFAULT_LANGUAGE
     )
     if db_user is None:
-        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
         return
     try:
         local_payment_id = int(callback.data.split('_')[-1])
@@ -323,80 +264,60 @@ async def check_mulenpay_payment_status(callback: types.CallbackQuery, db: Async
 
         payment = await get_mulenpay_payment_by_local_id(db, local_payment_id)
         if not payment or payment.user_id != db_user.id:
-            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
             return
 
         payment_service = PaymentService(callback.bot)
         status_info = await payment_service.get_mulenpay_payment_status(db, local_payment_id)
 
         if not status_info:
-            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND', '❌ Платеж не найден'), show_alert=True)
+            await callback.answer(texts.t('PAYMENT_UI_NOT_FOUND'), show_alert=True)
             return
 
         payment = status_info['payment']
 
         status_labels = {
-            'created': ('⏳', texts.t('WATA_STATUS_OPENED', 'Ожидает оплаты')),
-            'processing': ('⌛', texts.t('WATA_STATUS_CLOSED', 'Обрабатывается')),
-            'success': ('✅', texts.t('WATA_STATUS_PAID', 'Оплачен')),
-            'canceled': ('❌', texts.t('PAYMENT_UI_STATUS_CANCELLED', 'Отменен')),
-            'error': ('⚠️', texts.t('ADMIN_PAYMENT_STATUS_FAILED', 'Ошибка')),
-            'hold': ('🔒', texts.t('PAYMENT_UI_STATUS_HOLD', 'Холд')),
-            'unknown': ('❓', texts.t('WATA_STATUS_UNKNOWN', 'Неизвестно')),
+            'created': ('⏳', texts.t('WATA_STATUS_OPENED')),
+            'processing': ('⌛', texts.t('WATA_STATUS_CLOSED')),
+            'success': ('✅', texts.t('WATA_STATUS_PAID')),
+            'canceled': ('❌', texts.t('PAYMENT_UI_STATUS_CANCELLED')),
+            'error': ('⚠️', texts.t('ADMIN_PAYMENT_STATUS_FAILED')),
+            'hold': ('🔒', texts.t('PAYMENT_UI_STATUS_HOLD')),
+            'unknown': ('❓', texts.t('WATA_STATUS_UNKNOWN')),
         }
 
-        emoji, status_text = status_labels.get(payment.status, ('❓', texts.t('WATA_STATUS_UNKNOWN', 'Неизвестно')))
+        emoji, status_text = status_labels.get(payment.status, ('❓', texts.t('WATA_STATUS_UNKNOWN')))
 
         mulenpay_name = settings.get_mulenpay_display_name()
         message_lines = [
-            texts.t('PAYMENT_UI_NAMED_STATUS_TITLE', '💳 Статус платежа {value1}:\n\n').format(value1=mulenpay_name),
+            texts.t('PAYMENT_UI_NAMED_STATUS_TITLE').format(value1=mulenpay_name),
             f'🆔 ID: {payment.mulen_payment_id or payment.id}\n',
-            texts.t('PAYMENT_UI_AMOUNT_LINE', '💰 Сумма: {value1}\n').format(
-                value1=settings.format_price(payment.amount_kopeks)
-            ),
-            texts.t('PAYMENT_UI_STATUS_LINE', '📊 Статус: {value1} {value2}\n').format(
-                value1=emoji, value2=status_text
-            ),
-            texts.t('PAYMENT_UI_CREATED_LINE', '📅 Создан: {value1}\n').format(
+            texts.t('PAYMENT_UI_AMOUNT_LINE').format(value1=settings.format_price(payment.amount_kopeks)),
+            texts.t('PAYMENT_UI_STATUS_LINE').format(value1=emoji, value2=status_text),
+            texts.t('PAYMENT_UI_CREATED_LINE').format(
                 value1=format_local_datetime(payment.created_at, '%d.%m.%Y %H:%M')
             ),
         ]
 
         if payment.is_paid:
-            message_lines.append(
-                texts.t('PAYMENT_UI_SUCCESS_CREDITED_SHORT', '\n✅ Платеж успешно завершен! Средства уже на балансе.')
-            )
+            message_lines.append(texts.t('PAYMENT_UI_SUCCESS_CREDITED_SHORT'))
         elif payment.status in {'created', 'processing'}:
-            message_lines.append(
-                texts.t(
-                    'PAYMENT_UI_WAITING_PAYMENT_LINK',
-                    '\n⏳ Платеж еще не завершен. Завершите оплату по ссылке и проверьте статус позже.',
-                )
-            )
+            message_lines.append(texts.t('PAYMENT_UI_WAITING_PAYMENT_LINK'))
             if payment.payment_url:
-                message_lines.append(
-                    texts.t('PAYMENT_UI_PAYMENT_LINK', '\n🔗 Ссылка на оплату: {value1}').format(
-                        value1=payment.payment_url
-                    )
-                )
+                message_lines.append(texts.t('PAYMENT_UI_PAYMENT_LINK').format(value1=payment.payment_url))
         elif payment.status in {'canceled', 'error'}:
             message_lines.append(
-                texts.t(
-                    'PAYMENT_UI_FAILED_NEW_PAYMENT',
-                    '\n❌ Платеж не был завершен. Попробуйте создать новый платеж или обратитесь в {value1}',
-                ).format(value1=settings.get_support_contact_display())
+                texts.t('PAYMENT_UI_FAILED_NEW_PAYMENT').format(value1=settings.get_support_contact_display())
             )
 
         message_text = ''.join(message_lines)
 
         if len(message_text) > 190:
             await callback.message.answer(message_text)
-            await callback.answer(
-                texts.t('PAYMENT_UI_STATUS_SENT', 'ℹ️ Статус платежа отправлен в чат'), show_alert=True
-            )
+            await callback.answer(texts.t('PAYMENT_UI_STATUS_SENT'), show_alert=True)
         else:
             await callback.answer(message_text, show_alert=True)
 
     except Exception as e:
         logger.error('Ошибка проверки статуса', get_mulenpay_display_name=settings.get_mulenpay_display_name(), error=e)
-        await callback.answer(texts.t('PAYMENT_UI_STATUS_ERROR', '❌ Ошибка проверки статуса'), show_alert=True)
+        await callback.answer(texts.t('PAYMENT_UI_STATUS_ERROR'), show_alert=True)
