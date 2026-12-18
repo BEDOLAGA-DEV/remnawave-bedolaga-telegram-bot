@@ -6814,6 +6814,8 @@
   "ADMIN_NOTIFY_TOPUP_ICON": "🔄 شارژ",
   "ADMIN_NOTIFY_FIRST_TOPUP": "اولین شارژ",
   "ADMIN_NOTIFY_TOPUP": "شارژ",
+  "ADMIN_NOTIFY_DISCOUNT_CLAIM_TITLE": "🎁 <b>فعال‌سازی تخفیف شخصی</b>",
+  "ADMIN_NOTIFY_DISCOUNT_CLAIM_VALID_UNTIL": "⏳ اعتبار تخفیف: تا {v0}",
   "TRIBUTE_SUCCESS_NOTICE": "✅ **پرداخت با موفقیت دریافت شد!**\n\n💰 مبلغ: {amount} ₽\n💳 روش پرداخت: Tribute\n🎉 وجه به موجودی شما افزوده شد!\n\nاز پرداخت شما سپاسگزاریم! 🙏",
   "TRIBUTE_FAILED_NOTICE": "⌘ **پرداخت انجام نشد**\n\nمتأسفانه پرداخت شما از طریق Tribute رد شد.\n\nدلایل احتمالی:\n• موجودی کارت کافی نیست\n• مشکل فنی بانک\n• سقف تراکنش‌ها رد شده است\n\nدوباره تلاش کنید یا با پشتیبانی تماس بگیرید.",
   "TRIBUTE_REFUND_NOTICE": "🔄 **بازپرداخت**\n\n💰 مبلغ بازپرداخت: {amount} ₽\n💳 روش: Tribute\n\nوجه ظرف ۳ تا ۵ روز کاری به کارت شما بازگردانده می‌شود.\n\nاگر پرسشی دارید، با پشتیبانی تماس بگیرید.",
