@@ -148,6 +148,12 @@ class RioPayService:
     def verify_webhook_signature(self, raw_body: bytes, signature: str) -> bool:
         """HMAC-SHA512 верификация подписи webhook."""
         try:
+            if not self.webhook_secret.strip():
+                # Пустой ключ подписи — отказ: HMAC с ключом b'' посчитает кто угодно.
+                logger.warning('RioPay webhook: секрет подписи не задан, отклоняем')
+                return False
+            if not signature:
+                return False
             expected = hmac.new(
                 self.webhook_secret.encode(),
                 raw_body,
