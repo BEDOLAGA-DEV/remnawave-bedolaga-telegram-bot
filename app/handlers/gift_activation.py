@@ -65,22 +65,19 @@ async def handle_gift_activate(callback: types.CallbackQuery, db_user: User | No
             )
         except (GiftClaimNotFoundError, GiftClaimAlreadyOwnedError):
             await callback.message.edit_text(
-                texts.t('GIFT_ACTIVATION_NOT_FOUND', _GIFT_NOT_FOUND),
+                texts.t('GIFT_ACTIVATION_NOT_FOUND'),
                 parse_mode=None,
             )
             return
         except GiftClaimSelfActivationError:
             await callback.message.edit_text(
-                texts.t(
-                    'GIFT_ACTIVATION_SELF_CLAIM_ERROR',
-                    '⚠️ Нельзя активировать свой собственный подарок.\nОтправьте код другу!',
-                ),
+                texts.t('GIFT_ACTIVATION_SELF_CLAIM_ERROR'),
                 parse_mode=None,
             )
             return
         except GiftClaimNotActivatableError:
             await callback.message.edit_text(
-                texts.t('GIFT_ACTIVATION_NOT_ACTIVATABLE_ERROR', '❌ Этот подарок невозможно активировать.'),
+                texts.t('GIFT_ACTIVATION_NOT_ACTIVATABLE_ERROR'),
                 parse_mode=None,
             )
             return
@@ -93,18 +90,12 @@ async def handle_gift_activate(callback: types.CallbackQuery, db_user: User | No
             )
             if exc.status_code >= 500:
                 await callback.message.edit_text(
-                    texts.t(
-                        'GIFT_ACTIVATION_GENERIC_ERROR',
-                        'Произошла ошибка при активации. Попробуйте позже.',
-                    ),
+                    texts.t('GIFT_ACTIVATION_GENERIC_ERROR'),
                     parse_mode=None,
                 )
             else:
                 await callback.message.edit_text(
-                    texts.t(
-                        'GIFT_ACTIVATION_FAILED_PREFIX',
-                        'Не удалось активировать подарок: {error}',
-                    ).format(error=html_mod.escape(exc.message)),
+                    texts.t('GIFT_ACTIVATION_FAILED_PREFIX').format(error=html_mod.escape(exc.message)),
                     parse_mode=None,
                 )
             return
@@ -115,10 +106,7 @@ async def handle_gift_activate(callback: types.CallbackQuery, db_user: User | No
                 telegram_id=callback.from_user.id,
             )
             await callback.message.edit_text(
-                texts.t(
-                    'GIFT_ACTIVATION_GENERIC_ERROR',
-                    'Произошла ошибка при активации. Попробуйте позже.',
-                ),
+                texts.t('GIFT_ACTIVATION_GENERIC_ERROR'),
                 parse_mode=None,
             )
             return
@@ -129,10 +117,7 @@ async def handle_gift_activate(callback: types.CallbackQuery, db_user: User | No
         tariff_text = f'{tariff_name} — {period_text}' if tariff_name else period_text
 
         await callback.message.edit_text(
-            texts.t(
-                'GIFT_ACTIVATION_CALLBACK_SUCCESS_TEXT',
-                '✅ <b>Подарок активирован!</b>\n{tariff_text}\n\nВаша подписка обновлена.',
-            ).format(
+            texts.t('GIFT_ACTIVATION_CALLBACK_SUCCESS_TEXT').format(
                 tariff_text=tariff_text,
             ),
         )

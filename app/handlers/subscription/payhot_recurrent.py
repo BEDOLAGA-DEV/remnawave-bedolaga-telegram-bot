@@ -29,14 +29,14 @@ def format_payhot_status(info, texts):
 
     from app.utils.formatters import format_datetime
 
-    message = texts.t('HOTREC_TITLE', 'Автоплатёж HOT Pay') + '\n\n'
+    message = texts.t('HOTREC_TITLE') + '\n\n'
     message += texts.t('HOTREC_STATE_' + info['status'].upper(), 'Проверяем состояние автоплатежа.')
     if info.get('amount_kopeks') is not None:
-        message += '\n' + texts.t('HOTREC_TERMS', '{amount} каждые {days} дн.').format(
+        message += '\n' + texts.t('HOTREC_TERMS').format(
             amount=format_price_kopeks(info['amount_kopeks']), days=info['period_days']
         )
     if info.get('next_charge_at'):
-        message += '\n' + texts.t('HOTREC_NEXT', 'Следующее списание: {date}').format(
+        message += '\n' + texts.t('HOTREC_NEXT').format(
             date=format_datetime(datetime.fromisoformat(info['next_charge_at']))
         )
     if info.get('reason'):
@@ -57,10 +57,7 @@ def payhot_error_text(texts, error):
         'subscription_not_found': 'MISSINGSUBSCRIPTION',
         'select_existing_subscription': 'SELECTSUBSCRIPTION',
     }
-    default = texts.t(
-        'HOTREC_UNAVAILABLE',
-        'Не удалось подключить автоплатёж. Выберите тариф и период заново. HOT Pay поддерживает периоды, доступные для выбранной подписки.',
-    )
+    default = texts.t('HOTREC_UNAVAILABLE')
     return texts.t('HOTREC_ERROR_' + keys[str(error)], default) if str(error) in keys else default
 
 
@@ -81,7 +78,7 @@ async def payhot_menu_rows(db, user, subscription, texts):
     if info['status'] in LIVE_STATUSES or (
         policy['enabled'] and subscription.status != 'disabled' and tariff_has_payhot_period(tariff)
     ):
-        return [[_button(texts.t('HOTREC_TITLE', 'Автоплатёж HOT Pay'), f'hotrec:menu:{subscription.id}')]]
+        return [[_button(texts.t('HOTREC_TITLE'), f'hotrec:menu:{subscription.id}')]]
     return []
 
 
@@ -99,7 +96,7 @@ async def _choose_method(reply, user, db, state, **selection):
     ]
     rows.append([_button(texts.BACK, f'hotrec:menu:{target}' if target else 'menu_subscription')])
     await reply(
-        texts.t('HOTREC_METHOD', 'Выберите способ автоплатежа HOT Pay'),
+        texts.t('HOTREC_METHOD'),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
     )
 
@@ -112,24 +109,16 @@ async def _present_quote(reply, user, db, state, **selection):
     texts = get_texts(user.language)
     quote = await quote_payhot_purchase(db, user=user, channel='telegram', **selection)
     target_id = quote['source_subscription_id']
-    target_text = (
-        texts.t('HOTREC_TARGET_EXISTING', 'Текущая подписка')
-        if target_id is not None
-        else texts.t('HOTREC_TARGET_NEW', 'Новая подписка')
-    )
+    target_text = texts.t('HOTREC_TARGET_EXISTING') if target_id is not None else texts.t('HOTREC_TARGET_NEW')
     tariff = await db.get(Tariff, quote['tariff_id']) if quote['tariff_id'] is not None else None
-    tariff_name = tariff.name if tariff else texts.t('HOTREC_CLASSIC', 'Классическая подписка')
-    devices = (
-        texts.t('HOTREC_UNLIMITED', 'Без ограничений') if quote['device_limit'] == 0 else str(quote['device_limit'])
-    )
+    tariff_name = tariff.name if tariff else texts.t('HOTREC_CLASSIC')
+    devices = texts.t('HOTREC_UNLIMITED') if quote['device_limit'] == 0 else str(quote['device_limit'])
     details = '\n'.join(
         (
             escape(target_text),
-            texts.t('HOTREC_TARIFF', 'Тариф: {tariff}').format(tariff=escape(tariff_name)),
-            texts.t('HOTREC_DEVICES', 'Устройства: {devices}').format(devices=escape(devices)),
-            texts.t('HOTREC_PAYMENT_METHOD', 'Способ оплаты: {method}').format(
-                method=texts.t('HOTREC_METHOD_' + quote['payment_method'].upper())
-            ),
+            texts.t('HOTREC_TARIFF').format(tariff=escape(tariff_name)),
+            texts.t('HOTREC_DEVICES').format(devices=escape(devices)),
+            texts.t('HOTREC_PAYMENT_METHOD').format(method=texts.t('HOTREC_METHOD_' + quote['payment_method'].upper())),
         )
     )
     token = uuid4().hex[:16]
@@ -145,7 +134,7 @@ async def _present_quote(reply, user, db, state, **selection):
         + details,
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
-                [_button(texts.t('HOTREC_PAY', 'Оплатить период и подключить'), f'hotrec:pay:{token}')],
+                [_button(texts.t('HOTREC_PAY'), f'hotrec:pay:{token}')],
                 [_button(texts.BACK, 'menu_subscription')],
             ]
         ),
@@ -260,9 +249,7 @@ async def handle_payhot_recurrent(callback, db_user, db, state):
                 await state.update_data(payhot_period_subscription_id=target.id, payhot_consent=None)
                 await state.set_state(SubscriptionStates.entering_payhot_period)
                 await callback.message.edit_text(
-                    texts.t('HOTREC_ENTER_DAYS', 'Введите целое число дней от {min} до {max}.').format(
-                        min=minimum, max=maximum
-                    ),
+                    texts.t('HOTREC_ENTER_DAYS').format(min=minimum, max=maximum),
                     reply_markup=types.InlineKeyboardMarkup(
                         inline_keyboard=[[_button(texts.BACK, f'hotrec:menu:{target.id}')]]
                     ),
@@ -289,18 +276,16 @@ async def handle_payhot_recurrent(callback, db_user, db, state):
         status = info['status']
         message = format_payhot_status(info, texts)
         if status in ('CREATING', 'CREATION_UNKNOWN', 'PENDING') and info.get('redirect_url'):
-            rows.append([_button(texts.t('HOTREC_CONTINUE', 'Перейти к оплате'), url=info['redirect_url'])])
+            rows.append([_button(texts.t('HOTREC_CONTINUE'), url=info['redirect_url'])])
         if status in LIVE_STATUSES:
-            rows.append([_button(texts.t('HOTREC_CANCEL', 'Отключить автоплатёж'), f'hotrec:cancel:{target_id}')])
+            rows.append([_button(texts.t('HOTREC_CANCEL'), f'hotrec:cancel:{target_id}')])
         else:
             target = await db.get(Subscription, target_id)
             tariff = await db.get(Tariff, target.tariff_id) if target.tariff_id else None
             policy = await get_payhot_recurrent_policy(db, user=db_user, channel='telegram')
             if policy['enabled'] and target.status != 'disabled' and tariff_has_payhot_period(tariff):
                 if tariff is not None and not tariff.is_daily and tariff.can_purchase_custom_days():
-                    rows.append(
-                        [_button(texts.t('HOTREC_SELECT_PERIOD', 'Выбрать срок'), f'hotrec:select:{target_id}')]
-                    )
+                    rows.append([_button(texts.t('HOTREC_SELECT_PERIOD'), f'hotrec:select:{target_id}')])
                 from app.config import settings
 
                 periods = (
@@ -313,12 +298,12 @@ async def handle_payhot_recurrent(callback, db_user, db, state):
                         rows.append(
                             [
                                 _button(
-                                    texts.t('HOTREC_PERIOD', '{days} дн.').format(days=days),
+                                    texts.t('HOTREC_PERIOD').format(days=days),
                                     f'hotrec:quote:{target_id}:{days}',
                                 )
                             ]
                         )
-        rows.append([_button(texts.t('HOTREC_REFRESH', 'Обновить'), f'hotrec:menu:{target_id}')])
+        rows.append([_button(texts.t('HOTREC_REFRESH'), f'hotrec:menu:{target_id}')])
         rows.append([_button(texts.BACK, 'menu_subscription')])
         await callback.message.edit_text(message, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows))
     except (ValueError, KeyError, IndexError, TypeError) as error:
@@ -349,11 +334,7 @@ async def process_payhot_period(message, db_user, db, state):
             raise ValueError('period_unavailable')
         value = (message.text or '').strip()
         if not value.isdecimal() or len(value) > 7 or not minimum <= int(value) <= maximum:
-            await message.answer(
-                texts.t('HOTREC_ENTER_DAYS', 'Введите целое число дней от {min} до {max}.').format(
-                    min=minimum, max=maximum
-                )
-            )
+            await message.answer(texts.t('HOTREC_ENTER_DAYS').format(min=minimum, max=maximum))
             return
         await _choose_method(
             message.answer,

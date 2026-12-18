@@ -131,18 +131,16 @@ def _panel_line(stats: _StartupStats, texts: Texts | None = None) -> str:
     texts = texts or get_texts(settings.DEFAULT_LANGUAGE)
     icon = '🟢' if stats.panel_connected else '🔴'
     latency = (
-        texts.t('STARTUP_NOTICE_002', ' · {v0} мс').format(v0=stats.panel_latency_ms)
-        if stats.panel_latency_ms is not None
-        else ''
+        texts.t('STARTUP_NOTICE_002').format(v0=stats.panel_latency_ms) if stats.panel_latency_ms is not None else ''
     )
-    return texts.t('STARTUP_NOTICE_000', '{v0} Панель {v1}{v2}').format(
+    return texts.t('STARTUP_NOTICE_000').format(
         v0=icon,
         v1=html.escape(
             {
-                'не настроена': texts.t('STARTUP_NOTICE_079', 'не настроена'),
-                'недоступна': texts.t('STARTUP_NOTICE_080', 'недоступна'),
-                'ошибка подключения': texts.t('STARTUP_NOTICE_081', 'ошибка подключения'),
-                'на связи': texts.t('STARTUP_NOTICE_082', 'на связи'),
+                'не настроена': texts.t('STARTUP_NOTICE_079'),
+                'недоступна': texts.t('STARTUP_NOTICE_080'),
+                'ошибка подключения': texts.t('STARTUP_NOTICE_081'),
+                'на связи': texts.t('STARTUP_NOTICE_082'),
             }.get(stats.panel_status, stats.panel_status)
         ),
         v2=latency,
@@ -154,13 +152,11 @@ def _attention(stats: _StartupStats, texts: Texts | None = None) -> list[str]:
     texts = texts or get_texts(settings.DEFAULT_LANGUAGE)
     items: list[str] = []
     if not stats.panel_connected:
-        items.append(texts.t('STARTUP_NOTICE_019', 'Панель Remnawave не отвечает — подписки не синхронизируются'))
+        items.append(texts.t('STARTUP_NOTICE_019'))
     if stats.maintenance:
-        items.append(texts.t('STARTUP_NOTICE_020', 'Включён режим техработ — пользователи видят заглушку'))
+        items.append(texts.t('STARTUP_NOTICE_020'))
     if stats.open_tickets:
-        items.append(
-            texts.t('STARTUP_NOTICE_021', 'Открытых тикетов ждут ответа: {v0}').format(v0=_number(stats.open_tickets))
-        )
+        items.append(texts.t('STARTUP_NOTICE_021').format(v0=_number(stats.open_tickets)))
     return items
 
 
@@ -170,24 +166,24 @@ def _sections(stats: _StartupStats, texts: Texts | None = None) -> list[tuple[st
     new_users = NO_VALUE if stats.users_new is None else f'+{_number(stats.users_new)}'
     return [
         (
-            texts.t('STARTUP_NOTICE_022', '👥 Пользователи'),
+            texts.t('STARTUP_NOTICE_022'),
             [
-                (texts.t('STARTUP_NOTICE_069', 'Всего'), _number(stats.users)),
-                (texts.t('STARTUP_NOTICE_070', 'Новых за сутки'), new_users),
+                (texts.t('STARTUP_NOTICE_069'), _number(stats.users)),
+                (texts.t('STARTUP_NOTICE_070'), new_users),
             ],
         ),
         (
-            texts.t('STARTUP_NOTICE_023', '💳 Активные подписки'),
+            texts.t('STARTUP_NOTICE_023'),
             [
-                (texts.t('STARTUP_NOTICE_071', 'Платных'), _number(stats.paid)),
-                (texts.t('STARTUP_NOTICE_072', 'Триалов'), _number(stats.trials)),
+                (texts.t('STARTUP_NOTICE_071'), _number(stats.paid)),
+                (texts.t('STARTUP_NOTICE_072'), _number(stats.trials)),
             ],
         ),
         (
-            texts.t('STARTUP_NOTICE_024', '💰 Деньги'),
+            texts.t('STARTUP_NOTICE_024'),
             [
-                (texts.t('STARTUP_NOTICE_073', 'Пополнения за сутки'), _rubles(stats.deposits_kopeks)),
-                (texts.t('STARTUP_NOTICE_074', 'На балансах'), _rubles(stats.balances_kopeks)),
+                (texts.t('STARTUP_NOTICE_073'), _rubles(stats.deposits_kopeks)),
+                (texts.t('STARTUP_NOTICE_074'), _rubles(stats.balances_kopeks)),
             ],
         ),
     ]
@@ -196,9 +192,9 @@ def _sections(stats: _StartupStats, texts: Texts | None = None) -> list[tuple[st
 def _mode_label(stats: _StartupStats, texts: Texts | None = None) -> str:
     texts = texts or get_texts(settings.DEFAULT_LANGUAGE)
     return {
-        'classic': texts.t('STARTUP_NOTICE_064', 'классика'),
-        'tariffs': texts.t('STARTUP_NOTICE_065', 'тарифы'),
-        'multi_tariff': texts.t('STARTUP_NOTICE_066', 'мультитариф'),
+        'classic': texts.t('STARTUP_NOTICE_064'),
+        'tariffs': texts.t('STARTUP_NOTICE_065'),
+        'multi_tariff': texts.t('STARTUP_NOTICE_066'),
     }.get(stats.sales_mode, stats.sales_mode)
 
 
@@ -207,7 +203,7 @@ def render_startup_message(stats: _StartupStats, *, timestamp: str, texts: Texts
     texts = texts or get_texts(settings.DEFAULT_LANGUAGE)
     lines = [
         f'🚀 <b>Remnawave Bedolaga Bot</b> · <code>v{html.escape(stats.version)}</code>',
-        texts.t('STARTUP_NOTICE_003', '<i>Запущен и готов к работе</i>'),
+        texts.t('STARTUP_NOTICE_003'),
     ]
     for title, rows in _sections(stats, texts=texts):
         lines.append('')
@@ -218,17 +214,17 @@ def render_startup_message(stats: _StartupStats, *, timestamp: str, texts: Texts
 
     lines += [
         '',
-        texts.t('STARTUP_NOTICE_004', '<b>🛠 Система</b>'),
+        texts.t('STARTUP_NOTICE_004'),
         f'├ {_panel_line(stats, texts=texts)}',
-        texts.t('STARTUP_NOTICE_005', '├ Тикетов открыто: <b>{v0}</b>').format(v0=_number(stats.open_tickets)),
-        texts.t('STARTUP_NOTICE_006', '└ Режим продаж: {v0}').format(v0=_mode_label(stats, texts=texts)),
+        texts.t('STARTUP_NOTICE_005').format(v0=_number(stats.open_tickets)),
+        texts.t('STARTUP_NOTICE_006').format(v0=_mode_label(stats, texts=texts)),
     ]
 
     attention = _attention(stats, texts=texts)
     if attention:
         lines += [
             '',
-            texts.t('STARTUP_NOTICE_025', '<blockquote>⚠️ <b>Требует внимания</b>'),
+            texts.t('STARTUP_NOTICE_025'),
             *(f'• {item}' for item in attention),
         ]
         lines[-1] += '</blockquote>'
@@ -249,25 +245,21 @@ def render_startup_rich(stats: _StartupStats, texts: Texts | None = None) -> str
         blocks.append(f'<img src="{html.escape(logo_url, quote=True)}"/>')
     blocks += [
         f'<h5>🚀 Remnawave Bedolaga Bot · v{html.escape(stats.version)}</h5>',
-        texts.t('STARTUP_NOTICE_007', '<p>Запущен и готов к работе</p>'),
+        texts.t('STARTUP_NOTICE_007'),
     ]
     attention = _attention(stats, texts=texts)
     if attention:
-        blocks.append(
-            texts.t('STARTUP_NOTICE_075', '<blockquote>⚠️ <b>Требует внимания</b><br>')
-            + '<br>'.join(f'• {item}' for item in attention)
-            + '</blockquote>'
-        )
+        blocks.append(texts.t('STARTUP_NOTICE_075') + '<br>'.join(f'• {item}' for item in attention) + '</blockquote>')
     for title, rows in _sections(stats, texts=texts):
         blocks.append(f'<p><b>{title}</b></p>')
         blocks.append(rich_kv_table([(label, f'<b>{value}</b>') for label, value in rows]))
-    blocks.append(texts.t('STARTUP_NOTICE_008', '<p><b>🛠 Система</b></p>'))
+    blocks.append(texts.t('STARTUP_NOTICE_008'))
     blocks.append(
         rich_kv_table(
             [
-                (texts.t('STARTUP_NOTICE_076', 'Панель'), _panel_line(stats, texts=texts)),
-                (texts.t('STARTUP_NOTICE_077', 'Тикетов открыто'), _number(stats.open_tickets)),
-                (texts.t('STARTUP_NOTICE_078', 'Режим продаж'), _mode_label(stats, texts=texts)),
+                (texts.t('STARTUP_NOTICE_076'), _panel_line(stats, texts=texts)),
+                (texts.t('STARTUP_NOTICE_077'), _number(stats.open_tickets)),
+                (texts.t('STARTUP_NOTICE_078'), _mode_label(stats, texts=texts)),
             ]
         )
     )
@@ -429,12 +421,10 @@ class StartupNotificationService:
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
-                        InlineKeyboardButton(
-                            text=texts.t('STARTUP_NOTICE_084', '⭐ Звезда на GitHub'), url=GITHUB_BOT_URL
-                        ),
-                        InlineKeyboardButton(text=texts.t('STARTUP_NOTICE_085', '🖥 Кабинет'), url=GITHUB_CABINET_URL),
+                        InlineKeyboardButton(text=texts.t('STARTUP_NOTICE_084'), url=GITHUB_BOT_URL),
+                        InlineKeyboardButton(text=texts.t('STARTUP_NOTICE_085'), url=GITHUB_CABINET_URL),
                     ],
-                    [InlineKeyboardButton(text=texts.t('STARTUP_NOTICE_086', '💬 Сообщество'), url=COMMUNITY_URL)],
+                    [InlineKeyboardButton(text=texts.t('STARTUP_NOTICE_086'), url=COMMUNITY_URL)],
                 ]
             )
 
@@ -554,104 +544,71 @@ def _get_error_recommendations(error_message: str, texts: Texts | None = None) -
     # Ошибки прав доступа к примонтированным каталогам (logs/data/locales/uploads)
     if any(keyword in error_lower for keyword in PERMISSION_ERROR_KEYWORDS):
         tips = [
-            texts.t('STARTUP_NOTICE_026', '• Бот в контейнере работает от пользователя с uid 1000'),
-            texts.t('STARTUP_NOTICE_027', '• Похоже, примонтированные каталоги принадлежат другому пользователю'),
-            texts.t('STARTUP_NOTICE_028', '• Проверьте права на каталоги logs, data, locales (и uploads)'),
-            texts.t(
-                'STARTUP_NOTICE_029', '• Обычно лечится на хосте: <code>chown -R 1000:1000 logs data locales</code>'
-            ),
-            texts.t('STARTUP_NOTICE_030', '• После исправления: docker compose restart bot'),
+            texts.t('STARTUP_NOTICE_026'),
+            texts.t('STARTUP_NOTICE_027'),
+            texts.t('STARTUP_NOTICE_028'),
+            texts.t('STARTUP_NOTICE_029'),
+            texts.t('STARTUP_NOTICE_030'),
         ]
-        return (
-            texts.t('STARTUP_NOTICE_067', '<blockquote expandable>💡 <b>Рекомендации:</b>\n')
-            + '\n'.join(tips)
-            + '</blockquote>'
-        )
+        return texts.t('STARTUP_NOTICE_067') + '\n'.join(tips) + '</blockquote>'
 
     # Ошибки вебхука
     if any(keyword in error_lower for keyword in WEBHOOK_ERROR_KEYWORDS):
         tips = [
-            texts.t('STARTUP_NOTICE_031', '• Проверьте WEBHOOK_HOST в .env'),
-            texts.t('STARTUP_NOTICE_032', '• Убедитесь что домен доступен извне'),
-            texts.t('STARTUP_NOTICE_033', '• Проверьте SSL сертификат (должен быть валидный)'),
-            texts.t('STARTUP_NOTICE_034', '• Проверьте reverse proxy (nginx/caddy)'),
-            texts.t('STARTUP_NOTICE_035', '• Проверьте сеть Docker (docker network)'),
-            texts.t('STARTUP_NOTICE_036', '• Попробуйте: docker compose restart'),
+            texts.t('STARTUP_NOTICE_031'),
+            texts.t('STARTUP_NOTICE_032'),
+            texts.t('STARTUP_NOTICE_033'),
+            texts.t('STARTUP_NOTICE_034'),
+            texts.t('STARTUP_NOTICE_035'),
+            texts.t('STARTUP_NOTICE_036'),
         ]
-        return (
-            texts.t('STARTUP_NOTICE_067', '<blockquote expandable>💡 <b>Рекомендации:</b>\n')
-            + '\n'.join(tips)
-            + '</blockquote>'
-        )
+        return texts.t('STARTUP_NOTICE_067') + '\n'.join(tips) + '</blockquote>'
 
     # Ошибки подключения к БД
     if any(keyword in error_lower for keyword in DATABASE_ERROR_KEYWORDS):
         tips = [
-            texts.t('STARTUP_NOTICE_037', '• Проверьте что PostgreSQL запущен'),
-            texts.t('STARTUP_NOTICE_038', '• Проверьте DATABASE_URL в .env'),
-            texts.t('STARTUP_NOTICE_039', '• Проверьте сеть Docker между контейнерами'),
-            texts.t('STARTUP_NOTICE_040', '• Попробуйте: docker compose restart db'),
+            texts.t('STARTUP_NOTICE_037'),
+            texts.t('STARTUP_NOTICE_038'),
+            texts.t('STARTUP_NOTICE_039'),
+            texts.t('STARTUP_NOTICE_040'),
         ]
-        return (
-            texts.t('STARTUP_NOTICE_067', '<blockquote expandable>💡 <b>Рекомендации:</b>\n')
-            + '\n'.join(tips)
-            + '</blockquote>'
-        )
+        return texts.t('STARTUP_NOTICE_067') + '\n'.join(tips) + '</blockquote>'
 
     # Ошибки Redis
     if REDIS_ERROR_KEYWORD in error_lower:
         tips = [
-            texts.t('STARTUP_NOTICE_041', '• Проверьте что Redis запущен'),
-            texts.t('STARTUP_NOTICE_042', '• Проверьте REDIS_URL в .env'),
-            texts.t('STARTUP_NOTICE_043', '• Попробуйте: docker compose restart redis'),
+            texts.t('STARTUP_NOTICE_041'),
+            texts.t('STARTUP_NOTICE_042'),
+            texts.t('STARTUP_NOTICE_043'),
         ]
-        return (
-            texts.t('STARTUP_NOTICE_067', '<blockquote expandable>💡 <b>Рекомендации:</b>\n')
-            + '\n'.join(tips)
-            + '</blockquote>'
-        )
+        return texts.t('STARTUP_NOTICE_067') + '\n'.join(tips) + '</blockquote>'
 
     # Ошибки Remnawave API
     if any(keyword in error_lower for keyword in REMNAWAVE_ERROR_KEYWORDS):
         tips = [
-            texts.t('STARTUP_NOTICE_044', '• Проверьте REMNAWAVE_API_URL в .env'),
-            texts.t('STARTUP_NOTICE_045', '• Проверьте REMNAWAVE_API_KEY'),
-            texts.t('STARTUP_NOTICE_046', '• Убедитесь что панель Remnawave доступна'),
+            texts.t('STARTUP_NOTICE_044'),
+            texts.t('STARTUP_NOTICE_045'),
+            texts.t('STARTUP_NOTICE_046'),
         ]
-        return (
-            texts.t('STARTUP_NOTICE_067', '<blockquote expandable>💡 <b>Рекомендации:</b>\n')
-            + '\n'.join(tips)
-            + '</blockquote>'
-        )
+        return texts.t('STARTUP_NOTICE_067') + '\n'.join(tips) + '</blockquote>'
 
     # Ошибки токена бота
     if any(keyword in error_lower for keyword in AUTH_ERROR_KEYWORDS):
         tips = [
-            texts.t('STARTUP_NOTICE_047', '• Проверьте BOT_TOKEN в .env'),
-            texts.t('STARTUP_NOTICE_048', '• Убедитесь что токен актуален (@BotFather)'),
+            texts.t('STARTUP_NOTICE_047'),
+            texts.t('STARTUP_NOTICE_048'),
         ]
-        return (
-            texts.t('STARTUP_NOTICE_067', '<blockquote expandable>💡 <b>Рекомендации:</b>\n')
-            + '\n'.join(tips)
-            + '</blockquote>'
-        )
+        return texts.t('STARTUP_NOTICE_067') + '\n'.join(tips) + '</blockquote>'
 
     # Ошибки inline-кнопок с URL (WebApp, кастомные протоколы)
     if any(keyword in error_lower for keyword in INLINE_BUTTON_URL_ERROR_KEYWORDS):
         tips = [
-            texts.t('STARTUP_NOTICE_049', '• Проверьте MINIAPP_CUSTOM_URL в .env'),
-            texts.t('STARTUP_NOTICE_050', '• Проверьте HAPP_CRYPTOLINK_REDIRECT_TEMPLATE'),
-            texts.t(
-                'STARTUP_NOTICE_051',
-                '• Telegram не поддерживает кастомные схемы (happ://, v2ray://, ss://, и т.д.) в inline-кнопках',
-            ),
-            texts.t('STARTUP_NOTICE_052', '• Используйте HTTPS редирект для диплинков'),
+            texts.t('STARTUP_NOTICE_049'),
+            texts.t('STARTUP_NOTICE_050'),
+            texts.t('STARTUP_NOTICE_051'),
+            texts.t('STARTUP_NOTICE_052'),
         ]
-        return (
-            texts.t('STARTUP_NOTICE_067', '<blockquote expandable>💡 <b>Рекомендации:</b>\n')
-            + '\n'.join(tips)
-            + '</blockquote>'
-        )
+        return texts.t('STARTUP_NOTICE_067') + '\n'.join(tips) + '</blockquote>'
 
     return None
 
@@ -691,22 +648,22 @@ SHUTDOWN_ERROR_PREVIEW_LENGTH: Final[int] = 300
 def _signal_label(signum: int | None, texts: Texts | None = None) -> tuple[str, str | None]:
     texts = texts or get_texts(settings.DEFAULT_LANGUAGE)
     if signum is None:
-        return texts.t('STARTUP_NOTICE_053', 'без сигнала'), None
+        return texts.t('STARTUP_NOTICE_053'), None
     if signum in _SIGNAL_REASONS:
         return {
             signal.SIGTERM.value: (
-                texts.t('STARTUP_NOTICE_009', _SIGNAL_REASONS[signal.SIGTERM.value][0]),
-                texts.t('STARTUP_NOTICE_010', _SIGNAL_REASONS[signal.SIGTERM.value][1]),
+                texts.t('STARTUP_NOTICE_009'),
+                texts.t('STARTUP_NOTICE_010'),
             ),
             signal.SIGINT.value: (
-                texts.t('STARTUP_NOTICE_011', _SIGNAL_REASONS[signal.SIGINT.value][0]),
-                texts.t('STARTUP_NOTICE_012', _SIGNAL_REASONS[signal.SIGINT.value][1]),
+                texts.t('STARTUP_NOTICE_011'),
+                texts.t('STARTUP_NOTICE_012'),
             ),
         }[signum]
     try:
-        return texts.t('STARTUP_NOTICE_054', 'сигнал {v0}').format(v0=signal.Signals(signum).name), None
+        return texts.t('STARTUP_NOTICE_054').format(v0=signal.Signals(signum).name), None
     except ValueError:
-        return texts.t('STARTUP_NOTICE_054', 'сигнал {v0}').format(v0=signum), None
+        return texts.t('STARTUP_NOTICE_054').format(v0=signum), None
 
 
 def format_uptime(delta: timedelta, texts: Texts | None = None) -> str:
@@ -714,13 +671,13 @@ def format_uptime(delta: timedelta, texts: Texts | None = None) -> str:
     texts = texts or get_texts(settings.DEFAULT_LANGUAGE)
     total_minutes = int(delta.total_seconds() // 60)
     if total_minutes < 1:
-        return texts.t('STARTUP_NOTICE_013', 'меньше минуты')
+        return texts.t('STARTUP_NOTICE_013')
     days, rest = divmod(total_minutes, 24 * 60)
     hours, minutes = divmod(rest, 60)
     parts = [
-        texts.t('STARTUP_NOTICE_055', '{v0} д').format(v0=days) if days else '',
-        texts.t('STARTUP_NOTICE_056', '{v0} ч').format(v0=hours) if hours else '',
-        texts.t('STARTUP_NOTICE_057', '{v0} мин').format(v0=minutes) if minutes else '',
+        texts.t('STARTUP_NOTICE_055').format(v0=days) if days else '',
+        texts.t('STARTUP_NOTICE_056').format(v0=hours) if hours else '',
+        texts.t('STARTUP_NOTICE_057').format(v0=minutes) if minutes else '',
     ]
     return ' '.join(part for part in parts if part)
 
@@ -736,9 +693,7 @@ def render_shutdown_message(
     """Классический HTML: причина, аптайм, что делать дальше."""
     texts = texts or get_texts(settings.DEFAULT_LANGUAGE)
     header_icon, header_text = (
-        ('🔴', texts.t('STARTUP_NOTICE_058', 'Бот остановился из-за ошибки'))
-        if reason.is_failure
-        else ('🛑', texts.t('STARTUP_NOTICE_059', 'Бот остановлен'))
+        ('🔴', texts.t('STARTUP_NOTICE_058')) if reason.is_failure else ('🛑', texts.t('STARTUP_NOTICE_059'))
     )
     lines = [
         f'{header_icon} <b>Remnawave Bedolaga Bot</b> · <code>v{html.escape(version)}</code>',
@@ -749,57 +704,35 @@ def render_shutdown_message(
     hint: str | None
     if reason.is_failure:
         error = reason.error
-        source = {**_FAILURE_SOURCES, 'main_loop': texts.t('STARTUP_NOTICE_001', 'основной цикл')}.get(
-            reason.source or '', reason.source or texts.t('STARTUP_NOTICE_068', 'неизвестно')
+        source = {**_FAILURE_SOURCES, 'main_loop': texts.t('STARTUP_NOTICE_001')}.get(
+            reason.source or '', reason.source or texts.t('STARTUP_NOTICE_068')
         )
         error_text = f'{type(error).__name__}: {error}'[:SHUTDOWN_ERROR_PREVIEW_LENGTH]
         lines += [
-            texts.t('STARTUP_NOTICE_060', '<b>Причина:</b> ошибка — {v0}').format(v0=html.escape(source)),
+            texts.t('STARTUP_NOTICE_060').format(v0=html.escape(source)),
             f'<code>{html.escape(error_text)}</code>',
         ]
         hint = _get_error_recommendations(str(error), texts=texts)
     else:
         label, hint_text = _signal_label(reason.signum, texts=texts)
-        lines.append(
-            texts.t('STARTUP_NOTICE_061', '<b>Причина:</b> плановая остановка, {v0}').format(v0=html.escape(label))
-        )
+        lines.append(texts.t('STARTUP_NOTICE_061').format(v0=html.escape(label)))
         hint = f'<i>{hint_text}</i>' if hint_text else None
 
     lines.append('')
     if started_at is not None:
+        lines.append(texts.t('STARTUP_NOTICE_062').format(v0=format_uptime(now - started_at, texts=texts)))
         lines.append(
-            texts.t('STARTUP_NOTICE_062', '⏱ Проработал: <b>{v0}</b>').format(
-                v0=format_uptime(now - started_at, texts=texts)
-            )
+            texts.t('STARTUP_NOTICE_063').format(v0=html.escape(format_local_datetime(started_at, DATETIME_FORMAT)))
         )
-        lines.append(
-            texts.t('STARTUP_NOTICE_063', '🕐 Запущен: {v0}').format(
-                v0=html.escape(format_local_datetime(started_at, DATETIME_FORMAT))
-            )
-        )
-    lines.append(
-        texts.t('STARTUP_NOTICE_014', '🕓 Остановлен: {v0}').format(
-            v0=html.escape(format_local_datetime(now, DATETIME_FORMAT))
-        )
-    )
+    lines.append(texts.t('STARTUP_NOTICE_014').format(v0=html.escape(format_local_datetime(now, DATETIME_FORMAT))))
 
     if hint:
         lines += ['', hint]
 
-    next_step = (
-        texts.t(
-            'STARTUP_NOTICE_015',
-            'Docker с политикой <code>restart</code> поднимет бота заново — дождитесь сообщения о запуске.',
-        )
-        if reason.is_failure
-        else texts.t('STARTUP_NOTICE_016', 'Если это перезапуск — дождитесь сообщения о запуске.')
-    )
+    next_step = texts.t('STARTUP_NOTICE_015') if reason.is_failure else texts.t('STARTUP_NOTICE_016')
     lines += [
         '',
-        texts.t(
-            'STARTUP_NOTICE_017',
-            '<blockquote>{v0} Не пришло за пару минут — бот не поднялся, проверьте логи контейнера.</blockquote>',
-        ).format(v0=next_step),
+        texts.t('STARTUP_NOTICE_017').format(v0=next_step),
     ]
     return '\n'.join(lines)
 
@@ -839,13 +772,7 @@ async def send_shutdown_notification(
     }
     if reason.is_failure:
         message_kwargs['reply_markup'] = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    InlineKeyboardButton(
-                        text=texts.t('STARTUP_NOTICE_083', '💬 Сообщить разработчику'), url=DEVELOPER_CONTACT_URL
-                    )
-                ]
-            ]
+            inline_keyboard=[[InlineKeyboardButton(text=texts.t('STARTUP_NOTICE_083'), url=DEVELOPER_CONTACT_URL)]]
         )
     if topic_id:
         message_kwargs['message_thread_id'] = topic_id
@@ -910,10 +837,9 @@ async def send_crash_notification(bot: Bot, error: Exception, traceback_str: str
         )
 
         # Текст сообщения (escape HTML в error_type/message — они могут содержать <class ...>)
-        message_text = texts.t(
-            'STARTUP_NOTICE_018',
-            '<b>Remnawave Bedolaga Bot</b>\n\n❌ Бот упал с ошибкой\n\n<b>Тип:</b> <code>{v0}</code>\n<b>Сообщение:</b> <code>{v1}</code>\n',
-        ).format(v0=html.escape(error_type), v1=html.escape(error_message[:CRASH_ERROR_PREVIEW_LENGTH]))
+        message_text = texts.t('STARTUP_NOTICE_018').format(
+            v0=html.escape(error_type), v1=html.escape(error_message[:CRASH_ERROR_PREVIEW_LENGTH])
+        )
 
         # Добавляем рекомендации если есть
         recommendations = _get_error_recommendations(error_message, texts=texts)
@@ -927,7 +853,7 @@ async def send_crash_notification(bot: Bot, error: Exception, traceback_str: str
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('STARTUP_NOTICE_083', '💬 Сообщить разработчику'),
+                        text=texts.t('STARTUP_NOTICE_083'),
                         url=DEVELOPER_CONTACT_URL,
                     ),
                 ],

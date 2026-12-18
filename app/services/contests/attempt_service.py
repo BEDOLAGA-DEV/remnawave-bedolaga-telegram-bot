@@ -308,7 +308,7 @@ class ContestAttemptService:
             days = int(prize_value) if prize_value.isdigit() else 1
             await extend_subscription(db, subscription, days)
             tariff_name = getattr(subscription.tariff, 'name', None) if subscription.tariff else None
-            prize_text = texts.t('CONTEST_PRIZE_GRANTED', 'Бонус {days} дней зачислен!').format(days=days)
+            prize_text = texts.t('CONTEST_PRIZE_GRANTED').format(days=days)
             if tariff_name:
                 prize_text += f' (подписка "{tariff_name}")'
             return prize_text
@@ -324,9 +324,7 @@ class ContestAttemptService:
                 user = await lock_user_for_update(db, user)
                 user.balance_kopeks += kopeks
                 await db.commit()
-                return texts.t('CONTEST_BALANCE_GRANTED', 'Бонус {amount} зачислен!').format(
-                    amount=settings.format_price(kopeks)
-                )
+                return texts.t('CONTEST_BALANCE_GRANTED').format(amount=settings.format_price(kopeks))
 
         elif prize_type == PrizeType.CUSTOM.value:
             return f'🎁 {prize_value}'

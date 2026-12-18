@@ -37,9 +37,9 @@ def _localized_validation_error(error: str, language: str) -> str:
 
 def _days(value: int | None, language: str = 'ru') -> str:
     return (
-        get_texts(language).t('ADMIN_TARIFF_HELPER_DAYS_1', '{v0} дн.').format(v0=value)
+        get_texts(language).t('ADMIN_TARIFF_HELPER_DAYS_1').format(v0=value)
         if value is not None and value > 0
-        else get_texts(language).t('ADMIN_TARIFF_HELPER_UNSET', 'Не задано')
+        else get_texts(language).t('ADMIN_TARIFF_HELPER_UNSET')
     )
 
 
@@ -47,7 +47,7 @@ def _price(value: int | None, language: str = 'ru') -> str:
     return (
         format_price_kopeks(value)
         if value is not None and value > 0
-        else get_texts(language).t('ADMIN_TARIFF_HELPER_UNSET', 'Не задано')
+        else get_texts(language).t('ADMIN_TARIFF_HELPER_UNSET')
     )
 
 
@@ -55,16 +55,13 @@ def format_custom_days_settings(tariff: Tariff, language: str = 'ru') -> str:
     """Блок для карточки тарифа."""
     enabled = getattr(tariff, 'custom_days_enabled', False)
     status = (
-        get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLED_STATE', '✅ Включено')
+        get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLED_STATE')
         if enabled
-        else get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLED_STATE', '❌ Выключено')
+        else get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLED_STATE')
     )
     return (
         get_texts(language)
-        .t(
-            'ADMIN_TARIFF_HELPER_FORMAT_CUSTOM_DAYS_SETTINGS_1',
-            '{v0}\n• Цена за 1 день: {v1}\n• Минимум: {v2}\n• Максимум: {v3}',
-        )
+        .t('ADMIN_TARIFF_HELPER_FORMAT_CUSTOM_DAYS_SETTINGS_1')
         .format(
             v0=status,
             v1=_price(getattr(tariff, 'price_per_day_kopeks', None), language=language),
@@ -78,16 +75,13 @@ def render_custom_days_settings(tariff: Tariff, language: str = 'ru') -> str:
     """Отдельный экран настроек."""
     enabled = getattr(tariff, 'custom_days_enabled', False)
     status = (
-        get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLED_MODE', '✅ Включён')
+        get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLED_MODE')
         if enabled
-        else get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLED_MODE', '❌ Выключен')
+        else get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLED_MODE')
     )
     return (
         get_texts(language)
-        .t(
-            'ADMIN_TARIFF_HELPER_RENDER_CUSTOM_DAYS_SETTINGS_1',
-            '📅 <b>Произвольное количество дней</b>\n\nТариф: <b>{v0}</b>\n\nСтатус: {v1}\nЦена за 1 день: <b>{v2}</b>\nМинимум: <b>{v3}</b>\nМаксимум: <b>{v4}</b>\n\nПользователь сможет выбрать срок в указанных границах; цена — дни × цена за день.',
-        )
+        .t('ADMIN_TARIFF_HELPER_RENDER_CUSTOM_DAYS_SETTINGS_1')
         .format(
             v0=html.escape(tariff.name),
             v1=status,
@@ -105,27 +99,27 @@ def get_custom_days_keyboard(tariff: Tariff, language: str) -> InlineKeyboardMar
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLE_BUTTON', '❌ Выключить')
+                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_DISABLE_BUTTON')
                     if enabled
-                    else get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLE_BUTTON', '✅ Включить'),
+                    else get_texts(language).t('ADMIN_TARIFF_HELPER_ENABLE_BUTTON'),
                     callback_data=f'admin_tariff_toggle_custom_days:{tariff.id}',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_DAY_PRICE_BUTTON', '💰 Цена за 1 день'),
+                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_DAY_PRICE_BUTTON'),
                     callback_data=f'admin_tariff_edit_custom_days_price:{tariff.id}',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_MIN_DAYS_BUTTON', '📉 Минимум дней'),
+                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_MIN_DAYS_BUTTON'),
                     callback_data=f'admin_tariff_edit_custom_days_min:{tariff.id}',
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_MAX_DAYS_BUTTON', '📈 Максимум дней'),
+                    text=get_texts(language).t('ADMIN_TARIFF_HELPER_MAX_DAYS_BUTTON'),
                     callback_data=f'admin_tariff_edit_custom_days_max:{tariff.id}',
                 )
             ],
@@ -140,9 +134,7 @@ async def show_custom_days_settings(callback: types.CallbackQuery, db_user: User
     await state.clear()
     tariff = await get_tariff_by_id(db, int(callback.data.split(':')[1]))
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
     await callback.message.edit_text(
         render_custom_days_settings(tariff, language=db_user.language),
@@ -157,16 +149,12 @@ async def show_custom_days_settings(callback: types.CallbackQuery, db_user: User
 async def toggle_custom_days(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     tariff = await get_tariff_by_id(db, int(callback.data.split(':')[1]))
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     if getattr(tariff, 'custom_days_enabled', False):
         tariff = await update_tariff(db, tariff, custom_days_enabled=False)
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_DAYS_DISABLED', 'Произвольные дни выключены')
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_DAYS_DISABLED'))
     else:
         errors = validate_custom_days_configuration(
             price_per_day_kopeks=getattr(tariff, 'price_per_day_kopeks', None),
@@ -176,16 +164,12 @@ async def toggle_custom_days(callback: types.CallbackQuery, db_user: User, db: A
         if errors:
             details = '\n'.join(f'• {_localized_validation_error(error, db_user.language)}' for error in errors)
             await callback.answer(
-                get_texts(db_user.language)
-                .t('ADMIN_TARIFF_HELPER_TOGGLE_CUSTOM_DAYS_1', 'Нельзя включить произвольные дни:\n{v0}')
-                .format(v0=details),
+                get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_TOGGLE_CUSTOM_DAYS_1').format(v0=details),
                 show_alert=True,
             )
             return
         tariff = await update_tariff(db, tariff, custom_days_enabled=True)
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_DAYS_ENABLED', 'Произвольные дни включены')
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_DAYS_ENABLED'))
 
     await callback.message.edit_text(
         render_custom_days_settings(tariff, language=db_user.language),
@@ -210,10 +194,7 @@ async def _start_field_edit(
     texts = get_texts(db_user.language)
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_HELPER_START_FIELD_EDIT_1',
-            '{v0}\n\nТариф: <b>{v1}</b>\nТекущее значение: <b>{v2}</b>\n\n{v3}',
-        )
+        .t('ADMIN_TARIFF_HELPER_START_FIELD_EDIT_1')
         .format(v0=title, v1=html.escape(tariff.name), v2=current_value, v3=prompt),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
@@ -232,9 +213,7 @@ async def start_edit_custom_days_price(
 ):
     tariff = await get_tariff_by_id(db, int(callback.data.split(':')[1]))
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
     await _start_field_edit(
         callback,
@@ -242,12 +221,9 @@ async def start_edit_custom_days_price(
         state,
         tariff,
         state_value=AdminStates.editing_tariff_custom_days_price,
-        title=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_DAY_PRICE_TITLE', '💰 <b>Цена за 1 день</b>'),
+        title=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_DAY_PRICE_TITLE'),
         current_value=_price(getattr(tariff, 'price_per_day_kopeks', None), language=db_user.language),
-        prompt=get_texts(db_user.language).t(
-            'ADMIN_TARIFF_HELPER_DAY_PRICE_PROMPT',
-            'Введите цену за 1 день в рублях.\nПример: <code>15</code> или <code>12.50</code>',
-        ),
+        prompt=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_DAY_PRICE_PROMPT'),
     )
 
 
@@ -256,9 +232,7 @@ async def start_edit_custom_days_price(
 async def start_edit_custom_days_min(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     tariff = await get_tariff_by_id(db, int(callback.data.split(':')[1]))
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
     await _start_field_edit(
         callback,
@@ -266,11 +240,9 @@ async def start_edit_custom_days_min(callback: types.CallbackQuery, db_user: Use
         state,
         tariff,
         state_value=AdminStates.editing_tariff_custom_days_min,
-        title=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MIN_DAYS_TITLE', '📉 <b>Минимум дней</b>'),
+        title=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MIN_DAYS_TITLE'),
         current_value=_days(getattr(tariff, 'min_days', None), language=db_user.language),
-        prompt=get_texts(db_user.language).t(
-            'ADMIN_TARIFF_HELPER_MIN_DAYS_PROMPT', 'Введите минимальный срок целым числом дней.\nПример: <code>3</code>'
-        ),
+        prompt=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MIN_DAYS_PROMPT'),
     )
 
 
@@ -279,9 +251,7 @@ async def start_edit_custom_days_min(callback: types.CallbackQuery, db_user: Use
 async def start_edit_custom_days_max(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     tariff = await get_tariff_by_id(db, int(callback.data.split(':')[1]))
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
     await _start_field_edit(
         callback,
@@ -289,12 +259,9 @@ async def start_edit_custom_days_max(callback: types.CallbackQuery, db_user: Use
         state,
         tariff,
         state_value=AdminStates.editing_tariff_custom_days_max,
-        title=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MAX_DAYS_TITLE', '📈 <b>Максимум дней</b>'),
+        title=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MAX_DAYS_TITLE'),
         current_value=_days(getattr(tariff, 'max_days', None), language=db_user.language),
-        prompt=get_texts(db_user.language).t(
-            'ADMIN_TARIFF_HELPER_MAX_DAYS_PROMPT',
-            'Введите максимальный срок целым числом дней.\nПример: <code>90</code>',
-        ),
+        prompt=get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_MAX_DAYS_PROMPT'),
     )
 
 
@@ -304,7 +271,7 @@ async def _load_tariff_from_state(
     tariff_id = (await state.get_data()).get('tariff_id')
     tariff = await get_tariff_by_id(db, tariff_id) if tariff_id is not None else None
     if tariff is None:
-        await message.answer(get_texts(language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
     return tariff
 
@@ -328,10 +295,7 @@ async def process_custom_days_price_input(message: types.Message, db_user: User,
         price_kopeks = parse_positive_rubles_to_kopeks(message.text or '')
     except ValueError:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_HELPER_INVALID_DAY_PRICE',
-                '❌ Некорректная цена. Введите положительную сумму в рублях с точностью не более двух знаков.\nПример: <code>15</code> или <code>12.50</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_INVALID_DAY_PRICE'),
             parse_mode='HTML',
         )
         return
@@ -342,7 +306,7 @@ async def process_custom_days_price_input(message: types.Message, db_user: User,
         state,
         tariff,
         get_texts(db_user.language)
-        .t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_DAYS_PRICE_INPUT_1', '✅ Цена за 1 день установлена: {v0}')
+        .t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_DAYS_PRICE_INPUT_1')
         .format(v0=format_price_kopeks(price_kopeks)),
     )
 
@@ -357,22 +321,14 @@ async def process_custom_days_min_input(message: types.Message, db_user: User, d
         minimum = parse_positive_days(message.text or '')
     except ValueError:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_HELPER_INVALID_MIN_DAYS',
-                '❌ Введите положительное целое число дней.\nПример: <code>3</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_INVALID_MIN_DAYS'),
             parse_mode='HTML',
         )
         return
     maximum = getattr(tariff, 'max_days', None)
     if maximum is not None and maximum > 0 and minimum > maximum:
         await message.answer(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_DAYS_MIN_INPUT_2',
-                '❌ Минимум дней не может быть больше текущего максимума ({v0} дн.).',
-            )
-            .format(v0=maximum)
+            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_DAYS_MIN_INPUT_2').format(v0=maximum)
         )
         return
     tariff = await update_tariff(db, tariff, min_days=minimum)
@@ -381,9 +337,7 @@ async def process_custom_days_min_input(message: types.Message, db_user: User, d
         db_user,
         state,
         tariff,
-        get_texts(db_user.language)
-        .t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_DAYS_MIN_INPUT_1', '✅ Минимум установлен: {v0} дн.')
-        .format(v0=minimum),
+        get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_DAYS_MIN_INPUT_1').format(v0=minimum),
     )
 
 
@@ -397,22 +351,14 @@ async def process_custom_days_max_input(message: types.Message, db_user: User, d
         maximum = parse_positive_days(message.text or '')
     except ValueError:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_HELPER_INVALID_MAX_DAYS',
-                '❌ Введите положительное целое число дней.\nПример: <code>90</code>',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_INVALID_MAX_DAYS'),
             parse_mode='HTML',
         )
         return
     minimum = getattr(tariff, 'min_days', None)
     if minimum is not None and minimum > 0 and maximum < minimum:
         await message.answer(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_DAYS_MAX_INPUT_2',
-                '❌ Максимум дней не может быть меньше текущего минимума ({v0} дн.).',
-            )
-            .format(v0=minimum)
+            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_DAYS_MAX_INPUT_2').format(v0=minimum)
         )
         return
     tariff = await update_tariff(db, tariff, max_days=maximum)
@@ -421,9 +367,7 @@ async def process_custom_days_max_input(message: types.Message, db_user: User, d
         db_user,
         state,
         tariff,
-        get_texts(db_user.language)
-        .t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_DAYS_MAX_INPUT_1', '✅ Максимум установлен: {v0} дн.')
-        .format(v0=maximum),
+        get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_PROCESS_CUSTOM_DAYS_MAX_INPUT_1').format(v0=maximum),
     )
 
 

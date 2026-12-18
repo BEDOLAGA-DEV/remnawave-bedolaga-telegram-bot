@@ -35,11 +35,9 @@ def format_server_limits_summary(tariff: Tariff, language: str = 'ru') -> str:
     """Строка для карточки тарифа."""
     count = sum(1 for uuid in _limits(tariff) if limit_for(tariff, uuid) > 0)
     return (
-        get_texts(language)
-        .t('ADMIN_TARIFF_HELPER_FORMAT_SERVER_LIMITS_SUMMARY_1', '{v0} с особым лимитом')
-        .format(v0=count)
+        get_texts(language).t('ADMIN_TARIFF_HELPER_FORMAT_SERVER_LIMITS_SUMMARY_1').format(v0=count)
         if count
-        else get_texts(language).t('ADMIN_TARIFF_HELPER_TARIFF_DEFAULT', 'по тарифу')
+        else get_texts(language).t('ADMIN_TARIFF_HELPER_TARIFF_DEFAULT')
     )
 
 
@@ -51,10 +49,7 @@ def _visible_squads(tariff: Tariff, squads: list) -> list:
 def render_server_limits(tariff: Tariff, language: str = 'ru') -> str:
     return (
         get_texts(language)
-        .t(
-            'ADMIN_TARIFF_HELPER_RENDER_SERVER_LIMITS_1',
-            '🗄️ <b>Лимиты трафика по серверам</b>\n\nТариф: <b>{v0}</b>\nОбщий лимит тарифа: <b>{v1} ГБ</b>\n\nНажмите на сервер и введите лимит в ГБ. <code>0</code> — использовать общий лимит тарифа.',
-        )
+        .t('ADMIN_TARIFF_HELPER_RENDER_SERVER_LIMITS_1')
         .format(v0=html.escape(tariff.name), v1=tariff.traffic_limit_gb or '∞')
     )
 
@@ -66,12 +61,10 @@ def get_server_limits_keyboard(tariff: Tariff, squads: list, language: str) -> I
         limit = limit_for(tariff, squad.squad_uuid)
         label = (
             get_texts(language)
-            .t('ADMIN_TARIFF_HELPER_GET_SERVER_LIMITS_KEYBOARD_1', '{v0}: {v1} ГБ')
+            .t('ADMIN_TARIFF_HELPER_GET_SERVER_LIMITS_KEYBOARD_1')
             .format(v0=squad.display_name, v1=limit)
             if limit
-            else get_texts(language)
-            .t('ADMIN_TARIFF_HELPER_GET_SERVER_LIMITS_KEYBOARD_2', '{v0}: по тарифу')
-            .format(v0=squad.display_name)
+            else get_texts(language).t('ADMIN_TARIFF_HELPER_GET_SERVER_LIMITS_KEYBOARD_2').format(v0=squad.display_name)
         )
         buttons.append(
             [InlineKeyboardButton(text=label, callback_data=f'admin_tariff_srv_limit:{tariff.id}:{squad.squad_uuid}')]
@@ -98,9 +91,7 @@ async def show_server_limits(callback: types.CallbackQuery, db_user: User, db: A
     await state.clear()
     tariff = await get_tariff_by_id(db, int(callback.data.split(':')[1]))
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
     await _render_screen(callback.message, tariff, db, db_user.language, edit=True)
     await callback.answer()
@@ -112,9 +103,7 @@ async def start_edit_server_limit(callback: types.CallbackQuery, db_user: User, 
     _, tariff_id, squad_uuid = callback.data.split(':', 2)
     tariff = await get_tariff_by_id(db, int(tariff_id))
     if not tariff:
-        await callback.answer(
-            get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True
-        )
+        await callback.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'), show_alert=True)
         return
     await state.set_state(AdminStates.editing_tariff_server_limit)
     await state.update_data(tariff_id=tariff.id, squad_uuid=squad_uuid, language=db_user.language)
@@ -122,16 +111,11 @@ async def start_edit_server_limit(callback: types.CallbackQuery, db_user: User, 
     current = limit_for(tariff, squad_uuid)
     await callback.message.edit_text(
         get_texts(db_user.language)
-        .t(
-            'ADMIN_TARIFF_HELPER_START_EDIT_SERVER_LIMIT_1',
-            '🗄️ <b>Лимит сервера</b>\n\nТариф: <b>{v0}</b>\nТекущее значение: <b>{v1} ГБ</b>{v2}\n\nВведите лимит в ГБ целым числом. <code>0</code> — по тарифу.',
-        )
+        .t('ADMIN_TARIFF_HELPER_START_EDIT_SERVER_LIMIT_1')
         .format(
             v0=html.escape(tariff.name),
             v1=current,
-            v2=''
-            if current
-            else get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_TARIFF_DEFAULT_SUFFIX', ' (по тарифу)'),
+            v2='' if current else get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_TARIFF_DEFAULT_SUFFIX'),
         ),
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
@@ -150,7 +134,7 @@ async def process_server_limit_input(message: types.Message, db_user: User, db: 
     tariff = await get_tariff_by_id(db, data.get('tariff_id')) if data.get('tariff_id') is not None else None
     squad_uuid = data.get('squad_uuid')
     if tariff is None or not squad_uuid:
-        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND', 'Тариф не найден'))
+        await message.answer(get_texts(db_user.language).t('ADMIN_TARIFF_NOT_FOUND'))
         await state.clear()
         return
 
@@ -160,10 +144,7 @@ async def process_server_limit_input(message: types.Message, db_user: User, db: 
             raise ValueError
     except ValueError:
         await message.answer(
-            get_texts(db_user.language).t(
-                'ADMIN_TARIFF_HELPER_INVALID_SERVER_LIMIT',
-                '❌ Введите целое число гигабайт, не меньше нуля. <code>0</code> — по тарифу.',
-            ),
+            get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_INVALID_SERVER_LIMIT'),
             parse_mode='HTML',
         )
         return
@@ -175,11 +156,9 @@ async def process_server_limit_input(message: types.Message, db_user: User, db: 
     tariff = await update_tariff(db, tariff, server_traffic_limits=limits)
     await state.clear()
     confirmation = (
-        get_texts(db_user.language)
-        .t('ADMIN_TARIFF_HELPER_PROCESS_SERVER_LIMIT_INPUT_1', '✅ Лимит установлен: {v0} ГБ')
-        .format(v0=limit)
+        get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_PROCESS_SERVER_LIMIT_INPUT_1').format(v0=limit)
         if limit
-        else get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_LIMIT_REMOVED', '✅ Лимит снят — по тарифу')
+        else get_texts(db_user.language).t('ADMIN_TARIFF_HELPER_LIMIT_REMOVED')
     )
     await _render_screen(message, tariff, db, db_user.language, edit=False, prefix=f'{confirmation}\n\n')
 
