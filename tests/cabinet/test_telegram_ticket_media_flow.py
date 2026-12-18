@@ -15,7 +15,22 @@ from app.cabinet.routes import admin_tickets, media, tickets
 from app.database.models import Ticket, TicketMessage, User
 from app.handlers.admin import tickets as admin_handlers
 from app.services.event_emitter import event_emitter
+from app.utils.cache import cache
 from tests.fixtures.sqlite_memory import memory_session
+
+
+class InMemoryRedis:
+    """Just enough Redis for the upload records the ticket routes check."""
+
+    def __init__(self):
+        self.values = {}
+
+    async def set(self, key, value, ex=None):
+        self.values[key] = value
+        return True
+
+    async def exists(self, *keys):
+        return sum(1 for key in keys if key in self.values)
 
 
 class LocalTelegramFiles:
@@ -63,6 +78,8 @@ async def test_upload_create_reply_reload_download(monkeypatch, kind, gallery):
     monkeypatch.setattr(type(media.settings), 'get_cabinet_jwt_secret', lambda self: 'masked-test-secret')
     monkeypatch.setattr(tickets.SupportSettingsService, 'is_tickets_enabled', lambda: True)
     monkeypatch.setattr(event_emitter, 'emit', AsyncMock())
+    monkeypatch.setattr(cache, '_connected', True)
+    monkeypatch.setattr(cache, 'redis_client', InMemoryRedis())
     monkeypatch.setattr(tickets, 'notify_admins_about_new_ticket', AsyncMock())
     monkeypatch.setattr(tickets, 'notify_admins_about_ticket_reply', AsyncMock())
     monkeypatch.setattr(admin_handlers, 'notify_user_about_ticket_reply', AsyncMock())
@@ -100,29 +117,37 @@ async def test_upload_create_reply_reload_download(monkeypatch, kind, gallery):
         kind = kinds[0]
         contents = [f'masked-content-{i}'.encode() for i in range(len(kinds))]
         async with AsyncClient(transport=ASGITransport(app=app), base_url='http://cabinet') as client:
-            uploads = []
-            for item_kind, content in zip(kinds, contents, strict=True):
-                filename, mime = {
-                    'photo': ('masked.png', 'image/png'),
-                    'video': ('masked.mp4', 'video/mp4'),
-                    'document': ('masked.txt', 'text/plain'),
-                }[item_kind]
-                upload = await client.post(
-                    '/cabinet/media/upload',
-                    files={'file': (filename, content, mime)},
-                    data={'media_type': item_kind},
-                )
-                assert upload.status_code == 201, upload.text
-                uploads.append(upload.json())
-                staged = await client.get(upload.json()['media_url'])
-                assert staged.status_code == 200 and staged.content == content
 
-            payload = {'media_type': kind, 'media_file_id': uploads[0]['file_id']}
-            if gallery:
-                payload['media_items'] = [
-                    {'type': item_kind, 'file_id': item['file_id']}
-                    for item_kind, item in zip(kinds, uploads, strict=True)
-                ]
+            async def upload_all():
+                uploaded = []
+                for item_kind, content in zip(kinds, contents, strict=True):
+                    filename, mime = {
+                        'photo': ('masked.png', 'image/png'),
+                        'video': ('masked.mp4', 'video/mp4'),
+                        'document': ('masked.txt', 'text/plain'),
+                    }[item_kind]
+                    upload = await client.post(
+                        '/cabinet/media/upload',
+                        files={'file': (filename, content, mime)},
+                        data={'media_type': item_kind},
+                    )
+                    assert upload.status_code == 201, upload.text
+                    uploaded.append(upload.json())
+                    staged = await client.get(upload.json()['media_url'])
+                    assert staged.status_code == 200 and staged.content == content
+                return uploaded
+
+            def attachments(uploaded):
+                body = {'media_type': kind, 'media_file_id': uploaded[0]['file_id']}
+                if gallery:
+                    body['media_items'] = [
+                        {'type': item_kind, 'file_id': item['file_id']}
+                        for item_kind, item in zip(kinds, uploaded, strict=True)
+                    ]
+                return body
+
+            uploads = await upload_all()
+            payload = attachments(uploads)
             created = await client.post(
                 '/cabinet/tickets', json={'title': 'Media check', 'message': 'Synthetic attachment', **payload}
             )
@@ -132,8 +157,18 @@ async def test_upload_create_reply_reload_download(monkeypatch, kind, gallery):
                 f'/cabinet/tickets/{ticket_id}/messages', json={'message': 'Owner reply', **payload}
             )
             assert reply.status_code == 200, reply.text
-            admin_reply = await client.post(
+
+            # The admin attaches only files the admin uploaded, not the owner's.
+            owner_files = await client.post(
                 f'/cabinet/admin/tickets/{ticket_id}/reply', json={'message': 'Admin reply', **payload}
+            )
+            assert owner_files.status_code == 400, owner_files.text
+            app.dependency_overrides[get_current_cabinet_user] = lambda: admin
+            admin_uploads = await upload_all()
+            app.dependency_overrides[get_current_cabinet_user] = lambda: owner
+            admin_reply = await client.post(
+                f'/cabinet/admin/tickets/{ticket_id}/reply',
+                json={'message': 'Admin reply', **attachments(admin_uploads)},
             )
             assert admin_reply.status_code == 200, admin_reply.text
 
@@ -143,9 +178,9 @@ async def test_upload_create_reply_reload_download(monkeypatch, kind, gallery):
                 messages = detail.json()['messages']
                 assert len(messages) == 3
                 assert [message['is_from_admin'] for message in messages] == [False, False, True]
-                for message in messages:
+                for message, message_uploads in zip(messages, [uploads, uploads, admin_uploads], strict=True):
                     assert message['has_media'] and message['media_type'] == kind
-                    assert message['media_file_id'] == uploads[0]['file_id']
+                    assert message['media_file_id'] == message_uploads[0]['file_id']
                     items = (
                         message['media_items']
                         if gallery
@@ -156,7 +191,7 @@ async def test_upload_create_reply_reload_download(monkeypatch, kind, gallery):
                             }
                         ]
                     )
-                    assert len(items) == len(uploads)
+                    assert [item['file_id'] for item in items] == [item['file_id'] for item in message_uploads]
                     if gallery:
                         assert [item['type'] for item in items] == kinds
                     for item, content in zip(items, contents, strict=True):
@@ -173,4 +208,4 @@ async def test_upload_create_reply_reload_download(monkeypatch, kind, gallery):
             app.dependency_overrides[get_current_cabinet_user] = lambda: outsider
             denied = await client.get(f'/cabinet/tickets/{ticket_id}')
             assert denied.status_code == 404
-            assert bot.delete_message.await_count == len(uploads)
+            assert bot.delete_message.await_count == len(uploads) + len(admin_uploads)

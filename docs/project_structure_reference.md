@@ -356,7 +356,7 @@
   Функции: `get_purchase_status` — Get the status of a guest purchase by token., `activate_purchase` — Activate a pending guest purchase, replacing the user's current subscription., `get_gift_claim` — Public gift claim page data (tariff, period, message, claim links)., `claim_gift` — Web (email) arm of the channel-agnostic gift claim., `get_landing_config` — Get public landing page configuration with tariffs and payment methods., `create_landing_purchase` — Create a guest purchase on a landing page.
 - `app/cabinet/routes/media.py` — Python-модуль
   Классы: `MediaUploadResponse`
-  Функции: `make_media_token` — Signed, expiring token authorizing download of `subject` for exactly one `purpose`., `upload_media` — Upload media file for use in ticket messages., `download_media` — Download media file by file_id.
+  Функции: `make_media_token` — Signed, expiring token authorizing download of `subject` for exactly one `purpose`., `require_own_uploads` — Accept attachments only if ``user_id`` uploaded each of them via /media/upload., `upload_media` — Upload media file for use in ticket messages., `download_media` — Download media file by file_id.
 - `app/cabinet/routes/news.py` — Python-модуль
   Классы: нет
   Функции: `list_categories` — Get list of distinct news categories., `list_published_news` — Get paginated list of published news articles., `get_article_by_slug` — Get a single published news article by slug. Increments view count.
@@ -555,7 +555,7 @@
   Функции: нет
 - `app/cabinet/schemas/tickets.py` — Python-модуль
   Классы: `TicketMediaItem` (1 методов), `TicketMediaItemResponse`, `TicketMessageResponse`, `TicketResponse`, `TicketDetailResponse`, `TicketListResponse`, `TicketCreateRequest` (1 методов), `TicketMessageCreateRequest` (1 методов)
-  Функции: нет
+  Функции: `attachment_file_ids` — Every file_id a request body attaches: the legacy field and the gallery.
 - `app/cabinet/schemas/traffic.py` — Python-модуль
   Классы: `TrafficNodeInfo`, `SubscriptionTrafficInfo`, `UserTrafficItem`, `TrafficUsageResponse`, `SubscriptionEnrichmentInfo`, `UserTrafficEnrichment`, `TrafficEnrichmentResponse`, `ExportCsvRequest`, `ExportCsvResponse`
   Функции: нет
@@ -595,6 +595,9 @@
 - `app/cabinet/services/email_unsubscribe.py` — Python-модуль
   Классы: нет
   Функции: `build_token` — Собирает токен отписки для конкретного адреса., `parse_token` — Достаёт (user_id, category) БЕЗ проверки подписи., `verify_token` — Проверяет подпись токена против текущего адреса пользователя., `build_unsubscribe_url` — Публичная ссылка отписки. Пустая строка = отписки в этом письме не будет., `build_unsubscribe_mailto` — mailto-вариант для клиентов без HTTP one-click. Пусто, если не настроен., `apply_unsubscribe` — Выключает маркетинговые рассылки по токену.
+- `app/cabinet/services/media_upload_registry.py` — Python-модуль
+  Классы: `UploadRegistryUnavailable`
+  Функции: `record_upload` — Запомнить, что ``user_id`` загрузил ``file_id``., `uploaded_by` — True, если каждый из ``file_ids`` загружал именно ``user_id``.
 
 #### app/cabinet/utils
 
@@ -3937,7 +3940,7 @@
   Классы: нет
   Функции: `test_phantom_is_claimed_instead_of_creating_a_second_account`, `test_without_phantom_user_is_created_as_before`, `test_without_username_phantom_is_not_even_looked_up`, `test_lost_claim_race_returns_the_existing_user` — claim_phantom вернул (False, existing): telegram_id уже завёл бот — берём его запись., `test_failed_claim_without_fallback_falls_through_to_create`
 - `tests/cabinet/test_telegram_ticket_media_flow.py` — Python-модуль
-  Классы: `LocalTelegramFiles` (7 методов)
+  Классы: `InMemoryRedis` (3 методов), `LocalTelegramFiles` (7 методов)
   Функции: `test_upload_create_reply_reload_download` — Both cabinet sides preserve IDs and bytes; downloads require file-bound tokens.
 - `tests/cabinet/test_telegram_widget_replay.py` — Python-модуль
   Классы: нет
@@ -3948,6 +3951,9 @@
 - `tests/cabinet/test_ticket_admin_author.py` — Python-модуль
   Классы: нет
   Функции: `test_cabinet_admin_reply_stores_admin_id` — REGRESSION: reply_to_ticket в admin_tickets.py должен писать admin.id,, `test_support_ws_reply_stores_actor_id_for_admin` — REGRESSION: _handle_ticket_reply в support_ws.py должен писать, `test_bot_admin_reply_still_stores_admin_id` — Пин существующей (корректной) семантики бот-пути: add_message получает
+- `tests/cabinet/test_ticket_attachment_uploader.py` — Python-модуль
+  Классы: нет
+  Функции: `redis`, `redis_down`, `user_routes`, `admin_route`, `test_upload_records_the_uploader`, `test_upload_still_works_without_redis` — Загрузку используют и рассылки, и закреплённые сообщения: им Redis не нужен., `test_user_cannot_attach_a_file_they_did_not_upload`, `test_user_cannot_attach_an_unknown_file`, `test_user_attaches_own_uploads`, `test_user_attachment_without_redis_is_unavailable`, `test_redis_failure_while_checking_is_unavailable`, `test_text_only_message_does_not_need_redis`, `test_admin_cannot_attach_a_file_someone_else_uploaded`, `test_admin_attaches_own_upload`, `test_admin_attachment_without_redis_is_unavailable`
 - `tests/cabinet/test_ticket_cabinet_guards.py` — Python-модуль
   Классы: нет
   Функции: `user`, `test_create_ticket_rejects_blocked_user` — REGRESSION: заблокированный в поддержке пользователь не должен создавать, `test_add_message_rejects_blocked_user` — REGRESSION: дозапись в тикет тоже должна упираться в глобальную блокировку., `test_expired_block_does_not_reject` — Истёкшая блокировка не считается: CRUD возвращает None, guard молчит., `test_create_ticket_rejects_second_open_ticket` — REGRESSION: второй незакрытый тикет через кабинет создать нельзя., `test_add_message_not_limited_by_open_ticket_check` — Лимит открытых тикетов относится только к созданию: отвечать в свой, `test_get_ticket_respects_disabled_mode` — REGRESSION: при SUPPORT_SYSTEM_MODE=contact чтение тикета должно давать, `test_add_message_respects_disabled_mode` — REGRESSION: при выключенных тикетах дозапись в существующий тикет, `test_create_ticket_respects_disabled_mode` — Пин существующего поведения create_ticket., `test_get_tickets_respects_disabled_mode` — Пин существующего поведения списка тикетов.

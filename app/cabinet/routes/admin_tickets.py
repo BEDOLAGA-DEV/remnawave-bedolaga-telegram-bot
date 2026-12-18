@@ -10,7 +10,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.cabinet.routes.media import MEDIA_DOWNLOAD_PURPOSE, make_media_token
+from app.cabinet.routes.media import MEDIA_DOWNLOAD_PURPOSE, make_media_token, require_own_uploads
 from app.cabinet.routes.websocket import notify_user_ticket_reply
 from app.config import settings
 from app.database.crud.ticket import TicketCRUD
@@ -18,7 +18,13 @@ from app.database.crud.ticket_notification import TicketNotificationCRUD
 from app.database.models import Ticket, TicketMessage, User
 
 from ..dependencies import get_cabinet_db, require_permission
-from ..schemas.tickets import TicketMediaItem, TicketMediaItemResponse, TicketMessageResponse, _validate_media_bundle
+from ..schemas.tickets import (
+    TicketMediaItem,
+    TicketMediaItemResponse,
+    TicketMessageResponse,
+    _validate_media_bundle,
+    attachment_file_ids,
+)
 from .settings_form import env_locked_fields, form_updates, save_settings_form
 
 
@@ -436,6 +442,9 @@ async def reply_to_ticket(
             status_code=status.HTTP_404_NOT_FOUND,
             detail='Ticket not found',
         )
+
+    # Only files this admin uploaded through the cabinet.
+    await require_own_uploads(admin.id, attachment_file_ids(request.media_file_id, request.media_items))
 
     # Resolve media payload: prefer media_items, fall back to legacy single-media fields
     items_payload = None

@@ -18,6 +18,7 @@ from app.utils.public_url import public_url
 
 from ..dependencies import get_current_cabinet_user
 from ..schemas.media import TELEGRAM_FILE_ID_PATTERN
+from ..services.media_upload_registry import UploadRegistryUnavailable, record_upload, uploaded_by
 
 
 logger = structlog.get_logger(__name__)
@@ -135,6 +136,29 @@ def _verify_media_token(subject: str, token: str, *, purpose: str) -> bool:
     if exp < int(time.time()):
         return False
     return hmac.compare_digest(_media_signature(subject, exp, purpose=purpose), sig)
+
+
+async def require_own_uploads(user_id: int, file_ids: list[str]) -> None:
+    """Accept attachments only if ``user_id`` uploaded each of them via /media/upload.
+
+    400 when a file_id is not recorded for this account (never uploaded by it,
+    or the record expired); 503 when the record cannot be checked.
+    """
+    if not file_ids:
+        return
+    try:
+        owned = await uploaded_by(user_id, file_ids)
+    except UploadRegistryUnavailable as error:
+        logger.warning('Cannot check attachment uploader', user_id=user_id, error=str(error))
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail='Attachments are temporarily unavailable, try again later',
+        ) from None
+    if not owned:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Attachment not found, upload it again',
+        )
 
 
 class MediaUploadResponse(BaseModel):
@@ -265,6 +289,14 @@ async def upload_media(
             await bot.delete_message(chat_id=target_chat_id, message_id=message.message_id)
         except Exception:
             pass  # Best-effort cleanup — file_id is already captured
+
+        # Ticket routes accept the file only from this account. Broadcasts and
+        # pinned messages do not check the record, so a Redis outage must not
+        # fail their uploads: a ticket attachment then answers 503 instead.
+        try:
+            await record_upload(user.id, media.file_id)
+        except UploadRegistryUnavailable as error:
+            logger.warning('Upload not recorded for ticket attachments', user_id=user.id, error=str(error))
 
         media_url = _build_media_url(request, media.file_id)
 

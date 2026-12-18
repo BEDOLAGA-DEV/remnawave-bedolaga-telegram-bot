@@ -44,6 +44,13 @@ class TicketMediaItemResponse(BaseModel):
     token: str | None = None
 
 
+def attachment_file_ids(media_file_id: str | None, media_items: list[TicketMediaItem] | None) -> list[str]:
+    """Every file_id a request body attaches: the legacy field and the gallery."""
+    file_ids = [media_file_id] if media_file_id else []
+    file_ids += [item.file_id for item in media_items or []]
+    return file_ids
+
+
 def _validate_media_bundle(
     media_type: str | None,
     media_file_id: str | None,
@@ -52,9 +59,7 @@ def _validate_media_bundle(
     """Shared validator for media-attached request bodies."""
     # Attachments are Telegram file_ids returned by /cabinet/media/upload; any other
     # string would be stored and later signed as a download subject.
-    file_ids = [media_file_id] if media_file_id else []
-    file_ids += [item.file_id for item in media_items or []]
-    if any(not _FILE_ID_RE.match(file_id) for file_id in file_ids):
+    if any(not _FILE_ID_RE.match(file_id) for file_id in attachment_file_ids(media_file_id, media_items)):
         raise ValueError('file_id must be a Telegram file_id returned by media upload')
 
     if media_items is not None:
