@@ -1058,6 +1058,7 @@
   "TARIFF_SWITCH_DAYS_LEFT_LINE": "⏰ باقی‌مانده: <b>{days} روز</b>",
   "TARIFF_SWITCH_DISABLED": "🚫 <b>تغییر تعرفه در دسترس نیست</b>\n\nمدیر امکان تغییر تعرفه را غیرفعال کرده است.",
   "TARIFF_SWITCH_DOWNGRADE_DISABLED": "کاهش تعرفه در دسترس نیست",
+  "TARIFF_SWITCH_PAID_TO_FREE_BLOCKED": "⚠️ تا زمانی که اشتراک پولی فعال است، انتقال به تعرفه رایگان ممکن نیست: روزهای پرداخت‌شده هنگام بازگشت به تعرفه پولی از بین می‌روند.",
   "TARIFF_SWITCH_DOWNGRADE_NOTE": "⬇️ کاهش سطح = رایگان",
   "TARIFF_SWITCH_DOWNGRADE_PREVIEW": "⬇️ <b>تغییر تعرفه</b>\n\n📌 فعلی: <b>{current}</b>\n   • ترافیک: {current_traffic}\n   • دستگاه‌ها: {current_devices}\n\n📦 جدید: <b>{name}</b>\n   • ترافیک: {traffic}\n   • دستگاه‌ها: {devices}\n\n⏰ روزهای باقی‌مانده: <b>{days}</b>\n💰 <b>رایگان</b> (کاهش سطح/هم‌سطح)",
   "TARIFF_SWITCH_ERROR": "❌ هنگام تغییر تعرفه خطایی رخ داد",
