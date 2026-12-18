@@ -1658,6 +1658,11 @@ class RemnaWaveWebhookService:
         # No recreation attempts — if it was a mistake, admin can re-sync.
 
         if subscription:
+            # Аккаунта в панели больше нет, и user.enabled по нему не придёт: метка
+            # «отключено из панели» снимается здесь, иначе валидатор модели держал
+            # бы подписку DISABLED и после новой покупки. Снимаем до присвоения
+            # EXPIRED, которое валидатор иначе превратил бы в DISABLED.
+            subscription.panel_disabled_at = None
             if subscription.status != SubscriptionStatus.EXPIRED.value:
                 subscription.status = SubscriptionStatus.EXPIRED.value
                 logger.info(
@@ -1714,6 +1719,8 @@ class RemnaWaveWebhookService:
                         # удалён, поэтому исторический uuid тоже не должен
                         # пережить его и отравить карту бэкфила.
                         sub.remnawave_uuid = None
+                        # Аккаунт удалён — снять отключение в панели уже некому.
+                        sub.panel_disabled_at = None
                         break
 
         # Deactivate sibling subscriptions whose panel user also no longer exists.
