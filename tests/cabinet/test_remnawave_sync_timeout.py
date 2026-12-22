@@ -20,11 +20,11 @@ import time
 
 import pytest
 
-from app.cabinet.routes.subscription_modules import devices, purchase, traffic
+from app.cabinet.routes.subscription_modules import devices, purchase, tariff_switch, traffic
 from app.services import subscription_renewal_service
 
 
-MODULES = [traffic, devices, purchase, subscription_renewal_service]
+MODULES = [traffic, devices, purchase, tariff_switch, subscription_renewal_service]
 
 # The cabinet axios client aborts at 30s (TIMEOUT_MS); the inline sync budget must
 # stay safely under that so the response (and the spinner) resolves first.

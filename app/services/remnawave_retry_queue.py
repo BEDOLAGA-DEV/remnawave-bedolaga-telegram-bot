@@ -11,13 +11,16 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import inspect, select
+from sqlalchemy.exc import InvalidRequestError
 
+from app.config import settings
 from app.database.database import AsyncSessionLocal
 from app.database.models import Subscription, User
 
@@ -70,6 +73,7 @@ class RemnaWaveRetryQueue:
                 if reset_traffic:
                     item.reset_traffic = True
                     item.reset_reason = reset_reason
+                item.attempts = 0
                 return
         self._queue.append(
             RetryItem(
@@ -113,7 +117,10 @@ class RemnaWaveRetryQueue:
                     rows = (await db.execute(query)).all()
             if rows:
                 self._expiry_cursor = rows[-1].id
+            queued = {item.subscription_id for item in self._queue}
             for subscription_id, user_id in rows:
+                if subscription_id in queued:
+                    continue
                 # create is an upsert through panel_sync: it reuses the current
                 # identity and also recovers a paid account never created yet.
                 self.enqueue(subscription_id, user_id, action='create')
@@ -231,3 +238,27 @@ class RemnaWaveRetryQueue:
 
 # Global instance
 remnawave_retry_queue = RemnaWaveRetryQueue()
+
+
+async def finish_paid_sync(db, synced, subscription, user, *, reset_traffic=False, reset_reason=None) -> None:
+    """После оплаты: отказ панели (сервис вернул None) не ошибка для клиента, изменение довезёт очередь.
+
+    Отказ откатывает сессию (при успехе это бывает, если аккаунт в панели пересоздали), и строки устаревают
+    у всех, кто их держит: у обработчика, у уведомлений, у платежа, с которого началась автопокупка.
+    """
+    if synced is None:
+        await db.rollback()
+        await db.refresh(subscription)
+        await db.refresh(user)
+        panel_id = subscription.remnawave_id if settings.is_multi_tariff_enabled() else user.remnawave_id
+        remnawave_retry_queue.enqueue(
+            subscription_id=subscription.id,
+            user_id=user.id,
+            action='update' if panel_id else 'create',
+            reset_traffic=reset_traffic,
+            reset_reason=reset_reason,
+        )
+    for row in list(db):
+        if inspect(row).expired:
+            with suppress(InvalidRequestError):  # строку успели удалить параллельно
+                await db.refresh(row)

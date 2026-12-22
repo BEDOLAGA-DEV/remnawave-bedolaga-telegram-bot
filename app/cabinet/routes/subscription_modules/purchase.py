@@ -45,6 +45,7 @@ from app.services.notification_delivery_service import (
 )
 from app.services.panel_sync import should_create_panel_account
 from app.services.pricing_engine import PricingEngine, pricing_engine
+from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.subscription_purchase_service import (
     MiniAppSubscriptionPurchaseService,
     PurchaseBalanceError,
@@ -1574,6 +1575,7 @@ async def purchase_tariff(
                 await decrement_subscription_server_counts(db, trial_sub)
             except Exception as trial_err:
                 logger.warning('Failed to disable trial on RemnaWave', error=trial_err, trial_id=trial_sub.id)
+        synced = None
         try:
             # Mirror the bot handler logic: in single-tariff mode, check user.remnawave_id
             # (webhook clears it on panel deletion), not subscription.remnawave_id
@@ -1586,7 +1588,7 @@ async def purchase_tariff(
                 if not _should_create:
                     # Тем же решением, что и счётчик в базе (GitHub #3227: здесь стоял
                     # литерал True — трафик в панели слетал при любой оплате).
-                    await service.update_remnawave_user(
+                    synced = await service.update_remnawave_user(
                         db,
                         subscription,
                         reset_traffic=reset_used_traffic,
@@ -1594,7 +1596,7 @@ async def purchase_tariff(
                         sync_squads=True,
                     )
                 else:
-                    await service.create_remnawave_user(
+                    synced = await service.create_remnawave_user(
                         db,
                         subscription,
                         reset_traffic=True,
@@ -1602,13 +1604,14 @@ async def purchase_tariff(
                     )
         except Exception as remnawave_error:
             logger.error('Failed to sync subscription with RemnaWave', remnawave_error=remnawave_error)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=user.id,
-                action='create' if _should_create else 'update',
-            )
+        await finish_paid_sync(
+            db,
+            synced,
+            subscription,
+            user,
+            reset_traffic=reset_used_traffic,
+            reset_reason='покупка тарифа (cabinet)',
+        )
 
         # Save cart for auto-renewal (not for daily tariffs - they have their own charging)
         if not is_daily_tariff:

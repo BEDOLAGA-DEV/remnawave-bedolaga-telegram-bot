@@ -1867,7 +1867,7 @@
   Функции: `resync_user_subscriptions_with_panel` — Resync all active subscriptions for a user with the RemnaWave panel.
 - `app/services/remnawave_retry_queue.py` — Python-модуль
   Классы: `RetryItem`, `RemnaWaveRetryQueue` (10 методов)
-  Функции: нет
+  Функции: `finish_paid_sync` — После оплаты: отказ панели (сервис вернул None) не ошибка для клиента, изменение довезёт очередь.
 - `app/services/remnawave_service.py` — Python-модуль
   Классы: `RemnaWaveConfigurationError`, `RemnaWaveService` (62 методов)
   Функции: нет
@@ -4497,6 +4497,9 @@
 - `tests/database/test_simple_purchase_traffic_reset_postgres.py` — Python-модуль
   Классы: `PanelBoundary`
   Функции: `test_simple_payment_resets_db_and_panel_together`
+- `tests/database/test_site_payment_survives_panel_outage_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `customer`, `test_paid_change_is_confirmed_and_queued`, `test_nothing_is_charged_when_the_panel_is_asked_first`, `test_automatic_purchase_is_finished_and_not_repeated`, `test_a_reason_the_customer_can_fix_is_shown`, `test_a_row_deleted_meanwhile_does_not_lose_the_retry`, `test_new_payment_gets_all_the_attempts_and_the_periodic_scan_does_not`
 - `tests/database/test_squad_catalog_restrictions_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_last_assigned_squad_deletion_preserves_restriction_and_disables_sales`, `test_partial_deletion_and_explicit_all_servers_keep_their_meaning`

@@ -36,6 +36,7 @@ from app.database.crud.user_device_alias import (
 )
 from app.database.models import Subscription, TransactionType, User
 from app.services.panel_sync import should_create_panel_account
+from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.subscription_service import SubscriptionService
 from app.services.user_cart_service import user_cart_service
 
@@ -300,24 +301,19 @@ async def purchase_devices_legacy(
 
     # Sync with RemnaWave (time-bounded — see REMNAWAVE_SYNC_TIMEOUT; product is
     # already committed, defer slow syncs to remnawave_retry_queue).
+    synced = None
     try:
         service = SubscriptionService()
         _should_create = await should_create_panel_account(db, subscription, user)
 
         async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
             if _should_create:
-                await service.create_remnawave_user(db, subscription)
+                synced = await service.create_remnawave_user(db, subscription)
             else:
-                await service.update_remnawave_user(db, subscription)
+                synced = await service.update_remnawave_user(db, subscription)
     except Exception as e:
         logger.error('Failed to sync devices with RemnaWave (legacy endpoint)', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        remnawave_retry_queue.enqueue(
-            subscription_id=subscription.id,
-            user_id=user.id,
-            action='create' if _should_create else 'update',
-        )
+    await finish_paid_sync(db, synced, subscription, user)
 
     # Отправляем уведомление админам
     try:
@@ -594,24 +590,18 @@ async def purchase_devices(
 
         # Sync with RemnaWave (time-bounded — see REMNAWAVE_SYNC_TIMEOUT; product is
         # already committed, defer slow syncs to remnawave_retry_queue).
-        service = SubscriptionService()
+        service, synced = SubscriptionService(), None
         try:
             _should_create = await should_create_panel_account(db, subscription, user)
 
             async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
                 if _should_create:
-                    await service.create_remnawave_user(db, subscription)
+                    synced = await service.create_remnawave_user(db, subscription)
                 else:
-                    await service.update_remnawave_user(db, subscription)
+                    synced = await service.update_remnawave_user(db, subscription)
         except Exception as e:
             logger.error('Failed to sync devices with RemnaWave', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=user.id,
-                action='create' if _should_create else 'update',
-            )
+        await finish_paid_sync(db, synced, subscription, user)
 
         await db.refresh(user)
 
