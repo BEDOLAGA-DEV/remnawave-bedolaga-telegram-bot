@@ -1336,6 +1336,10 @@ async def extend_subscription(
     # Повторный lock в той же транзакции — noop (SubscriptionRenewalService уже мог
     # взять lock через with_for_update).
     await _lock_subscription_row(db, subscription)
+    # Вызывающий фиксирует списание до продления, поэтому параллельная оплата могла уже
+    # продлить строку: дни прибавляем к её результату, а не к дате, прочитанной до lock'а.
+    await db.flush()
+    await db.refresh(subscription, ['end_date', 'status', 'is_trial', 'tariff_id', 'panel_disabled_at'])
     if not provider_charge:
         from app.services.cispay_recurrent_guard import has_live_cispay
         from app.services.payhot_recurrent_guard import CONFLICT_MESSAGE, has_live_payhot
