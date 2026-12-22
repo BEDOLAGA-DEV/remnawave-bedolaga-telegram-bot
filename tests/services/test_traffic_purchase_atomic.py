@@ -250,7 +250,7 @@ async def test_purchase_commits_debit_package_and_ledger_together(monkeypatch, f
             from app.handlers.subscription import traffic as telegram
 
             callback = AsyncMock()
-            callback.data = 'add_traffic_5'
+            callback.data = 'add_traffic_5_10'
             monkeypatch.setattr(telegram, '_resolve_subscription', AsyncMock(return_value=(sub, 1)))
             monkeypatch.setattr(telegram, 'SubscriptionService', lambda: AsyncMock())
             monkeypatch.setattr(

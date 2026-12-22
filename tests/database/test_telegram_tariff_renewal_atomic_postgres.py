@@ -18,7 +18,7 @@ pytestmark = pytest.mark.postgres
 @pytest.mark.parametrize('flow', ['renewal', 'switch'])
 async def test_tariff_renewal_failure_does_not_leave_a_debit(postgres_database, monkeypatch, failure, flow):
     async with checkout(postgres_database, monkeypatch) as c:
-        c.callback.data = 'tariff_ext_confirm:10:1:30'
+        c.callback.data = f'tariff_ext_confirm:10:1:30:{int(c.end.timestamp())}'
         handler = telegram.confirm_tariff_extend
         if flow == 'switch':
             from types import SimpleNamespace
@@ -41,7 +41,7 @@ async def test_tariff_renewal_failure_does_not_leave_a_debit(postgres_database, 
                 )
             )
             await c.db.commit()
-            c.callback.data = 'tariff_switch_confirm:2:30'
+            c.callback.data = f'tariff_switch_confirm:2:30:{int(c.end.timestamp())}'
             handler = telegram.confirm_tariff_switch
             monkeypatch.setattr(
                 'app.services.remnawave_service.RemnaWaveService',
@@ -92,7 +92,7 @@ async def test_tariff_renewal_commits_paid_days_even_when_panel_fails(
             c.sub.connected_squads = ['trial-squad']
             monkeypatch.setattr(telegram, '_reject_unavailable_checkout_squads', AsyncMock(return_value=False))
         await c.db.commit()
-        c.callback.data = 'tariff_ext_confirm:10:1:30'
+        c.callback.data = f'tariff_ext_confirm:10:1:30:{int(c.end.timestamp())}'
         panel = SimpleNamespace(update_remnawave_user=AsyncMock(side_effect=RuntimeError('panel unavailable')))
         monkeypatch.setattr(telegram, 'SubscriptionService', lambda: panel)
         monkeypatch.setattr(telegram, 'should_create_panel_account', AsyncMock(return_value=False))
@@ -130,7 +130,7 @@ async def test_tariff_manual_charge_blocks_autopay_for_same_cycle(postgres_datab
         c.sub.end_date = c.now + timedelta(days=2)
         await c.db.commit()
         old_end = c.sub.end_date
-        c.callback.data = 'tariff_ext_confirm:10:1:30'
+        c.callback.data = f'tariff_ext_confirm:10:1:30:{int(old_end.timestamp())}'
         held, release = asyncio.Event(), asyncio.Event()
         original = telegram.subtract_user_balance
 
@@ -175,7 +175,7 @@ async def test_tariff_renewal_rechecks_stale_subscription_before_charge(postgres
     from app.database.models import Subscription, Tariff
 
     async with checkout(postgres_database, monkeypatch) as c:
-        c.callback.data = 'tariff_ext_confirm:10:1:30'
+        c.callback.data = f'tariff_ext_confirm:10:1:30:{int(c.end.timestamp())}'
         async with AsyncSession(c.db.bind, expire_on_commit=False) as other:
             if change == 'paid-days':
                 await other.execute(
@@ -199,15 +199,11 @@ async def test_tariff_renewal_rechecks_stale_subscription_before_charge(postgres
         await c.db.refresh(c.user)
         await c.db.refresh(c.sub)
         transactions = list(await c.db.scalars(select(Transaction)))
-        if change == 'paid-days':
-            assert c.sub.end_date == c.end + timedelta(days=60)
-            assert c.user.balance_kopeks == 370000
-            assert len(transactions) == 1
-        else:
-            assert c.sub.tariff_id == 2
-            assert c.sub.end_date == c.end
-            assert c.user.balance_kopeks == 400000
-            assert transactions == []
+        # Срок уже оплачен кем-то ещё — старая кнопка не списывает и тогда.
+        assert c.sub.end_date == (c.end + timedelta(days=30) if change == 'paid-days' else c.end)
+        assert c.sub.tariff_id == (1 if change == 'paid-days' else 2)
+        assert c.user.balance_kopeks == 400000
+        assert transactions == []
 
 
 @pytest.mark.parametrize('multi', [False, True])
@@ -236,7 +232,7 @@ async def test_tariff_switch_commits_target_and_payment_despite_panel_failure(po
             )
         )
         await c.db.commit()
-        c.callback.data = 'tariff_switch_confirm:2:30'
+        c.callback.data = f'tariff_switch_confirm:2:30:{int(c.end.timestamp())}'
         c.state.get_data.return_value = {'active_subscription_id': 10}
         panel = SimpleNamespace(update_remnawave_user=AsyncMock(side_effect=RuntimeError('panel unavailable')))
         monkeypatch.setattr(telegram, 'SubscriptionService', lambda: panel)
@@ -271,6 +267,7 @@ async def test_lava_shift_observes_only_committed_manual_period(postgres_databas
 
     async with checkout(postgres_database, monkeypatch) as c:
         c.callback.data = 'tariff_ext_confirm:10:1:30' if flow == 'renewal' else 'tariff_switch_confirm:1:30'
+        c.callback.data += f':{int(c.end.timestamp())}'
         handler = telegram.confirm_tariff_extend if flow == 'renewal' else telegram.confirm_tariff_switch
         monkeypatch.setattr(
             'app.services.remnawave_service.RemnaWaveService',

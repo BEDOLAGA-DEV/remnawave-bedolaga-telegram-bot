@@ -9,11 +9,11 @@ from typing import Any
 from urllib.parse import quote
 
 import structlog
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
 from app.config import get_traffic_prices, settings
 from app.database.models import Subscription, User
-from app.localization.texts import get_texts
+from app.localization.texts import Texts, get_texts
 from app.utils.incy_crypt1 import wrap_incy_deep_link
 from app.utils.pricing_utils import (
     apply_percentage_discount,
@@ -26,6 +26,14 @@ from app.utils.promo_offer import (
 logger = structlog.get_logger(__name__)
 
 TRAFFIC_PRICES = get_traffic_prices()
+
+
+async def answer_saved(callback: CallbackQuery, texts: Texts) -> None:
+    """Экран не показался, но деньги и подписка уже сохранены: «ошибка» здесь звала бы платить снова."""
+    try:
+        await callback.message.answer(texts.t('SUBSCRIPTION_CHANGE_SAVED'))
+    except Exception as error:
+        logger.warning('Не удалось сообщить клиенту об оплаченной покупке', error=error)
 
 
 async def resolve_subscription_from_context(

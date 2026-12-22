@@ -193,6 +193,10 @@ async def test_instant_confirm_refuses_free_source_and_never_charges(monkeypatch
     switch_list = _patch_common(monkeypatch)
     db_user = _mk_user()
     monkeypatch.setattr(user_crud, 'lock_user_for_pricing', AsyncMock(return_value=db_user))
+    monkeypatch.setattr(
+        'app.services.traffic_purchase_service.prepare_user_tariff_switch',
+        AsyncMock(side_effect=lambda db, subscription: (subscription, None)),
+    )
     charge = AsyncMock()
     monkeypatch.setattr(tp, 'subtract_user_balance', charge)
 

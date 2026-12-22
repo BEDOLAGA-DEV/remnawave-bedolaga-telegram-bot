@@ -3,13 +3,14 @@ from datetime import UTC, datetime
 
 from aiogram import types
 from aiogram.fsm.context import FSMContext
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import PERIOD_PRICES, settings
 from app.database.crud.subscription import reactivate_subscription
 from app.database.crud.transaction import create_transaction
 from app.database.crud.user import subtract_user_balance
-from app.database.models import TransactionType, User
+from app.database.models import Subscription, TransactionType, User
 from app.keyboards.inline import (
     get_add_traffic_keyboard,
     get_add_traffic_keyboard_from_tariff,
@@ -34,6 +35,7 @@ from app.utils.subscription_time import local_days_until
 
 from .common import (
     _get_period_hint_from_subscription,
+    answer_saved,
     get_confirm_switch_traffic_keyboard,
     get_traffic_switch_keyboard,
     logger,
@@ -160,6 +162,7 @@ async def handle_add_traffic(callback: types.CallbackQuery, db_user: User, db: A
                 subscription.end_date,
                 traffic_discount_percent,
                 sub_id=sub_id,
+                current_gb=current_traffic,
             ),
             parse_mode='HTML',
         )
@@ -199,6 +202,7 @@ async def handle_add_traffic(callback: types.CallbackQuery, db_user: User, db: A
             subscription.end_date,
             traffic_discount_percent,
             sub_id=sub_id,
+            current_gb=current_traffic,
         ),
         parse_mode='HTML',
     )
@@ -693,12 +697,17 @@ async def add_traffic(callback: types.CallbackQuery, db_user: User, db: AsyncSes
     from app.database.crud.user import lock_user_for_pricing
     from app.services.traffic_purchase_service import prepare_traffic_purchase
 
+    subscription_id, user_id = subscription.id, db_user.id
     try:
         subscription, accounting_panel = await prepare_traffic_purchase(db, subscription, requested_gb=traffic_gb)
     except Exception:
         await db.rollback()
+        # Сюда же попадает второе нажатие, пока первое ещё идёт: лимит уже вырос, звать купить снова нельзя.
+        limit = await db.scalar(select(Subscription.traffic_limit_gb).where(Subscription.id == subscription_id))
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_ACCOUNTING_UNAVAILABLE'),
+            texts.t('PAYMENT_BUTTON_USED')
+            if callback.data.split('_')[3:] != [str(limit)]
+            else texts.t('SUBSCRIPTION_UI_ACCOUNTING_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -707,6 +716,10 @@ async def add_traffic(callback: types.CallbackQuery, db_user: User, db: AsyncSes
     # Re-resolve after lock since db_user was refreshed
     subscription, _ = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
+        return
+
+    if callback.data.split('_')[3:] != [str(subscription.traffic_limit_gb)]:
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
         return
 
     period_hint_days = _get_period_hint_from_subscription(subscription)
@@ -778,6 +791,7 @@ async def add_traffic(callback: types.CallbackQuery, db_user: User, db: AsyncSes
 
     # Сохраняем старое значение трафика для уведомления
     old_traffic_limit = subscription.traffic_limit_gb
+    paid = False
 
     try:
         success = await subtract_user_balance(
@@ -822,21 +836,33 @@ async def add_traffic(callback: types.CallbackQuery, db_user: User, db: AsyncSes
             commit=False,
         )
         await db.commit()
+        paid = True
         from app.services.traffic_purchase_service import finish_traffic_purchase
 
         await finish_traffic_purchase(db, subscription, payment_transaction)
 
-        subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
+        try:
+            subscription_service = SubscriptionService()
+            await subscription_service.update_remnawave_user(db, subscription)
+            # При отказе панели сервис откатывает сессию, и объекты нужно перечитать.
+            await db.refresh(db_user)
+            await db.refresh(subscription)
 
-        # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
-        _en_panel_id = (
-            subscription.remnawave_id
-            if settings.is_multi_tariff_enabled() and subscription.remnawave_id
-            else db_user.remnawave_id
-        )
-        if _en_panel_id and subscription.status == 'active':
-            await subscription_service.enable_remnawave_user(_en_panel_id)
+            # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
+            _en_panel_id = (
+                subscription.remnawave_id
+                if settings.is_multi_tariff_enabled() and subscription.remnawave_id
+                else db_user.remnawave_id
+            )
+            if _en_panel_id and subscription.status == 'active':
+                await subscription_service.enable_remnawave_user(_en_panel_id)
+        except Exception as e:
+            # Трафик уже оплачен и начислен: «ошибка» на экране толкнула бы клиента заплатить снова.
+            await db.rollback()
+            logger.error('Ошибка обновления Remnawave после докупки трафика', error=e)
+            from app.services.remnawave_retry_queue import remnawave_retry_queue
+
+            remnawave_retry_queue.enqueue(subscription_id=subscription_id, user_id=user_id, action='update')
 
         await db.refresh(db_user)
         await db.refresh(subscription)
@@ -887,7 +913,10 @@ async def add_traffic(callback: types.CallbackQuery, db_user: User, db: AsyncSes
     except Exception as e:
         await db.rollback()
         logger.error('Ошибка добавления трафика', error=e)
-        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(user_language))
+        if paid:
+            await answer_saved(callback, texts)
+        else:
+            await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(user_language))
 
     await callback.answer()
 

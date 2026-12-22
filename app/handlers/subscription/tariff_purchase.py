@@ -27,7 +27,7 @@ from app.database.crud.tariff import get_tariff_by_id, get_tariffs_for_user
 from app.database.crud.transaction import create_transaction
 from app.database.crud.user import subtract_user_balance
 from app.database.database import AsyncSessionLocal
-from app.database.models import PaymentMethod, Tariff, Transaction, TransactionType, User
+from app.database.models import PaymentMethod, Subscription, Tariff, Transaction, TransactionType, User
 from app.localization.texts import Texts, get_texts
 from app.services.admin_notification_service import AdminNotificationService
 from app.services.panel_sync import should_create_panel_account
@@ -51,6 +51,8 @@ from app.utils.subscription_utils import (
     resolve_tariff_purchase_device_limit,
     resolve_tariff_renewal_device_limit,
 )
+
+from .common import answer_saved
 
 
 logger = structlog.get_logger(__name__)
@@ -104,6 +106,21 @@ async def _resolve_subscription(callback, db_user, db, state=None):
     return await resolve_subscription_from_context(callback, db_user, db, state)
 
 
+def _paid_until_stamp(subscription: Subscription) -> int:
+    """Срок, который клиент видел на экране оплаты: после оплаты он другой, и повторное нажатие не списывает снова."""
+    return int(subscription.end_date.timestamp())
+
+
+async def _finish_paid_sync(db: AsyncSession, synced: object | None, retry: dict, *rows: object) -> None:
+    """Отказ панели сервис возвращает как None и откатывает сессию: повтор — за очередью, строки перечитываем."""
+    if synced is None:
+        from app.services.remnawave_retry_queue import remnawave_retry_queue
+
+        remnawave_retry_queue.enqueue(**retry)
+    for row in rows:
+        await db.refresh(row)
+
+
 async def _resolve_switch_subscription(callback, db_user, db, state=None):
     subscription, selected_id = await _resolve_switch_subscription_target(callback, db_user, db, state)
     if subscription is not None:
@@ -121,8 +138,8 @@ async def _resolve_switch_subscription_target(callback, db_user, db, state=None)
     """Resolve the subscription for tariff-switch flows (issue #3012).
 
     Unlike the generic resolver, this NEVER reads the trailing callback segment as
-    a subscription_id — switch callbacks end in tariff_id/period, which the generic
-    resolver would mistake for a sub_id (and renew/switch the WRONG subscription
+    a subscription_id — switch callbacks end in tariff_id, period or the end-date stamp, which the
+    generic resolver would mistake for a sub_id (and renew/switch the WRONG subscription
     when that number equals one of the user's subscription ids). The switch entry
     (show_tariff_switch_list / show_instant_switch_list) stores the chosen
     subscription in FSM ``active_subscription_id``, so it is authoritative for
@@ -2631,6 +2648,7 @@ def get_tariff_extend_confirm_keyboard(
     tariff_id: int,
     period: int,
     language: str,
+    paid_until: int,
 ) -> InlineKeyboardMarkup:
     """Создает клавиатуру подтверждения продления по тарифу."""
     texts = get_texts(language)
@@ -2639,7 +2657,7 @@ def get_tariff_extend_confirm_keyboard(
             [
                 InlineKeyboardButton(
                     text=texts.t('TARIFF_RENEW_CONFIRM_BUTTON'),
-                    callback_data=f'tariff_ext_confirm:{subscription_id}:{tariff_id}:{period}',
+                    callback_data=f'tariff_ext_confirm:{subscription_id}:{tariff_id}:{period}:{paid_until}',
                 )
             ],
             [InlineKeyboardButton(text=texts.BACK, callback_data='subscription_extend')],
@@ -2887,7 +2905,9 @@ async def select_tariff_extend_period(
                 balance=format_price_kopeks(user_balance),
                 after=format_price_kopeks(user_balance - final_price),
             ),
-            reply_markup=get_tariff_extend_confirm_keyboard(subscription.id, tariff_id, period, db_user.language),
+            reply_markup=get_tariff_extend_confirm_keyboard(
+                subscription.id, tariff_id, period, db_user.language, _paid_until_stamp(subscription)
+            ),
             parse_mode='HTML',
         )
     else:
@@ -2950,7 +2970,7 @@ async def confirm_tariff_extend(
     """Подтверждает продление по тарифу."""
     texts = get_texts(db_user.language)
 
-    # tariff_ext_confirm:{sub_id}:{tariff_id}:{period}
+    # tariff_ext_confirm:{sub_id}:{tariff_id}:{period}:{paid_until}
     parts = callback.data.split(':')
     try:
         sub_id = int(parts[1])
@@ -3009,6 +3029,10 @@ async def confirm_tariff_extend(
         )
         return
 
+    if parts[4:] != [str(_paid_until_stamp(subscription))]:
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
+        return
+
     conversion_terms = {}
     if subscription.is_trial:
         from app.services.trial_conversion_service import paid_trial_renewal_terms
@@ -3050,6 +3074,7 @@ async def confirm_tariff_extend(
     except Exception:
         pass
 
+    paid = False
     try:
         try:
             # Списываем баланс
@@ -3096,6 +3121,7 @@ async def confirm_tariff_extend(
                 commit=False,
             )
             await db.commit()
+            paid = True
         except BaseException:
             await db.rollback()
             raise
@@ -3122,33 +3148,23 @@ async def confirm_tariff_extend(
         )
 
         # Обновляем пользователя в Remnawave
+        sync = {
+            'reset_traffic': settings.RESET_TRAFFIC_ON_PAYMENT or was_trial,
+            'reset_reason': 'конвертация триала' if was_trial else 'продление тарифа',
+        }
+        retry, synced = {'subscription_id': subscription.id, 'user_id': db_user.id, **sync}, None
         try:
             subscription_service = SubscriptionService()
             _should_create = await should_create_panel_account(db, subscription, db_user)
 
             if _should_create:
-                await subscription_service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT or was_trial,
-                    reset_reason='конвертация триала' if was_trial else 'продление тарифа',
-                )
+                synced = await subscription_service.create_remnawave_user(db, subscription, **sync)
             else:
-                await subscription_service.update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT or was_trial,
-                    reset_reason='конвертация триала' if was_trial else 'продление тарифа',
-                )
+                synced = await subscription_service.update_remnawave_user(db, subscription, **sync)
         except Exception as e:
             logger.error('Ошибка обновления Remnawave', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
 
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=db_user.id,
-                action='create',
-            )
+        await _finish_paid_sync(db, synced, retry, db_user, subscription, tariff)
 
         # Отправляем уведомление админу
         try:
@@ -3206,6 +3222,9 @@ async def confirm_tariff_extend(
         )
     except Exception as e:
         logger.error('Ошибка при продлении тарифа', error=e, exc_info=True)
+        if paid:
+            await answer_saved(callback, texts)
+            return
         try:
             await callback.message.edit_text(texts.t('TARIFF_RENEW_ERROR'))
         except Exception:
@@ -3341,6 +3360,7 @@ def get_tariff_switch_confirm_keyboard(
     tariff_id: int,
     period: int,
     language: str,
+    paid_until: int,
 ) -> InlineKeyboardMarkup:
     """Создает клавиатуру подтверждения переключения тарифа."""
     texts = get_texts(language)
@@ -3349,7 +3369,7 @@ def get_tariff_switch_confirm_keyboard(
             [
                 InlineKeyboardButton(
                     text=texts.t('TARIFF_SWITCH_CONFIRM_BUTTON'),
-                    callback_data=f'tariff_sw_confirm:{tariff_id}:{period}',
+                    callback_data=f'tariff_sw_confirm:{tariff_id}:{period}:{paid_until}',
                 )
             ],
             [InlineKeyboardButton(text=texts.BACK, callback_data=f'tariff_sw_select:{tariff_id}')],
@@ -3707,7 +3727,9 @@ async def select_tariff_switch_period(
                 balance=format_price_kopeks(user_balance),
                 after=format_price_kopeks(user_balance - final_price),
             ),
-            reply_markup=get_tariff_switch_confirm_keyboard(tariff_id, period, db_user.language),
+            reply_markup=get_tariff_switch_confirm_keyboard(
+                tariff_id, period, db_user.language, _paid_until_stamp(subscription) if subscription else 0
+            ),
             parse_mode='HTML',
         )
     else:
@@ -3786,6 +3808,10 @@ async def confirm_tariff_switch(
     if await _reject_paid_to_free_switch(callback, db, db_user, subscription, tariff):
         return
 
+    if parts[3:] != [str(_paid_until_stamp(subscription))]:
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
+        return
+
     # Проверяем разрешение на смену в данном направлении
     if subscription.tariff_id and subscription.tariff_id != tariff_id:
         cur_tariff_obj = await get_tariff_by_id(db, subscription.tariff_id)
@@ -3843,6 +3869,7 @@ async def confirm_tariff_switch(
     except Exception:
         pass
 
+    paid = False
     try:
         try:
             # Списываем баланс
@@ -3897,6 +3924,7 @@ async def confirm_tariff_switch(
                 commit=False,
             )
             await db.commit()
+            paid = True
         except BaseException:
             await db.rollback()
             raise
@@ -3923,34 +3951,20 @@ async def confirm_tariff_switch(
         )
 
         # Обновляем пользователя в Remnawave
+        sync = {'reset_traffic': should_reset_used_traffic(final_price), 'reset_reason': 'переключение тарифа'}
+        retry, synced = {'subscription_id': subscription.id, 'user_id': db_user.id, **sync}, None
         try:
             subscription_service = SubscriptionService()
             _should_create = await should_create_panel_account(db, subscription, db_user)
 
-            reset_used_traffic = should_reset_used_traffic(final_price)
             if _should_create:
-                await subscription_service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='переключение тарифа',
-                )
+                synced = await subscription_service.create_remnawave_user(db, subscription, **sync)
             else:
-                await subscription_service.update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='переключение тарифа',
-                )
+                synced = await subscription_service.update_remnawave_user(db, subscription, **sync)
         except Exception as e:
             logger.error('Ошибка обновления Remnawave при переключении тарифа', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
 
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=db_user.id,
-                action='create',
-            )
+        await _finish_paid_sync(db, synced, retry, db_user, subscription, tariff)
 
         # Гарантированный сброс устройств при смене тарифа
         await db.refresh(db_user)
@@ -4041,6 +4055,9 @@ async def confirm_tariff_switch(
 
     except Exception as e:
         logger.error('Ошибка при переключении тарифа', error=e, exc_info=True)
+        if paid:
+            await answer_saved(callback, texts)
+            return
         try:
             await callback.message.edit_text(texts.t('TARIFF_SWITCH_ERROR'))
         except Exception:
@@ -5099,10 +5116,27 @@ async def confirm_instant_switch(
         return
 
     from app.database.crud.user import lock_user_for_pricing
+    from app.services.traffic_purchase_service import prepare_user_tariff_switch
 
-    db_user = await lock_user_for_pricing(db, db_user.id)
+    # Как в кабинете и мини-приложении: докупленные пакеты сначала пересчитывает учёт трафика, иначе в панели остался бы
+    # прежний лимит.
+    # Строка подписки приходит под блокировкой и перечитанной: первое нажатие могло уже сменить тариф.
+    user_id = db_user.id
+    await db.commit()  # учёт открывает свою сессию и ждал бы нашу же блокировку клиента
+    try:
+        subscription, accounting_panel = await prepare_user_tariff_switch(db, subscription)
+    except Exception as e:
+        await db.rollback()
+        logger.error('Смена тарифа: учёт трафика недоступен', error=e)
+        await callback.answer(texts.t('SUBSCRIPTION_UI_ACCOUNTING_UNAVAILABLE'), show_alert=True)
+        return
+    db_user = await lock_user_for_pricing(db, user_id)
 
     if await _reject_unavailable_tariff(callback, new_tariff, db_user, texts):
+        return
+
+    if subscription.tariff_id == tariff_id:
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
         return
 
     # Recompute upgrade_cost under lock (FSM-stored value may be stale)
@@ -5183,6 +5217,8 @@ async def confirm_instant_switch(
     except Exception:
         pass
 
+    paid = False
+    charged, charged_days, charge_text = 0, remaining_days, f'Переключение на тариф {new_tariff.name}'
     try:
         # Списываем баланс если это upgrade
         # upgrade_cost includes both group + offer discounts from PricingEngine
@@ -5191,9 +5227,10 @@ async def confirm_instant_switch(
                 db,
                 db_user,
                 upgrade_cost,
-                f'Переключение на тариф {new_tariff.name}',
+                charge_text,
                 consume_promo_offer=consume_promo,
                 mark_as_paid_subscription=True,
+                commit=False,  # деньги и новый тариф — одной транзакцией, иначе блокировка снимается раньше срока
             )
             if not success:
                 try:
@@ -5201,9 +5238,40 @@ async def confirm_instant_switch(
                 except Exception:
                     pass
                 return
+            charged = upgrade_cost
 
         # Проверяем, суточный ли новый тариф
         is_new_daily = getattr(new_tariff, 'is_daily', False)
+        if is_new_daily:
+            # Apply group + promo-offer discounts via PricingEngine (single source of truth)
+            daily_pricing = await pricing_engine.calculate_tariff_purchase_price(
+                new_tariff,
+                period_days=1,
+                device_limit=new_tariff.device_limit,
+                user=db_user,
+            )
+            daily_price = daily_pricing.final_total
+
+            # Списываем первый день если ещё не списано (upgrade_cost был 0).
+            # До правки подписки: списание перечитывает её из базы и потеряло бы новый тариф.
+            if upgrade_cost == 0 and 0 < daily_price <= user_balance:
+                charge_text = f'Переключение на суточный тариф {new_tariff.name} (первый день)'
+                success = await subtract_user_balance(
+                    db,
+                    db_user,
+                    daily_price,
+                    charge_text,
+                    consume_promo_offer=daily_pricing.breakdown.get('offer_discount_pct', 0) > 0,
+                    mark_as_paid_subscription=True,
+                    commit=False,
+                )
+                if not success:
+                    try:
+                        await callback.message.edit_text(texts.t('TARIFF_PURCHASE_INSUFFICIENT_FUNDS'))
+                    except Exception:
+                        pass
+                    return
+                charged, charged_days = daily_price, 1
 
         # Обновляем подписку с новыми параметрами тарифа
         # Сбрасываем лимит устройств на базу нового тарифа (докупленные не переносятся)
@@ -5211,6 +5279,8 @@ async def confirm_instant_switch(
 
         old_tariff = await get_tariff_by_id(db, subscription.tariff_id) if subscription.tariff_id else None
         subscription.tariff_id = new_tariff.id
+        if accounting_panel is not None:
+            subscription.tariff = new_tariff
         subscription.daily_devices_billing_version = 0
         subscription.traffic_limit_gb = new_tariff.traffic_limit_gb
         subscription.device_limit = calc_device_limit_on_tariff_switch(
@@ -5232,62 +5302,11 @@ async def confirm_instant_switch(
 
         # Счётчик трафика обнуляет только ОПЛАЧЕННОЕ переключение (см. tariff_switch_policy).
         reset_used_traffic = should_reset_used_traffic(upgrade_cost)
-        if reset_used_traffic:
+        if reset_used_traffic and accounting_panel is None:
             subscription.traffic_used_gb = 0.0
 
         if is_new_daily:
             # Для суточного тарифа - сбрасываем на 1 день и настраиваем суточные параметры
-            # Apply group + promo-offer discounts via PricingEngine (single source of truth)
-            daily_pricing = await pricing_engine.calculate_tariff_purchase_price(
-                new_tariff,
-                period_days=1,
-                device_limit=new_tariff.device_limit,
-                user=db_user,
-            )
-            daily_price = daily_pricing.final_total
-            consume_promo_for_daily = daily_pricing.breakdown.get('offer_discount_pct', 0) > 0
-
-            # Списываем первый день если ещё не списано (upgrade_cost был 0)
-            if upgrade_cost == 0 and daily_price > 0:
-                if user_balance >= daily_price:
-                    success = await subtract_user_balance(
-                        db,
-                        db_user,
-                        daily_price,
-                        f'Переключение на суточный тариф {new_tariff.name} (первый день)',
-                        consume_promo_offer=consume_promo_for_daily,
-                        mark_as_paid_subscription=True,
-                    )
-                    if not success:
-                        try:
-                            await callback.message.edit_text(texts.t('TARIFF_PURCHASE_INSUFFICIENT_FUNDS'))
-                        except Exception:
-                            pass
-                        return
-                    await create_transaction(
-                        db,
-                        user_id=db_user.id,
-                        type=TransactionType.SUBSCRIPTION_PAYMENT,
-                        amount_kopeks=daily_price,
-                        description=f'Переключение на суточный тариф {new_tariff.name} (первый день)',
-                    )
-
-                    # Уведомление админу о списании за первый день суточного тарифа
-                    try:
-                        admin_notification_service = AdminNotificationService(callback.bot)
-                        await admin_notification_service.send_subscription_purchase_notification(
-                            db,
-                            db_user,
-                            subscription,
-                            None,
-                            1,
-                            was_trial_conversion=False,
-                            amount_kopeks=daily_price,
-                            purchase_type='tariff_switch',
-                        )
-                    except Exception as e:
-                        logger.error('Ошибка отправки уведомления админу', error=e)
-
             subscription.end_date = datetime.now(UTC) + timedelta(days=1)
             subscription.pending_panel_expire_at = subscription.end_date
             subscription.is_trial = False
@@ -5300,40 +5319,37 @@ async def confirm_instant_switch(
 
         lift_traffic_limit_after_switch(subscription)
 
+        if accounting_panel is not None:
+            from app.services.traffic_accounting_service import change_managed_tariff_locked
+
+            await change_managed_tariff_locked(
+                db,
+                subscription,
+                accounting_panel,
+                operation_key=f'user-switch:{datetime.now(UTC).isoformat()}',
+                reset_base=reset_used_traffic,
+            )
         await db.commit()
+        paid = True
         await db.refresh(subscription)
 
         # Обновляем пользователя в Remnawave (сброс трафика по админ-настройке)
+        sync = {'reset_traffic': reset_used_traffic, 'reset_reason': 'мгновенное переключение тарифа'}
+        retry, synced = {'subscription_id': subscription.id, 'user_id': db_user.id, **sync}, None
         try:
             subscription_service = SubscriptionService()
             _should_create = await should_create_panel_account(db, subscription, db_user)
 
             if _should_create:
-                await subscription_service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='мгновенное переключение тарифа',
-                )
+                synced = await subscription_service.create_remnawave_user(db, subscription, **sync)
             else:
-                await subscription_service.update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='мгновенное переключение тарифа',
-                )
+                synced = await subscription_service.update_remnawave_user(db, subscription, **sync)
         except Exception as e:
             logger.error('Ошибка обновления Remnawave при мгновенном переключении', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
 
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=db_user.id,
-                action='create',
-            )
+        await _finish_paid_sync(db, synced, retry, db_user, subscription, new_tariff)
 
         # Гарантированный сброс устройств при смене тарифа
-        await db.refresh(db_user)
         _reset_panel_id_instant = (
             subscription.remnawave_id
             if settings.is_multi_tariff_enabled() and subscription.remnawave_id
@@ -5368,13 +5384,13 @@ async def confirm_instant_switch(
                 logger.error('Ошибка сброса устройств при переключении тарифа', error=e)
 
         # Создаем транзакцию если была оплата
-        if is_upgrade and upgrade_cost > 0:
+        if charged:
             await create_transaction(
                 db,
                 user_id=db_user.id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
-                amount_kopeks=upgrade_cost,
-                description=f'Переключение на тариф {new_tariff.name}',
+                amount_kopeks=charged,
+                description=charge_text,
             )
 
             # Отправляем уведомление админу
@@ -5385,9 +5401,9 @@ async def confirm_instant_switch(
                     db_user,
                     subscription,
                     None,
-                    remaining_days,
+                    charged_days,
                     was_trial_conversion=False,
-                    amount_kopeks=upgrade_cost,
+                    amount_kopeks=charged,
                     purchase_type='tariff_switch',
                 )
             except Exception as e:
@@ -5452,7 +5468,11 @@ async def confirm_instant_switch(
             )
 
     except Exception as e:
+        await db.rollback()
         logger.error('Ошибка при мгновенном переключении тарифа', error=e, exc_info=True)
+        if paid:
+            await answer_saved(callback, texts)
+            return
         try:
             await callback.message.edit_text(texts.t('TARIFF_SWITCH_ERROR'))
         except Exception:
@@ -5768,7 +5788,10 @@ async def return_to_saved_tariff_cart(
                     [
                         InlineKeyboardButton(
                             text=texts.t('TARIFF_RENEW_CONFIRM_BUTTON'),
-                            callback_data=f'tariff_ext_confirm:{_extend_sub_id}:{tariff_id}:{period}',
+                            callback_data=(
+                                f'tariff_ext_confirm:{_extend_sub_id}:{tariff_id}:{period}'
+                                f':{_paid_until_stamp(subscription)}'
+                            ),
                         )
                     ],
                     [
