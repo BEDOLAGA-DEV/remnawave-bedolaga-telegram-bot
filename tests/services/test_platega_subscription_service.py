@@ -285,9 +285,9 @@ async def test_reconcile_cancelled_sweep_runs_with_recurrent_flag_off(monkeypatc
 
     _configure(monkeypatch, PLATEGA_RECURRENT_ENABLED=False)
 
-    mock_get = AsyncMock(return_value={'status': 'ACTIVE'})
+    mock_get = AsyncMock(return_value=({'status': 'ACTIVE'}, 200))
     mock_cancel = AsyncMock(return_value={'status': 'cancelled'})
-    monkeypatch.setattr(PlategaService, 'get_subscription', mock_get)
+    monkeypatch.setattr(PlategaService, 'get_subscription_status', mock_get)
     monkeypatch.setattr(PlategaService, 'cancel_subscription', mock_cancel)
 
     async with _memory_session(monkeypatch) as db:
@@ -350,9 +350,9 @@ async def test_reconcile_recancels_remotely_active_cancelled_record(monkeypatch:
 
     _configure(monkeypatch, PLATEGA_RECURRENT_ENABLED=True)
 
-    mock_get = AsyncMock(return_value={'status': 'ACTIVE'})
+    mock_get = AsyncMock(return_value=({'status': 'ACTIVE'}, 200))
     mock_cancel = AsyncMock(return_value={'status': 'cancelled'})
-    monkeypatch.setattr(PlategaService, 'get_subscription', mock_get)
+    monkeypatch.setattr(PlategaService, 'get_subscription_status', mock_get)
     monkeypatch.setattr(PlategaService, 'cancel_subscription', mock_cancel)
 
     async with _memory_session(monkeypatch) as db:
@@ -385,9 +385,9 @@ async def test_reconcile_skips_cancelled_record_confirmed_remotely(monkeypatch: 
 
     _configure(monkeypatch, PLATEGA_RECURRENT_ENABLED=True)
 
-    mock_get = AsyncMock(return_value={'status': 'CANCELLED'})
+    mock_get = AsyncMock(return_value=({'status': 'CANCELLED'}, 200))
     mock_cancel = AsyncMock()
-    monkeypatch.setattr(PlategaService, 'get_subscription', mock_get)
+    monkeypatch.setattr(PlategaService, 'get_subscription_status', mock_get)
     monkeypatch.setattr(PlategaService, 'cancel_subscription', mock_cancel)
 
     async with _memory_session(monkeypatch) as db:
@@ -471,3 +471,263 @@ async def test_create_subscription_sends_payer_metadata(monkeypatch: pytest.Monk
     await service.create_subscription(payer=PAYER, amount=199.0, currency='RUB', interval=3)
 
     assert captured['json_data']['metadata'] == {'userId': '555', 'userName': '@neo', 'user_email': '555@telegram.org'}
+
+
+@pytest.mark.asyncio
+async def test_reconcile_throttles_repeat_polls_and_aborts_on_timeouts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Повторный цикл сразу следом не опрашивает заново уже сверенные ACTIVE/CANCELLED
+    даже после внутреннего db.rollback() при синке панели, а ошибки транспорта не
+    утраиваются ретраями и прерывают оставшиеся HTTP-вызовы текущего тика после двух подряд."""
+    from unittest.mock import AsyncMock
+
+    import aiohttp
+
+    from app.services.payment import platega as platega_module
+
+    _configure(monkeypatch, PLATEGA_RECURRENT_ENABLED=True)
+    remote_by_id = {
+        'ps-act-1': ({'subscriptionId': 'ps-act-1', 'status': 'active'}, 200),
+        'ps-can-1': ({'subscriptionId': 'ps-can-1', 'status': 'cancelled'}, 200),
+    }
+    status_mock = AsyncMock(side_effect=lambda sub_id: remote_by_id[sub_id])
+    monkeypatch.setattr(PlategaService, 'get_subscription_status', status_mock)
+
+    async def replay_with_panel_rollback(db, record, remote):
+        # Эмулирует db.rollback() внутри best-effort синка панели (экспайрит ORM-атрибуты record).
+        await db.rollback()
+        return 0
+
+    monkeypatch.setattr(platega_module, 'replay_missed_platega_charges', replay_with_panel_rollback)
+
+    async with _memory_session(monkeypatch) as db:
+        await sub_crud.create_platega_subscription(
+            db,
+            user_id=1,
+            subscription_id=1,
+            tariff_id=None,
+            interval=3,
+            charge_days=30,
+            amount_kopeks=19900,
+            redirect_url=None,
+            platega_subscription_id='ps-act-1',
+            status='ACTIVE',
+        )
+        await sub_crud.create_platega_subscription(
+            db,
+            user_id=2,
+            subscription_id=2,
+            tariff_id=None,
+            interval=3,
+            charge_days=30,
+            amount_kopeks=19900,
+            redirect_url=None,
+            platega_subscription_id='ps-can-1',
+            status='CANCELLED',
+        )
+        svc = MonitoringService()
+        await svc._reconcile_platega_subscriptions(db)
+        assert [call.args[0] for call in status_mock.await_args_list] == ['ps-act-1', 'ps-can-1']
+
+        await svc._reconcile_platega_subscriptions(db)
+        assert status_mock.await_count == 2
+
+    monkeypatch.undo()
+    _configure(monkeypatch, PLATEGA_RECURRENT_ENABLED=True)
+    http_attempts = 0
+
+    class _TimeoutRequestCtx:
+        async def __aenter__(self):
+            nonlocal http_attempts
+            http_attempts += 1
+            raise TimeoutError('ddos-guard read timeout')
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    monkeypatch.setattr(aiohttp.ClientSession, 'request', lambda self, *a, **kw: _TimeoutRequestCtx())
+    async with _memory_session(monkeypatch) as db:
+        for idx in range(5):
+            await sub_crud.create_platega_subscription(
+                db,
+                user_id=10 + idx,
+                subscription_id=10 + idx,
+                tariff_id=None,
+                interval=3,
+                charge_days=30,
+                amount_kopeks=19900,
+                redirect_url=None,
+                platega_subscription_id=f'ps-to-{idx}',
+                status='PENDING',
+            )
+        await MonitoringService()._reconcile_platega_subscriptions(db)
+        # _max_retries=1 + отсечка consecutive_timeouts>=2 → ровно 2 попытки вместо 5*3=15.
+        assert http_attempts == 2
+
+
+@pytest.mark.asyncio
+async def test_cancelled_sweep_replays_paid_period_and_recovers_after_rollback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Свип отменённых подписок доначисляет пропущенный оплаченный период и не
+    теряет следующие записи после rollback на сбое первой."""
+    from unittest.mock import AsyncMock
+
+    from app.services.payment import platega as platega_module
+
+    _configure(monkeypatch, PLATEGA_RECURRENT_ENABLED=False)
+    monkeypatch.setattr(
+        PlategaService, 'get_subscription_status', AsyncMock(return_value=({'status': 'Cancelled'}, 200))
+    )
+    cancel_mock = AsyncMock()
+    monkeypatch.setattr(PlategaService, 'cancel_subscription', cancel_mock)
+    seen: list[str] = []
+
+    async def fake_replay(db, record, remote):
+        seen.append(record.platega_subscription_id)
+        if len(seen) == 1:
+            await db.rollback()
+            raise TimeoutError('panel timeout after billing commit')
+        return 0
+
+    monkeypatch.setattr(platega_module, 'replay_missed_platega_charges', fake_replay)
+    async with _memory_session(monkeypatch) as db:
+        for sid in ('cancelled-paid-1', 'cancelled-paid-2'):
+            await sub_crud.create_platega_subscription(
+                db,
+                user_id=1,
+                subscription_id=1,
+                tariff_id=None,
+                interval=3,
+                charge_days=30,
+                amount_kopeks=19900,
+                redirect_url=None,
+                platega_subscription_id=sid,
+                status='CANCELLED',
+            )
+        svc = MonitoringService()
+        await svc._reconcile_platega_subscriptions(db)
+        assert set(seen) == {'cancelled-paid-1', 'cancelled-paid-2'}
+        cancel_mock.assert_not_awaited()
+        # Упавшая первая запись не попала в кэш и должна перепровериться в следующем цикле.
+        await svc._reconcile_platega_subscriptions(db)
+        assert seen.count('cancelled-paid-1') == 2
+        assert seen.count('cancelled-paid-2') == 1
+
+
+def _fake_platega_transport(responses: dict[str, tuple[dict | None, int | None]], calls: list[tuple[str, str]]):
+    """Подмена PlategaService._request на уровне транспорта: GET /subscription/{id}
+    отвечает из ``responses`` (payload, http_status), POST .../cancel — успехом.
+    Публичные обёртки (get_subscription/get_subscription_status) работают как в проде:
+    без return_status любой ответ >=400 и транспортный сбой дают None."""
+
+    async def fake_request(self, method, endpoint, *, json_data=None, params=None, return_status=False):
+        calls.append((method, endpoint))
+        if method == 'POST' and endpoint.endswith('/cancel'):
+            return {'status': 'cancelled'}
+        sub_id = endpoint.rsplit('/', 1)[-1]
+        payload, status = responses.get(sub_id, (None, None))
+        if return_status:
+            return (payload if status is not None and status < 400 else None), status
+        return payload if status is not None and status < 400 else None
+
+    return fake_request
+
+
+@pytest.mark.asyncio
+async def test_cancelled_sweep_4xx_records_do_not_block_recancel(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ответ 4xx по CANCELLED-записи — не транспортный сбой: такие записи не
+    прерывают свип, штампуются (перепроверка через 6 ч), а живая подписка за ними
+    всё равно повторно отменяется."""
+    _configure(monkeypatch, PLATEGA_RECURRENT_ENABLED=True)
+    calls: list[tuple[str, str]] = []
+    responses = {
+        'ps-gone-1': (None, 404),
+        'ps-gone-2': (None, 404),
+        'ps-alive': ({'status': 'ACTIVE'}, 200),
+    }
+    monkeypatch.setattr(PlategaService, '_request', _fake_platega_transport(responses, calls))
+
+    async with _memory_session(monkeypatch) as db:
+        for idx, sid in enumerate(('ps-gone-1', 'ps-gone-2', 'ps-alive')):
+            await sub_crud.create_platega_subscription(
+                db,
+                user_id=1 + idx,
+                subscription_id=1 + idx,
+                tariff_id=None,
+                interval=3,
+                charge_days=30,
+                amount_kopeks=19900,
+                redirect_url=None,
+                platega_subscription_id=sid,
+                status='CANCELLED',
+            )
+        svc = MonitoringService()
+        await svc._reconcile_platega_subscriptions(db)
+        assert ('POST', '/subscription/ps-alive/cancel') in calls
+
+        # 404-записи проштампованы и в следующем тике не опрашиваются заново.
+        calls.clear()
+        await svc._reconcile_platega_subscriptions(db)
+        assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_reconcile_prioritises_pending_and_due_charges_under_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """При лимите HTTP-вызовов на тик первыми сверяются PENDING и записи с
+    наступившим next_charge_at: потерянный коллбек по ним влияет на доступ."""
+    _configure(monkeypatch, PLATEGA_RECURRENT_ENABLED=True)
+    calls: list[tuple[str, str]] = []
+    responses: dict[str, tuple[dict | None, int | None]] = {}
+    monkeypatch.setattr(PlategaService, '_request', _fake_platega_transport(responses, calls))
+
+    async with _memory_session(monkeypatch) as db:
+        future = datetime.now(UTC) + timedelta(days=10)
+        for idx in range(20):
+            sid = f'ps-idle-{idx}'
+            responses[sid] = ({'status': 'ACTIVE'}, 200)
+            rec = await sub_crud.create_platega_subscription(
+                db,
+                user_id=100 + idx,
+                subscription_id=100 + idx,
+                tariff_id=None,
+                interval=3,
+                charge_days=30,
+                amount_kopeks=19900,
+                redirect_url=None,
+                platega_subscription_id=sid,
+                status='ACTIVE',
+            )
+            rec.next_charge_at = future
+        responses['ps-due'] = ({'status': 'ACTIVE'}, 200)
+        due = await sub_crud.create_platega_subscription(
+            db,
+            user_id=200,
+            subscription_id=200,
+            tariff_id=None,
+            interval=3,
+            charge_days=30,
+            amount_kopeks=19900,
+            redirect_url=None,
+            platega_subscription_id='ps-due',
+            status='ACTIVE',
+        )
+        due.next_charge_at = datetime.now(UTC) - timedelta(hours=3)
+        responses['ps-pending'] = ({'status': 'PENDING'}, 200)
+        await sub_crud.create_platega_subscription(
+            db,
+            user_id=201,
+            subscription_id=201,
+            tariff_id=None,
+            interval=3,
+            charge_days=30,
+            amount_kopeks=19900,
+            redirect_url=None,
+            platega_subscription_id='ps-pending',
+            status='PENDING',
+        )
+        await db.commit()
+
+        await MonitoringService()._reconcile_platega_subscriptions(db)
+        polled = [endpoint for method, endpoint in calls if method == 'GET']
+        assert polled[:2] == ['/subscription/ps-pending', '/subscription/ps-due'] or polled[:2] == [
+            '/subscription/ps-due',
+            '/subscription/ps-pending',
+        ]
