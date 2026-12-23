@@ -1236,7 +1236,8 @@ class SubscriptionChangedUnderLock(RuntimeError):
 # add_subscription_traffic, срок/статус/тариф — параллельные продления, смена
 # тарифа, отключение.
 _LOCK_TRAFFIC_FIELDS = ('traffic_limit_gb', 'purchased_traffic_gb', 'traffic_reset_at', 'traffic_accounting_mode')
-_LOCK_STATE_FIELDS = ('end_date', 'status', 'is_trial', 'tariff_id')
+# panel_disabled_at: продление не должно поднять подписку, которую панель отключила, пока ждали lock.
+_LOCK_STATE_FIELDS = ('end_date', 'status', 'is_trial', 'tariff_id', 'panel_disabled_at')
 _NOT_LOADED = object()
 
 

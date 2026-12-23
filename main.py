@@ -58,6 +58,7 @@ from app.utils.telegram_polling import (
     wait_for_telegram_or_stop,
 )
 from app.webapi.server import WebAPIServer
+from app.webserver.payments import create_payment_router
 from app.webserver.unified_app import create_unified_app
 
 
@@ -642,18 +643,9 @@ async def main():
             else:
                 stage.skip('NaloGO отключен настройками')
 
-        payment_webhooks_enabled = any(
-            [
-                settings.TRIBUTE_ENABLED,
-                settings.is_cryptobot_enabled(),
-                settings.is_mulenpay_enabled(),
-                settings.is_yookassa_enabled(),
-                settings.is_pal24_enabled(),
-                settings.is_wata_enabled(),
-                settings.is_heleket_enabled(),
-                settings.is_apple_iap_enabled(),
-            ]
-        )
+        # Спрашиваем сам роутер: отдельный список отстал от него, и без веб-API вебхуки остальных
+        # провайдеров никто не слушал. Tribute без ключа маршрута не имеет, но сервер поднимал всегда.
+        payment_webhooks_enabled = settings.TRIBUTE_ENABLED or create_payment_router(bot, payment_service) is not None
 
         async with timeline.stage(
             'Единый веб-сервер',
