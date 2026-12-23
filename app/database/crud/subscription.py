@@ -466,7 +466,9 @@ async def create_trial_subscription(
         except Exception as error:
             logger.error('Не удалось получить сквад для триальной подписки пользователя', user_id=user_id, error=error)
 
-    end_date = datetime.now(UTC) + timedelta(days=duration_days)
+    # Начало и конец — от одного момента: запросы ниже не должны укорачивать триал.
+    start_date = datetime.now(UTC)
+    end_date = start_date + timedelta(days=duration_days)
 
     # Check for existing PENDING trial subscription (retry after failed payment)
     # In multi-tariff mode, only reuse a subscription for the SAME tariff to avoid
@@ -482,7 +484,7 @@ async def create_trial_subscription(
 
     if existing and existing.is_trial and existing.status == SubscriptionStatus.PENDING.value:
         existing.status = SubscriptionStatus.ACTIVE.value
-        existing.start_date = datetime.now(UTC)
+        existing.start_date = start_date
         existing.end_date = end_date
         existing.traffic_limit_gb = traffic_limit_gb
         existing.device_limit = device_limit
@@ -524,7 +526,7 @@ async def create_trial_subscription(
         user_id=user_id,
         status=SubscriptionStatus.ACTIVE.value,
         is_trial=True,
-        start_date=datetime.now(UTC),
+        start_date=start_date,
         end_date=end_date,
         traffic_limit_gb=traffic_limit_gb,
         device_limit=device_limit,
@@ -966,7 +968,9 @@ async def create_paid_subscription(
         # обычная вставка индекс не задела бы и молча завела бы ещё одну подписку.
         raise TariffAlreadyActiveError(user_id, tariff_id)
 
-    end_date = datetime.now(UTC) + timedelta(days=duration_days)
+    # Начало и конец — от одного момента: запросы ниже не должны укорачивать срок.
+    start_date = datetime.now(UTC)
+    end_date = start_date + timedelta(days=duration_days)
 
     if device_limit is None:
         device_limit = settings.DEFAULT_DEVICE_LIMIT
@@ -980,7 +984,7 @@ async def create_paid_subscription(
         status=SubscriptionStatus.ACTIVE.value,
         is_trial=is_trial,
         last_purchased_period_days=duration_days if remember_purchase_period and not is_trial else None,
-        start_date=datetime.now(UTC),
+        start_date=start_date,
         end_date=end_date,
         traffic_limit_gb=traffic_limit_gb,
         device_limit=device_limit,

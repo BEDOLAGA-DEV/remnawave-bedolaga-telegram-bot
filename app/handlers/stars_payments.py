@@ -12,6 +12,7 @@ from app.external.telegram_stars import TelegramStarsService
 from app.localization.loader import DEFAULT_LANGUAGE
 from app.localization.texts import Texts, get_texts
 from app.services.payment_service import PaymentService
+from app.states import BalanceStates
 
 
 logger = structlog.get_logger(__name__)
@@ -607,6 +608,9 @@ async def handle_successful_payment(message: types.Message, db: AsyncSession, st
             stars_invoice_message_id=None,
             stars_invoice_chat_id=None,
         )
+        # Запрос суммы удалён выше — ждать ответа на него больше не нужно.
+        if await state.get_state() == BalanceStates.waiting_for_amount.state:
+            await state.set_state(None)
 
         if success:
             rubles_amount = TelegramStarsService.calculate_rubles_from_stars(payment.total_amount)
