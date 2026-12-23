@@ -94,9 +94,11 @@ async def _notify_email_user_auto_purchase(
     роутер сам проверяет email_verified и статус аккаунта. Сбои глотаем —
     подписка уже оформлена, уведомление не должно ронять flow.
     """
-    if user is None or getattr(user, 'telegram_id', None) or not getattr(user, 'email', None):
-        return
     try:
+        # Внутри try: чтение атрибута протухшего объекта не должно ронять уже
+        # оформленную покупку (#3376).
+        if user is None or getattr(user, 'telegram_id', None) or not getattr(user, 'email', None):
+            return
         from app.services.notification_delivery_service import (
             NotificationType,
             notification_delivery_service,
@@ -1323,6 +1325,9 @@ async def _auto_purchase_tariff(
     await _delete_cart_for_subscription(user.id, cart_data)
     await clear_subscription_checkout_draft(user.id)
 
+    # Снимаем до уведомлений: они не должны влиять на то, что читается дальше (#3376).
+    telegram_id = user.telegram_id
+
     # Уведомление администраторам (не зависит от наличия bot)
     try:
         from app.services.subscription_renewal_service import with_admin_notification_service
@@ -1346,7 +1351,7 @@ async def _auto_purchase_tariff(
         )
 
     # Send user notification only for Telegram users
-    if bot and user.telegram_id and settings.is_notifications_enabled():
+    if bot and telegram_id and settings.is_notifications_enabled():
         try:
             texts = get_texts(getattr(user, 'language', 'ru'))
             period_label = format_period_description(period_days, getattr(user, 'language', 'ru'))
@@ -1379,7 +1384,7 @@ async def _auto_purchase_tariff(
             )
 
             await bot.send_message(
-                chat_id=user.telegram_id,
+                chat_id=telegram_id,
                 text=f'{message}\n\n{hint}',
                 reply_markup=keyboard,
                 parse_mode='HTML',
@@ -1387,7 +1392,7 @@ async def _auto_purchase_tariff(
         except Exception as error:
             logger.warning(
                 '⚠️ Автопокупка тарифа: не удалось уведомить пользователя',
-                telegram_id=user.telegram_id or user.id,
+                telegram_id=telegram_id,
                 error=error,
             )
 

@@ -676,7 +676,7 @@ async def submit_purchase(
         except Exception as e:
             logger.error('Failed to send admin notification for subscription purchase', error=e)
 
-        # Refresh expired objects after db.commit() in _record_subscription_event
+        # Reload the committed state before building the response
         await db.refresh(subscription)
 
         # Persist Yandex CID (if frontend cached it) and fire offline-conv
@@ -1759,6 +1759,9 @@ async def purchase_tariff(
             except Exception as notif_error:
                 logger.warning('Failed to send subscription notification to', email=user.email, notif_error=notif_error)
 
+        # Уведомление пишет событие в своей сессии и эту не коммитит: сохраняем то, что
+        # обработчик успел изменить (раньше это делал commit внутри уведомления).
+        await db.commit()
         # Отправляем уведомление админам о покупке/продлении тарифа
         try:
             from app.bot_factory import create_bot
@@ -2085,6 +2088,9 @@ async def activate_trial(
             subscription_id=subscription.id,
         )
 
+    # Уведомление пишет событие в своей сессии и эту не коммитит: сохраняем то, что
+    # обработчик успел изменить (раньше это делал commit внутри уведомления).
+    await db.commit()
     # Send admin notification about trial activation
     try:
         from app.bot_factory import create_bot

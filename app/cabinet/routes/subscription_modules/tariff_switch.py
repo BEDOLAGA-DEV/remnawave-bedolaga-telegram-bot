@@ -665,7 +665,7 @@ async def switch_tariff(
     except Exception as e:
         logger.error('Failed to send admin notification for tariff switch', error=e)
 
-    # Refresh expired objects after db.commit() in _record_subscription_event
+    # Reload the committed state before building the response
     await db.refresh(subscription)
     await db.refresh(user)
 
