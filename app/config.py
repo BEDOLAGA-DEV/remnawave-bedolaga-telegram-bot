@@ -195,6 +195,7 @@ class Settings(BaseSettings):
     ADMIN_NOTIFICATIONS_ERRORS_TOPIC_ID: int | None = None  # Ошибки бота
     ADMIN_NOTIFICATIONS_PROMO_TOPIC_ID: int | None = None  # Промокоды, кампании, промогруппы, персональные скидки
     ADMIN_NOTIFICATIONS_PARTNERS_TOPIC_ID: int | None = None  # Партнёрки, выводы, админ-действия
+    ADMIN_NOTIFICATIONS_RAFFLES_TOPIC_ID: int | None = None  # Розыгрыши: заморозка, переразыгрыш
 
     # Per-category enable/disable (default True for backwards compatibility)
     ADMIN_NOTIFICATIONS_PURCHASES_ENABLED: bool = True
@@ -569,6 +570,12 @@ class Settings(BaseSettings):
     CONTESTS_BUTTON_VISIBLE: bool = False
     # Для обратной совместимости со старыми конфигами
     REFERRAL_CONTESTS_ENABLED: bool = False
+
+    # Розыгрыши за реальные платежи (модуль raffles)
+    RAFFLES_ENABLED: bool = True
+    RAFFLE_RECONCILE_INTERVAL_SECONDS: int = 120  # Сверка начислений по transactions/guest_purchases
+    RAFFLE_FREEZE_GRACE_MINUTES: int = 15  # Заморозка не раньше конца начисления + grace
+    RAFFLE_LOOKUP_TTL_MINUTES: int = 10  # Сколько живёт поиск ведущего для фиксации победителя
 
     BLACKLIST_CHECK_ENABLED: bool = False
     BLACKLIST_GITHUB_URL: str | None = None

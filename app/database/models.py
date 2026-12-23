@@ -5960,3 +5960,334 @@ class SubscriptionRenewalOperation(Base):
     expected_end_date = Column(DateTime(timezone=True), nullable=False)
     response = Column(JSON, nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+# ==================== RAFFLES ====================
+#
+# Розыгрыши призов за реальные платежи. Спека:
+# .claude/specs/2026-12-24-raffle-module-spec.md. Модели совпадают с миграцией
+# 0155_raffles: свежая база ставится через create_all + stamp head.
+
+
+class Raffle(Base):
+    """Розыгрыш: период начисления, дата эфира, пороги, призы и настройки."""
+
+    __tablename__ = 'raffles'
+    __table_args__ = (
+        CheckConstraint('accrual_ends_at > accrual_starts_at', name='ck_raffles_accrual_window'),
+        CheckConstraint('draw_at >= accrual_ends_at', name='ck_raffles_draw_after_accrual'),
+        CheckConstraint("status IN ('draft', 'active', 'frozen', 'completed', 'cancelled')", name='ck_raffles_status'),
+        CheckConstraint("profile_mode IN ('none', 'before_draw', 'at_handover')", name='ck_raffles_profile_mode'),
+        Index('ix_raffles_status_published', 'status', 'is_published'),
+        Index('ix_raffles_accrual_window', 'accrual_starts_at', 'accrual_ends_at'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    status = Column(String(16), nullable=False, default='draft', server_default='draft')
+    is_published = Column(Boolean, nullable=False, default=False, server_default=text('false'))
+    title_i18n = Column(JSON, nullable=False, default=dict)
+    description_i18n = Column(JSON, nullable=True)
+    rules_i18n = Column(JSON, nullable=True)
+    pd_consent_text_i18n = Column(JSON, nullable=True)
+    banner_media_path = Column(String(500), nullable=True)
+    accrual_starts_at = Column(AwareDateTime(), nullable=False)
+    accrual_ends_at = Column(AwareDateTime(), nullable=False)
+    draw_at = Column(AwareDateTime(), nullable=False)
+    stream_url = Column(String(500), nullable=True)
+    timezone = Column(String(64), nullable=False, default='UTC', server_default='UTC')
+    profile_mode = Column(String(16), nullable=False, default='none', server_default='none')
+    profile_fields = Column(JSON, nullable=False, default=dict)
+    one_prize_per_user = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    carry_over_mode = Column(String(8), nullable=False, default='burn', server_default='burn')
+    winner_carry_over_mode = Column(String(8), nullable=False, default='burn', server_default='burn')
+    carry_over_target_id = Column(Integer, ForeignKey('raffles.id', ondelete='SET NULL'), nullable=True)
+    excluded_payment_methods = Column(JSON, nullable=False, default=lambda: ['apple_iap'])
+    exclude_admins = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    auto_freeze_minutes_before_draw = Column(Integer, nullable=True, default=30)
+    publish_numbers_after_draw = Column(Boolean, nullable=False, default=False, server_default=text('false'))
+    frozen_at = Column(AwareDateTime(), nullable=True)
+    frozen_by_user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    snapshot_hash = Column(String(64), nullable=True)
+    frozen_entries_count = Column(Integer, nullable=True)
+    completed_at = Column(AwareDateTime(), nullable=True)
+    created_by_user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    updated_at = Column(
+        AwareDateTime(), nullable=False, default=func.now(), onupdate=func.now(), server_default=func.now()
+    )
+    version = Column(Integer, nullable=False, default=1, server_default='1')
+
+
+class RaffleThreshold(Base):
+    """Порог «от суммы X копеек → N билетов». За платёж берётся наибольший достигнутый."""
+
+    __tablename__ = 'raffle_thresholds'
+    __table_args__ = (
+        UniqueConstraint('raffle_id', 'min_amount_kopeks', name='uq_raffle_thresholds_amount'),
+        CheckConstraint('min_amount_kopeks > 0', name='ck_raffle_thresholds_amount_positive'),
+        CheckConstraint('tickets_count > 0', name='ck_raffle_thresholds_tickets_positive'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    min_amount_kopeks = Column(Integer, nullable=False)
+    tickets_count = Column(Integer, nullable=False)
+
+
+class RafflePrize(Base):
+    """Приз (только текст). Слоты нумеруются 1..quantity."""
+
+    __tablename__ = 'raffle_prizes'
+    __table_args__ = (
+        CheckConstraint('quantity >= 1', name='ck_raffle_prizes_quantity'),
+        Index('ix_raffle_prizes_raffle_position', 'raffle_id', 'position'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    position = Column(Integer, nullable=False, default=0, server_default='0')
+    title_i18n = Column(JSON, nullable=False, default=dict)
+    description_i18n = Column(JSON, nullable=True)
+    quantity = Column(Integer, nullable=False, default=1, server_default='1')
+
+
+class RafflePaymentAward(Base):
+    """Начисление «платёж → розыгрыш → N билетов»: ровно одно на пару (розыгрыш, платёж)."""
+
+    __tablename__ = 'raffle_payment_awards'
+    __table_args__ = (
+        UniqueConstraint('raffle_id', 'source_key', name='uq_raffle_payment_awards_source'),
+        CheckConstraint("status IN ('active', 'annulled', 'late')", name='ck_raffle_payment_awards_status'),
+        CheckConstraint("source_kind IN ('transaction', 'guest_gift')", name='ck_raffle_payment_awards_kind'),
+        Index('ix_raffle_payment_awards_transaction', 'transaction_id'),
+        Index('ix_raffle_payment_awards_guest_purchase', 'guest_purchase_id'),
+        Index('ix_raffle_payment_awards_raffle_user', 'raffle_id', 'user_id'),
+        Index('ix_raffle_payment_awards_raffle_created', 'raffle_id', 'created_at'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    source_kind = Column(String(16), nullable=False)
+    source_key = Column(String(300), nullable=False)
+    transaction_id = Column(Integer, ForeignKey('transactions.id', ondelete='SET NULL'), nullable=True)
+    guest_purchase_id = Column(Integer, ForeignKey('guest_purchases.id', ondelete='SET NULL'), nullable=True)
+    payment_method = Column(String(50), nullable=True)
+    amount_kopeks = Column(Integer, nullable=False)
+    paid_at = Column(AwareDateTime(), nullable=False)
+    threshold_min_kopeks = Column(Integer, nullable=True)
+    tickets_count = Column(Integer, nullable=False, default=0, server_default='0')
+    status = Column(String(16), nullable=False, default='active', server_default='active')
+    annulled_at = Column(AwareDateTime(), nullable=True)
+    annul_reason = Column(String(32), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+
+
+class RaffleTicket(Base):
+    """Билет: внутренний id и публичный код. Эфирный номер — в raffle_draw_entries."""
+
+    __tablename__ = 'raffle_tickets'
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'pending_profile', 'won', 'burned', 'annulled', 'carried')",
+            name='ck_raffle_tickets_status',
+        ),
+        Index('ix_raffle_tickets_raffle_status', 'raffle_id', 'status'),
+        Index('ix_raffle_tickets_user_raffle', 'user_id', 'raffle_id'),
+        Index('ix_raffle_tickets_award', 'award_id'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    public_code = Column(String(12), nullable=False, unique=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    origin_raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='SET NULL'), nullable=True)
+    award_id = Column(Integer, ForeignKey('raffle_payment_awards.id', ondelete='SET NULL'), nullable=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    status = Column(String(16), nullable=False, default='active', server_default='active')
+    issued_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    status_changed_at = Column(AwareDateTime(), nullable=True)
+
+
+class RaffleDrawEntry(Base):
+    """Неизменяемый снимок эфирной нумерации. Строки пишет только заморозка."""
+
+    __tablename__ = 'raffle_draw_entries'
+    __table_args__ = (UniqueConstraint('raffle_id', 'ticket_id', name='uq_raffle_draw_entries_ticket'),)
+
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), primary_key=True)
+    live_number = Column(Integer, primary_key=True, autoincrement=False)
+    ticket_id = Column(Integer, ForeignKey('raffle_tickets.id', ondelete='SET NULL'), nullable=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    # Код билета в момент заморозки: по нему пересчитывается хэш снимка, даже
+    # если сам билет позже удалён вместе с аккаунтом.
+    public_code = Column(String(12), nullable=False)
+    excluded_at = Column(AwareDateTime(), nullable=True)
+    excluded_reason = Column(String(32), nullable=True)
+
+
+class RaffleDrawEvent(Base):
+    """Журнал эфира и доступа к ПДн. Только INSERT; строки сцеплены sha256.
+
+    Ссылки (ticket/winner/prize/actor) — простые числа без внешних ключей:
+    ``SET NULL`` при удалении изменил бы строку и порвал цепочку хэшей.
+    """
+
+    __tablename__ = 'raffle_draw_events'
+    __table_args__ = (
+        Index('ix_raffle_draw_events_raffle_id', 'raffle_id', 'id'),
+        Index('ix_raffle_draw_events_actor_action', 'raffle_id', 'actor_user_id', 'action'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    actor_user_id = Column(Integer, nullable=True)
+    action = Column(String(32), nullable=False)
+    input_raw = Column(String(64), nullable=True)
+    live_number = Column(Integer, nullable=True)
+    result = Column(String(32), nullable=True)
+    ticket_id = Column(Integer, nullable=True)
+    winner_id = Column(Integer, nullable=True)
+    prize_id = Column(Integer, nullable=True)
+    details = Column(JSON, nullable=True)
+    ip = Column(String(64), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False)
+    prev_hash = Column(String(64), nullable=True)
+    hash = Column(String(64), nullable=False)
+
+
+class RaffleWinner(Base):
+    """Победа: приз (слот) ← эфирный номер ← билет ← пользователь."""
+
+    __tablename__ = 'raffle_winners'
+    __table_args__ = (
+        CheckConstraint("status IN ('confirmed', 'revoked')", name='ck_raffle_winners_status'),
+        CheckConstraint(
+            "handover_status IN ('pending', 'contacted', 'handed_over', 'refused')",
+            name='ck_raffle_winners_handover_status',
+        ),
+        Index(
+            'uq_raffle_winners_confirmed_ticket',
+            'raffle_id',
+            'ticket_id',
+            unique=True,
+            postgresql_where=text("status = 'confirmed'"),
+            sqlite_where=text("status = 'confirmed'"),
+        ),
+        Index(
+            'uq_raffle_winners_confirmed_slot',
+            'prize_id',
+            'slot_no',
+            unique=True,
+            postgresql_where=text("status = 'confirmed'"),
+            sqlite_where=text("status = 'confirmed'"),
+        ),
+        Index(
+            'uq_raffle_winners_confirmed_user',
+            'raffle_id',
+            'unique_user_key',
+            unique=True,
+            postgresql_where=text("status = 'confirmed'"),
+            sqlite_where=text("status = 'confirmed'"),
+        ),
+        Index('ix_raffle_winners_raffle_status', 'raffle_id', 'status'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    prize_id = Column(Integer, ForeignKey('raffle_prizes.id', ondelete='CASCADE'), nullable=False)
+    slot_no = Column(Integer, nullable=False)
+    live_number = Column(Integer, nullable=False)
+    ticket_id = Column(Integer, ForeignKey('raffle_tickets.id', ondelete='SET NULL'), nullable=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    # = user_id при one_prize_per_user, иначе NULL. Без внешнего ключа: после
+    # удаления или слияния аккаунта ключ не меняется, и индекс не ломается.
+    unique_user_key = Column(Integer, nullable=True)
+    status = Column(String(16), nullable=False, default='confirmed', server_default='confirmed')
+    revoked_reason = Column(String(32), nullable=True)
+    needs_redraw = Column(Boolean, nullable=False, default=False, server_default=text('false'))
+    lookup_id = Column(Integer, ForeignKey('raffle_draw_events.id', ondelete='SET NULL'), nullable=True)
+    fixed_by_user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    fixed_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    revoked_at = Column(AwareDateTime(), nullable=True)
+    handover_status = Column(String(16), nullable=False, default='pending', server_default='pending')
+    handover_note = Column(String(500), nullable=True)
+    handed_over_at = Column(AwareDateTime(), nullable=True)
+    handover_by_user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+
+
+class RaffleParticipantProfile(Base):
+    """Анкета участника (ПДн). Одна на пользователя, общая для всех розыгрышей."""
+
+    __tablename__ = 'raffle_participant_profiles'
+
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    last_name = Column(String(64), nullable=True)
+    first_name = Column(String(64), nullable=True)
+    middle_name = Column(String(64), nullable=True)
+    phone = Column(String(16), nullable=True)
+    telegram_username = Column(String(32), nullable=True)
+    whatsapp = Column(String(16), nullable=True)
+    preferred_contact = Column(String(16), nullable=True)
+    pd_consent_at = Column(AwareDateTime(), nullable=True)
+    pd_consent_source = Column(String(32), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    updated_at = Column(
+        AwareDateTime(), nullable=False, default=func.now(), onupdate=func.now(), server_default=func.now()
+    )
+
+
+class RaffleParticipation(Base):
+    """Участие пользователя в розыгрыше и согласие с его правилами."""
+
+    __tablename__ = 'raffle_participations'
+
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    rules_accepted_at = Column(AwareDateTime(), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+
+
+class RaffleNotificationRule(Base):
+    """Правило уведомления розыгрыша. text_i18n = NULL → текст из локали."""
+
+    __tablename__ = 'raffle_notification_rules'
+    __table_args__ = (
+        UniqueConstraint('raffle_id', 'event_key', 'offset_days', name='uq_raffle_notification_rules_event'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    event_key = Column(String(32), nullable=False)
+    # 5/3/1/0 для reminder; у остальных событий — 0 (NOT NULL, чтобы UNIQUE работал).
+    offset_days = Column(Integer, nullable=False, default=0, server_default='0')
+    send_time = Column(Time(), nullable=True)
+    enabled = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    channel_telegram = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    channel_email = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    text_i18n = Column(JSON, nullable=True)
+
+
+class RaffleNotificationLog(Base):
+    """Очередь и журнал уведомлений розыгрыша. dedupe_key — защита от повторов."""
+
+    __tablename__ = 'raffle_notification_log'
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'claimed', 'sent', 'failed', 'skipped')", name='ck_raffle_notification_log_status'
+        ),
+        Index('ix_raffle_notification_log_status_created', 'status', 'created_at'),
+        Index('ix_raffle_notification_log_raffle_user', 'raffle_id', 'user_id'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    rule_id = Column(Integer, ForeignKey('raffle_notification_rules.id', ondelete='SET NULL'), nullable=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    event_key = Column(String(32), nullable=False)
+    channel = Column(String(16), nullable=False)
+    dedupe_key = Column(String(160), nullable=False, unique=True)
+    status = Column(String(16), nullable=False, default='queued', server_default='queued')
+    attempts = Column(Integer, nullable=False, default=0, server_default='0')
+    error = Column(String(200), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    sent_at = Column(AwareDateTime(), nullable=True)
