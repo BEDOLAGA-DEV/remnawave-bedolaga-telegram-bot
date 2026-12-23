@@ -210,6 +210,9 @@ class SubscriptionService:
         reset_traffic: bool = False,
         reset_reason: str | None = None,
     ) -> RemnaWaveUser | None:
+        from app.services.remnawave_retry_queue import mark_panel_sync_skipped
+
+        mark_panel_sync_skipped(None)
         if await self._persisted_traffic_mode(db, subscription) != 'legacy':
             return await self._update_managed_remnawave_user(
                 db, subscription, reset_traffic=reset_traffic, allow_suspended=True, reset_devices=None
@@ -263,6 +266,7 @@ class SubscriptionService:
                             subscription_id=subscription.id,
                         )
                         await db.commit()
+                        mark_panel_sync_skipped('grace_open_without_panel_id')
                         return None
                     # Открыт грейс: состояние подписки трогать нельзя, обновляем
                     # только карточку аккаунта.
@@ -625,6 +629,9 @@ class SubscriptionService:
         reset_reason: str | None = None,
         sync_squads: bool = True,
     ) -> RemnaWaveUser | None:
+        from app.services.remnawave_retry_queue import mark_panel_sync_skipped
+
+        mark_panel_sync_skipped(None)
         if await self._persisted_traffic_mode(db, subscription) != 'legacy':
             return await self._update_managed_remnawave_user(
                 db, subscription, reset_traffic=reset_traffic, sync_squads=sync_squads
@@ -892,6 +899,9 @@ class SubscriptionService:
                 subscription_id=subscription.id,
                 user_id=subscription.user_id,
             )
+            from app.services.remnawave_retry_queue import mark_panel_sync_skipped
+
+            mark_panel_sync_skipped('deleted_panel_user_not_live')
             return None
 
         logger.warning(

@@ -7303,8 +7303,12 @@ async def switch_tariff_endpoint(
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     except Exception as error:
-        # The panel did not answer, and nothing has been charged yet.
-        logger.warning('Смена тарифа отклонена до оплаты: панель не ответила', error=error)
+        # Preparation failed (panel timeout, DB lock, ...); nothing has been charged yet.
+        logger.warning(
+            'Смена тарифа отклонена до оплаты: подготовка не завершилась',
+            error=error,
+            error_type=type(error).__name__,
+        )
         await db.rollback()
         raise HTTPException(
             status_code=409,
@@ -7717,6 +7721,11 @@ async def purchase_traffic_topup_endpoint(
         async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
             subscription, accounting_panel = await prepare_traffic_purchase(db, subscription, requested_gb=payload.gb)
     except Exception as error:
+        logger.warning(
+            'Докупка трафика отклонена до оплаты: подготовка не завершилась',
+            error=error,
+            error_type=type(error).__name__,
+        )
         await db.rollback()
         # Preflight failed before any charge or grant. Do not report an
         # ambiguous gateway outcome to a client deciding whether to retry.

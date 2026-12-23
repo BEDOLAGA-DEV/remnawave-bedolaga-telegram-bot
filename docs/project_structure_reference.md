@@ -1867,7 +1867,7 @@
   Функции: `resync_user_subscriptions_with_panel` — Resync all active subscriptions for a user with the RemnaWave panel.
 - `app/services/remnawave_retry_queue.py` — Python-модуль
   Классы: `RetryItem`, `RemnaWaveRetryQueue` (10 методов)
-  Функции: `finish_paid_sync` — После оплаты: отказ панели (сервис вернул None) не ошибка для клиента, изменение довезёт очередь.
+  Функции: `mark_panel_sync_skipped` — Record (or clear with None) that the current panel sync deliberately did nothing., `take_panel_sync_skip_reason`, `finish_paid_sync` — После оплаты: отказ панели (сервис вернул None) не ошибка для клиента, изменение довезёт очередь.
 - `app/services/remnawave_service.py` — Python-модуль
   Классы: `RemnaWaveConfigurationError`, `RemnaWaveService` (62 методов)
   Функции: нет
@@ -5503,6 +5503,9 @@
 - `tests/services/test_expiry_asks_the_panel_first.py` — Python-модуль
   Классы: нет
   Функции: `test_alive_in_the_panel_is_not_expired_and_takes_the_panel_date`, `test_expired_in_the_panel_is_expired_in_the_bot`, `test_silent_panel_falls_back_to_the_bot_date` — Панель не отвечает — последняя известная истина у бота, гасим по ней., `test_open_grace_overlay_is_not_taken_for_a_panel_renewal`, `test_grace_tail_left_in_the_panel_is_not_a_renewal_either` — После конца грейса панель ещё несколько минут ACTIVE с погашенной датой.
+- `tests/services/test_finish_paid_sync_skip_vs_failure.py` — Python-модуль
+  Классы: нет
+  Функции: `queue`, `test_grace_without_panel_id_is_not_queued`, `test_deleted_panel_user_of_dead_subscription_is_not_queued`, `test_panel_failure_is_queued_even_after_an_earlier_skip`, `test_repeat_enqueue_keeps_attempts`, `test_new_paid_change_restarts_attempts`
 - `tests/services/test_format_email_datetime.py` — Python-модуль
   Классы: нет
   Функции: `test_default_format_is_locale_independent` — The fallback shape must be ``DD.MM.YYYY, HH:MM`` — no month, `test_explicit_fmt_arg_overrides_settings` — Caller-provided ``fmt`` wins over the global setting — lets, `test_settings_override_takes_effect_without_restart` — An admin who updates ``EMAIL_DATE_FORMAT`` via system_settings, `test_empty_or_invalid_setting_falls_back_to_default` — Operator misconfiguration (empty / non-string) must not crash, `test_localizes_to_configured_timezone` — UTC datetime gets shifted to ``settings.TIMEZONE`` before formatting., `test_naive_datetime_is_treated_as_utc` — Some legacy paths still pass naive datetimes. Treat them as, `test_iso_string_is_parsed_and_reformatted` — Legacy callers that pre-isoformat'd their datetime get parsed, `test_unparseable_string_passes_through` — If the caller pre-formatted the string in some custom shape we, `test_empty_input_returns_placeholder` — ``None`` / empty must not render the literal Python repr or, `test_custom_placeholder_respected`, `test_non_datetime_non_string_input_returns_placeholder` — Garbage input (int, list, etc.) → placeholder. Defensive., `test_no_microseconds_in_output` — REGRESSION (2026-05-18): user saw, `test_no_offset_in_output` — Non-UTC TZ values also must not leak the offset into the email., `test_notification_delivery_service_uses_format_email_datetime` — ``notify_subscription_expiring`` and ``notify_autopay_success``, `test_auto_purchase_service_sends_machine_dates_to_the_cabinet` — Даты в WebSocket-событиях кабинета — не для человека., `test_helper_signature_is_stable` — The helper is called from 9+ production sites. Lock its
