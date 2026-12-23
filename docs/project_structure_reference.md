@@ -1588,7 +1588,7 @@
   Классы: `CouponRedemptionError` (1 методов), `CouponRedemptionResult`
   Функции: `is_coupon_token` — True if ``value`` has the exact coupon-token format (no DB hit)., `build_coupon_deeplink` — The single source of truth for the coupon activation deep link., `redeem_coupon` — Atomically redeem a one-time coupon for ``user``.
 - `app/services/daily_subscription_service.py` — Python-модуль
-  Классы: `DailySubscriptionService` (21 методов)
+  Классы: `DailySubscriptionService` (22 методов)
   Функции: нет
 - `app/services/device_limit_overflow.py` — Python-модуль
   Классы: `DeviceOverflow` (1 методов)
@@ -5449,6 +5449,9 @@
 - `tests/services/test_daily_reload_subscription.py` — Python-модуль
   Классы: нет
   Функции: `test_reload_daily_subscription_refetches_and_returns_loaded_object`, `test_reload_query_eager_loads_user_and_tariff` — The re-fetch must carry selectinload options for user AND tariff.
+- `tests/services/test_daily_resume_needs_full_price.py` — Python-модуль
+  Классы: нет
+  Функции: `test_balance_below_daily_price_leaves_the_subscription_stopped`, `test_balance_covering_the_day_resumes_and_charges`, `test_group_discount_counts_when_checking_the_balance` — Цена — та же, что у списания: со скидкой группы 10 % 27 ₽ хватает., `test_paid_day_still_running_resumes_without_balance` — Оплаченные сутки ещё идут: возобновление не требует денег.
 - `tests/services/test_daily_resume_refuses_panel_disabled.py` — Python-модуль
   Классы: нет
   Функции: `test_bot_resume_refuses_panel_disabled`, `test_cabinet_resume_refuses_panel_disabled`, `test_miniapp_resume_refuses_panel_disabled`
