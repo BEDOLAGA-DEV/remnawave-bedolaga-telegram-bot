@@ -6290,4 +6290,35 @@ class RaffleNotificationLog(Base):
     attempts = Column(Integer, nullable=False, default=0, server_default='0')
     error = Column(String(200), nullable=True)
     created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    claimed_at = Column(AwareDateTime(), nullable=True)
     sent_at = Column(AwareDateTime(), nullable=True)
+
+
+class RaffleAnnulRequest(Base):
+    """Отложенное аннулирование (или отмена возврата) по платежу: одна строка на (платёж, причина).
+
+    Платёжный код пишет строку в своём commit и не трогает строки розыгрышей;
+    билеты аннулирует обработчик после commit и цикл сервиса (повтор до успеха).
+    """
+
+    __tablename__ = 'raffle_annul_requests'
+    __table_args__ = (
+        UniqueConstraint('transaction_id', 'reason', name='uq_raffle_annul_requests_tx_reason'),
+        CheckConstraint("action IN ('annul', 'restore')", name='ck_raffle_annul_requests_action'),
+        Index(
+            'ix_raffle_annul_requests_pending',
+            'id',
+            postgresql_where=text('processed_at IS NULL'),
+            sqlite_where=text('processed_at IS NULL'),
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    transaction_id = Column(Integer, ForeignKey('transactions.id', ondelete='CASCADE'), nullable=False)
+    reason = Column(String(32), nullable=False)
+    action = Column(String(16), nullable=False)
+    version = Column(Integer, nullable=False, default=1, server_default='1')
+    attempts = Column(Integer, nullable=False, default=0, server_default='0')
+    last_error = Column(String(200), nullable=True)
+    requested_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    processed_at = Column(AwareDateTime(), nullable=True)

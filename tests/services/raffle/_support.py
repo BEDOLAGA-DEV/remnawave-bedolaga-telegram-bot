@@ -10,6 +10,7 @@ from app.database.models import (
     GuestPurchase,
     LegalConsent,
     Raffle,
+    RaffleAnnulRequest,
     RaffleDrawEntry,
     RaffleDrawEvent,
     RaffleNotificationLog,
@@ -48,6 +49,7 @@ TABLES = [
     RaffleParticipation.__table__,
     RaffleNotificationRule.__table__,
     RaffleNotificationLog.__table__,
+    RaffleAnnulRequest.__table__,
 ]
 
 NOW = datetime.now(UTC).replace(microsecond=0)

@@ -110,8 +110,20 @@ async def excluded_participant_ids(db: AsyncSession, raffle: Raffle, user_ids: I
     return excluded
 
 
+async def promote_pending_tickets(db: AsyncSession, raffle: Raffle) -> int:
+    """Вне режима ``before_draw`` анкета не нужна для участия: ``pending_profile`` → ``active``. Без commit."""
+    result = await db.execute(
+        update(RaffleTicket)
+        .where(RaffleTicket.raffle_id == raffle.id, RaffleTicket.status == TICKET_PENDING_PROFILE)
+        .values(status=TICKET_ACTIVE, status_changed_at=datetime.now(UTC))
+    )
+    return result.rowcount or 0
+
+
 async def _recompute_profile_statuses(db: AsyncSession, raffle: Raffle) -> None:
     if raffle.profile_mode != PROFILE_MODE_BEFORE_DRAW:
+        # Режим сменили с before_draw: «ждущие анкету» билеты иначе выпали бы из снимка.
+        await promote_pending_tickets(db, raffle)
         return
     user_ids = (
         await db.execute(

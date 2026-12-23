@@ -3,7 +3,8 @@
 Аннулирование идёт внутри чужих транзакций (возврат Apple, Tribute, Cashera,
 пометка «оспорено»), и править каждое место ради «после commit» хрупко. Поэтому
 эффекты регистрируются на событие ``after_commit`` сессии: при commit они
-уходят фоновой задачей, при rollback — отбрасываются. Ошибки только логируются.
+уходят фоновой задачей, при rollback — отбрасываются (при откате SAVEPOINT —
+только поставленные внутри него). Ошибки только логируются.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ _background: set[asyncio.Task] = set()
 Effect = Callable[[], Awaitable[Any]]
 
 
-def _run(effects: list[Effect]) -> None:
+def run_detached(effects: list[Effect]) -> None:
     async def runner() -> None:
         for effect in effects:
             try:
@@ -43,18 +44,37 @@ def _run(effects: list[Effect]) -> None:
 
 
 def _after_commit(session) -> None:
-    effects = session.info.pop(_INFO_KEY, None)
-    if effects:
-        _run(effects)
+    # ``after_commit`` срабатывает и на RELEASE SAVEPOINT: тогда это ещё не commit,
+    # и эффекты остаются ждать корневого.
+    if session.get_nested_transaction() is not None:
+        return
+    entries = session.info.pop(_INFO_KEY, None)
+    if entries:
+        run_detached([effect for _, effect in entries])
 
 
-def _after_rollback(session) -> None:
-    session.info.pop(_INFO_KEY, None)
+def _within(owner, rolled_back) -> bool:
+    while owner is not None:
+        if owner is rolled_back:
+            return True
+        owner = owner.parent
+    return False
+
+
+def _after_rollback_soft(session, previous_transaction) -> None:
+    """Корневой rollback отбрасывает всё; откат SAVEPOINT — только эффекты, поставленные внутри него."""
+    if previous_transaction.parent is None:
+        session.info.pop(_INFO_KEY, None)
+        return
+    entries = session.info.get(_INFO_KEY)
+    if entries:
+        entries[:] = [entry for entry in entries if not _within(entry[0], previous_transaction)]
 
 
 def on_commit(db: AsyncSession, effect: Effect) -> None:
     """Выполнить ``effect`` после ближайшего успешного commit сессии ``db``.
 
+    Эффект привязан к текущему SAVEPOINT: если тот откатится, эффект отбрасывается.
     Никогда не бросает: без настоящей сессии (заглушки) эффект просто пропускается.
     """
     try:
@@ -65,18 +85,14 @@ def on_commit(db: AsyncSession, effect: Effect) -> None:
 
 def _register(db: AsyncSession, effect: Effect) -> None:
     sync_session = db.sync_session
-    effects = sync_session.info.get(_INFO_KEY)
-    if effects is None:
-        effects = sync_session.info[_INFO_KEY] = []
+    owner = sync_session.get_nested_transaction() or sync_session.get_transaction()
+    entries = sync_session.info.get(_INFO_KEY)
+    if entries is None:
+        entries = sync_session.info[_INFO_KEY] = []
         if not event.contains(sync_session, 'after_commit', _after_commit):
             event.listen(sync_session, 'after_commit', _after_commit)
             event.listen(sync_session, 'after_soft_rollback', _after_rollback_soft)
-    effects.append(effect)
-
-
-def _after_rollback_soft(session, previous_transaction) -> None:
-    if previous_transaction.parent is None:
-        _after_rollback(session)
+    entries.append((owner, effect))
 
 
 # --- Конкретные эффекты -----------------------------------------------------------

@@ -24,6 +24,7 @@ from .constants import RAFFLE_ACTIVE
 logger = structlog.get_logger(__name__)
 
 TICK_SECONDS = 60
+BACKLOG_TICK_SECONDS = 1
 
 
 class RaffleService:
@@ -58,16 +59,21 @@ class RaffleService:
 
     async def _loop(self) -> None:
         while True:
+            backlog = False
             try:
-                await self.tick()
+                backlog = await self.tick()
             except asyncio.CancelledError:
                 raise
             except Exception as error:
                 logger.warning('Цикл розыгрышей: ошибка итерации', error=str(error))
-            await asyncio.sleep(TICK_SECONDS)
+            # Очередь уведомлений не разобрана за бюджет тика — следующий тик почти сразу.
+            await asyncio.sleep(BACKLOG_TICK_SECONDS if backlog else TICK_SECONDS)
 
-    async def tick(self, *, now: datetime | None = None) -> None:
-        """Одна итерация. Каждый шаг в своей сессии: сбой одного не мешает остальным."""
+    async def tick(self, *, now: datetime | None = None) -> bool:
+        """Одна итерация. Каждый шаг в своей сессии: сбой одного не мешает остальным.
+
+        Возвращает ``True``, если в очереди уведомлений остались строки.
+        """
         from app.database.database import AsyncSessionLocal
 
         from . import menu_cache, notifications
@@ -83,13 +89,20 @@ class RaffleService:
             self._last_reconcile = _time.monotonic()
             await self._reconcile_all()
 
+        # Повтор аннулирований по возвратам: запрос в БД, пока не выполнен.
+        from .annul import process_annul_requests
+
+        await process_annul_requests()
+
         await self._auto_freeze(now)
 
         async with AsyncSessionLocal() as db:
             await notifications.schedule_reminders(db, now=now)
         async with AsyncSessionLocal() as db:
             await notifications.requeue_failed(db)
+            await notifications.requeue_stale_claims(db)
             await notifications.dispatch_pending(db, bot=self.bot)
+            return await notifications.has_backlog(db)
 
     async def _reconcile_all(self) -> None:
         from app.database.database import AsyncSessionLocal

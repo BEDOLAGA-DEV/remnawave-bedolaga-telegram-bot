@@ -84,6 +84,9 @@ class AccrualOutcome:
 _CACHE_TTL_SECONDS = 30.0
 _accruing_cache: dict[str, Any] = {'expires': 0.0, 'value': True}
 _background_tasks: set[asyncio.Task] = set()
+# Фоновые начисления после платежей: не больше трёх одновременно, чтобы всплеск
+# оплат не забрал весь пул соединений БД. Остальные ждут слота.
+_background_slots = asyncio.Semaphore(3)
 
 
 def set_accruing_cache(value: bool) -> None:
@@ -311,7 +314,7 @@ async def _accrue_transaction_bg(transaction_id: int) -> None:
     from app.database.database import AsyncSessionLocal
 
     try:
-        async with AsyncSessionLocal() as db:
+        async with _background_slots, AsyncSessionLocal() as db:
             if not await any_accruing_raffle(db):
                 return
             await accrue_transaction(db, transaction_id)
@@ -323,7 +326,7 @@ async def _accrue_gift_bg(purchase_id: int) -> None:
     from app.database.database import AsyncSessionLocal
 
     try:
-        async with AsyncSessionLocal() as db:
+        async with _background_slots, AsyncSessionLocal() as db:
             if not await any_accruing_raffle(db):
                 return
             await accrue_guest_gift(db, purchase_id)

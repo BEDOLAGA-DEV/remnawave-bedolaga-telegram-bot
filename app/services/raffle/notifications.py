@@ -3,7 +3,8 @@
 Очередь — ``raffle_notification_log`` (см. ``queue.py``). Диспетчер берёт строки
 ``queued``, «застолбляет» их (``claimed``) условным UPDATE и только потом
 отправляет, затем ставит ``sent``/``failed``/``skipped``. Повторный запуск
-процесса не задваивает. Ретрай ``failed`` — один, через 10 минут.
+процесса не задваивает. Ретрай ``failed`` — один, через 10 минут. Строка,
+оставшаяся ``claimed`` дольше 10 минут (процесс упал), возвращается в очередь.
 
 Тихие часы ``USER_REMINDERS_QUIET_HOURS_*`` здесь не действуют: время
 напоминаний задаёт админ. Логи — только ``warning`` (правило пайплайна уведомлений).
@@ -14,12 +15,13 @@ from __future__ import annotations
 import asyncio
 import html
 import re
+import time as _time
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import structlog
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -56,6 +58,11 @@ REMINDER_WINDOW = timedelta(hours=6)
 RETRY_AFTER = timedelta(minutes=10)
 MAX_ATTEMPTS = 2
 DISPATCH_BATCH = 200
+# Один тик цикла рассылает, пока очередь не пуста, но не дольше этого (остальные
+# шаги тика не должны ждать); при остатке цикл сервиса начинает следующий тик сразу.
+DISPATCH_BUDGET_SECONDS = 50.0
+STALE_CLAIM_AFTER = timedelta(minutes=10)
+STALE_CLAIM_MAX_ATTEMPTS = 3
 TELEGRAM_BATCH = 25
 TELEGRAM_PAUSE_SECONDS = 1.0
 EMAIL_PER_SECOND = 8
@@ -248,7 +255,7 @@ async def _claim(db: AsyncSession, row_id: int) -> bool:
     result = await db.execute(
         update(RaffleNotificationLog)
         .where(RaffleNotificationLog.id == row_id, RaffleNotificationLog.status == 'queued')
-        .values(status='claimed', attempts=RaffleNotificationLog.attempts + 1)
+        .values(status='claimed', attempts=RaffleNotificationLog.attempts + 1, claimed_at=datetime.now(UTC))
     )
     await db.commit()
     return (result.rowcount or 0) == 1
@@ -269,9 +276,29 @@ async def requeue_failed(db: AsyncSession) -> int:
     return result.rowcount or 0
 
 
-async def dispatch_pending(db: AsyncSession, *, bot, limit: int = DISPATCH_BATCH) -> int:
-    """Отправляет поставленные в очередь уведомления с троттлингом. Возвращает число отправленных."""
-    rows = list(
+async def requeue_stale_claims(db: AsyncSession, *, now: datetime | None = None) -> int:
+    """Строки, «застолблённые» больше 10 минут назад (процесс упал до отправки), снова в очередь.
+
+    После ``STALE_CLAIM_MAX_ATTEMPTS`` захватов строка помечается ``failed``,
+    чтобы сообщение, на котором процесс падает, не крутилось вечно.
+    """
+    cutoff = (now or datetime.now(UTC)) - STALE_CLAIM_AFTER
+    stale = (
+        RaffleNotificationLog.status == 'claimed',
+        or_(RaffleNotificationLog.claimed_at.is_(None), RaffleNotificationLog.claimed_at < cutoff),
+    )
+    requeued = await db.execute(
+        update(RaffleNotificationLog)
+        .where(*stale, RaffleNotificationLog.attempts < STALE_CLAIM_MAX_ATTEMPTS)
+        .values(status='queued', claimed_at=None)
+    )
+    await db.execute(update(RaffleNotificationLog).where(*stale).values(status='failed', error='stale_claim'))
+    await db.commit()
+    return requeued.rowcount or 0
+
+
+async def _next_batch(db: AsyncSession, limit: int) -> list[RaffleNotificationLog]:
+    return list(
         (
             await db.execute(
                 select(RaffleNotificationLog)
@@ -283,38 +310,66 @@ async def dispatch_pending(db: AsyncSession, *, bot, limit: int = DISPATCH_BATCH
         .scalars()
         .all()
     )
+
+
+async def has_backlog(db: AsyncSession) -> bool:
+    return (
+        await db.scalar(select(RaffleNotificationLog.id).where(RaffleNotificationLog.status == 'queued').limit(1))
+    ) is not None
+
+
+async def dispatch_pending(
+    db: AsyncSession, *, bot, limit: int = DISPATCH_BATCH, time_budget: float = DISPATCH_BUDGET_SECONDS
+) -> int:
+    """Отправляет очередь пачками по ``limit``, пока она не опустеет или не выйдет ``time_budget`` секунд.
+
+    Троттлинг (25 сообщений Telegram в секунду, 8 писем в секунду) общий на все
+    пачки. Возвращает число отправленных.
+    """
+    deadline = _time.monotonic() + max(0.0, time_budget)
     sent = telegram_in_batch = emails_in_second = 0
-    for row in rows:
-        if not await _claim(db, row.id):
-            continue
-        try:
-            status, error = await deliver(db, row, bot=bot)
-        except Exception as exc:
-            status, error = 'failed', type(exc).__name__[:200]
-        await db.execute(
-            update(RaffleNotificationLog)
-            .where(RaffleNotificationLog.id == row.id)
-            .values(
-                status=status,
-                error=error,
-                sent_at=datetime.now(UTC) if status == 'sent' else None,
+    while True:
+        rows = await _next_batch(db, limit)
+        if not rows:
+            break
+        claimed = 0
+        for row in rows:
+            if _time.monotonic() >= deadline:
+                return sent
+            if not await _claim(db, row.id):
+                continue
+            claimed += 1
+            try:
+                status, error = await deliver(db, row, bot=bot)
+            except Exception as exc:
+                status, error = 'failed', type(exc).__name__[:200]
+            await db.execute(
+                update(RaffleNotificationLog)
+                .where(RaffleNotificationLog.id == row.id)
+                .values(
+                    status=status,
+                    error=error,
+                    sent_at=datetime.now(UTC) if status == 'sent' else None,
+                )
             )
-        )
-        await db.commit()
-        if status == 'sent':
-            sent += 1
-        if status == 'failed':
-            logger.warning('Уведомление розыгрыша не отправлено', log_id=row.id, channel=row.channel, error=error)
-        if row.channel == CHANNEL_TELEGRAM:
-            telegram_in_batch += 1
-            if telegram_in_batch >= TELEGRAM_BATCH:
-                telegram_in_batch = 0
-                await asyncio.sleep(TELEGRAM_PAUSE_SECONDS)
-        elif row.channel == CHANNEL_EMAIL:
-            emails_in_second += 1
-            if emails_in_second >= EMAIL_PER_SECOND:
-                emails_in_second = 0
-                await asyncio.sleep(1.0)
+            await db.commit()
+            if status == 'sent':
+                sent += 1
+            if status == 'failed':
+                logger.warning('Уведомление розыгрыша не отправлено', log_id=row.id, channel=row.channel, error=error)
+            if row.channel == CHANNEL_TELEGRAM:
+                telegram_in_batch += 1
+                if telegram_in_batch >= TELEGRAM_BATCH:
+                    telegram_in_batch = 0
+                    await asyncio.sleep(TELEGRAM_PAUSE_SECONDS)
+            elif row.channel == CHANNEL_EMAIL:
+                emails_in_second += 1
+                if emails_in_second >= EMAIL_PER_SECOND:
+                    emails_in_second = 0
+                    await asyncio.sleep(1.0)
+        if not claimed or _time.monotonic() >= deadline:
+            # Всё в пачке забрал другой обработчик — не крутиться вхолостую.
+            break
     return sent
 
 

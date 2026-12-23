@@ -336,14 +336,16 @@ async def participants(
             )
         )
         if include_pii:
-            like = f'%{needle.lstrip("@")}%'
-            conditions.append(sub.c.user_id.in_(select(User.id).where(User.username.ilike(like))))
+            # %, _ и \ из ввода — буквальные символы, а не шаблон LIKE.
+            literal = needle.lstrip('@').replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+            like = f'%{literal}%'
+            conditions.append(sub.c.user_id.in_(select(User.id).where(User.username.ilike(like, escape='\\'))))
             conditions.append(
                 sub.c.user_id.in_(
                     select(RaffleParticipantProfile.user_id).where(
                         or_(
-                            RaffleParticipantProfile.last_name.ilike(like),
-                            RaffleParticipantProfile.phone.ilike(like),
+                            RaffleParticipantProfile.last_name.ilike(like, escape='\\'),
+                            RaffleParticipantProfile.phone.ilike(like, escape='\\'),
                         )
                     )
                 )

@@ -37,6 +37,7 @@ from .constants import (
     LIVE_TICKET_STATUSES,
     NOTIFY_EVENTS,
     NOTIFY_REMINDER,
+    PROFILE_MODE_BEFORE_DRAW,
     PROFILE_MODES,
     RAFFLE_ACTIVE,
     RAFFLE_CANCELLED,
@@ -49,7 +50,7 @@ from .constants import (
     WINNER_CONFIRMED,
 )
 from .errors import RaffleConflict, RaffleNotFound, RaffleValidation
-from .freeze import lock_raffle
+from .freeze import lock_raffle, promote_pending_tickets
 from .i18n import clean_i18n
 from .profile import ProfileValidationError, validate_profile_fields_config
 from .queue import default_rules
@@ -240,9 +241,12 @@ async def update_raffle(
                 raise RaffleConflict('date_only_forward', field=field)
     if cleaned.get('carry_over_target_id') == raffle.id:
         raise RaffleValidation('carry_over_target_self')
+    previous_mode = raffle.profile_mode
     for field, value in cleaned.items():
         setattr(raffle, field, value)
     _check_dates(raffle)
+    if raffle.profile_mode != previous_mode and raffle.profile_mode != PROFILE_MODE_BEFORE_DRAW:
+        await promote_pending_tickets(db, raffle)
     raffle.version = (raffle.version or 0) + 1
     await db.flush()
     logger.info('Розыгрыш изменён', raffle_id=raffle.id, fields=sorted(cleaned), actor_user_id=actor_user_id)

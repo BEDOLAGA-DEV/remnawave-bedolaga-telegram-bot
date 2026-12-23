@@ -9,7 +9,8 @@ from sqlalchemy import Table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-def _insert_for(db: AsyncSession):
+def dialect_insert(db: AsyncSession):
+    """``insert`` диалекта сессии (PostgreSQL или SQLite) с ``on_conflict_*``."""
     if db.bind.dialect.name == 'postgresql':
         from sqlalchemy.dialects.postgresql import insert
     else:
@@ -30,7 +31,7 @@ async def insert_ignore(
     Возвращает значение ``returning`` вставленной строки или ``None``, если
     строка уже была. С ``returning=None`` — ``True``/``None``.
     """
-    insert = _insert_for(db)
+    insert = dialect_insert(db)
     statement = insert(table).values(**values).on_conflict_do_nothing(index_elements=list(conflict_columns))
     if returning is not None:
         statement = statement.returning(table.c[returning])

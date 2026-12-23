@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.database.models import (
     Base,
@@ -17,10 +18,11 @@ from app.database.models import (
     RafflePrize,
     RaffleTicket,
     RaffleWinner,
+    User,
 )
-from app.services.raffle import accrual, freeze, live
+from app.services.raffle import accrual, annul, freeze, live
 from app.services.raffle.errors import RaffleError
-from tests.fixtures.postgres_db import postgres_sessions
+from tests.fixtures.postgres_db import postgres_sessions, wait_for_lock_waiter
 
 from ._support import END, NOW, make_raffle, make_tx, user
 
@@ -29,6 +31,20 @@ pytestmark = pytest.mark.postgres
 
 TABLES = list(Base.metadata.sorted_tables)
 TIMEOUT = 20
+
+
+def _maker(session):
+    return async_sessionmaker(session.bind, expire_on_commit=False, autoflush=False)
+
+
+@pytest.fixture
+def no_kick(monkeypatch):
+    """Фоновый запуск обработчика после commit ходит в боевой AsyncSessionLocal — в тесте вызываем сами."""
+
+    async def fake(transaction_id):
+        return None
+
+    monkeypatch.setattr(annul, '_kick', fake)
 
 
 async def _seed(db, users=(1,), *, thresholds=((50_000, 3),), raffle_kwargs=None):
@@ -150,7 +166,7 @@ async def test_concurrent_winner_fixing_yields_one_confirmed(postgres_database, 
         assert confirmed == 1
 
 
-async def test_dispute_racing_winner_fix_is_consistent(postgres_database):
+async def test_dispute_racing_winner_fix_is_consistent(postgres_database, no_kick):
     from app.services.referral_commission_ledger import mark_deposit_disputed
 
     async with postgres_sessions(postgres_database, TABLES, count=3) as (seed, a, b):
@@ -171,6 +187,8 @@ async def test_dispute_racing_winner_fix_is_consistent(postgres_database):
             TIMEOUT,
         )
         assert not any(isinstance(item, Exception) for item in results), results
+        # Оспаривание только ставит запрос; билеты снимает обработчик после commit.
+        assert await annul.process_annul_requests(session_factory=_maker(seed)) == 1
         winners = (await seed.execute(select(RaffleWinner).where(RaffleWinner.raffle_id == raffle.id))).scalars().all()
         fixed, _ = results
         if fixed == 'ok':
@@ -181,6 +199,68 @@ async def test_dispute_racing_winner_fix_is_consistent(postgres_database):
             assert fixed in ('excluded', 'ticket_not_active') and winners == []
         entry = await seed.get(RaffleDrawEntry, (raffle.id, 1))
         assert entry.excluded_at is not None
+
+
+async def test_refund_racing_freeze_neither_deadlocks_nor_leaves_ticket_alive(postgres_database, no_kick):
+    """Возврат держит User FOR UPDATE; заморозка держит розыгрыш FOR UPDATE и ждёт User (FK).
+
+    Раньше хук возврата брал розыгрыш FOR SHARE — взаимная блокировка. Теперь он
+    пишет только запрос, а обработчик после commit исключает номер из снимка.
+    """
+    async with postgres_sessions(postgres_database, TABLES, count=4) as (seed, refund, freezer, observer):
+        raffle = await _seed(seed, users=(1, 2))
+        raffle_id = raffle.id
+        tx1 = await make_tx(seed, 1, 60_000, external_id='rf-1')
+        tx1_id = tx1.id
+        await make_tx(seed, 2, 60_000, external_id='rf-2')
+        await accrual.reconcile_raffle(seed, raffle)
+        await seed.commit()
+
+        await refund.execute(select(User.id).where(User.id == 1).with_for_update())
+
+        async def do_freeze():
+            await freeze.freeze_raffle(freezer, raffle_id, actor_user_id=None)
+            await freezer.commit()
+
+        freezing = asyncio.create_task(do_freeze())
+        await wait_for_lock_waiter(observer)  # заморозка взяла розыгрыш и ждёт User 1
+        await asyncio.wait_for(annul.safe_annul_for_transaction(refund, tx1_id, reason='payment_refund'), TIMEOUT)
+        await refund.commit()
+        await asyncio.wait_for(freezing, TIMEOUT)
+
+        assert await annul.process_annul_requests(session_factory=_maker(seed)) == 1
+        await seed.rollback()
+        statuses = dict((await seed.execute(select(RaffleTicket.user_id, RaffleTicket.status).distinct())).all())
+        assert statuses == {1: 'annulled', 2: 'active'}
+        excluded = dict(
+            (
+                await seed.execute(
+                    select(RaffleDrawEntry.user_id, RaffleDrawEntry.excluded_at.is_not(None)).where(
+                        RaffleDrawEntry.raffle_id == raffle_id
+                    )
+                )
+            ).all()
+        )
+        assert excluded == {1: True, 2: False}
+        # Повторная обработка — ничего не меняет.
+        assert await annul.process_annul_requests(session_factory=_maker(seed)) == 0
+
+
+async def test_annul_request_upsert_and_reprocess_on_postgres(postgres_database, no_kick):
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
+        await _seed(db, users=(1,))
+        tx = await make_tx(db, 1, 60_000, external_id='up-1')
+        tx_id = tx.id
+        await accrual.accrue_transaction(db, tx_id)
+        for _ in range(2):
+            await annul.safe_annul_for_transaction(db, tx_id, reason='payment_refund')
+            await db.commit()
+        assert await annul.process_annul_requests(session_factory=_maker(db)) == 1
+        await annul.safe_restore_for_transaction(db, tx_id, reason='payment_refund')
+        await db.commit()
+        assert await annul.process_annul_requests(session_factory=_maker(db)) == 1
+        await db.rollback()
+        assert set((await db.execute(select(RaffleTicket.status))).scalars()) == {'active'}
 
 
 async def test_partial_unique_indexes_and_varchar_limits(postgres_database):

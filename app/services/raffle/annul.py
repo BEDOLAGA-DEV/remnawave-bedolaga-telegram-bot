@@ -1,9 +1,12 @@
 """Аннулирование билетов при возврате или оспаривании платежа и отмена возврата.
 
-Вызывается в ТОЙ ЖЕ транзакции, что сторно реферальных комиссий: это только
-строки БД, без I/O. Порядок блокировок: строка ``transactions``
-(``FOR NO KEY UPDATE``) → розыгрыши ``FOR SHARE`` по возрастанию id → билеты и
-победы. Розыгрыш не блокирует ``User``, поэтому цикла с ledger нет.
+Платёжный код (возврат Apple/Tribute/Cashera, пометка «оспорено») в своей
+транзакции только пишет запрос в ``raffle_annul_requests`` (``safe_*``): он
+держит ``User FOR UPDATE``, а заморозка — розыгрыш ``FOR UPDATE`` и ждёт ``User``,
+так что брать строки розыгрышей там нельзя. Сами билеты аннулирует
+``process_annul_requests`` после commit — фоновой задачей и в цикле сервиса.
+Порядок блокировок обработчика: строка ``transactions`` (``FOR NO KEY UPDATE``)
+→ розыгрыши ``FOR SHARE`` по возрастанию id → билеты и победы → строка запроса.
 
 Для розыгрышей, в которых начисления ещё не было, пишется «надгробное»
 аннулированное начисление: иначе сверка выдала бы билеты за уже возвращённый
@@ -16,11 +19,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import structlog
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import (
     Raffle,
+    RaffleAnnulRequest,
     RaffleDrawEntry,
     RafflePaymentAward,
     RafflePrize,
@@ -49,7 +53,7 @@ from .constants import (
     WINNER_CONFIRMED,
     WINNER_REVOKED,
 )
-from .db import insert_ignore
+from .db import dialect_insert, insert_ignore
 from .queue import enqueue
 from .side_effects import escape, notify_admin_chat, on_commit, ws_to_admins
 
@@ -387,35 +391,172 @@ async def restore_for_transaction(db: AsyncSession, transaction_id: int, *, reas
     return restored
 
 
-async def safe_annul_for_transaction(db: AsyncSession, transaction_id: int | None, *, reason: str) -> None:
-    """Хук для платёжного кода: аннулирует в SAVEPOINT, сбой не роняет возврат.
+ACTION_ANNUL = 'annul'
+ACTION_RESTORE = 'restore'
+PROCESS_BATCH = 100
+ALERT_AFTER_ATTEMPTS = 3
+# Обработчик ждёт строки розыгрыша (заморозка держит FOR UPDATE) не дольше этого;
+# при таймауте запрос остаётся в очереди и повторяется на следующем тике.
+LOCK_TIMEOUT = '5s'
 
-    Ошибка оставляет билеты живыми — админ получит сообщение и может
-    аннулировать вручную в кабинете.
+
+async def _request(db: AsyncSession, transaction_id: int | None, *, reason: str, action: str, failure_key: str) -> None:
+    """Пишет запрос в ``raffle_annul_requests`` в транзакции вызывающего. Без commit.
+
+    Платёжный код держит ``User FOR UPDATE``, а заморозка — розыгрыш ``FOR UPDATE``
+    и ждёт ``FOR KEY SHARE`` на ``User``. Поэтому строки розыгрышей здесь не
+    трогаются: билеты аннулирует ``process_annul_requests`` после commit (сразу
+    фоновой задачей и повторно в цикле сервиса), идемпотентно через «надгробия».
+    Повторный запрос по тому же платежу и причине перезаписывает действие:
+    побеждает последнее намерение (возврат → отмена возврата → возврат).
     """
     if transaction_id is None:
         return
+    # Сначала отправить накопленное вызывающим: его ошибка — его, SAVEPOINT ниже
+    # не должен её проглотить (и откатить чужие изменения вместе со своими).
+    await db.flush()
+    now = datetime.now(UTC)
     try:
         async with db.begin_nested():
-            await annul_for_transaction(db, transaction_id, reason=reason)
+            insert = dialect_insert(db)
+            table = RaffleAnnulRequest.__table__
+            statement = insert(table).values(
+                transaction_id=transaction_id,
+                reason=reason,
+                action=action,
+                version=1,
+                attempts=0,
+                requested_at=now,
+            )
+            statement = statement.on_conflict_do_update(
+                index_elements=['transaction_id', 'reason'],
+                set_={
+                    'action': action,
+                    'version': table.c.version + 1,
+                    'attempts': 0,
+                    'last_error': None,
+                    'requested_at': now,
+                    'processed_at': None,
+                },
+            )
+            await db.execute(statement)
     except Exception as error:
-        logger.warning('Аннулирование билетов не удалось', transaction_id=transaction_id, error=str(error))
+        logger.warning('Запрос аннулирования билетов не записан', transaction_id=transaction_id, error=str(error))
+        _alert_admin(db, failure_key, transaction_id)
+        return
 
-        async def effect() -> None:
-            from app.config import settings
-            from app.localization.texts import get_texts
+    async def kick() -> None:
+        await _kick(transaction_id)
 
-            texts = get_texts(settings.DEFAULT_LANGUAGE)
-            await notify_admin_chat(texts.t('RAFFLE_ADMIN_ANNUL_FAILED').format(transaction_id=transaction_id))
+    on_commit(db, kick)
 
+
+async def _kick(transaction_id: int) -> None:
+    await process_annul_requests(transaction_id=transaction_id)
+
+
+def _alert_admin(db: AsyncSession | None, key: str, transaction_id: int) -> None:
+    async def effect() -> None:
+        from app.config import settings
+        from app.localization.texts import get_texts
+
+        texts = get_texts(settings.DEFAULT_LANGUAGE)
+        await notify_admin_chat(texts.t(key).format(transaction_id=transaction_id))
+
+    if db is not None:
         on_commit(db, effect)
+    else:
+        from .side_effects import run_detached
+
+        run_detached([effect])
+
+
+async def safe_annul_for_transaction(db: AsyncSession, transaction_id: int | None, *, reason: str) -> None:
+    """Хук для платёжного кода: ставит аннулирование в очередь в том же commit, что и возврат."""
+    await _request(db, transaction_id, reason=reason, action=ACTION_ANNUL, failure_key='RAFFLE_ADMIN_ANNUL_FAILED')
 
 
 async def safe_restore_for_transaction(db: AsyncSession, transaction_id: int | None, *, reason: str) -> None:
-    if transaction_id is None:
-        return
+    """Хук для отмены возврата: ставит восстановление в очередь в том же commit."""
+    await _request(db, transaction_id, reason=reason, action=ACTION_RESTORE, failure_key='RAFFLE_ADMIN_ANNUL_FAILED')
+
+
+async def process_annul_request(db: AsyncSession, request_id: int) -> bool:
+    """Выполняет один запрос в сессии ``db`` и коммитит. ``True`` — запрос закрыт.
+
+    Порядок блокировок: строка ``transactions`` → розыгрыши ``FOR SHARE`` →
+    строка запроса (условный UPDATE по ``version``). ``User`` не блокируется.
+    Если за время работы пришёл новый запрос по тому же платежу, ``version``
+    не совпадёт и строка останется в очереди до следующего прохода.
+    """
+    request = await db.get(RaffleAnnulRequest, request_id, populate_existing=True)
+    if request is None or request.processed_at is not None:
+        return True
+    version, action, reason, transaction_id = request.version, request.action, request.reason, request.transaction_id
     try:
-        async with db.begin_nested():
+        if db.bind.dialect.name == 'postgresql':
+            await db.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
+        if action == ACTION_RESTORE:
             await restore_for_transaction(db, transaction_id, reason=reason)
+        else:
+            await annul_for_transaction(db, transaction_id, reason=reason)
+        result = await db.execute(
+            update(RaffleAnnulRequest)
+            .where(
+                RaffleAnnulRequest.id == request_id,
+                RaffleAnnulRequest.version == version,
+                RaffleAnnulRequest.processed_at.is_(None),
+            )
+            .values(processed_at=datetime.now(UTC), last_error=None)
+        )
+        await db.commit()
+        return (result.rowcount or 0) == 1
     except Exception as error:
-        logger.warning('Отмена аннулирования билетов не удалась', transaction_id=transaction_id, error=str(error))
+        await db.rollback()
+        attempts = int(
+            await db.scalar(
+                update(RaffleAnnulRequest)
+                .where(RaffleAnnulRequest.id == request_id, RaffleAnnulRequest.processed_at.is_(None))
+                .values(attempts=RaffleAnnulRequest.attempts + 1, last_error=type(error).__name__[:200])
+                .returning(RaffleAnnulRequest.attempts)
+            )
+            or 0
+        )
+        await db.commit()
+        logger.warning(
+            'Аннулирование билетов не удалось, повтор в цикле',
+            transaction_id=transaction_id,
+            action=action,
+            attempts=attempts,
+            error=str(error),
+        )
+        if attempts == ALERT_AFTER_ATTEMPTS:
+            _alert_admin(None, 'RAFFLE_ADMIN_ANNUL_FAILED', transaction_id)
+        return False
+
+
+async def process_annul_requests(
+    *, transaction_id: int | None = None, session_factory=None, limit: int = PROCESS_BATCH
+) -> int:
+    """Обрабатывает ожидающие запросы, каждый в своей сессии. Возвращает число закрытых."""
+    if session_factory is None:
+        from app.database.database import AsyncSessionLocal
+
+        session_factory = AsyncSessionLocal
+    try:
+        async with session_factory() as db:
+            query = select(RaffleAnnulRequest.id).where(RaffleAnnulRequest.processed_at.is_(None))
+            if transaction_id is not None:
+                query = query.where(RaffleAnnulRequest.transaction_id == transaction_id)
+            request_ids = list((await db.execute(query.order_by(RaffleAnnulRequest.id).limit(limit))).scalars())
+    except Exception as error:
+        logger.warning('Очередь аннулирования недоступна', error=str(error))
+        return 0
+    done = 0
+    for request_id in request_ids:
+        try:
+            async with session_factory() as db:
+                done += int(await process_annul_request(db, request_id))
+        except Exception as error:
+            logger.warning('Запрос аннулирования не обработан', request_id=request_id, error=str(error))
+    return done

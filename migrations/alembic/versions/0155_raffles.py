@@ -357,6 +357,7 @@ def upgrade():
             sa.Column('attempts', sa.Integer(), nullable=False, server_default='0'),
             sa.Column('error', sa.String(200), nullable=True),
             sa.Column('created_at', sa.DateTime(timezone=True), nullable=False, server_default=_now()),
+            sa.Column('claimed_at', sa.DateTime(timezone=True), nullable=True),
             sa.Column('sent_at', sa.DateTime(timezone=True), nullable=True),
             sa.CheckConstraint(
                 "status IN ('queued', 'claimed', 'sent', 'failed', 'skipped')",
@@ -367,9 +368,33 @@ def upgrade():
         bind, 'ix_raffle_notification_log_status_created', 'raffle_notification_log', ['status', 'created_at']
     )
     _ensure_index(bind, 'ix_raffle_notification_log_raffle_user', 'raffle_notification_log', ['raffle_id', 'user_id'])
+    if 'claimed_at' not in {column['name'] for column in sa.inspect(bind).get_columns('raffle_notification_log')}:
+        op.add_column('raffle_notification_log', sa.Column('claimed_at', sa.DateTime(timezone=True), nullable=True))
+
+    if not _has_table(bind, 'raffle_annul_requests'):
+        op.create_table(
+            'raffle_annul_requests',
+            sa.Column('id', sa.Integer(), primary_key=True),
+            sa.Column(
+                'transaction_id', sa.Integer(), sa.ForeignKey('transactions.id', ondelete='CASCADE'), nullable=False
+            ),
+            sa.Column('reason', sa.String(32), nullable=False),
+            sa.Column('action', sa.String(16), nullable=False),
+            sa.Column('version', sa.Integer(), nullable=False, server_default='1'),
+            sa.Column('attempts', sa.Integer(), nullable=False, server_default='0'),
+            sa.Column('last_error', sa.String(200), nullable=True),
+            sa.Column('requested_at', sa.DateTime(timezone=True), nullable=False, server_default=_now()),
+            sa.Column('processed_at', sa.DateTime(timezone=True), nullable=True),
+            sa.UniqueConstraint('transaction_id', 'reason', name='uq_raffle_annul_requests_tx_reason'),
+            sa.CheckConstraint("action IN ('annul', 'restore')", name='ck_raffle_annul_requests_action'),
+        )
+    _ensure_index(
+        bind, 'ix_raffle_annul_requests_pending', 'raffle_annul_requests', ['id'], where='processed_at IS NULL'
+    )
 
 
 _DROP_ORDER = (
+    'raffle_annul_requests',
     'raffle_notification_log',
     'raffle_notification_rules',
     'raffle_participations',

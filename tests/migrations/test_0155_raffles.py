@@ -27,6 +27,7 @@ TABLES = [
     'raffle_participations',
     'raffle_notification_rules',
     'raffle_notification_log',
+    'raffle_annul_requests',
 ]
 
 

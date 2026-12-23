@@ -91,6 +91,7 @@ from app.database.models import (
     PromoOfferTemplate,
     PublicOffer,
     Raffle,
+    RaffleAnnulRequest,
     RaffleDrawEntry,
     RaffleDrawEvent,
     RaffleNotificationLog,
@@ -355,6 +356,7 @@ class BackupService:
             RaffleParticipation,
             RaffleNotificationRule,
             RaffleNotificationLog,
+            RaffleAnnulRequest,
             # --- Support ---
             TicketNotification,
             ButtonClickLog,
