@@ -3298,6 +3298,9 @@ class TrafficAccountingState(Base):
     calendar_timezone = Column(String(64), nullable=False)
     calendar_anchor = Column(AwareDateTime(), nullable=False)
     next_refresh_at = Column(AwareDateTime(), nullable=True, index=True)
+    # Calendar base refresh committed; the panel counter must show a reset at or
+    # after this boundary. Delivery resets it once, then clears the marker.
+    counter_reset_after = Column(AwareDateTime(), nullable=True)
     migrated_at = Column(AwareDateTime(), nullable=False, default=func.now())
     updated_at = Column(AwareDateTime(), nullable=False, default=func.now(), onupdate=func.now())
 

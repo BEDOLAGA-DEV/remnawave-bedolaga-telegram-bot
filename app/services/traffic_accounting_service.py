@@ -451,6 +451,7 @@ async def reconcile_account_locked(db, subscription, panel, *, now=None, refresh
         and state.next_refresh_at
         and _aware(state.next_refresh_at) <= moment
     ):
+        boundary = _aware(state.next_refresh_at)
         upcoming = next_base_refresh(
             state.business_strategy,
             now=moment,
@@ -467,6 +468,11 @@ async def reconcile_account_locked(db, subscription, panel, *, now=None, refresh
         state.next_refresh_at = upcoming
         state.base_budget_bytes = _base_bytes(subscription)
         state.last_base_operation_at = moment
+        # Same transaction as the new base:calendar grant, so a crash leaves both
+        # or neither. Delivery resets the panel counter once, then projects
+        # limit = remaining. The reset is cosmetic for accounting (lifetime
+        # counter settles usage); it keeps the panel view equal to the bot's.
+        state.counter_reset_after = boundary
     await db.flush()
     return account
 
