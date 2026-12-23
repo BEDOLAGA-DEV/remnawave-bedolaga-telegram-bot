@@ -4236,6 +4236,9 @@ async def activate_subscription_trial_endpoint(
         else:
             message = f'{message}\n\n💳 {charged_amount_label} has been deducted from your balance.'
 
+    # Уведомление пишет событие в своей сессии и эту не коммитит: сохраняем то, что
+    # обработчик успел изменить (раньше это делал commit внутри уведомления).
+    await db.commit()
     await with_admin_notification_service(
         lambda service: service.send_trial_activation_notification(
             db,
