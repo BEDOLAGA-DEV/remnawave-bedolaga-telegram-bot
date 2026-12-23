@@ -5497,6 +5497,9 @@
 - `tests/services/test_daily_selected_devices_pricing.py` — Python-модуль
   Классы: нет
   Функции: `test_daily_saved_device_price`, `test_daily_first_and_later_charge_agree_without_offer`, `test_daily_wallet_charge_uses_saved_policy`, `test_other_daily_resume_entrypoints_charge_saved_devices`, `test_offer_applies_only_to_initial_daily_charge`, `test_daily_checkout_and_later_charge_reject_ineligible_group_discount`, `test_selected_daily_public_checkout_prorates_monthly_unit_with_floor`
+- `tests/services/test_daily_stats_include_today.py` — Python-модуль
+  Классы: нет
+  Функции: `test_campaign_chart_ends_today_and_counts_todays_registration`, `test_global_daily_stats_end_today`
 - `tests/services/test_daily_subscription_traffic_reset.py` — Python-модуль
   Классы: нет
   Функции: `test_defers_drop_when_panel_resets_and_user_over_limit` — MONTH + used 130 > нового лимита 100 → понижение ОТКЛАДЫВАЕТСЯ до сброса панели., `test_applies_drop_cleanly_when_user_under_limit` — MONTH + used 40 <= нового лимита 100 → лимит понижается, сброса used нет., `test_no_reset_tariff_resets_used_when_over_limit` — NO_RESET (панель сама не сбрасывает) + used 130 > 100 → лимит вниз + сброс used (clamp)., `test_forces_drop_after_grace_even_if_panel_resets` — MONTH, но докупка просрочена >40д → не ждём вечно: понижаем + добиваем used., `test_traffic_reset_only_loop_runs_processor` — #630055: с ВЫКЛЮЧЕННЫМИ суточными тарифами джоба сброса докупок всё равно, `test_managed_expiry_never_resets_spent_traffic_or_defers_expiry`
