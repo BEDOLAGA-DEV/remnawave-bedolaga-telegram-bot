@@ -10,6 +10,7 @@ from sqlalchemy import Integer, delete as sa_delete, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.cabinet.routes.subscription_modules.helpers import _load_traffic_accounting_fields
 from app.cabinet.utils.device_ownership import verify_hwid_belongs_to_user
 from app.config import settings
 from app.database.crud.campaign import get_campaign_registration_by_user
@@ -383,6 +384,13 @@ async def _build_subscription_info_async(db: AsyncSession, subscription: Subscri
     info = _build_subscription_info(subscription, tariff_name=tariff_name)
     info.purchased_traffic_gb = getattr(subscription, 'purchased_traffic_gb', 0) or 0
     info.traffic_purchases = traffic_purchase_items
+
+    # Управляемый учёт: расход и остаток — из учёта, как у пользователя. Сырой
+    # счётчик панели при этом не сбрасывается вместе с базой и показывается
+    # отдельно (UserPanelInfoResponse), а не как расход подписки.
+    if getattr(subscription, 'traffic_accounting_mode', None) == 'managed':
+        accounting = await _load_traffic_accounting_fields(db, subscription)
+        info = info.model_copy(update={k: v for k, v in accounting.items() if k in type(info).model_fields})
 
     # Platega SBP auto-renewal status — admin-only, needs a DB query, so it
     # lives here rather than in the sync builder. Gated to avoid a needless
