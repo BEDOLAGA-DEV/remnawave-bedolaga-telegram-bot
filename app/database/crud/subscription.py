@@ -1688,10 +1688,17 @@ async def extend_subscription(
     # Повторный lock в той же транзакции — noop (SubscriptionRenewalService уже мог
     # взять lock через with_for_update).
     changed_under_lock = await _lock_subscription_row(db, subscription)
-    if days > 0 and 'status' in changed_under_lock and subscription.status == SubscriptionStatus.DISABLED.value:
+    if (
+        days > 0
+        and 'status' in changed_under_lock
+        and subscription.status == SubscriptionStatus.DISABLED.value
+        and getattr(subscription, 'panel_disabled_at', None) is None
+    ):
         # Вызывающий видел подписку живой, а её отключили, пока он ждал lock.
         # Продление подняло бы её в ACTIVE и отменило чужое решение. Тот, кто
         # продлевает отключённую подписку намеренно, видит DISABLED до lock'а.
+        # Отключение из панели — не отказ: оплаченные дни добавляются, а подписка
+        # остаётся отключённой (ниже), как при любом продлении такой подписки.
         raise SubscriptionChangedUnderLock(subscription.id, ['status'])
     if 'tariff_id' in changed_under_lock and (
         tariff_id is not None
