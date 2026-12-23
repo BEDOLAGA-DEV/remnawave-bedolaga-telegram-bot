@@ -3479,6 +3479,9 @@
 - `tests/test_promo_group_base_discounts.py` — Python-модуль
   Классы: нет
   Функции: `base_discount_settings`, `test_base_promo_discount_applies_to_all_categories`, `test_specific_category_discount_overrides_base`
+- `tests/test_purchase_keeps_bought_traffic.py` — Python-модуль
+  Классы: `FrozenDateTime` (1 методов), `PurchasePersisted`
+  Функции: `test_classic_purchase_keeps_active_packages_and_honours_reset_setting`
 - `tests/test_readme_payment_providers.py` — Python-модуль
   Классы: нет
   Функции: `test_table_has_no_rows_for_unknown_providers` — Каждая строка таблицы указывает на существующий шлюз.
@@ -4470,6 +4473,9 @@
 - `tests/database/test_promocode_panel_failure_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_trial_provisioning_failure_releases_usage_and_allows_retry`, `test_existing_subscription_promo_survives_panel_rollback`, `test_failed_trial_cleanup_waits_for_concurrent_paid_conversion`, `test_trial_compensation_preserves_another_users_committed_activation`
+- `tests/database/test_purchase_keeps_bought_traffic_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_expired_managed_repurchase_keeps_packages_and_base`
 - `tests/database/test_quick_tariff_renewal_postgres.py` — Python-модуль
   Классы: `QuickRenewalPanel` (1 методов)
   Функции: `checkout`, `test_quick_renewal_charges_tariff_and_preserves_paid_parameters`, `test_insufficient_balance_cart_retains_tariff_and_subscription`, `test_stale_simple_checkout_does_not_sell_classic_parameters_to_tariff`, `test_quick_tariff_renewal_price_variants`, `test_quick_tariff_renewal_rejects_unsupported_checkout_before_charge`, `test_quick_tariff_renewal_rolls_back_debit_and_discount_when_ledger_fails`, `test_saved_quick_renewal_cannot_switch_tariff_or_leave_unrecorded_charge`, `test_saved_tariff_renewal_preserves_addons_bought_after_cart`, `test_quick_renewal_reloads_devices_after_waiting_for_concurrent_change`, `test_registered_simple_callback_uses_tariff_renewal`
