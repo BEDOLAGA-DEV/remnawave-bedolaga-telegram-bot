@@ -9,6 +9,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
 from app.middlewares.ticket_album import is_ticket_album_part
+from app.utils.payment_confirmation import is_payment_confirmation
 
 
 logger = structlog.get_logger(__name__)
@@ -60,6 +61,9 @@ class ThrottlingMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
+        if is_payment_confirmation(event):
+            return await handler(event, data)
+
         user_id = None
         if isinstance(event, (Message, CallbackQuery)):
             user_id = event.from_user.id if event.from_user else None

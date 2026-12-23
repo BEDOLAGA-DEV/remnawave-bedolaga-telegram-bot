@@ -552,13 +552,6 @@ async def process_topup_amount(message: types.Message, db_user: User, state: FSM
 
     try:
         if not message.text:
-            if message.successful_payment:
-                logger.info(
-                    'Получено сообщение об успешном платеже без текста, обработчик суммы пополнения завершает работу'
-                )
-                await state.clear()
-                return
-
             await message.answer(texts.INVALID_AMOUNT, reply_markup=get_back_keyboard(db_user.language))
             return
 

@@ -188,6 +188,9 @@ async def setup_bot() -> tuple[Bot, Dispatcher]:
     dp.pre_checkout_query.middleware(SubscriptionStatusMiddleware())
     # Последним перед обработчиками: собирает части альбома в один вызов обработчика тикета.
     dp.message.middleware(TicketAlbumMiddleware())
+    # Первым: обработчики ожидания ввода принимают любое сообщение в своём состоянии
+    # и иначе забирают подтверждение оплаты себе — деньги списаны, зачисления нет.
+    register_stars_handlers(dp)
     support.register_command_handlers(dp)
     start.register_handlers(dp)
     menu.register_handlers(dp)
@@ -244,7 +247,6 @@ async def setup_bot() -> tuple[Bot, Dispatcher]:
     register_channel_member_handlers(dp)
     register_gift_activation_handlers(dp)
     common.register_handlers(dp)
-    register_stars_handlers(dp)
     user_contests.register_handlers(dp)
     user_polls.register_handlers(dp)
     simple_subscription.register_simple_subscription_handlers(dp)
