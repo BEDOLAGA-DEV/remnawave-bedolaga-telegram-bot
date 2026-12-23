@@ -13,7 +13,7 @@ import html
 import re
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 import structlog
 from aiogram import Bot
@@ -1294,11 +1294,14 @@ class RemnaWaveWebhookService:
             subscription=subscription,
         )
 
-    async def _reconcile_managed_status_event(self, db, subscription):
+    async def _reconcile_managed_status_event(self, db, subscription, *, detect_quota_drift=False):
         """Treat a managed status webhook as a hint to fetch current state.
 
         Quota owns LIMITED locally and its DISABLED panel overlay. Neither a
         delayed enable nor an old limit event may overwrite an admin disable.
+        ``detect_quota_drift`` (user.modified): a limit or strategy changed by
+        hand in the panel is still overwritten by the projection, but the admins
+        hear about it once a day per subscription.
         """
         mode = getattr(subscription, 'traffic_accounting_mode', None)
         if mode not in ('managed', 'migrating'):
@@ -1318,6 +1321,13 @@ class RemnaWaveWebhookService:
         subscription, grace_open = await lock_accounting_subscription(db, subscription.id)
         async with SubscriptionService().get_api_client() as api:
             panel = await _fresh_panel(db, api, subscription)
+        drift = ()
+        if detect_quota_drift and not grace_open:
+            from app.services.traffic_accounting_sync import managed_quota_drift
+
+            projected = await load_account(db, subscription.id)
+            if projected is not None:
+                drift = managed_quota_drift(projected[0], projected[1], panel)
         account = await reconcile_account_locked(db, subscription, panel)
         _, accounting = await load_account(db, subscription.id)
         new_limited_candidate = False
@@ -1341,7 +1351,49 @@ class RemnaWaveWebhookService:
         await db.commit()
         if new_limited_candidate:
             await grace_access_runtime.consider_candidate(subscription.id, GraceReason.LIMITED, source='webhook')
+        if drift:
+            await self._report_managed_quota_override(subscription, panel, drift)
         return panel
+
+    _QUOTA_OVERRIDE_NOTICE_SECONDS = 24 * 3600
+    _quota_override_notices: ClassVar[dict[int, datetime]] = {}
+
+    async def _quota_override_notice_allowed(self, subscription_id: int) -> bool:
+        """Once per subscription per day: Redis when available, else this process."""
+        from app.utils.cache import cache
+
+        if getattr(cache, '_connected', False):
+            return await cache.setnx(
+                f'traffic:quota_override_notice:{subscription_id}', 1, expire=self._QUOTA_OVERRIDE_NOTICE_SECONDS
+            )
+        now = datetime.now(UTC)
+        previous = self._quota_override_notices.get(subscription_id)
+        if previous is not None and (now - previous).total_seconds() < self._QUOTA_OVERRIDE_NOTICE_SECONDS:
+            return False
+        self._quota_override_notices[subscription_id] = now
+        return True
+
+    async def _report_managed_quota_override(self, subscription, panel, fields) -> None:
+        """The bot re-applies its quota; tell admins where the quota is really changed."""
+        strategy = getattr(panel.traffic_limit_strategy, 'value', panel.traffic_limit_strategy)
+        logger.warning(
+            'Managed traffic quota changed in the panel; bot values are re-applied',
+            subscription_id=subscription.id,
+            panel_user_id=getattr(panel, 'id', None),
+            fields=list(fields),
+            panel_limit_bytes=getattr(panel, 'traffic_limit_bytes', None),
+            panel_strategy=strategy,
+        )
+        try:
+            if not await self._quota_override_notice_allowed(subscription.id):
+                return
+            await self._admin_service.send_managed_quota_override_notification(
+                user=subscription.user, subscription=subscription, fields=fields
+            )
+        except Exception as error:
+            logger.warning(
+                'Managed quota override notice failed', subscription_id=subscription.id, error_type=type(error).__name__
+            )
 
     async def _handle_user_disabled(
         self, db: AsyncSession, user: User, subscription: Subscription | None, data: dict
@@ -1535,7 +1587,7 @@ class RemnaWaveWebhookService:
         if not subscription:
             return
 
-        current_panel = await self._reconcile_managed_status_event(db, subscription)
+        current_panel = await self._reconcile_managed_status_event(db, subscription, detect_quota_drift=True)
         if current_panel is not None:
             # Metadata may still synchronize, but never from an out-of-order
             # webhook snapshot. Managed projection masks nominal quota/status.
