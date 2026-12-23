@@ -280,8 +280,14 @@ async def purchase_traffic(
     from app.services.traffic_purchase_service import prepare_traffic_purchase
 
     try:
-        subscription, accounting_panel = await prepare_traffic_purchase(db, subscription, requested_gb=request.gb)
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            subscription, accounting_panel = await prepare_traffic_purchase(db, subscription, requested_gb=request.gb)
     except Exception as error:
+        logger.warning(
+            'Докупка трафика отклонена до оплаты: подготовка не завершилась',
+            error=error,
+            error_type=type(error).__name__,
+        )
         await db.rollback()
         # Preflight failed before any charge or grant. Do not report an
         # ambiguous gateway outcome to a client deciding whether to retry.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import math
 import re
@@ -67,6 +68,7 @@ from app.services.promo_offer_service import promo_offer_service
 from app.services.promocode_service import PromoCodeService
 from app.services.public_offer_service import PublicOfferService
 from app.services.referral_reward_service import format_reward_total
+from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.remnawave_service import (
     RemnaWaveConfigurationError,
     RemnaWaveService,
@@ -77,6 +79,7 @@ from app.services.subscription_purchase_service import (
     purchase_service,
 )
 from app.services.subscription_renewal_service import (
+    REMNAWAVE_SYNC_TIMEOUT,
     SubscriptionRenewalChargeError,
     SubscriptionRenewalService,
     build_payment_descriptor,
@@ -6512,8 +6515,13 @@ async def update_subscription_devices_endpoint(
     except Exception:  # pragma: no cover - defensive refresh safeguard
         pass
 
-    service = SubscriptionService()
-    await service.update_remnawave_user(db, subscription)
+    synced = None
+    try:
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            synced = await SubscriptionService().update_remnawave_user(db, subscription)
+    except Exception as error:
+        logger.error('Ошибка синхронизации с RemnaWave при докупке устройств', error=error)
+    await finish_paid_sync(db, synced, subscription, user)
 
     await with_admin_notification_service(
         lambda service: service.send_subscription_update_notification(
@@ -7066,13 +7074,14 @@ async def purchase_tariff_endpoint(
 
     # Синхронизируем с RemnaWave: новая подписка панели ещё не известна — sync
     # выберет create; существующая — update. Решение о сбросе совпадает с переданным в CRUD.
-    service = SubscriptionService()
-    await service.sync_remnawave_user(
-        db,
-        subscription,
-        reset_traffic=reset_used_traffic,
-        reset_reason='покупка тарифа (miniapp)',
-    )
+    sync = {'reset_traffic': reset_used_traffic, 'reset_reason': 'покупка тарифа (miniapp)'}
+    synced = None
+    try:
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            synced = await SubscriptionService().sync_remnawave_user(db, subscription, **sync)
+    except Exception as error:
+        logger.error('Ошибка синхронизации с RemnaWave при покупке тарифа', error=error)
+    await finish_paid_sync(db, synced, subscription, user, **sync)
 
     # Сохраняем корзину для автопродления
     try:
@@ -7300,7 +7309,23 @@ async def switch_tariff_endpoint(
     from app.database.crud.user import lock_user_for_pricing
     from app.services.traffic_purchase_service import prepare_user_tariff_switch
 
-    subscription, accounting_panel = await prepare_user_tariff_switch(db, subscription)
+    try:
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            subscription, accounting_panel = await prepare_user_tariff_switch(db, subscription)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except Exception as error:
+        # Preparation failed (panel timeout, DB lock, ...); nothing has been charged yet.
+        logger.warning(
+            'Смена тарифа отклонена до оплаты: подготовка не завершилась',
+            error=error,
+            error_type=type(error).__name__,
+        )
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail='Tariff switch was not applied. No funds were charged. Please try again.',
+        ) from error
     user = await lock_user_for_pricing(db, user.id)
     if subscription.user_id != user.id:
         raise HTTPException(status_code=404, detail='Subscription not found')
@@ -7554,26 +7579,14 @@ async def switch_tariff_endpoint(
     await db.refresh(user)
 
     # Синхронизируем с RemnaWave (опционально сбрасываем трафик по настройке)
-    should_reset_traffic = reset_used_traffic and accounting_panel is None
+    sync = {'reset_traffic': reset_used_traffic and accounting_panel is None, 'reset_reason': 'смена тарифа'}
+    synced = None
     try:
-        service = SubscriptionService()
-        await service.update_remnawave_user(
-            db,
-            subscription,
-            reset_traffic=should_reset_traffic,
-            reset_reason='смена тарифа',
-            sync_squads=True,
-        )
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            synced = await SubscriptionService().update_remnawave_user(db, subscription, sync_squads=True, **sync)
     except Exception as e:
         logger.error('Ошибка синхронизации с RemnaWave при смене тарифа', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='update',
-            )
+    await finish_paid_sync(db, synced, subscription, user, **sync)
 
     lang = getattr(user, 'language', settings.DEFAULT_LANGUAGE)
     if upgrade_cost > 0:
@@ -7713,8 +7726,14 @@ async def purchase_traffic_topup_endpoint(
     from app.services.traffic_purchase_service import prepare_traffic_purchase
 
     try:
-        subscription, accounting_panel = await prepare_traffic_purchase(db, subscription, requested_gb=payload.gb)
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            subscription, accounting_panel = await prepare_traffic_purchase(db, subscription, requested_gb=payload.gb)
     except Exception as error:
+        logger.warning(
+            'Докупка трафика отклонена до оплаты: подготовка не завершилась',
+            error=error,
+            error_type=type(error).__name__,
+        )
         await db.rollback()
         # Preflight failed before any charge or grant. Do not report an
         # ambiguous gateway outcome to a client deciding whether to retry.

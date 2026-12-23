@@ -48,6 +48,7 @@ from app.services.gift_purchase_service import (
     quote_gift_purchase,
 )
 from app.services.pricing_engine import PricingEngine, pricing_engine
+from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.subscription_checkout_service import clear_subscription_checkout_draft
 from app.services.subscription_purchase_service import (
     MiniAppSubscriptionPurchaseService,
@@ -680,28 +681,20 @@ async def _auto_extend_subscription(
         should_reset_traffic = settings.RESET_TRAFFIC_ON_TARIFF_SWITCH
     else:
         should_reset_traffic = settings.RESET_TRAFFIC_ON_PAYMENT
+    sync = {
+        'reset_traffic': should_reset_traffic,
+        'reset_reason': 'смена тарифа' if is_tariff_change else 'продление подписки',
+    }
+    synced = None
     try:
-        await subscription_service.update_remnawave_user(
-            db,
-            updated_subscription,
-            reset_traffic=should_reset_traffic,
-            reset_reason='смена тарифа' if is_tariff_change else 'продление подписки',
-            sync_squads=True,
-        )
+        synced = await subscription_service.update_remnawave_user(db, updated_subscription, sync_squads=True, **sync)
     except Exception as error:  # pragma: no cover - defensive logging
         logger.error(
             '⚠️ Автопокупка: не удалось обновить RemnaWave пользователя после продления',
             format_user_id=_format_user_id(user),
             error=error,
         )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(updated_subscription, 'id') and hasattr(updated_subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=updated_subscription.id,
-                user_id=updated_subscription.user_id,
-                action='update',
-            )
+    await finish_paid_sync(db, synced, updated_subscription, user, **sync)
 
     await _delete_cart_for_subscription(user.id, cart_data)
     await clear_subscription_checkout_draft(user.id)
@@ -1313,28 +1306,18 @@ async def _auto_purchase_tariff(
 
     # Обновляем Remnawave
     # При продлении того же тарифа решение совпадает с переданным в CRUD.
+    sync = {'reset_traffic': reset_used_traffic, 'reset_reason': 'покупка тарифа'}
+    synced = None
     try:
         subscription_service = SubscriptionService()
-        await subscription_service.create_remnawave_user(
-            db,
-            subscription,
-            reset_traffic=reset_used_traffic,
-            reset_reason='покупка тарифа',
-        )
+        synced = await subscription_service.create_remnawave_user(db, subscription, **sync)
     except Exception as error:
         logger.warning(
             '⚠️ Автопокупка тарифа: не удалось обновить Remnawave для пользователя',
             format_user_id=_format_user_id(user),
             error=error,
         )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='create',
-            )
+    await finish_paid_sync(db, synced, subscription, user, **sync)
 
     # Очищаем корзину (per-subscription if subscription_id is in cart)
     await _delete_cart_for_subscription(user.id, cart_data)
@@ -2046,31 +2029,26 @@ async def _auto_add_devices(
     await reactivate_subscription(db, subscription)
 
     # Синхронизация с RemnaWave
+    synced = None
     try:
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
-        # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
-        _panel_user_id = (
-            subscription.remnawave_id
-            if settings.is_multi_tariff_enabled() and subscription.remnawave_id is not None
-            else getattr(user, 'remnawave_id', None)
-        )
-        if _panel_user_id is not None and subscription.status == 'active':
-            await subscription_service.enable_remnawave_user(_panel_user_id)
+        synced = await subscription_service.update_remnawave_user(db, subscription)
+        if synced is not None:
+            # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
+            _panel_user_id = (
+                subscription.remnawave_id
+                if settings.is_multi_tariff_enabled() and subscription.remnawave_id is not None
+                else getattr(user, 'remnawave_id', None)
+            )
+            if _panel_user_id is not None and subscription.status == 'active':
+                await subscription_service.enable_remnawave_user(_panel_user_id)
     except Exception as error:
         logger.warning(
             '⚠️ Автопокупка устройств: не удалось обновить Remnawave для пользователя',
             format_user_id=_format_user_id(user),
             error=error,
         )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='update',
-            )
+    await finish_paid_sync(db, synced, subscription, user)
 
     # Очищаем корзину (транзакция уже создана в subtract_user_balance)
     await _delete_cart_for_subscription(user.id, cart_data)

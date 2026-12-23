@@ -6,6 +6,7 @@ POST /subscription/tariff/switch
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -19,6 +20,7 @@ from app.database.crud.transaction import create_transaction
 from app.database.crud.user import subtract_user_balance
 from app.database.models import PaymentMethod, Subscription, TransactionType, User
 from app.services.pricing_engine import TariffSwitchPricingUnavailableError, pricing_engine
+from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.remnawave_service import RemnaWaveService
 from app.services.subscription_service import SubscriptionService
 from app.services.tariff_switch_policy import (
@@ -35,6 +37,9 @@ from .helpers import _subscription_to_response, resolve_subscription
 
 
 logger = structlog.get_logger(__name__)
+
+# See purchase.py: past this budget the panel sync is left to remnawave_retry_queue.
+REMNAWAVE_SYNC_TIMEOUT = 10.0
 
 router = APIRouter()
 
@@ -256,9 +261,22 @@ async def switch_tariff(
     from app.services.traffic_purchase_service import prepare_user_tariff_switch
 
     try:
-        subscription, accounting_panel = await prepare_user_tariff_switch(db, resolved)
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            subscription, accounting_panel = await prepare_user_tariff_switch(db, resolved)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    except Exception as error:
+        # Preparation failed (panel timeout, DB lock, ...); nothing has been charged yet.
+        logger.warning(
+            'Смена тарифа отклонена до оплаты: подготовка не завершилась',
+            error=error,
+            error_type=type(error).__name__,
+        )
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail='Tariff switch was not applied. No funds were charged. Please try again.',
+        ) from error
     user = await lock_user_for_pricing(db, user.id)
     if subscription.user_id != user.id:
         raise HTTPException(status_code=404, detail='Subscription not found')
@@ -577,7 +595,8 @@ async def switch_tariff(
         )
 
     # Sync with RemnaWave (optionally reset traffic based on admin setting)
-    should_reset_traffic = reset_used_traffic and accounting_panel is None
+    sync = {'reset_traffic': reset_used_traffic and accounting_panel is None, 'reset_reason': 'смена тарифа'}
+    synced = None
     # Refresh subscription after commit (all objects are expired)
     await db.refresh(subscription)
 
@@ -588,30 +607,14 @@ async def switch_tariff(
             if settings.is_multi_tariff_enabled()
             else getattr(user, 'remnawave_id', None)
         )
-        if _has_panel:
-            await subscription_service.update_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=should_reset_traffic,
-                reset_reason='смена тарифа',
-                sync_squads=True,
-            )
-        else:
-            await subscription_service.create_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=should_reset_traffic,
-                reset_reason='смена тарифа',
-            )
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            if _has_panel:
+                synced = await subscription_service.update_remnawave_user(db, subscription, sync_squads=True, **sync)
+            else:
+                synced = await subscription_service.create_remnawave_user(db, subscription, **sync)
     except Exception as e:
         logger.error('Failed to sync tariff switch with RemnaWave', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        remnawave_retry_queue.enqueue(
-            subscription_id=subscription.id,
-            user_id=user.id,
-            action='update' if _has_panel else 'create',
-        )
+    await finish_paid_sync(db, synced, subscription, user, **sync)
 
     # Reset all devices on tariff switch
     devices_reset = False
@@ -623,7 +626,7 @@ async def switch_tariff(
     if _switch_panel_user_id:
         try:
             service = RemnaWaveService()
-            async with service.get_api_client() as api:
+            async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT), service.get_api_client() as api:
                 # 3.0.0: сброс делается одним delete-all и исключений наружу не
                 # бросает — сбой панели приходит как False, поэтому флаг ставим
                 # по результату, а не по «не упало».
