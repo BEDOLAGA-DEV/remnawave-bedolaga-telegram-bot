@@ -3072,7 +3072,7 @@ async def required_sub_channel_check(
         # Invalidate cache for fresh check (user just clicked "I subscribed")
         await channel_subscription_service.invalidate_user_cache(query.from_user.id)
 
-        is_subscribed = await channel_subscription_service.is_user_subscribed_to_all(query.from_user.id)
+        is_subscribed = await channel_subscription_service.is_user_subscribed_to_all(query.from_user.id, force_api=True)
         if not is_subscribed:
             # НЕ удаляем payload - пользователь может попробовать снова после подписки
             logger.info(

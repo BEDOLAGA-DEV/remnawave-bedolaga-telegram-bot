@@ -2527,7 +2527,14 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                 # выбор пользователя.
                 apply_trial_conversion_defaults(existing_subscription)
             existing_subscription.status = SubscriptionStatus.ACTIVE.value
-            existing_subscription.traffic_limit_gb = final_traffic_gb
+            # New base plus still-active purchased packages: they were paid for
+            # separately and keep their own expiry (#3384).
+            from app.database.crud.subscription import _apply_base_limit_preserving_active_purchases
+
+            await db.flush()
+            await _apply_base_limit_preserving_active_purchases(
+                db, existing_subscription, final_traffic_gb, now=current_time
+            )
             if should_update_devices:
                 existing_subscription.device_limit = selected_devices
             # Проверяем, что при обновлении существующей подписки есть хотя бы одна страна
@@ -2581,8 +2588,13 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                 if managed_purchase:
                     from app.services.traffic_base_grant_service import stage_paid_base_grant
 
+                    # A trial's usage never carries into the paid quota; otherwise
+                    # the global payment-reset setting decides (#3384).
                     await stage_paid_base_grant(
-                        db, existing_subscription, operation_key=f'classic-purchase:{transaction.id}'
+                        db,
+                        existing_subscription,
+                        operation_key=f'classic-purchase:{transaction.id}',
+                        reset_base=bool(settings.RESET_TRAFFIC_ON_PAYMENT or was_trial_conversion),
                     )
 
             await db.commit()

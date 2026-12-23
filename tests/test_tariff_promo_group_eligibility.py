@@ -64,6 +64,10 @@ async def test_stale_telegram_button_denied_before_checkout(monkeypatch, handler
     monkeypatch.setattr(m, 'get_tariff_by_id', AsyncMock(return_value=_tariff(10)))
     monkeypatch.setattr(users, 'lock_user_for_pricing', AsyncMock(return_value=locked))
     monkeypatch.setattr(m, '_resolve_switch_subscription', AsyncMock(return_value=(SimpleNamespace(tariff_id=9), 9)))
+    monkeypatch.setattr(
+        'app.services.traffic_purchase_service.prepare_user_tariff_switch',
+        AsyncMock(side_effect=lambda db, subscription: (subscription, None)),
+    )
     handler = getattr(m, handler_name)
     while hasattr(handler, '__wrapped__'):
         handler = handler.__wrapped__
@@ -74,7 +78,8 @@ async def test_stale_telegram_button_denied_before_checkout(monkeypatch, handler
     assert callback.answer.await_args.kwargs['show_alert'] is True
     assert 'недоступен' in callback.answer.await_args.args[0].lower()
     assert locked.balance_kopeks == 10000
-    db.commit.assert_not_awaited()
+    # The instant switch only releases its row lock before the traffic accounting opens its own session.
+    assert db.commit.await_count == (handler_name == 'confirm_instant_switch')
     state.get_data.assert_not_awaited()
 
 

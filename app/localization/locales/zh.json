@@ -2114,6 +2114,8 @@
   "TARIFF_RENEW_PERIOD_DISCOUNTS_HINT": "\n🎁 <i>折扣视所选周期而定</i>",
   "TARIFF_RENEW_PICK_SUBSCRIPTION": "🔄 <b>续订订阅</b>\n\n请选择要续订的订阅：",
   "TARIFF_RENEW_SESSION_EXPIRED": "会话已过期，请重新打开续订",
+  "SUBSCRIPTION_CHANGE_SAVED": "✅ 已完成，订阅已更新。详情请见“我的订阅”。",
+  "PAYMENT_BUTTON_USED": "此按钮已使用或已失效，未重复扣款。如需再次操作，请重新打开该页面。",
   "TARIFF_RENEW_SUB_BUTTON": "🔄 {name}（{days}天）",
   "TARIFF_RENEW_SUCCESS": "🎉 <b>续订成功！</b>\n\n📦 套餐：<b>{name}</b>\n📊 流量：{traffic}\n📱 设备：{devices}\n📅 新增时长：{period}\n💰 已扣款：{price}",
   "TARIFF_RENEW_TITLE": "🔄 <b>续订订阅</b>{discount_hint}\n\n📦 套餐：<b>{name}</b>\n📊 流量：{traffic}\n📱 设备：{devices}\n\n请选择续订周期：",

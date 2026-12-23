@@ -14,7 +14,7 @@ from aiogram.exceptions import (
     TelegramRetryAfter,
     TelegramServerError,
 )
-from sqlalchemy import inspect as sa_inspect, select
+from sqlalchemy import inspect as sa_inspect, select, text as sql_text
 from sqlalchemy.exc import MissingGreenlet, NoInspectionAvailable
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -145,6 +145,27 @@ def _loaded_relationship(instance: object, name: str) -> Any:
     if name in state.unloaded:
         return None
     return state.dict.get(name)
+
+
+# The event insert checks FKs to users/subscriptions/transactions with FOR KEY SHARE.
+# If the caller still holds FOR UPDATE on one of those rows, a separate session would
+# wait for the caller forever. Bound the wait; the event is optional.
+EVENT_LOCK_TIMEOUT_MS = 5000
+
+
+def _column_value(instance: object | None, name: str) -> Any:
+    """Column value without lazy IO: an expired instance yields its last known value."""
+    if instance is None:
+        return None
+    try:
+        return getattr(instance, name)
+    except Exception:
+        return getattr(instance, '__dict__', {}).get(name)
+
+
+async def _bound_event_lock_wait(event_db: AsyncSession) -> None:
+    if event_db.get_bind().dialect.name == 'postgresql':
+        await event_db.execute(sql_text(f"SET LOCAL lock_timeout = '{int(EVENT_LOCK_TIMEOUT_MS)}ms'"))
 
 
 class AdminNotificationService:
@@ -296,7 +317,6 @@ class AdminNotificationService:
 
     async def _record_subscription_event(
         self,
-        db: AsyncSession,
         *,
         event_type: str,
         user: User,
@@ -307,39 +327,41 @@ class AdminNotificationService:
         extra: dict[str, Any] | None = None,
         occurred_at: datetime | None = None,
     ) -> bool:
-        """Persist an event; False means callers must reload ORM data after rollback."""
+        """Persist an audit event in its own short session; False if it was not saved.
 
-        user_id = user.id
+        The caller's session is never flushed, committed or rolled back here.
+        Events are read back by other requests (``list_subscription_events``),
+        so they have to be committed on their own. Committing the caller's
+        session would also commit whatever the caller had pending, and a
+        rollback on failure expired every caller object. A deadlock on this
+        insert then crashed a purchase that had already committed (#3376).
+        """
+        user_id = _column_value(user, 'id')
+        subscription_id = _column_value(subscription, 'id')
+        transaction_id = _column_value(transaction, 'id')
         try:
-            await create_subscription_event(
-                db,
-                user_id=user_id,
-                event_type=event_type,
-                subscription_id=subscription.id if subscription else None,
-                transaction_id=transaction.id if transaction else None,
-                amount_kopeks=amount_kopeks,
-                currency=None,
-                message=message,
-                occurred_at=occurred_at,
-                extra=extra or None,
-            )
+            async with AsyncSessionLocal() as event_db:
+                await _bound_event_lock_wait(event_db)
+                await create_subscription_event(
+                    event_db,
+                    user_id=user_id,
+                    event_type=event_type,
+                    subscription_id=subscription_id,
+                    transaction_id=transaction_id,
+                    amount_kopeks=amount_kopeks,
+                    currency=None,
+                    message=message,
+                    occurred_at=occurred_at,
+                    extra=extra or None,
+                )
             return True
         except Exception:
-            logger.error(
+            logger.warning(
                 'Не удалось сохранить событие подписки для пользователя',
                 event_type=event_type,
                 user_id=user_id,
                 exc_info=True,
             )
-
-            try:
-                await db.rollback()
-            except Exception:
-                logger.error(
-                    'Не удалось выполнить rollback после ошибки события подписки пользователя',
-                    user_id=user_id,
-                    exc_info=True,
-                )
             return False
 
     def _format_promo_group_discounts(self, promo_group: PromoGroup, texts: Texts | None = None) -> list[str]:
@@ -467,8 +489,9 @@ class AdminNotificationService:
     ) -> bool:
         texts = await self._notification_texts(db)
         try:
+            # Снимаем значения до записи события: ему не нужно состояние ORM-объектов.
+            tariff_id = _column_value(subscription, 'tariff_id')
             await self._record_subscription_event(
-                db,
                 event_type='activation',
                 user=user,
                 subscription=subscription,
@@ -517,7 +540,7 @@ class AdminNotificationService:
             user_id_display = self._get_user_identifier_display(user)
 
             # Получаем название тарифа (если режим тарифов)
-            tariff_name = await self._get_tariff_name(db, subscription)
+            tariff_name = await self._get_tariff_name(db, subscription, tariff_id=tariff_id)
 
             message_lines = [
                 texts.t('ADMIN_NOTIFY_058'),
@@ -590,15 +613,23 @@ class AdminNotificationService:
             logger.error('Ошибка отправки уведомления о триале', error=e)
             return False
 
-    async def _get_tariff_name(self, db: AsyncSession, subscription: Subscription) -> str | None:
-        """Получает название тарифа подписки, если он есть."""
-        if not subscription.tariff_id:
+    async def _get_tariff_name(
+        self, db: AsyncSession, subscription: Subscription | None, *, tariff_id: int | None = None
+    ) -> str | None:
+        """Получает название тарифа подписки, если он есть.
+
+        ``tariff_id`` — значение, снятое до записи события: так название не
+        зависит от состояния ORM-объекта подписки.
+        """
+        if tariff_id is None:
+            tariff_id = _column_value(subscription, 'tariff_id')
+        if not tariff_id:
             return None
 
         try:
             from app.database.crud.tariff import get_tariff_by_id
 
-            tariff = await get_tariff_by_id(db, subscription.tariff_id)
+            tariff = await get_tariff_by_id(db, tariff_id)
             if tariff:
                 return html.escape(tariff.name)
         except Exception:
@@ -621,9 +652,10 @@ class AdminNotificationService:
             total_amount = (
                 amount_kopeks if amount_kopeks is not None else (abs(transaction.amount_kopeks) if transaction else 0)
             )
+            # Снимаем значения до записи события: ему не нужно состояние ORM-объектов.
+            tariff_id = _column_value(subscription, 'tariff_id')
 
             await self._record_subscription_event(
-                db,
                 event_type='purchase',
                 user=user,
                 subscription=subscription,
@@ -661,7 +693,7 @@ class AdminNotificationService:
                 user_status = texts.t('ADMIN_NOTIFY_171')
 
             # Получаем название тарифа
-            tariff_name = await self._get_tariff_name(db, subscription)
+            tariff_name = await self._get_tariff_name(db, subscription, tariff_id=tariff_id)
 
             servers_info = await self._get_servers_info(subscription.connected_squads, texts=texts)
             payment_method = (
@@ -972,13 +1004,10 @@ class AdminNotificationService:
         logger.info('Начинаем отправку уведомления о пополнении баланса')
 
         if db:
-            # Failed flush expires even primary keys. Keep scalar identities for
-            # logging/reload before recording the optional notification event.
-            user_id = user.id
-            transaction_id = transaction.id
+            # The event goes through its own session, so the caller's objects stay
+            # loaded whether or not it is saved (#3376).
             try:
-                recorded = await self._record_subscription_event(
-                    db,
+                await self._record_subscription_event(
                     event_type='balance_topup',
                     user=user,
                     subscription=subscription,
@@ -996,39 +1025,11 @@ class AdminNotificationService:
                     },
                 )
             except Exception:
-                logger.error(
+                logger.warning(
                     'Не удалось сохранить событие пополнения баланса пользователя',
-                    user_id=user_id,
+                    user_id=_column_value(user, 'id'),
                     exc_info=True,
                 )
-                try:
-                    await db.rollback()
-                except Exception:
-                    logger.error('Не удалось откатить сессию уведомления о пополнении', user_id=user_id, exc_info=True)
-                    return False
-                recorded = False
-
-            if recorded is False:
-                try:
-                    user = await get_user_by_id(db, user_id)
-                    transaction = await get_transaction_by_id(db, transaction_id)
-                    if user is None or transaction is None:
-                        logger.warning(
-                            'Данные уведомления о пополнении отсутствуют после rollback',
-                            user_id=user_id,
-                            transaction_id=transaction_id,
-                        )
-                        return False
-                    subscription = getattr(user, 'subscription', None)
-                    promo_group = await self._get_user_promo_group(db, user)
-                except Exception:
-                    logger.error(
-                        'Ошибка повторной загрузки данных уведомления после rollback',
-                        user_id=user_id,
-                        transaction_id=transaction_id,
-                        exc_info=True,
-                    )
-                    return False
 
         if not self._is_enabled():
             return False
@@ -1131,7 +1132,6 @@ class AdminNotificationService:
             paid_kopeks = abs(transaction.amount_kopeks) if amount_kopeks is None else amount_kopeks
 
             await self._record_subscription_event(
-                db,
                 event_type='renewal',
                 user=user,
                 subscription=subscription,
@@ -1196,7 +1196,6 @@ class AdminNotificationService:
         texts = await self._notification_texts(db)
         try:
             await self._record_subscription_event(
-                db,
                 event_type='promocode_activation',
                 user=user,
                 subscription=None,
@@ -1381,7 +1380,6 @@ class AdminNotificationService:
 
             try:
                 await self._record_subscription_event(
-                    db,
                     event_type='referral_link_visit',
                     user=user,
                     subscription=None,
@@ -1488,7 +1486,6 @@ class AdminNotificationService:
 
         try:
             await self._record_subscription_event(
-                db,
                 event_type='campaign_registration',
                 user=user,
                 subscription=None,
@@ -1564,7 +1561,6 @@ class AdminNotificationService:
         texts = await self._notification_texts(db)
         try:
             await self._record_subscription_event(
-                db,
                 event_type='promo_group_change',
                 user=user,
                 subscription=None,

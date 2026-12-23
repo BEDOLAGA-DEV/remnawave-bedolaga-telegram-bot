@@ -188,6 +188,9 @@ def _patch_bot_switch(monkeypatch, subscription) -> MagicMock:
     monkeypatch.setattr(tp, '_reject_unavailable_tariff', AsyncMock(return_value=False))
     monkeypatch.setattr(user_crud, 'lock_user_for_pricing', AsyncMock(return_value=user))
     monkeypatch.setattr(tp, 'subtract_user_balance', AsyncMock())
+    monkeypatch.setattr(
+        traffic_purchase, 'prepare_user_tariff_switch', AsyncMock(side_effect=lambda db, sub: (sub, None))
+    )
     return user
 
 

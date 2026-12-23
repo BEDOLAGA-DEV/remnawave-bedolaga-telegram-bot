@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime
 from importlib import import_module
 from typing import Any
@@ -12,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
+from app.services.payment.payer_identity import account_payer_ref, build_order_id
 from app.services.tabpay_service import tabpay_service
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
@@ -140,13 +140,11 @@ class TabPayPaymentMixin:
             return None
 
         payment_module = import_module('app.services.payment_service')
-        if user_id is not None:
-            user = await payment_module.get_user_by_id(db, user_id)
-            tg_id = user.telegram_id if user else user_id
-        else:
-            tg_id = None
+        user = await payment_module.get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
-        order_id = f'tp{tg_id or "guest"}_{uuid.uuid4().hex[:8]}'
+        # orderId ≤ 64 символов (лимит API); при 12 hex укладываемся с запасом
+        order_id, _ = build_order_id('tp', payer_ref)
         amount_rubles = amount_kopeks / 100
         tabpay_method = resolve_tabpay_method(payment_method_type)
 
@@ -167,7 +165,7 @@ class TabPayPaymentMixin:
                 amount_kopecks=amount_kopeks,
                 description=description[:255] if description else None,
                 email=email,
-                telegram_id=tg_id,
+                telegram_id=getattr(user, 'telegram_id', None) or None,
                 metadata=metadata,
                 success_url=return_url,
                 fail_url=fail_url or return_url,

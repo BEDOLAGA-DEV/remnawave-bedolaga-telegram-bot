@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from typing import Any
@@ -13,6 +12,7 @@ from app.config import settings
 from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
 from app.services.kassa_ai_service import kassa_ai_service
+from app.services.payment.payer_identity import account_payer_ref, build_order_id
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -67,16 +67,12 @@ class KassaAiPaymentMixin:
             )
             return None
 
-        # Получаем telegram_id пользователя для order_id
         payment_module = import_module('app.services.payment_service')
-        if user_id is not None:
-            user = await payment_module.get_user_by_id(db, user_id)
-        else:
-            user = None
-        tg_id = user.telegram_id if user else (user_id or 'guest')
+        user = await payment_module.get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
-        # Генерируем уникальный order_id с telegram_id для удобного поиска
-        order_id = f'k{tg_id}_{uuid.uuid4().hex[:6]}'
+        # Номер заказа: стабильный id плательщика + 48-битный случайный суффикс
+        order_id, _ = build_order_id('k', payer_ref)
         amount_rubles = amount_kopeks / 100
         currency = settings.KASSA_AI_CURRENCY
 

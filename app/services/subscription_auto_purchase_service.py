@@ -48,6 +48,7 @@ from app.services.gift_purchase_service import (
     quote_gift_purchase,
 )
 from app.services.pricing_engine import PricingEngine, pricing_engine
+from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.subscription_checkout_service import clear_subscription_checkout_draft
 from app.services.subscription_purchase_service import (
     MiniAppSubscriptionPurchaseService,
@@ -93,9 +94,11 @@ async def _notify_email_user_auto_purchase(
     роутер сам проверяет email_verified и статус аккаунта. Сбои глотаем —
     подписка уже оформлена, уведомление не должно ронять flow.
     """
-    if user is None or getattr(user, 'telegram_id', None) or not getattr(user, 'email', None):
-        return
     try:
+        # Внутри try: чтение атрибута протухшего объекта не должно ронять уже
+        # оформленную покупку (#3376).
+        if user is None or getattr(user, 'telegram_id', None) or not getattr(user, 'email', None):
+            return
         from app.services.notification_delivery_service import (
             NotificationType,
             notification_delivery_service,
@@ -223,9 +226,9 @@ def _safe_int(value: object | None, default: int = 0) -> int:
         return default
 
 
-async def _delete_cart_for_subscription(user_id: int, cart_data: dict) -> None:
+async def _delete_cart_for_subscription(user_id: int, cart_data: dict) -> bool:
     """Remove only the processed saved revision, preserving newer cart aliases."""
-    await user_cart_service.delete_processed_cart(user_id, cart_data)
+    return await user_cart_service.delete_processed_cart(user_id, cart_data)
 
 
 async def _prepare_auto_extend_context(
@@ -680,28 +683,20 @@ async def _auto_extend_subscription(
         should_reset_traffic = settings.RESET_TRAFFIC_ON_TARIFF_SWITCH
     else:
         should_reset_traffic = settings.RESET_TRAFFIC_ON_PAYMENT
+    sync = {
+        'reset_traffic': should_reset_traffic,
+        'reset_reason': 'смена тарифа' if is_tariff_change else 'продление подписки',
+    }
+    synced = None
     try:
-        await subscription_service.update_remnawave_user(
-            db,
-            updated_subscription,
-            reset_traffic=should_reset_traffic,
-            reset_reason='смена тарифа' if is_tariff_change else 'продление подписки',
-            sync_squads=True,
-        )
+        synced = await subscription_service.update_remnawave_user(db, updated_subscription, sync_squads=True, **sync)
     except Exception as error:  # pragma: no cover - defensive logging
         logger.error(
             '⚠️ Автопокупка: не удалось обновить RemnaWave пользователя после продления',
             format_user_id=_format_user_id(user),
             error=error,
         )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(updated_subscription, 'id') and hasattr(updated_subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=updated_subscription.id,
-                user_id=updated_subscription.user_id,
-                action='update',
-            )
+    await finish_paid_sync(db, synced, updated_subscription, user, **sync)
 
     await _delete_cart_for_subscription(user.id, cart_data)
     await clear_subscription_checkout_draft(user.id)
@@ -1313,32 +1308,25 @@ async def _auto_purchase_tariff(
 
     # Обновляем Remnawave
     # При продлении того же тарифа решение совпадает с переданным в CRUD.
+    sync = {'reset_traffic': reset_used_traffic, 'reset_reason': 'покупка тарифа'}
+    synced = None
     try:
         subscription_service = SubscriptionService()
-        await subscription_service.create_remnawave_user(
-            db,
-            subscription,
-            reset_traffic=reset_used_traffic,
-            reset_reason='покупка тарифа',
-        )
+        synced = await subscription_service.create_remnawave_user(db, subscription, **sync)
     except Exception as error:
         logger.warning(
             '⚠️ Автопокупка тарифа: не удалось обновить Remnawave для пользователя',
             format_user_id=_format_user_id(user),
             error=error,
         )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='create',
-            )
+    await finish_paid_sync(db, synced, subscription, user, **sync)
 
     # Очищаем корзину (per-subscription if subscription_id is in cart)
     await _delete_cart_for_subscription(user.id, cart_data)
     await clear_subscription_checkout_draft(user.id)
+
+    # Снимаем до уведомлений: они не должны влиять на то, что читается дальше (#3376).
+    telegram_id = user.telegram_id
 
     # Уведомление администраторам (не зависит от наличия bot)
     try:
@@ -1363,7 +1351,7 @@ async def _auto_purchase_tariff(
         )
 
     # Send user notification only for Telegram users
-    if bot and user.telegram_id and settings.is_notifications_enabled():
+    if bot and telegram_id and settings.is_notifications_enabled():
         try:
             texts = get_texts(getattr(user, 'language', 'ru'))
             period_label = format_period_description(period_days, getattr(user, 'language', 'ru'))
@@ -1396,7 +1384,7 @@ async def _auto_purchase_tariff(
             )
 
             await bot.send_message(
-                chat_id=user.telegram_id,
+                chat_id=telegram_id,
                 text=f'{message}\n\n{hint}',
                 reply_markup=keyboard,
                 parse_mode='HTML',
@@ -1404,7 +1392,7 @@ async def _auto_purchase_tariff(
         except Exception as error:
             logger.warning(
                 '⚠️ Автопокупка тарифа: не удалось уведомить пользователя',
-                telegram_id=user.telegram_id or user.id,
+                telegram_id=telegram_id,
                 error=error,
             )
 
@@ -1959,6 +1947,11 @@ async def _auto_add_devices(
         )
         return False
 
+    # Корзину забираем под блокировкой и до списания: второе нажатие её уже не найдёт.
+    if not await _delete_cart_for_subscription(user.id, cart_data):
+        await db.rollback()
+        return False
+
     # Списываем баланс
     description = f'Покупка {devices_to_add} доп. устройств'
     try:
@@ -2046,34 +2039,26 @@ async def _auto_add_devices(
     await reactivate_subscription(db, subscription)
 
     # Синхронизация с RemnaWave
+    synced = None
     try:
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
-        # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
-        _panel_user_id = (
-            subscription.remnawave_id
-            if settings.is_multi_tariff_enabled() and subscription.remnawave_id is not None
-            else getattr(user, 'remnawave_id', None)
-        )
-        if _panel_user_id is not None and subscription.status == 'active':
-            await subscription_service.enable_remnawave_user(_panel_user_id)
+        synced = await subscription_service.update_remnawave_user(db, subscription)
+        if synced is not None:
+            # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
+            _panel_user_id = (
+                subscription.remnawave_id
+                if settings.is_multi_tariff_enabled() and subscription.remnawave_id is not None
+                else getattr(user, 'remnawave_id', None)
+            )
+            if _panel_user_id is not None and subscription.status == 'active':
+                await subscription_service.enable_remnawave_user(_panel_user_id)
     except Exception as error:
         logger.warning(
             '⚠️ Автопокупка устройств: не удалось обновить Remnawave для пользователя',
             format_user_id=_format_user_id(user),
             error=error,
         )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='update',
-            )
-
-    # Очищаем корзину (транзакция уже создана в subtract_user_balance)
-    await _delete_cart_for_subscription(user.id, cart_data)
+    await finish_paid_sync(db, synced, subscription, user)
 
     logger.info(
         '✅ Автопокупка устройств: пользователь добавил устройства',
@@ -2370,6 +2355,10 @@ async def _auto_add_traffic(
             description=description,
             commit=False,
         )
+        # Корзину забираем под блокировкой: второе нажатие её уже не найдёт и не спишет.
+        if not await _delete_cart_for_subscription(user.id, cart_data):
+            await db.rollback()
+            return False
         await db.commit()
         await db.refresh(subscription)
     except Exception as error:
@@ -2418,9 +2407,6 @@ async def _auto_add_traffic(
                 user_id=subscription.user_id,
                 action='update',
             )
-
-    # Clear cart (transaction already created in subtract_user_balance)
-    await _delete_cart_for_subscription(user.id, cart_data)
 
     logger.info(
         '✅ Автопокупка трафика: пользователь добавил трафик',

@@ -14,6 +14,8 @@
 
 * вызов CRUD ``extend_subscription(db, ...)``;
 * вызов ``reconcile_tariff_traffic_limit(...)``;
+* вызов ``_apply_base_limit_preserving_active_purchases(...)`` (новая база плюс
+  активные докупки — классическая покупка, #3384);
 * явное присвоение ``traffic_limit_gb`` (покупка/смена тарифа сама задаёт лимит).
 
 Остальные места перечислены в ``KNOWN_WITHOUT_RULE`` с причиной; новое место
@@ -31,7 +33,6 @@ APP = pathlib.Path(__file__).resolve().parents[2] / 'app'
 #: Функции, которые двигают дату, но правило тарифа применять не должны — с причиной.
 KNOWN_WITHOUT_RULE: dict[str, str] = {
     'app/database/models.py::Subscription.extend_subscription': 'сам метод модели — правило зовут его вызывающие',
-    'app/database/crud/subscription.py::extend_subscription': 'само общее продление: правило внутри (уборка лимита)',
     'app/database/crud/subscription.py::activate_pending_subscription': (
         'активация оплаченной по счёту подписки: лимит тарифа задан при её оформлении'
     ),
@@ -71,7 +72,7 @@ def _applies_rule(node: ast.AST) -> bool:
         if isinstance(child, ast.Call):
             func = child.func
             name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
-            if name == 'reconcile_tariff_traffic_limit':
+            if name in ('reconcile_tariff_traffic_limit', '_apply_base_limit_preserving_active_purchases'):
                 return True
             if name == 'extend_subscription' and isinstance(func, ast.Name):
                 return True  # CRUD-функция, не метод модели

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -21,6 +20,7 @@ from app.database.crud.transaction import create_transaction
 from app.database.crud.user import get_user_by_id
 from app.database.models import PaymentMethod, TransactionType, User as UserModel
 from app.localization.texts import get_texts
+from app.services.payment.payer_identity import account_payer_ref, build_order_id
 from app.services.riopay_service import riopay_service
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
@@ -79,15 +79,11 @@ class RioPayPaymentMixin:
             )
             return None
 
-        # Получаем telegram_id пользователя для order_id
-        if user_id is not None:
-            user = await get_user_by_id(db, user_id)
-            tg_id = user.telegram_id if user else user_id
-        else:
-            tg_id = 'guest'
+        user = await get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
-        # Генерируем уникальный order_id с telegram_id для удобного поиска
-        order_id = f'rp{tg_id}_{uuid.uuid4().hex[:6]}'
+        # Номер заказа: стабильный id плательщика + 48-битный случайный суффикс
+        order_id, _ = build_order_id('rp', payer_ref)
         amount_rubles = amount_kopeks / 100
 
         # Срок действия платежа (1 час по умолчанию)

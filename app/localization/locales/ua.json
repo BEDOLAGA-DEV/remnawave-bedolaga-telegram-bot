@@ -2114,6 +2114,8 @@
   "TARIFF_RENEW_PERIOD_DISCOUNTS_HINT": "\n🎁 <i>Знижки залежать від обраного періоду</i>",
   "TARIFF_RENEW_PICK_SUBSCRIPTION": "🔄 <b>Продовження підписки</b>\n\nОберіть підписку для продовження:",
   "TARIFF_RENEW_SESSION_EXPIRED": "Сесія застаріла, відкрийте продовження заново",
+  "SUBSCRIPTION_CHANGE_SAVED": "✅ Готово, підписку оновлено. Подробиці — у розділі «Моя підписка».",
+  "PAYMENT_BUTTON_USED": "Ця кнопка вже спрацювала або застаріла, повторно гроші не списано. Якщо потрібно ще раз, відкрийте розділ заново.",
   "TARIFF_RENEW_SUB_BUTTON": "🔄 {name} ({days}д.)",
   "TARIFF_RENEW_SUCCESS": "🎉 <b>Підписку успішно продовжено!</b>\n\n📦 Тариф: <b>{name}</b>\n📊 Трафік: {traffic}\n📱 Пристроїв: {devices}\n📅 Додано: {period}\n💰 Списано: {price}",
   "TARIFF_RENEW_TITLE": "🔄 <b>Продовження підписки</b>{discount_hint}\n\n📦 Тариф: <b>{name}</b>\n📊 Трафік: {traffic}\n📱 Пристроїв: {devices}\n\nОберіть період продовження:",

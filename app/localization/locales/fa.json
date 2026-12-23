@@ -1044,6 +1044,8 @@
   "TARIFF_RENEW_PERIOD_DISCOUNTS_HINT": "\n🎁 <i>تخفیف به دوره انتخابی بستگی دارد</i>",
   "TARIFF_RENEW_PICK_SUBSCRIPTION": "🔄 <b>تمدید اشتراک</b>\n\nاشتراکی را برای تمدید انتخاب کنید:",
   "TARIFF_RENEW_SESSION_EXPIRED": "نشست منقضی شده است، لطفاً تمدید را دوباره باز کنید",
+  "SUBSCRIPTION_CHANGE_SAVED": "✅ انجام شد و اشتراک شما به‌روزرسانی شد. جزئیات در بخش «اشتراک من» است.",
+  "PAYMENT_BUTTON_USED": "این دکمه قبلاً استفاده شده یا منقضی شده است و دوباره مبلغی کسر نشد. برای انجام دوباره، بخش را از نو باز کنید.",
   "TARIFF_RENEW_SUB_BUTTON": "🔄 {name} ({days} روز)",
   "TARIFF_RENEW_SUCCESS": "🎉 <b>اشتراک با موفقیت تمدید شد!</b>\n\n📦 تعرفه: <b>{name}</b>\n📊 ترافیک: {traffic}\n📱 دستگاه‌ها: {devices}\n📅 افزوده شد: {period}\n💰 کسر شد: {price}",
   "TARIFF_RENEW_TITLE": "🔄 <b>تمدید اشتراک</b>{discount_hint}\n\n📦 تعرفه: <b>{name}</b>\n📊 ترافیک: {traffic}\n📱 دستگاه‌ها: {devices}\n\nدوره تمدید را انتخاب کنید:",

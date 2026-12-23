@@ -2117,6 +2117,8 @@
   "TARIFF_RENEW_PERIOD_DISCOUNTS_HINT": "\n🎁 <i>Discounts depend on the selected period</i>",
   "TARIFF_RENEW_PICK_SUBSCRIPTION": "🔄 <b>Subscription renewal</b>\n\nChoose a subscription to renew:",
   "TARIFF_RENEW_SESSION_EXPIRED": "Session expired, please reopen the renewal",
+  "SUBSCRIPTION_CHANGE_SAVED": "✅ Done, your subscription is updated. See “My subscription” for details.",
+  "PAYMENT_BUTTON_USED": "This button has already been used or is outdated. You were not charged again. To buy again, reopen the section.",
   "TARIFF_RENEW_SUB_BUTTON": "🔄 {name} ({days}d)",
   "TARIFF_RENEW_SUCCESS": "🎉 <b>Subscription renewed!</b>\n\n📦 Plan: <b>{name}</b>\n📊 Traffic: {traffic}\n📱 Devices: {devices}\n📅 Added: {period}\n💰 Charged: {price}",
   "TARIFF_RENEW_TITLE": "🔄 <b>Subscription renewal</b>{discount_hint}\n\n📦 Plan: <b>{name}</b>\n📊 Traffic: {traffic}\n📱 Devices: {devices}\n\nChoose a renewal period:",

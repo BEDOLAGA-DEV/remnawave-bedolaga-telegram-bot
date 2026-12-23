@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from typing import Any
@@ -13,6 +12,7 @@ from app.config import settings
 from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
 from app.services.donut_service import donut_service
+from app.services.payment.payer_identity import account_payer_ref, build_order_id, provider_customer_id
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -73,14 +73,10 @@ class DonutPaymentMixin:
             return None
 
         payment_module = import_module('app.services.payment_service')
-        if user_id is not None:
-            user = await payment_module.get_user_by_id(db, user_id)
-            tg_id = user.telegram_id if user else user_id
-        else:
-            user = None
-            tg_id = 'guest'
+        user = await payment_module.get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
-        order_id = f'dnt{tg_id}_{uuid.uuid4().hex[:6]}'
+        order_id, order_suffix = build_order_id('dnt', payer_ref)
         amount_rubles = amount_kopeks / 100
         currency = settings.DONUT_CURRENCY
 
@@ -99,7 +95,7 @@ class DonutPaymentMixin:
 
         try:
             callback_url = self._build_donut_callback_url()
-            customer_id = str(tg_id) if tg_id != 'guest' else f'guest-{order_id[-6:]}'
+            customer_id = provider_customer_id(payer_ref, order_suffix)
             actual_return_url = return_url or settings.DONUT_RETURN_URL
 
             api_result = await donut_service.create_payment(

@@ -201,8 +201,14 @@ async def finish_traffic_purchase(db, subscription, transaction=None):
     from app.database.crud.transaction import emit_transaction_side_effects
     from app.database.models import TransactionType
     from app.services.recurrent_amount import sync_recurrent_bindings_after_price_change
+    from app.services.user_cart_service import user_cart_service
 
+    subscription_id = subscription.id
     if transaction is not None:
+        # Отложенная докупка больше не нужна: кнопка корзины и автопокупка списали бы деньги ещё раз.
+        cart = await user_cart_service.get_user_cart(transaction.user_id)
+        if cart and cart.get('cart_mode') == 'add_traffic' and cart.get('subscription_id') == subscription_id:
+            await user_cart_service.delete_processed_cart(transaction.user_id, cart)
         await emit_transaction_side_effects(
             db,
             transaction,
@@ -211,7 +217,7 @@ async def finish_traffic_purchase(db, subscription, transaction=None):
             type=TransactionType.SUBSCRIPTION_PAYMENT,
             description=transaction.description,
         )
-    await sync_recurrent_bindings_after_price_change(db, subscription.id)
+    await sync_recurrent_bindings_after_price_change(db, subscription_id)
 
 
 async def prepare_user_tariff_switch(db, subscription):

@@ -9,11 +9,12 @@ from typing import Any
 from urllib.parse import quote
 
 import structlog
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_traffic_prices, settings
 from app.database.models import Subscription, User
-from app.localization.texts import get_texts
+from app.localization.texts import Texts, get_texts
 from app.utils.incy_crypt1 import wrap_incy_deep_link
 from app.utils.pricing_utils import (
     apply_percentage_discount,
@@ -36,6 +37,24 @@ TARIFF_COPY_STATE_KEY = 'tariff_copy_for'
 def is_tariff_copy_data(data: dict | None, tariff_id: int) -> bool:
     """Идёт ли по этому состоянию покупка ещё одной копии тарифа."""
     return settings.is_multi_tariff_enabled() and bool(data) and data.get(TARIFF_COPY_STATE_KEY) == tariff_id
+
+
+async def answer_saved(callback: CallbackQuery, texts: Texts) -> None:
+    """Экран не показался, но деньги и подписка уже сохранены: «ошибка» здесь звала бы платить снова."""
+    try:
+        await callback.message.answer(texts.t('SUBSCRIPTION_CHANGE_SAVED'))
+    except Exception as error:
+        logger.warning('Не удалось сообщить клиенту об оплаченной покупке', error=error)
+
+
+async def finish_paid_sync(db: AsyncSession, synced: object | None, retry: dict, *rows: object) -> None:
+    """Отказ панели сервис возвращает как None и откатывает сессию: повтор — за очередью, строки перечитываем."""
+    if synced is None:
+        from app.services.remnawave_retry_queue import remnawave_retry_queue
+
+        remnawave_retry_queue.enqueue(**retry)
+    for row in rows:
+        await db.refresh(row)
 
 
 async def resolve_subscription_from_context(

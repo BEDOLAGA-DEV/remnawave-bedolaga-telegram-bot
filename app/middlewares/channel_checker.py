@@ -178,7 +178,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
             # Re-check via API for immediate feedback (invalidate cache first)
             await channel_subscription_service.invalidate_user_cache(telegram_id)
 
-            all_channels_fresh = await channel_subscription_service.get_channels_with_status(telegram_id)
+            all_channels_fresh = await channel_subscription_service.get_channels_with_status(
+                telegram_id, force_api=True
+            )
             unsubscribed_fresh = [ch for ch in all_channels_fresh if not ch.get('is_subscribed', False)]
 
             if not unsubscribed_fresh:
