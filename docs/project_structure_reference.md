@@ -4374,6 +4374,9 @@
 - `tests/database/test_panel_import_subscription_identity_postgres.py` — Python-модуль
   Классы: нет
   Функции: `single_tariff`, `test_created_from_panel_carries_panel_id`, `test_update_from_panel_binds_row_left_empty_by_old_import`, `test_migration_binds_only_unambiguous_rows`
+- `tests/database/test_parallel_purchases_add_both_periods_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_two_paid_renewals_at_once_add_both_periods`, `test_two_paid_conversions_of_a_trial_add_both_periods`, `test_disabled_in_the_panel_meanwhile_stays_disabled`
 - `tests/database/test_paritypay_payments_schema_parity.py` — Python-модуль
   Классы: нет
   Функции: `both`, `test_columns_match`, `test_indexes_match`, `test_column_types_match` — Integer вместо Boolean в рукописном DDL иначе не заметить., `test_order_id_is_unique` — Уникальность orderId не даёт двум записям претендовать на один вебхук., `test_downgrade_removes_the_table` — Откат обязан снимать таблицу, иначе повторный upgrade упрётся в неё.
