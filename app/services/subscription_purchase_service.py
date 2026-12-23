@@ -1081,7 +1081,14 @@ class MiniAppSubscriptionPurchaseService:
                     # подписки затирало бы выбор пользователя.
                     apply_trial_conversion_defaults(subscription)
                 subscription.status = SubscriptionStatus.ACTIVE.value
-                subscription.traffic_limit_gb = pricing.selection.traffic_value
+                # New base plus still-active purchased packages: they were paid for
+                # separately and keep their own expiry (#3384).
+                from app.database.crud.subscription import _apply_base_limit_preserving_active_purchases
+
+                await db.flush()
+                await _apply_base_limit_preserving_active_purchases(
+                    db, subscription, pricing.selection.traffic_value, now=now
+                )
                 subscription.device_limit = pricing.selection.devices
                 subscription.connected_squads = pricing.selection.servers
 
@@ -1145,7 +1152,14 @@ class MiniAppSubscriptionPurchaseService:
 
             from app.services.traffic_base_grant_service import stage_paid_base_grant
 
-            await stage_paid_base_grant(db, subscription, operation_key=f'miniapp-purchase:{transaction.id}')
+            # A trial's usage never carries into the paid quota; otherwise the
+            # global payment-reset setting decides, as on every other paid path.
+            await stage_paid_base_grant(
+                db,
+                subscription,
+                operation_key=f'miniapp-purchase:{transaction.id}',
+                reset_base=bool(settings.RESET_TRAFFIC_ON_PAYMENT or was_trial_conversion),
+            )
             await db.commit()
         except BaseException as error:
             await db.rollback()
