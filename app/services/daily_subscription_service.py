@@ -861,6 +861,54 @@ class DailySubscriptionService:
 
         await lift_panel_traffic_limit(db, subscription, service=SubscriptionService())
 
+    async def _can_resume_disabled(self, db, subscription) -> bool:
+        """Хватает ли баланса, чтобы возобновить остановленную суточную подписку.
+
+        Выборка пропускает всех с положительным балансом; без этой проверки подписка
+        с балансом меньше цены суток на каждом цикле включалась и тут же снова
+        выключалась. Пока оплаченные сутки не кончились, возобновление списания не
+        требует, поэтому баланс тогда не важен. Цена — та же, что у списания.
+        """
+        end_date = subscription.end_date
+        if end_date is not None:
+            if end_date.tzinfo is None:
+                end_date = end_date.replace(tzinfo=UTC)
+            if end_date > datetime.now(UTC):
+                return True
+
+        tariff = subscription.tariff
+        if tariff is None:
+            return True  # _process_single_charge сообщит об ошибке, как и раньше
+
+        from app.database.models import UserPromoGroup
+        from app.services.pricing_engine import PricingEngine
+
+        # Предварительная сверка без блокировки: окончательная — в _process_single_charge
+        # под lock_user_for_pricing. Группы загружаются явно: ленивую загрузку в async нельзя.
+        user = (
+            await db.execute(
+                select(User)
+                .where(User.id == subscription.user_id)
+                .options(
+                    selectinload(User.user_promo_groups).selectinload(UserPromoGroup.promo_group),
+                    selectinload(User.promo_group),
+                )
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if user is None:
+            return False
+        daily_price = PricingEngine.daily_subscription_price(subscription, tariff, user)
+        if daily_price > 0 and user.balance_kopeks < daily_price:
+            logger.debug(
+                'Суточная подписка не возобновлена: баланса меньше цены суток',
+                subscription_id=subscription.id,
+                balance_kopeks=user.balance_kopeks,
+                daily_price=daily_price,
+            )
+            return False
+        return True
+
     async def process_auto_resume(self) -> dict:
         """
         Возобновляет DISABLED суточные подписки, у которых появился достаточный баланс.
@@ -876,6 +924,8 @@ class DailySubscriptionService:
                     disabled_subs = await get_disabled_daily_subscriptions_for_resume(db)
                     for subscription in disabled_subs:
                         try:
+                            if not await self._can_resume_disabled(db, subscription):
+                                continue
                             # Только активируем — НЕ ставим last_daily_charge_at,
                             # чтобы _process_single_charge корректно его обновил при списании.
                             # Если списание упадёт, подписка останется без last_daily_charge_at
