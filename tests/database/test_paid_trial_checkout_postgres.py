@@ -55,7 +55,14 @@ def admin_notices(monkeypatch):
 
 def _yookassa_service(paid: bool):
     async def create_payment(**kwargs):
-        return {'id': 'masked-yk', 'status': 'pending', 'confirmation_url': 'https://invalid.example/pay'}
+        # Ответ ЮKassa несёт сумму и валюту: платёж принимается, только если они совпали с заказом.
+        return {
+            'id': 'masked-yk',
+            'status': 'pending',
+            'confirmation_url': 'https://invalid.example/pay',
+            'amount_value': kwargs['amount'],
+            'amount_currency': kwargs['currency'],
+        }
 
     remote = {'id': 'masked-yk', 'status': 'succeeded' if paid else 'pending', 'paid': paid}
     return SimpleNamespace(
