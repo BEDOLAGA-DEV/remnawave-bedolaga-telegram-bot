@@ -2373,7 +2373,7 @@ class Tariff(Base):
     # Видимость в разделе подарков
     show_in_gift = Column(Boolean, default=True, server_default='true', nullable=False)
 
-    # Режим сброса трафика: DAY, WEEK, MONTH, MONTH_ROLLING, NO_RESET (по умолчанию берётся из конфига)
+    # Режим сброса трафика: DAY, WEEK, MONTH, MONTH_ROLLING, MONTH_PAID_PERIOD, NO_RESET (по умолчанию берётся из конфига)
     traffic_reset_mode = Column(String(20), nullable=True, default=None)  # None = использовать глобальную настройку
 
     # Внешний сквад RemnaWave (UUID) — назначается пользователю при создании подписки
@@ -2892,6 +2892,11 @@ class Subscription(Base):
     # Last paid period (purchase or manual extension). Autopay uses it only when
     # AUTOPAY_USE_LAST_PURCHASED_PERIOD is on and autopay_period_days is NULL.
     last_purchased_period_days = Column(Integer, nullable=True)
+    # Режим сброса MONTH_PAID_PERIOD: начало текущего оплаченного периода и
+    # начало уже оплаченного следующего (досрочное продление). NULL у старых
+    # строк — якорем служит start_date.
+    traffic_cycle_anchor_at = Column(AwareDateTime(), nullable=True)
+    traffic_cycle_next_anchor_at = Column(AwareDateTime(), nullable=True)
 
     created_at = Column(AwareDateTime(), default=func.now())
     updated_at = Column(AwareDateTime(), default=func.now(), onupdate=func.now())

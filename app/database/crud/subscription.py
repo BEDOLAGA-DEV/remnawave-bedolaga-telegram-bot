@@ -1757,6 +1757,7 @@ async def extend_subscription(
     if is_tariff_change:
         logger.info('🔄 Обнаружена СМЕНА тарифа', tariff_id=subscription.tariff_id, tariff_id_2=tariff_id)
 
+    previous_end_date = subscription.end_date
     if days < 0:
         subscription.end_date = subscription.end_date + timedelta(days=days)
         logger.info('📅 Срок подписки уменьшен', abs=abs(days), end_date=subscription.end_date)
@@ -1804,6 +1805,18 @@ async def extend_subscription(
         # Подписка истекла - начинаем с текущей даты
         subscription.end_date = current_time + timedelta(days=days)
         logger.info('📅 Подписка истекла, устанавливаем новую дату окончания', days=days)
+
+    if days > 0:
+        # Якоря цикла MONTH_PAID_PERIOD ведём всегда: тариф могут перевести в
+        # этот режим позже, и цикл должен совпасть с оплаченными периодами.
+        from app.services.traffic_paid_period import advance_paid_period
+
+        advance_paid_period(
+            subscription,
+            previous_end=previous_end_date,
+            now=current_time,
+            restarted=is_tariff_change or is_trial_conversion,
+        )
 
     # УДАЛЕНО: Автоматическая конвертация триала по длительности
     # Теперь триал конвертируется ТОЛЬКО после успешного коммита продления
@@ -2042,6 +2055,10 @@ async def extend_subscription(
             )
             == 'suspended'
         )
+    if days > 0 and not account_suspended:
+        from app.services.traffic_paid_period import align_managed_paid_period_refresh
+
+        await align_managed_paid_period_refresh(db, subscription, now=current_time)
     # None means a day-only bonus, False an explicit paid extension without
     # reset, True a paid reset. Bonus days cannot re-arm a retired zero limit.
     rearm_suspended = account_suspended and days > 0 and paid_traffic_reset is not None

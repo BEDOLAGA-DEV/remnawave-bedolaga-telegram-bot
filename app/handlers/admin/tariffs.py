@@ -355,6 +355,7 @@ def _format_traffic_reset_mode(mode: str | None, language: str = 'ru') -> str:
         'WEEK': get_texts(language).t('ADMIN_TARIFF_RESET_WEEK'),
         'MONTH': get_texts(language).t('ADMIN_TARIFF_RESET_MONTH'),
         'MONTH_ROLLING': get_texts(language).t('ADMIN_TARIFF_RESET_ROLLING'),
+        'MONTH_PAID_PERIOD': get_texts(language).t('ADMIN_TARIFF_RESET_PAID_PERIOD'),
         'NO_RESET': get_texts(language).t('ADMIN_TARIFF_RESET_NEVER'),
     }
     if mode is None:
@@ -3064,6 +3065,7 @@ TRAFFIC_RESET_MODES = [
     ('WEEK', 'ADMIN_TARIFF_RESET_WEEK', 'ADMIN_TARIFF_RESET_WEEK_DESC'),
     ('MONTH', 'ADMIN_TARIFF_RESET_MONTH', 'ADMIN_TARIFF_RESET_MONTH_DESC'),
     ('MONTH_ROLLING', 'ADMIN_TARIFF_RESET_ROLLING', 'ADMIN_TARIFF_RESET_ROLLING_DESC'),
+    ('MONTH_PAID_PERIOD', 'ADMIN_TARIFF_RESET_PAID_PERIOD', 'ADMIN_TARIFF_RESET_PAID_PERIOD_DESC'),
     ('NO_RESET', 'ADMIN_TARIFF_RESET_NEVER', 'ADMIN_TARIFF_RESET_NEVER_DESC'),
 ]
 

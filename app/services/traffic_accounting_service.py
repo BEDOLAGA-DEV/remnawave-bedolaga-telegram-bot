@@ -299,12 +299,24 @@ async def ensure_managed_account(
             panel = await _fresh_panel(db, api, subscription)
             counters = read_counters(panel)
             strategy = getattr(panel.traffic_limit_strategy, 'value', panel.traffic_limit_strategy)
-            next_refresh = next_base_refresh(strategy, now=moment, anchor=panel.created_at, timezone=calendar)
-            advertised = getattr(panel, 'next_traffic_reset_at', None)
-            if advertised is not None and (
-                next_refresh is None or abs((_aware(advertised) - next_refresh).total_seconds()) > 60
-            ):
-                raise AccountingConflict('Panel traffic calendar disagrees with configured timezone')
+            from app.services.panel_sync.traffic_strategy import PAID_PERIOD_MODE, get_business_reset_strategy
+
+            if get_business_reset_strategy(subscription.tariff) == PAID_PERIOD_MODE:
+                # The panel holds NO_RESET for this mode; the paid period is the calendar.
+                from app.services.traffic_paid_period import paid_period_anchors
+
+                strategy = PAID_PERIOD_MODE
+                anchor, next_anchor = paid_period_anchors(subscription)
+                next_refresh = next_base_refresh(
+                    strategy, now=moment, anchor=anchor, next_anchor=next_anchor, timezone=calendar
+                )
+            else:
+                next_refresh = next_base_refresh(strategy, now=moment, anchor=panel.created_at, timezone=calendar)
+                advertised = getattr(panel, 'next_traffic_reset_at', None)
+                if advertised is not None and (
+                    next_refresh is None or abs((_aware(advertised) - next_refresh).total_seconds()) > 60
+                ):
+                    raise AccountingConflict('Panel traffic calendar disagrees with configured timezone')
             state = await initialize_account(
                 db,
                 subscription_id,
@@ -338,10 +350,12 @@ async def ensure_managed_account(
         # A prepared transition may have survived an outage across a boundary.
         # Bootstrap still preserves ONLY the now-confirmed available bytes; it
         # does not sum missed calendar grants or retain an expired carry date.
+        anchor, next_anchor = calendar_anchors(state.business_strategy, state, subscription)
         next_refresh = next_base_refresh(
             state.business_strategy,
             now=moment,
-            anchor=_aware(state.calendar_anchor),
+            anchor=anchor,
+            next_anchor=next_anchor,
             timezone=ZoneInfo(state.calendar_timezone),
         )
         expiry = next_refresh or datetime.max.replace(tzinfo=UTC)
@@ -392,6 +406,18 @@ async def ensure_managed_account(
             subscription.status = 'disabled'
         state.quota_disabled = migrated.remaining_bytes(moment) == 0 and subscription.status != 'disabled'
         await db.flush()
+
+
+def calendar_anchors(strategy, state, subscription):
+    """Anchor pair for next_base_refresh: the panel epoch, or the paid period."""
+    from app.services.traffic_accounting_schedule import PAID_PERIOD_STRATEGY
+    from app.services.traffic_accounting_store import _aware
+
+    if strategy == PAID_PERIOD_STRATEGY:
+        from app.services.traffic_paid_period import paid_period_anchors
+
+        return paid_period_anchors(subscription)
+    return _aware(state.calendar_anchor), None
 
 
 def _require_lease(db, subscription_id):
@@ -452,10 +478,12 @@ async def reconcile_account_locked(db, subscription, panel, *, now=None, refresh
         and _aware(state.next_refresh_at) <= moment
     ):
         boundary = _aware(state.next_refresh_at)
+        anchor, next_anchor = calendar_anchors(state.business_strategy, state, subscription)
         upcoming = next_base_refresh(
             state.business_strategy,
             now=moment,
-            anchor=_aware(state.calendar_anchor),
+            anchor=anchor,
+            next_anchor=next_anchor,
             timezone=ZoneInfo(state.calendar_timezone),
         )
         if upcoming is None:
@@ -595,17 +623,18 @@ async def change_managed_tariff_locked(db, subscription, panel, *, operation_key
     retired = replace(account, allowances=tuple(replace(a, remaining_bytes=0) for a in account.allowances))
     from zoneinfo import ZoneInfo
 
-    from app.services.panel_sync.traffic_strategy import get_traffic_reset_strategy
+    from app.services.panel_sync.traffic_strategy import get_business_reset_strategy
     from app.services.traffic_accounting_schedule import next_base_refresh
 
-    target_strategy = get_traffic_reset_strategy(subscription.tariff)
-    target_strategy = getattr(target_strategy, 'value', target_strategy)
+    target_strategy = get_business_reset_strategy(subscription.tariff)
     next_refresh = state.next_refresh_at
     if target_strategy != state.business_strategy or state.phase == 'unlimited':
+        anchor, next_anchor = calendar_anchors(target_strategy, state, subscription)
         next_refresh = next_base_refresh(
             target_strategy,
             now=moment,
-            anchor=_aware(state.calendar_anchor),
+            anchor=anchor,
+            next_anchor=next_anchor,
             timezone=ZoneInfo(state.calendar_timezone),
         )
     expiry = _aware(next_refresh) if next_refresh else datetime.max.replace(tzinfo=UTC)

@@ -82,6 +82,7 @@ class TrafficAccountingWorker:
         await stop_projection_tasks(timeout=5)
 
     async def _run(self):
+        paid_period_due = 0.0
         while True:
             processed = 0
             try:
@@ -90,6 +91,15 @@ class TrafficAccountingWorker:
                 raise
             except Exception as error:
                 logger.warning('Traffic accounting scan failed', error_type=type(error).__name__)
+            loop_time = asyncio.get_running_loop().time()
+            if loop_time >= paid_period_due:
+                paid_period_due = loop_time + self.poll_seconds
+                try:
+                    await self.run_paid_period_resets()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    logger.warning('Paid-period traffic reset scan failed', error_type=type(error).__name__)
             await asyncio.sleep(self.drain_pause_seconds if processed >= self.batch_size else self.interval_seconds)
 
     async def _legacy_candidates(self, db, now):
@@ -187,6 +197,13 @@ class TrafficAccountingWorker:
             for subscription_id, phase in ordered:
                 tasks.create_task(process_candidate(subscription_id, phase))
         return len(ordered)
+
+    async def run_paid_period_resets(self, *, now=None):
+        """Legacy MONTH_PAID_PERIOD subscriptions: the panel cannot reset them itself."""
+        from app.services.traffic_paid_period import process_paid_period_resets
+
+        async with self.service_factory().get_api_client() as api:
+            return await process_paid_period_resets(self._factory(), api, now=now)
 
     async def _process_candidate(self, subscription_id, phase, *, now=None):
         operation_time = now if now is not None else datetime.now(UTC)
