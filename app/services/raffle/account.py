@@ -5,8 +5,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import structlog
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.database.models import (
     Raffle,
@@ -68,50 +69,44 @@ async def revoke_for_deleted_user(db: AsyncSession, user_id: int) -> int:
 async def merge_accounts(db: AsyncSession, primary_id: int, secondary_id: int) -> None:
     """Шаг слияния аккаунтов: строки розыгрышей вторичного → основной. Без commit.
 
-    ``raffle_participations`` — дедуп по PK (у основного остаётся его строка,
-    согласие с правилами переносится, если у основного его нет). Анкета: если у
-    основного нет — переносится, иначе вторичная удаляется. ``unique_user_key``
-    побед не меняется: обе победы остаются (факт эфира).
+    Только UPDATE/DELETE, без чтения ORM-объектов. ``raffle_participations`` —
+    дедуп по PK: у основного остаётся его строка, согласие с правилами
+    переносится, если у основного его не было. Анкета: если у основного нет —
+    переносится, иначе вторичная удаляется. ``unique_user_key`` побед не
+    меняется: обе победы остаются (факт эфира).
     """
-    for model in (RafflePaymentAward, RaffleTicket, RaffleNotificationLog):
+    for model in (RafflePaymentAward, RaffleTicket, RaffleNotificationLog, RaffleDrawEntry, RaffleWinner):
         await db.execute(update(model).where(model.user_id == secondary_id).values(user_id=primary_id))
-    await db.execute(update(RaffleDrawEntry).where(RaffleDrawEntry.user_id == secondary_id).values(user_id=primary_id))
-    await db.execute(update(RaffleWinner).where(RaffleWinner.user_id == secondary_id).values(user_id=primary_id))
 
-    secondary_parts = list(
-        (await db.execute(select(RaffleParticipation).where(RaffleParticipation.user_id == secondary_id)))
-        .scalars()
-        .all()
+    secondary_part = aliased(RaffleParticipation)
+    await db.execute(
+        update(RaffleParticipation)
+        .where(RaffleParticipation.user_id == primary_id, RaffleParticipation.rules_accepted_at.is_(None))
+        .values(
+            rules_accepted_at=select(secondary_part.rules_accepted_at)
+            .where(secondary_part.user_id == secondary_id, secondary_part.raffle_id == RaffleParticipation.raffle_id)
+            .scalar_subquery()
+        )
     )
-    for part in secondary_parts:
-        primary_part = await db.get(RaffleParticipation, (part.raffle_id, primary_id))
-        if primary_part is None:
-            db.add(
-                RaffleParticipation(
-                    raffle_id=part.raffle_id,
-                    user_id=primary_id,
-                    rules_accepted_at=part.rules_accepted_at,
-                    created_at=part.created_at,
-                )
-            )
-        elif primary_part.rules_accepted_at is None and part.rules_accepted_at is not None:
-            primary_part.rules_accepted_at = part.rules_accepted_at
-    await db.flush()
-    await db.execute(delete(RaffleParticipation).where(RaffleParticipation.user_id == secondary_id))
+    primary_raffles = select(RaffleParticipation.raffle_id).where(RaffleParticipation.user_id == primary_id)
+    await db.execute(
+        delete(RaffleParticipation).where(
+            RaffleParticipation.user_id == secondary_id, RaffleParticipation.raffle_id.in_(primary_raffles)
+        )
+    )
+    await db.execute(
+        update(RaffleParticipation).where(RaffleParticipation.user_id == secondary_id).values(user_id=primary_id)
+    )
 
-    primary_profile = await db.get(RaffleParticipantProfile, primary_id)
-    secondary_profile = await db.get(RaffleParticipantProfile, secondary_id)
-    if secondary_profile is not None:
-        if primary_profile is None:
-            values = {
-                column.name: getattr(secondary_profile, column.name)
-                for column in RaffleParticipantProfile.__table__.columns
-                if column.name != 'user_id'
-            }
-            await db.delete(secondary_profile)
-            await db.flush()
-            db.add(RaffleParticipantProfile(user_id=primary_id, **values))
-        else:
-            await db.delete(secondary_profile)
-    await db.flush()
+    primary_profile = select(RaffleParticipantProfile.user_id).where(RaffleParticipantProfile.user_id == primary_id)
+    await db.execute(
+        delete(RaffleParticipantProfile).where(
+            RaffleParticipantProfile.user_id == secondary_id, exists(primary_profile)
+        )
+    )
+    await db.execute(
+        update(RaffleParticipantProfile)
+        .where(RaffleParticipantProfile.user_id == secondary_id)
+        .values(user_id=primary_id)
+    )
     logger.info('Розыгрыши: данные перенесены при слиянии', primary_id=primary_id, secondary_id=secondary_id)

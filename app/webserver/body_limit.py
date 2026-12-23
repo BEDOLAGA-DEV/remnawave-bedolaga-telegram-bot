@@ -117,6 +117,8 @@ _PATH_BUDGETS: dict[str, BodyBudget] = {
     '/cabinet/media/upload': BodyBudget(lambda: UPLOAD_BODY_LIMIT),
     '/cabinet/branding/logo': BodyBudget(lambda: UPLOAD_BODY_LIMIT),
     '/cabinet/admin/overpay/certificate': BodyBudget(lambda: UPLOAD_BODY_LIMIT),
+    # Cabinet: raffle banner (image only).
+    '/cabinet/admin/raffles/media/upload': BodyBudget(lambda: UPLOAD_BODY_LIMIT, _has_cabinet_access_token),
     # Cabinet: news media and the start-menu video follow MEDIA_MAX_VIDEO_SIZE_MB.
     '/cabinet/admin/news/media/upload': BodyBudget(_video_upload_limit, _has_cabinet_access_token),
     '/cabinet/branding/bot-start-video': BodyBudget(_video_upload_limit, _has_cabinet_access_token),

@@ -53,7 +53,17 @@ def _after_rollback(session) -> None:
 
 
 def on_commit(db: AsyncSession, effect: Effect) -> None:
-    """Выполнить ``effect`` после ближайшего успешного commit сессии ``db``."""
+    """Выполнить ``effect`` после ближайшего успешного commit сессии ``db``.
+
+    Никогда не бросает: без настоящей сессии (заглушки) эффект просто пропускается.
+    """
+    try:
+        _register(db, effect)
+    except Exception as error:
+        logger.warning('Побочный эффект розыгрыша не зарегистрирован', error=str(error))
+
+
+def _register(db: AsyncSession, effect: Effect) -> None:
     sync_session = db.sync_session
     effects = sync_session.info.get(_INFO_KEY)
     if effects is None:
