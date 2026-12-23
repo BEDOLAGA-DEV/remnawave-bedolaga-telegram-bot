@@ -116,6 +116,24 @@ def _webhook_sample_contexts() -> dict[str, dict[str, Any]]:
 
 TEMPLATE_TYPES = [
     {
+        'type': 'raffle_notification',
+        'label': {
+            'ru': 'Уведомление розыгрыша',
+            'en': 'Raffle notification',
+            'zh': '抽奖通知',
+            'ua': 'Сповіщення розіграшу',
+            'fa': 'اعلان قرعه‌کشی',
+        },
+        'description': {
+            'ru': 'Начисление билетов, напоминания об эфире, номера, аннулирование. Текст задаётся в правиле розыгрыша',
+            'en': 'Tickets accrued, draw reminders, numbers, annulment. The text comes from the raffle rule',
+            'zh': '抽奖券发放、直播提醒、号码、作废。文本来自抽奖规则',
+            'ua': 'Нарахування квитків, нагадування про ефір, номери, анулювання. Текст задається в правилі розіграшу',
+            'fa': 'صدور بلیت، یادآوری پخش، شماره‌ها، ابطال. متن از قانون قرعه‌کشی می‌آید',
+        },
+        'context_vars': ['raffle_title', 'message_text'],
+    },
+    {
         'type': 'promo_group_auto_assigned',
         'label': {
             'ru': 'Назначена промогруппа',
@@ -904,6 +922,10 @@ SAMPLE_LAYOUT_CONTENT = (
 )
 
 SAMPLE_CONTEXTS: dict[str, dict[str, Any]] = {
+    'raffle_notification': {
+        'raffle_title': 'Новогодний розыгрыш',
+        'message_text': 'Вам начислено 3 билета. Эфир 31.12 в 20:00.',
+    },
     'promo_group_auto_assigned': {
         'group_name': 'Продвинутый',
         'total_spent': '5 000 ₽',

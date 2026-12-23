@@ -95,6 +95,7 @@ class EmailNotificationTemplates:
             NotificationType.GUEST_GIFT_RECEIVED: self._guest_gift_received_template,
             NotificationType.GUEST_CABINET_CREDENTIALS: self._guest_cabinet_credentials_template,
             NotificationType.GUEST_GIFT_LINK_BUYER: self._guest_gift_link_buyer_template,
+            NotificationType.RAFFLE_NOTIFICATION: self._raffle_notification_template,
         }
         webhook_map = {
             NotificationType(type_value): partial(self._webhook_event_email, kind)
@@ -2194,6 +2195,34 @@ class EmailNotificationTemplates:
         return {
             'subject': subjects.get(language, subjects['ru']),
             'body_html': self._get_base_template(bodies.get(language, bodies['ru']), language),
+        }
+
+    def _raffle_notification_template(self, language: str, context: dict[str, Any]) -> dict[str, str]:
+        """Уведомление розыгрыша: тема и текст приходят готовыми из правила или локали.
+
+        ``message_text`` — обычный текст (уже с подставленными значениями), он
+        экранируется здесь; переносы строк становятся ``<br>``.
+        """
+        title = html.escape(str(context.get('raffle_title', '') or ''))
+        message = html.escape(str(context.get('message_text', '') or '')).replace('\n', '<br>')
+        subjects = {
+            'ru': f'Розыгрыш «{title}»',
+            'en': f'Raffle "{title}"',
+            'ua': f'Розіграш «{title}»',
+            'zh': f'抽奖「{title}」',
+            'fa': f'قرعه‌کشی «{title}»',
+        }
+        subject = str(context.get('subject') or '') or subjects.get(language, subjects['ru'])
+        body = f"""
+                <h2>{title}</h2>
+                <div class="highlight">
+                    <p>{message}</p>
+                </div>
+                {self._get_cabinet_button(language)}
+            """
+        return {
+            'subject': subject,
+            'body_html': self._get_base_template(body, language),
         }
 
     # ============================================================================
