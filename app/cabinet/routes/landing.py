@@ -291,33 +291,6 @@ def _public_tariff_choice_conflict(exc: TariffChoiceRequiredError) -> HTTPExcept
     )
 
 
-def _check_public_tariff_choice(as_copy: bool, extend_existing: bool) -> None:
-    if as_copy and extend_existing:
-        raise ValueError('as_copy and extend_existing are mutually exclusive')
-
-
-def _public_tariff_choice_kwargs(*, as_copy: bool, extend_existing: bool, ask_tariff_choice: bool) -> dict:
-    """Tariff-copy answer on an unauthenticated landing path.
-
-    The token holder or whoever typed the email is not proven to own the account,
-    so a specific subscription is never named here: ``extend_existing`` adds the
-    days to the live row with the latest end date (the rule without a question),
-    ``as_copy`` activates a separate copy, ``ask_tariff_choice`` asks first.
-    """
-    return {
-        'as_copy': as_copy,
-        'ask_tariff_choice': ask_tariff_choice and not extend_existing,
-    }
-
-
-def _public_tariff_choice_conflict(exc: TariffChoiceRequiredError) -> HTTPException:
-    """409 for public paths: the question without the account's subscription ids and dates."""
-    return HTTPException(
-        status_code=status.HTTP_409_CONFLICT,
-        detail=exc.as_detail(include_subscriptions=False),
-    )
-
-
 class GiftClaimRequest(BaseModel):
     """Web (email) gift claim. The token is the bearer secret; the email is the
     account the gift binds to. No auth — whoever holds the link can claim."""
