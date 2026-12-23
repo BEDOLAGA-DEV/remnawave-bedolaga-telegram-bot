@@ -23,6 +23,7 @@ from app.services.channel_subscription_service import channel_subscription_servi
 from app.services.subscription_service import SubscriptionService
 from app.utils.cache import cache
 from app.utils.check_reg_process import is_registration_process
+from app.utils.payment_confirmation import is_payment_confirmation
 from app.utils.support_access import is_support_handler
 from app.utils.telegram_delivery import is_user_unreachable
 
@@ -94,7 +95,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
-        if is_support_handler(event, data):
+        if is_payment_confirmation(event) or is_support_handler(event, data):
             return await handler(event, data)
 
         # Runtime check (supports toggling without restart)
@@ -175,7 +176,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
             # Re-check via API for immediate feedback (invalidate cache first)
             await channel_subscription_service.invalidate_user_cache(telegram_id)
 
-            all_channels_fresh = await channel_subscription_service.get_channels_with_status(telegram_id)
+            all_channels_fresh = await channel_subscription_service.get_channels_with_status(
+                telegram_id, force_api=True
+            )
             unsubscribed_fresh = [ch for ch in all_channels_fresh if not ch.get('is_subscribed', False)]
 
             if not unsubscribed_fresh:

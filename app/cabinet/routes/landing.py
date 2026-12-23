@@ -30,6 +30,7 @@ from app.services.gift_claim_service import (
 )
 from app.services.guest_purchase_service import (
     GuestPurchaseError,
+    TariffChoiceRequiredError,
     _find_or_create_user,
     activate_purchase as activate_guest_purchase,
     create_purchase,
@@ -240,11 +241,47 @@ class PurchaseStatusResponse(BaseModel):
     cabinet_claim_url: str | None = None
 
 
+def _check_public_tariff_choice(as_copy: bool, extend_existing: bool) -> None:
+    if as_copy and extend_existing:
+        raise ValueError('as_copy and extend_existing are mutually exclusive')
+
+
+def _public_tariff_choice_kwargs(*, as_copy: bool, extend_existing: bool, ask_tariff_choice: bool) -> dict:
+    """Tariff-copy answer on an unauthenticated landing path.
+
+    The token holder or whoever typed the email is not proven to own the account,
+    so a specific subscription is never named here: ``extend_existing`` adds the
+    days to the live row with the latest end date (the rule without a question),
+    ``as_copy`` activates a separate copy, ``ask_tariff_choice`` asks first.
+    """
+    return {
+        'as_copy': as_copy,
+        'ask_tariff_choice': ask_tariff_choice and not extend_existing,
+    }
+
+
+def _public_tariff_choice_conflict(exc: TariffChoiceRequiredError) -> HTTPException:
+    """409 for public paths: the question without the account's subscription ids and dates."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=exc.as_detail(include_subscriptions=False),
+    )
+
+
 class GiftClaimRequest(BaseModel):
     """Web (email) gift claim. The token is the bearer secret; the email is the
     account the gift binds to. No auth — whoever holds the link can claim."""
 
     email: str = Field(min_length=3, max_length=255)
+    # Мультитариф, тариф подарка у получателя уже жив: см. PublicTariffChoice.
+    as_copy: bool = Field(default=False, strict=True)
+    extend_existing: bool = Field(default=False, strict=True)
+    ask_tariff_choice: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_tariff_choice(self) -> 'GiftClaimRequest':
+        _check_public_tariff_choice(self.as_copy, self.extend_existing)
+        return self
 
     @model_validator(mode='after')
     def validate_email(self) -> 'GiftClaimRequest':
@@ -578,22 +615,56 @@ async def get_purchase_status(
     return response
 
 
+class ActivatePurchaseRequest(BaseModel):
+    """Optional answer for a multi-tariff purchase whose tariff is already live.
+
+    ``as_copy`` — a separate copy of the tariff; ``extend_existing`` — add the days
+    to the existing live subscription (the server picks the latest one);
+    ``ask_tariff_choice`` — the client can show the question, answer 409 first.
+    Without flags (cabinet before tariff copies) the old rule applies silently.
+    """
+
+    as_copy: bool = Field(default=False, strict=True)
+    extend_existing: bool = Field(default=False, strict=True)
+    ask_tariff_choice: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_tariff_choice(self) -> 'ActivatePurchaseRequest':
+        _check_public_tariff_choice(self.as_copy, self.extend_existing)
+        return self
+
+
 @router.post('/activate/{token}', response_model=PurchaseStatusResponse)
 async def activate_purchase(
     token: str,
     raw_request: Request,
+    body: ActivatePurchaseRequest | None = None,
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Activate a pending guest purchase, replacing the user's current subscription.
 
-    No authentication required (token is the secret).
+    No authentication required (token is the secret). Multi-tariff: when the
+    purchased tariff is already live for the account and the client asks, answers
+    409 ``tariff_choice_required`` (without the account's subscriptions) until the
+    body says ``extend_existing`` or ``as_copy``.
     """
     client_ip = get_client_ip(raw_request)
     if await RateLimitCache.is_ip_rate_limited(client_ip, 'activate_purchase', limit=5, window=60, fail_closed=True):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='Too many requests')
 
+    choice = body or ActivatePurchaseRequest()
     try:
-        purchase = await activate_guest_purchase(db, token)
+        purchase = await activate_guest_purchase(
+            db,
+            token,
+            **_public_tariff_choice_kwargs(
+                as_copy=choice.as_copy,
+                extend_existing=choice.extend_existing,
+                ask_tariff_choice=choice.ask_tariff_choice,
+            ),
+        )
+    except TariffChoiceRequiredError as exc:
+        raise _public_tariff_choice_conflict(exc) from exc
     except GuestPurchaseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
@@ -699,7 +770,15 @@ async def claim_gift(
             claimant_user_id=user.id,
             claim_input=token,
             allow_legacy_short=False,
+            **_public_tariff_choice_kwargs(
+                as_copy=body.as_copy,
+                extend_existing=body.extend_existing,
+                ask_tariff_choice=body.ask_tariff_choice,
+            ),
         )
+    except TariffChoiceRequiredError as exc:
+        await db.commit()
+        raise _public_tariff_choice_conflict(exc) from exc
     except GiftClaimNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Gift not found') from exc
     except GiftClaimAlreadyOwnedError as exc:

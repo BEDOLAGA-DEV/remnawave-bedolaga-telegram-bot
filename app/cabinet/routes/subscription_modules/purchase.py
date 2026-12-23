@@ -45,6 +45,7 @@ from app.services.notification_delivery_service import (
 )
 from app.services.panel_sync import should_create_panel_account
 from app.services.pricing_engine import PricingEngine, pricing_engine
+from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.subscription_purchase_service import (
     MiniAppSubscriptionPurchaseService,
     PurchaseBalanceError,
@@ -126,6 +127,21 @@ async def _persist_failed_refund(user_id: int, amount_kopeks: int, reason: str, 
 # ============ Full Purchase Flow (like MiniApp) ============
 
 purchase_service = MiniAppSubscriptionPurchaseService()
+
+
+def _is_copy_purchase(request) -> bool:
+    """Покупка ещё одной копии тарифа (только мультитариф)."""
+    return settings.is_multi_tariff_enabled() and getattr(request, 'as_copy', False) is True
+
+
+async def _ensure_tariff_copy_allowed(db: AsyncSession, user_id: int) -> None:
+    """Ещё одна копия тарифа — в пределах MAX_ACTIVE_SUBSCRIPTIONS, до списания и в предпросмотре."""
+    from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
+
+    try:
+        await ensure_tariff_copy_allowed(db, user_id)
+    except TariffCopyLimitError as error:
+        raise HTTPException(status_code=409, detail=error.as_detail()) from error
 
 
 async def _ensure_tariff_not_already_active(db: AsyncSession, user_id: int, tariff_id: int) -> None:
@@ -477,6 +493,9 @@ async def get_purchase_options(
                 'all_tariffs_purchased': len(purchased_tariff_ids) >= len(tariffs)
                 if settings.is_multi_tariff_enabled()
                 else False,
+                # Мультитариф: купленный тариф можно купить ещё раз (as_copy) и
+                # перейти на него сменой. Клиент без этого флага прячет такие тарифы.
+                'tariff_copies_enabled': settings.is_multi_tariff_enabled(),
                 # Направления смены тарифа
                 'tariff_switch_upgrade_enabled': settings.TARIFF_SWITCH_UPGRADE_ENABLED,
                 'tariff_switch_downgrade_enabled': settings.TARIFF_SWITCH_DOWNGRADE_ENABLED,
@@ -734,7 +753,21 @@ async def _resolve_tariff_purchase_target(
 ):
     """Use the same target resolution for preview and confirmation."""
     existing_subscription = None
-    if settings.is_multi_tariff_enabled():
+    if settings.is_multi_tariff_enabled() and _is_copy_purchase(request):
+        # Ещё одна копия тарифа, который у человека уже живёт: живые подписки
+        # тарифа — не цель. Конверсия триала и реанимация истёкшей копии — по
+        # общему правилу create_paid_subscription.
+        if request.subscription_id is not None:
+            raise HTTPException(status_code=409, detail={'code': 'copy_requires_new_subscription'})
+        await _ensure_tariff_copy_allowed(db, user.id)
+        if (
+            isinstance(request, TariffPurchasePreviewRequest)
+            or getattr(request, 'selected_device_limit', None) is not None
+        ):
+            from app.database.crud.subscription import resolve_trial_conversion_candidate
+
+            existing_subscription = await resolve_trial_conversion_candidate(db, user.id, tariff.id, as_copy=True)
+    elif settings.is_multi_tariff_enabled():
         if request.subscription_id is not None:
             existing_subscription = await get_subscription_by_id_for_user(db, request.subscription_id, user.id)
             if existing_subscription is None:
@@ -796,6 +829,7 @@ async def _resolve_tariff_purchase_target(
     if (
         existing_subscription is None
         and settings.is_multi_tariff_enabled()
+        and not _is_copy_purchase(request)
         and (
             isinstance(request, TariffPurchasePreviewRequest)
             or getattr(request, 'selected_device_limit', None) is not None
@@ -1174,6 +1208,12 @@ async def purchase_tariff(
                     'source': 'cabinet',
                     'subscription_id': existing_subscription.id if existing_subscription else None,
                 }
+            if _is_copy_purchase(request):
+                from app.database.crud.subscription import new_tariff_copy_key
+
+                # Корзина копии: после пополнения автопокупка заведёт новую подписку,
+                # а не продлит живую того же тарифа.
+                cart_data['copy_key'] = new_tariff_copy_key()
 
             if checkout_external_id is not None:
                 cart_data['tariff_checkout_id'] = str(request.checkout_id)
@@ -1203,6 +1243,13 @@ async def purchase_tariff(
             )
 
         subscription = existing_subscription
+        copy_key = None
+        if _is_copy_purchase(request):
+            from app.database.crud.subscription import new_tariff_copy_key
+
+            if subscription is not None and not subscription.is_trial:
+                raise HTTPException(status_code=409, detail={'code': 'copy_requires_new_subscription'})
+            copy_key = new_tariff_copy_key()
 
         # Get server squads from tariff
         squads = tariff.allowed_squads or []
@@ -1395,7 +1442,9 @@ async def purchase_tariff(
             if subscription is None and settings.is_multi_tariff_enabled():
                 from app.database.crud.subscription import resolve_trial_conversion_candidate
 
-                _conversion_trial = await resolve_trial_conversion_candidate(db, user.id, tariff.id)
+                _conversion_trial = await resolve_trial_conversion_candidate(
+                    db, user.id, tariff.id, as_copy=_is_copy_purchase(request)
+                )
             killed_trials = await deactivate_user_trial_subscriptions(
                 db,
                 user.id,
@@ -1425,6 +1474,9 @@ async def purchase_tariff(
                     was_trial=_purchase_converts_trial,
                     paid_kopeks=price_kopeks,
                 )
+                if copy_key is not None:
+                    # Триал становится копией тарифа: ключ — до записи тарифа.
+                    subscription.copy_key = copy_key
                 # Extend/change tariff — сохраняем докупленные устройства при продлении того же тарифа
                 subscription = await extend_subscription(
                     remember_purchase_period=True,
@@ -1452,6 +1504,7 @@ async def purchase_tariff(
                         connected_squads=squads,
                         tariff_id=tariff.id,
                         conversion_trial=_conversion_trial,
+                        copy_key=copy_key,
                         **({'commit': False} if is_daily_tariff or device_checkout or managed_purchase else {}),
                     )
                 except IntegrityError:
@@ -1574,6 +1627,7 @@ async def purchase_tariff(
                 await decrement_subscription_server_counts(db, trial_sub)
             except Exception as trial_err:
                 logger.warning('Failed to disable trial on RemnaWave', error=trial_err, trial_id=trial_sub.id)
+        synced = None
         try:
             # Mirror the bot handler logic: in single-tariff mode, check user.remnawave_id
             # (webhook clears it on panel deletion), not subscription.remnawave_id
@@ -1586,7 +1640,7 @@ async def purchase_tariff(
                 if not _should_create:
                     # Тем же решением, что и счётчик в базе (GitHub #3227: здесь стоял
                     # литерал True — трафик в панели слетал при любой оплате).
-                    await service.update_remnawave_user(
+                    synced = await service.update_remnawave_user(
                         db,
                         subscription,
                         reset_traffic=reset_used_traffic,
@@ -1594,7 +1648,7 @@ async def purchase_tariff(
                         sync_squads=True,
                     )
                 else:
-                    await service.create_remnawave_user(
+                    synced = await service.create_remnawave_user(
                         db,
                         subscription,
                         reset_traffic=True,
@@ -1602,13 +1656,14 @@ async def purchase_tariff(
                     )
         except Exception as remnawave_error:
             logger.error('Failed to sync subscription with RemnaWave', remnawave_error=remnawave_error)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=user.id,
-                action='create' if _should_create else 'update',
-            )
+        await finish_paid_sync(
+            db,
+            synced,
+            subscription,
+            user,
+            reset_traffic=reset_used_traffic,
+            reset_reason='покупка тарифа (cabinet)',
+        )
 
         # Save cart for auto-renewal (not for daily tariffs - they have their own charging)
         if not is_daily_tariff:

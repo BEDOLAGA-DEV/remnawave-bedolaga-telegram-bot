@@ -203,9 +203,10 @@ class PartnerStatsService:
     ) -> list[dict[str, Any]]:
         """Получить статистику реферера по дням."""
         now = datetime.now(UTC)
-        start_date = now - timedelta(days=days)
-        # Подписи дней — локальные календарные даты, как и ключи из SQL (#3136).
-        start_day = local_date(now) - timedelta(days=days)
+        # Окно — days локальных календарных дней, включая сегодняшний; подписи дней
+        # совпадают с ключами из SQL (#3136), первый день берётся целиком с полуночи.
+        start_day = local_date(now) - timedelta(days=days - 1)
+        start_date = local_day_start(now, days_back=days - 1)
 
         # Рефералы по дням
         referrals_by_day = await db.execute(
@@ -567,9 +568,10 @@ class PartnerStatsService:
     ) -> list[dict[str, Any]]:
         """Глобальная статистика по дням."""
         now = datetime.now(UTC)
-        start_date = now - timedelta(days=days)
-        # Подписи дней — локальные календарные даты, как и ключи из SQL (#3136).
-        start_day = local_date(now) - timedelta(days=days)
+        # Окно — days локальных календарных дней, включая сегодняшний; подписи дней
+        # совпадают с ключами из SQL (#3136), первый день берётся целиком с полуночи.
+        start_day = local_date(now) - timedelta(days=days - 1)
+        start_date = local_day_start(now, days_back=days - 1)
 
         # Рефералы по дням
         referrals_by_day = await db.execute(
@@ -817,9 +819,10 @@ class PartnerStatsService:
         pe_row = period_earnings_result.one()
 
         # --- Daily stats (DAILY_STATS_DAYS days) ---
-        start_date = now - timedelta(days=DAILY_STATS_DAYS)
-        # Подписи дней — локальные календарные даты, как и ключи из SQL (#3136).
-        start_day = local_date(now) - timedelta(days=DAILY_STATS_DAYS)
+        # Окно — DAILY_STATS_DAYS локальных календарных дней, включая сегодняшний; подписи дней
+        # совпадают с ключами из SQL (#3136), первый день берётся целиком с полуночи.
+        start_day = local_date(now) - timedelta(days=DAILY_STATS_DAYS - 1)
+        start_date = local_day_start(now, days_back=DAILY_STATS_DAYS - 1)
 
         referrals_by_day = await db.execute(
             select(
@@ -1029,9 +1032,10 @@ class PartnerStatsService:
         not referral earnings.
         """
         now = datetime.now(UTC)
-        start_date = now - timedelta(days=DAILY_STATS_DAYS)
-        # Подписи дней — локальные календарные даты, как и ключи из SQL (#3136).
-        start_day = local_date(now) - timedelta(days=DAILY_STATS_DAYS)
+        # Окно — DAILY_STATS_DAYS локальных календарных дней, включая сегодняшний; подписи дней
+        # совпадают с ключами из SQL (#3136), первый день берётся целиком с полуночи.
+        start_day = local_date(now) - timedelta(days=DAILY_STATS_DAYS - 1)
+        start_date = local_day_start(now, days_back=DAILY_STATS_DAYS - 1)
         week_ago = now - timedelta(days=PERIOD_COMPARISON_DAYS)
         previous_start = week_ago - timedelta(days=PERIOD_COMPARISON_DAYS)
 

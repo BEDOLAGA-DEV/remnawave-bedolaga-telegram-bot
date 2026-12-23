@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import math
 import re
@@ -67,6 +68,7 @@ from app.services.promo_offer_service import promo_offer_service
 from app.services.promocode_service import PromoCodeService
 from app.services.public_offer_service import PublicOfferService
 from app.services.referral_reward_service import format_reward_total
+from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.remnawave_service import (
     RemnaWaveConfigurationError,
     RemnaWaveService,
@@ -77,6 +79,7 @@ from app.services.subscription_purchase_service import (
     purchase_service,
 )
 from app.services.subscription_renewal_service import (
+    REMNAWAVE_SYNC_TIMEOUT,
     SubscriptionRenewalChargeError,
     SubscriptionRenewalService,
     build_payment_descriptor,
@@ -6512,8 +6515,13 @@ async def update_subscription_devices_endpoint(
     except Exception:  # pragma: no cover - defensive refresh safeguard
         pass
 
-    service = SubscriptionService()
-    await service.update_remnawave_user(db, subscription)
+    synced = None
+    try:
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            synced = await SubscriptionService().update_remnawave_user(db, subscription)
+    except Exception as error:
+        logger.error('Ошибка синхронизации с RemnaWave при докупке устройств', error=error)
+    await finish_paid_sync(db, synced, subscription, user)
 
     await with_admin_notification_service(
         lambda service: service.send_subscription_update_notification(
@@ -6863,9 +6871,18 @@ async def purchase_tariff_endpoint(
 
     # Calculate price via PricingEngine (single source of truth)
     subs = getattr(user, 'subscriptions', None) or []
+    # Ещё одна копия тарифа: новая подписка, наследовать нечего.
+    as_copy = settings.is_multi_tariff_enabled() and payload.as_copy is True
+    if as_copy:
+        from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
+
+        try:
+            await ensure_tariff_copy_allowed(db, user.id)
+        except TariffCopyLimitError as error:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=error.as_detail()) from error
     # Find subscription with same tariff for device limit inheritance
-    matching_sub = next((s for s in subs if s.tariff_id == tariff.id and s.is_active), None)
-    if matching_sub is None:
+    matching_sub = None if as_copy else next((s for s in subs if s.tariff_id == tariff.id and s.is_active), None)
+    if matching_sub is None and not as_copy:
         if settings.is_multi_tariff_enabled():
             from app.database.crud.subscription import get_subscription_by_user_and_tariff
 
@@ -6917,7 +6934,9 @@ async def purchase_tariff_endpoint(
     # повторяет рабочий путь бота (app/handlers/subscription/tariff_purchase.py):
     # в мультитарифе берётся подписка на ЭТОТ тариф, в классическом режиме —
     # единственная подписка пользователя.
-    if settings.is_multi_tariff_enabled():
+    if as_copy:
+        subscription = None
+    elif settings.is_multi_tariff_enabled():
         active_subs = await get_active_subscriptions_by_user_id(db, user.id)
         subscription = next((s for s in active_subs if s.tariff_id == tariff.id), None)
         if subscription is None:
@@ -7014,8 +7033,8 @@ async def purchase_tariff_endpoint(
             commit=not managed_purchase,
         )
     else:
-        # Создание новой подписки
-        from app.database.crud.subscription import create_paid_subscription
+        # Создание новой подписки (или ещё одной копии тарифа)
+        from app.database.crud.subscription import create_paid_subscription, new_tariff_copy_key
 
         subscription = await create_paid_subscription(
             remember_purchase_period=True,
@@ -7026,6 +7045,7 @@ async def purchase_tariff_endpoint(
             device_limit=tariff.device_limit,
             connected_squads=squads,
             tariff_id=tariff.id,
+            copy_key=new_tariff_copy_key() if as_copy else None,
         )
 
     # Инициализация daily полей при покупке суточного тарифа
@@ -7054,13 +7074,14 @@ async def purchase_tariff_endpoint(
 
     # Синхронизируем с RemnaWave: новая подписка панели ещё не известна — sync
     # выберет create; существующая — update. Решение о сбросе совпадает с переданным в CRUD.
-    service = SubscriptionService()
-    await service.sync_remnawave_user(
-        db,
-        subscription,
-        reset_traffic=reset_used_traffic,
-        reset_reason='покупка тарифа (miniapp)',
-    )
+    sync = {'reset_traffic': reset_used_traffic, 'reset_reason': 'покупка тарифа (miniapp)'}
+    synced = None
+    try:
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            synced = await SubscriptionService().sync_remnawave_user(db, subscription, **sync)
+    except Exception as error:
+        logger.error('Ошибка синхронизации с RemnaWave при покупке тарифа', error=error)
+    await finish_paid_sync(db, synced, subscription, user, **sync)
 
     # Сохраняем корзину для автопродления
     try:
@@ -7288,16 +7309,26 @@ async def switch_tariff_endpoint(
     from app.database.crud.user import lock_user_for_pricing
     from app.services.traffic_purchase_service import prepare_user_tariff_switch
 
-    subscription, accounting_panel = await prepare_user_tariff_switch(db, subscription)
+    try:
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            subscription, accounting_panel = await prepare_user_tariff_switch(db, subscription)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except Exception as error:
+        # Preparation failed (panel timeout, DB lock, ...); nothing has been charged yet.
+        logger.warning(
+            'Смена тарифа отклонена до оплаты: подготовка не завершилась',
+            error=error,
+            error_type=type(error).__name__,
+        )
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail='Tariff switch was not applied. No funds were charged. Please try again.',
+        ) from error
     user = await lock_user_for_pricing(db, user.id)
     if subscription.user_id != user.id:
         raise HTTPException(status_code=404, detail='Subscription not found')
-    if settings.is_multi_tariff_enabled():
-        from app.database.crud.subscription import get_subscription_by_user_and_tariff
-
-        existing_target = await get_subscription_by_user_and_tariff(db, user.id, payload.tariff_id)
-        if existing_target and existing_target.id != subscription.id:
-            raise HTTPException(status_code=409, detail='You already have an active subscription for the target tariff')
 
     if (
         subscription.status not in ('active', 'trial', 'limited')
@@ -7454,8 +7485,10 @@ async def switch_tariff_endpoint(
         squads = [s.squad_uuid for s in all_servers if s.squad_uuid]
 
     # Обновляем подписку - меняем тариф без изменения даты
-    from app.database.crud.subscription import calc_device_limit_on_tariff_switch
+    from app.database.crud.subscription import calc_device_limit_on_tariff_switch, ensure_tariff_copy_key
 
+    # Тариф уже есть в другой подписке — эта станет его копией (ключ до записи тарифа).
+    await ensure_tariff_copy_key(db, subscription, new_tariff.id)
     subscription.daily_devices_billing_version = 0
     subscription.tariff_id = new_tariff.id
     if accounting_panel is not None:
@@ -7546,26 +7579,14 @@ async def switch_tariff_endpoint(
     await db.refresh(user)
 
     # Синхронизируем с RemnaWave (опционально сбрасываем трафик по настройке)
-    should_reset_traffic = reset_used_traffic and accounting_panel is None
+    sync = {'reset_traffic': reset_used_traffic and accounting_panel is None, 'reset_reason': 'смена тарифа'}
+    synced = None
     try:
-        service = SubscriptionService()
-        await service.update_remnawave_user(
-            db,
-            subscription,
-            reset_traffic=should_reset_traffic,
-            reset_reason='смена тарифа',
-            sync_squads=True,
-        )
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            synced = await SubscriptionService().update_remnawave_user(db, subscription, sync_squads=True, **sync)
     except Exception as e:
         logger.error('Ошибка синхронизации с RemnaWave при смене тарифа', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='update',
-            )
+    await finish_paid_sync(db, synced, subscription, user, **sync)
 
     lang = getattr(user, 'language', settings.DEFAULT_LANGUAGE)
     if upgrade_cost > 0:
@@ -7705,8 +7726,14 @@ async def purchase_traffic_topup_endpoint(
     from app.services.traffic_purchase_service import prepare_traffic_purchase
 
     try:
-        subscription, accounting_panel = await prepare_traffic_purchase(db, subscription, requested_gb=payload.gb)
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            subscription, accounting_panel = await prepare_traffic_purchase(db, subscription, requested_gb=payload.gb)
     except Exception as error:
+        logger.warning(
+            'Докупка трафика отклонена до оплаты: подготовка не завершилась',
+            error=error,
+            error_type=type(error).__name__,
+        )
         await db.rollback()
         # Preflight failed before any charge or grant. Do not report an
         # ambiguous gateway outcome to a client deciding whether to retry.
@@ -7870,6 +7897,9 @@ async def toggle_daily_subscription_pause_endpoint(
         subscription = await lock_daily_accounting_subscription(db, subscription, user.id)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    # The accounting lock reloads the user row and drops its promo groups;
+    # load them again before pricing.
+    user = await lock_user_for_pricing(db, user.id)
     tariff = await get_tariff_by_id(db, subscription.tariff_id)
     if not tariff or not tariff.is_daily or subscription.is_trial:
         raise HTTPException(status_code=400, detail='Daily paid subscription required')

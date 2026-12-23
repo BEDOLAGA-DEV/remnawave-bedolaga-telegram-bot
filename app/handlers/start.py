@@ -58,6 +58,7 @@ from app.services.gift_claim_service import (
     GiftClaimSelfActivationError,
     claim_gift_for_user,
 )
+from app.services.guest_purchase_service import TariffChoiceRequiredError
 from app.services.main_menu_button_service import MainMenuButtonService
 from app.services.phantom_service import claim_phantom, merge_phantom_into_user
 from app.services.pinned_message_service import (
@@ -443,6 +444,11 @@ async def _activate_pending_gift_after_registration(
                 claim_input=gift_token,
                 allow_legacy_short=False,
             )
+        except TariffChoiceRequiredError as required:
+            from app.handlers.gift_activation import gift_tariff_choice_markup, gift_tariff_choice_text
+
+            await answer_func(gift_tariff_choice_text(texts), reply_markup=gift_tariff_choice_markup(texts, required))
+            return
         except GiftClaimSelfActivationError:
             await answer_func(
                 texts.t('GIFT_ACTIVATION_SELF_CLAIM_ERROR'),
@@ -3024,7 +3030,7 @@ async def required_sub_channel_check(
         # Invalidate cache for fresh check (user just clicked "I subscribed")
         await channel_subscription_service.invalidate_user_cache(query.from_user.id)
 
-        is_subscribed = await channel_subscription_service.is_user_subscribed_to_all(query.from_user.id)
+        is_subscribed = await channel_subscription_service.is_user_subscribed_to_all(query.from_user.id, force_api=True)
         if not is_subscribed:
             # НЕ удаляем payload - пользователь может попробовать снова после подписки
             logger.info(

@@ -48,6 +48,7 @@ from app.services.gift_purchase_service import (
     quote_gift_purchase,
 )
 from app.services.pricing_engine import PricingEngine, pricing_engine
+from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.subscription_checkout_service import clear_subscription_checkout_draft
 from app.services.subscription_purchase_service import (
     MiniAppSubscriptionPurchaseService,
@@ -680,28 +681,20 @@ async def _auto_extend_subscription(
         should_reset_traffic = settings.RESET_TRAFFIC_ON_TARIFF_SWITCH
     else:
         should_reset_traffic = settings.RESET_TRAFFIC_ON_PAYMENT
+    sync = {
+        'reset_traffic': should_reset_traffic,
+        'reset_reason': 'смена тарифа' if is_tariff_change else 'продление подписки',
+    }
+    synced = None
     try:
-        await subscription_service.update_remnawave_user(
-            db,
-            updated_subscription,
-            reset_traffic=should_reset_traffic,
-            reset_reason='смена тарифа' if is_tariff_change else 'продление подписки',
-            sync_squads=True,
-        )
+        synced = await subscription_service.update_remnawave_user(db, updated_subscription, sync_squads=True, **sync)
     except Exception as error:  # pragma: no cover - defensive logging
         logger.error(
             '⚠️ Автопокупка: не удалось обновить RemnaWave пользователя после продления',
             format_user_id=_format_user_id(user),
             error=error,
         )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(updated_subscription, 'id') and hasattr(updated_subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=updated_subscription.id,
-                user_id=updated_subscription.user_id,
-                action='update',
-            )
+    await finish_paid_sync(db, synced, updated_subscription, user, **sync)
 
     await _delete_cart_for_subscription(user.id, cart_data)
     await clear_subscription_checkout_draft(user.id)
@@ -821,6 +814,24 @@ def _saved_tariff_checkout_external_id(user_id: int, cart_data: dict) -> str:
     return f'tariff-cart:{user_id}:{checkout_hash}'
 
 
+async def _tariff_copy_fits_limit(db: AsyncSession, user_id: int, copy_key: str | None) -> bool:
+    """Корзина новой копии тарифа — в пределах MAX_ACTIVE_SUBSCRIPTIONS, до списания."""
+    if not copy_key:
+        return True
+    from app.database.crud.subscription import TariffCopyLimitError, ensure_new_tariff_copy_allowed
+
+    try:
+        await ensure_new_tariff_copy_allowed(db, user_id, copy_key)
+    except TariffCopyLimitError as error:
+        logger.warning(
+            'Saved tariff copy cart exceeds the subscription limit',
+            user_id=user_id,
+            max_subscriptions=error.max_subscriptions,
+        )
+        return False
+    return True
+
+
 async def _auto_purchase_tariff(
     db: AsyncSession,
     user: User,
@@ -908,6 +919,10 @@ async def _auto_purchase_tariff(
     # deletion/ownership change may have invalidated an earlier ORM instance.
     user = await lock_user_for_pricing(db, user.id)
 
+    # Покупка ещё одной копии тарифа, который у человека уже живёт: продлевать
+    # нечего, живые подписки тарифа — не источник покупки.
+    copy_key = cart_data.get('copy_key') if settings.is_multi_tariff_enabled() else None
+
     if settings.is_multi_tariff_enabled():
         from app.database.crud.subscription import get_active_subscriptions_by_user_id
 
@@ -918,6 +933,8 @@ async def _auto_purchase_tariff(
                 (s for s in active_subs if s.id == int(_cart_sub_id)),
                 None,
             )
+        elif copy_key:
+            existing_subscription = None
         else:
             existing_subscription = next(
                 (s for s in active_subs if s.tariff_id == tariff_id),
@@ -936,10 +953,20 @@ async def _auto_purchase_tariff(
                     'Автопокупка: выбранная подписка не найдена', user_id=user.id, subscription_id=_cart_sub_id
                 )
                 return False
-        else:
+        elif not copy_key:
             existing_subscription = await get_subscription_by_user_and_tariff(
                 db, user.id, tariff_id, include_inactive=True
             )
+
+    if copy_key and existing_subscription is not None and not existing_subscription.is_trial:
+        # Источник копии — только конвертируемый триал. Живая платная подписка
+        # здесь значит устаревшую корзину: продлить её вместо новой копии нельзя.
+        logger.warning(
+            'Покупка копии тарифа указывает на платную подписку — отказ',
+            user_id=user.id,
+            subscription_id=existing_subscription.id,
+        )
+        return False
 
     if existing_subscription is not None:
         from app.services.cispay_recurrent_guard import require_no_cispay
@@ -978,13 +1005,14 @@ async def _auto_purchase_tariff(
 
     # The partial unique index includes active, trial and limited rows. Check
     # under the wallet lock, before reserving money for a different source.
-    from app.database.crud.subscription import get_subscription_by_user_and_tariff
+    from app.database.crud.subscription import find_tariff_purchase_conflict
 
-    active_target = await get_subscription_by_user_and_tariff(db, user.id, tariff_id)
-    if active_target is not None and active_target.id != getattr(existing_subscription, 'id', None):
+    if await find_tariff_purchase_conflict(db, user.id, tariff_id, existing_subscription, as_copy=copy_key is not None):
         logger.warning(
             'Tariff purchase conflicts with another owned subscription', user_id=user.id, tariff_id=tariff_id
         )
+        return False
+    if not await _tariff_copy_fits_limit(db, user.id, copy_key):
         return False
 
     from app.services.tariff_switch_policy import paid_to_free_switch_blocked_for
@@ -1099,7 +1127,9 @@ async def _auto_purchase_tariff(
     if existing_subscription is None:
         from app.database.crud.subscription import resolve_trial_conversion_candidate
 
-        conversion_candidate = await resolve_trial_conversion_candidate(db, user.id, tariff.id)
+        conversion_candidate = await resolve_trial_conversion_candidate(
+            db, user.id, tariff.id, as_copy=copy_key is not None
+        )
     atomic_purchase = (
         device_checkout
         or managed_purchase
@@ -1152,6 +1182,9 @@ async def _auto_purchase_tariff(
             # Сохраняем докупленные устройства при продлении того же тарифа
             effective_device_limit = device_limit
             was_trial_conversion = bool(existing_subscription.is_trial)
+            if copy_key:
+                # Триал становится копией тарифа: ключ — до записи тарифа.
+                existing_subscription.copy_key = copy_key
             subscription = await extend_subscription(
                 db,
                 existing_subscription,
@@ -1182,6 +1215,7 @@ async def _auto_purchase_tariff(
                 connected_squads=squads,
                 tariff_id=tariff.id,
                 conversion_trial=conversion_candidate,
+                copy_key=copy_key,
                 **({'commit': False} if atomic_purchase else {}),
             )
             was_trial_conversion = bool(getattr(subscription, '_converted_from_trial', False))
@@ -1272,28 +1306,18 @@ async def _auto_purchase_tariff(
 
     # Обновляем Remnawave
     # При продлении того же тарифа решение совпадает с переданным в CRUD.
+    sync = {'reset_traffic': reset_used_traffic, 'reset_reason': 'покупка тарифа'}
+    synced = None
     try:
         subscription_service = SubscriptionService()
-        await subscription_service.create_remnawave_user(
-            db,
-            subscription,
-            reset_traffic=reset_used_traffic,
-            reset_reason='покупка тарифа',
-        )
+        synced = await subscription_service.create_remnawave_user(db, subscription, **sync)
     except Exception as error:
         logger.warning(
             '⚠️ Автопокупка тарифа: не удалось обновить Remnawave для пользователя',
             format_user_id=_format_user_id(user),
             error=error,
         )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='create',
-            )
+    await finish_paid_sync(db, synced, subscription, user, **sync)
 
     # Очищаем корзину (per-subscription if subscription_id is in cart)
     await _delete_cart_for_subscription(user.id, cart_data)
@@ -1469,12 +1493,19 @@ async def _auto_purchase_daily_tariff(
 
     from app.database.crud.subscription import get_subscription_by_id_for_user, get_subscription_by_user_and_tariff
 
+    # Копия суточного тарифа рядом с живой подпиской того же тарифа.
+    copy_key = cart_data.get('copy_key') if settings.is_multi_tariff_enabled() else None
     source_id = _safe_int(cart_data.get('subscription_id'))
     if cart_data.get('subscription_id') is not None:
         existing_subscription = await get_subscription_by_id_for_user(db, source_id, user.id) if source_id else None
         if existing_subscription is None:
             logger.warning('Daily purchase: selected subscription not found', user_id=user.id)
             return False
+        if copy_key and not existing_subscription.is_trial:
+            logger.warning('Daily copy purchase points at a paid subscription', user_id=user.id)
+            return False
+    elif copy_key:
+        existing_subscription = None
     elif settings.is_multi_tariff_enabled():
         existing_subscription = await get_subscription_by_user_and_tariff(db, user.id, tariff_id)
         if existing_subscription is None:
@@ -1514,9 +1545,12 @@ async def _auto_purchase_daily_tariff(
             'Daily purchase: selected tariff already active', user_id=user.id, subscription_id=existing_subscription.id
         )
         return False
-    active_target = await get_subscription_by_user_and_tariff(db, user.id, tariff_id)
-    if active_target is not None and active_target.id != getattr(existing_subscription, 'id', None):
+    from app.database.crud.subscription import find_tariff_purchase_conflict
+
+    if await find_tariff_purchase_conflict(db, user.id, tariff_id, existing_subscription, as_copy=copy_key is not None):
         logger.warning('Daily purchase conflicts with another owned subscription', user_id=user.id, tariff_id=tariff_id)
+        return False
+    if not await _tariff_copy_fits_limit(db, user.id, copy_key):
         return False
     effective_device_limit = resolve_tariff_purchase_device_limit(tariff, existing_subscription)
     pricing_result = await pricing_engine.calculate_tariff_purchase_price(
@@ -1568,6 +1602,8 @@ async def _auto_purchase_daily_tariff(
         if existing_subscription:
             subscription = existing_subscription
             was_trial_conversion = bool(subscription.is_trial)
+            if copy_key:
+                subscription.copy_key = copy_key
             if subscription.tariff_id != tariff.id:
                 subscription.daily_devices_billing_version = 0
             subscription.tariff_id = tariff.id
@@ -1593,6 +1629,7 @@ async def _auto_purchase_daily_tariff(
                 connected_squads=squads,
                 tariff_id=tariff.id,
                 commit=False,
+                copy_key=copy_key,
             )
             was_trial_conversion = bool(getattr(subscription, '_converted_from_trial', False))
         subscription.last_daily_charge_at = datetime.now(UTC)
@@ -1992,31 +2029,26 @@ async def _auto_add_devices(
     await reactivate_subscription(db, subscription)
 
     # Синхронизация с RemnaWave
+    synced = None
     try:
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
-        # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
-        _panel_user_id = (
-            subscription.remnawave_id
-            if settings.is_multi_tariff_enabled() and subscription.remnawave_id is not None
-            else getattr(user, 'remnawave_id', None)
-        )
-        if _panel_user_id is not None and subscription.status == 'active':
-            await subscription_service.enable_remnawave_user(_panel_user_id)
+        synced = await subscription_service.update_remnawave_user(db, subscription)
+        if synced is not None:
+            # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
+            _panel_user_id = (
+                subscription.remnawave_id
+                if settings.is_multi_tariff_enabled() and subscription.remnawave_id is not None
+                else getattr(user, 'remnawave_id', None)
+            )
+            if _panel_user_id is not None and subscription.status == 'active':
+                await subscription_service.enable_remnawave_user(_panel_user_id)
     except Exception as error:
         logger.warning(
             '⚠️ Автопокупка устройств: не удалось обновить Remnawave для пользователя',
             format_user_id=_format_user_id(user),
             error=error,
         )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='update',
-            )
+    await finish_paid_sync(db, synced, subscription, user)
 
     # Очищаем корзину (транзакция уже создана в subtract_user_balance)
     await _delete_cart_for_subscription(user.id, cart_data)
