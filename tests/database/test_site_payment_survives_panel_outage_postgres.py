@@ -280,4 +280,7 @@ async def test_new_payment_gets_all_the_attempts_and_the_periodic_scan_does_not(
         await queue._recover_pending_expiries()
         assert item.attempts == 4  # otherwise 'Retry exhausted' never reaches the log
         queue.enqueue(1, 1, 'update', reset_traffic=True)
+        assert item.attempts == 4  # a repeat enqueue from a webhook or scheduler keeps the count
+        # A new paid change (finish_paid_sync) restarts the budget.
+        queue.enqueue(1, 1, 'update', reset_traffic=True, reset_attempts=True)
         assert (item.attempts, item.reset_traffic, len(queue._queue)) == (0, True, 1)
