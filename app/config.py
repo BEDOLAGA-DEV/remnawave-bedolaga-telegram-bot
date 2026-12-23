@@ -597,6 +597,9 @@ class Settings(BaseSettings):
     # >0 → autopay charges this many days each cycle by default (must be present in tariff/renewal periods).
     # Per-subscription override lives in Subscription.autopay_period_days.
     DEFAULT_AUTOPAY_PERIOD_DAYS: int = 0
+    # Opt-in: without an explicit per-subscription choice, autopay renews for the last
+    # purchased period (Subscription.last_purchased_period_days) before DEFAULT_AUTOPAY_PERIOD_DAYS.
+    AUTOPAY_USE_LAST_PURCHASED_PERIOD: bool = False
     MIN_BALANCE_FOR_AUTOPAY_KOPEKS: int = 10000
 
     # ── Антиспам уведомлений об ошибке автоплатежа ──

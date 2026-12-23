@@ -1427,6 +1427,7 @@ async def purchase_tariff(
                 )
                 # Extend/change tariff — сохраняем докупленные устройства при продлении того же тарифа
                 subscription = await extend_subscription(
+                    remember_purchase_period=True,
                     db=db,
                     subscription=subscription,
                     days=period_days,
@@ -1442,6 +1443,7 @@ async def purchase_tariff(
                 # Create new subscription (или конверсия исключённого выше триала)
                 try:
                     subscription = await create_paid_subscription(
+                        remember_purchase_period=True,
                         db=db,
                         user_id=user.id,
                         duration_days=period_days,

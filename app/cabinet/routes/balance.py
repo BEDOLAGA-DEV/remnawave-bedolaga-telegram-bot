@@ -3,6 +3,7 @@
 import math
 import time
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from uuid import NAMESPACE_URL, uuid5
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -39,6 +40,7 @@ from ..schemas.balance import (
     PendingPaymentResponse,
     SavedCardResponse,
     SavedCardsListResponse,
+    SavedCardTopUpRequest,
     StarsInvoiceRequest,
     StarsInvoiceResponse,
     TopUpRequest,
@@ -204,6 +206,12 @@ async def get_payment_methods(
                         'description': description,
                     }
                 )
+            if (
+                method_id == 'yookassa'
+                and settings.YOOKASSA_RECURRENT_ENABLED
+                and any(opt['id'] in ('card', 'sbp') for opt in formatted_options)
+            ):
+                formatted_options.append({'id': 'link_method', 'name': 'Оплатить и привязать способ'})
             options = formatted_options or None
 
         methods.append(
@@ -311,6 +319,17 @@ async def create_stars_invoice(
         )
 
 
+@router.post('/topup/saved-card', response_model=TopUpResponse)
+async def create_saved_card_topup(
+    request: SavedCardTopUpRequest,
+    user: User = Depends(get_current_cabinet_user),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    # A cached frontend must receive a 404 after a server rollback, rather than
+    # having an older /topup handler interpret this request as a new-card checkout.
+    return await create_topup(request, user, db)
+
+
 @router.post('/topup', response_model=TopUpResponse)
 async def create_topup(
     request: TopUpRequest,
@@ -371,7 +390,67 @@ async def create_topup(
             description = settings.get_balance_payment_description(
                 request.amount_kopeks, telegram_user_id=user.telegram_id, user_db_id=user.id
             )
-            if option == 'sbp':
+            # The receipt goes only to an address the user has proven; otherwise
+            # YOOKASSA_DEFAULT_RECEIPT_EMAIL applies, as for the other YooKassa options.
+            receipt_email = user.email if user.email and getattr(user, 'email_verified', False) else None
+            if option == 'saved_card':
+                if not settings.YOOKASSA_RECURRENT_ENABLED:
+                    raise HTTPException(status_code=400, detail='Saved payments are unavailable')
+                saved_methods = await get_active_payment_methods_by_user(db, user.id)
+                card = next((item for item in saved_methods if item.id == request.saved_card_id), None)
+                if card is None or card.method_type not in {
+                    'bank_card',
+                    'sbp',
+                    'sberbank',
+                    'alfa_pay',
+                    'tinkoff_bank',
+                    'yoo_money',
+                }:
+                    raise HTTPException(status_code=404, detail='Saved method is unavailable')
+                required_option = 'sbp' if card.method_type == 'sbp' else 'card'
+                if not any(item['id'] == required_option for item in (method.options or [])):
+                    raise HTTPException(status_code=400, detail='Saved payment method is disabled')
+                # The provider deduplicates concurrent requests and ambiguous network retries.
+                # The key covers the method and the amount, so one checkout_id cannot charge
+                # a different sum or card under an earlier request's key.
+                key = uuid5(
+                    NAMESPACE_URL,
+                    f'bedolaga:balance:{user.id}:{card.id}:{request.amount_kopeks}:{request.checkout_id}',
+                )
+                result = await payment_service.create_yookassa_payment(
+                    db=db,
+                    user_id=user.id,
+                    amount_kopeks=request.amount_kopeks,
+                    description=description,
+                    receipt_email=receipt_email,
+                    metadata=yookassa_metadata,
+                    saved_method_id=card.yookassa_payment_method_id,
+                    idempotence_key=str(key),
+                )
+            elif option == 'link_method':
+                # Only an explicit link request forces saving; plain card/SBP keep
+                # YOOKASSA_RECURRENT_REQUIRED semantics (the YooKassa checkbox).
+                allowed = {item['id'] for item in method.options or []}
+                if not settings.YOOKASSA_RECURRENT_ENABLED or 'link_method' not in allowed:
+                    raise HTTPException(status_code=400, detail='Payment method linking is unavailable')
+                # With both channels enabled the hosted page lists the merchant's eligible methods.
+                link_type = None
+                if 'card' not in allowed:
+                    link_type = 'sbp'
+                elif 'sbp' not in allowed:
+                    link_type = 'bank_card'
+                result = await payment_service.create_yookassa_payment(
+                    db=db,
+                    user_id=user.id,
+                    amount_kopeks=request.amount_kopeks,
+                    description=description,
+                    receipt_email=receipt_email,
+                    metadata=yookassa_metadata,
+                    return_url=cabinet_return_url,
+                    save_method=True,
+                    link_type=link_type,
+                )
+            elif option == 'sbp':
                 result = await payment_service.create_yookassa_sbp_payment(
                     db=db,
                     user_id=user.id,
@@ -392,6 +471,8 @@ async def create_topup(
 
             if result:
                 payment_url = result.get('confirmation_url')
+                if option == 'saved_card' and not payment_url:
+                    payment_url = cabinet_return_url
                 payment_id = str(result.get('local_payment_id') or result.get('yookassa_payment_id') or 'pending')
             else:
                 raise HTTPException(
@@ -1919,7 +2000,7 @@ async def get_saved_cards(
         for m in methods
     ]
 
-    return SavedCardsListResponse(cards=cards, recurrent_enabled=True)
+    return SavedCardsListResponse(cards=cards, recurrent_enabled=True, topup_enabled=True)
 
 
 @router.delete('/saved-cards/{card_id}', status_code=status.HTTP_200_OK)

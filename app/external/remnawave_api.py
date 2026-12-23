@@ -416,6 +416,14 @@ def _retry_after_seconds(headers: Any) -> float | None:
         return None
 
 
+def _request_timeout() -> aiohttp.ClientTimeout:
+    """Таймаут запроса к панели из текущих настроек (они меняются в админке на лету)."""
+    return aiohttp.ClientTimeout(
+        total=settings.REMNAWAVE_API_TOTAL_TIMEOUT,
+        connect=settings.REMNAWAVE_API_CONNECT_TIMEOUT,
+    )
+
+
 class RemnaWaveAPI:
     # Remnawave 2.8.0 удалил POST /api/system/tools/happ/encrypt (панель теперь
     # генерирует crypt-ссылки на клиенте своего subpage). Клиент создаётся на каждый
@@ -443,6 +451,12 @@ class RemnaWaveAPI:
     # Моменты последних запросов процесса — окно собственного темпа (см. PACE_WINDOW_SECONDS).
     _request_times: ClassVar[deque[float]] = deque()
     _pace_clock = staticmethod(time.monotonic)
+    # Общая HTTP-сессия процесса: ключ — конфигурация панели (base_url и учётные данные),
+    # значение — сессия и event loop, на котором она создана. Без переиспользования каждый
+    # вызов панели выполнял TLS-handshake заново и разгонял рост RSS у `rw-api` под HTTPS.
+    # Сессия годна только на своём loop: на другом (тесты, asyncio.run в скриптах) она
+    # пересоздаётся. Живёт одна запись — при смене URL или ключа старая сессия закрывается.
+    _shared_sessions: ClassVar[dict[tuple, tuple[aiohttp.ClientSession, asyncio.AbstractEventLoop]]] = {}
 
     @classmethod
     def _throttle(cls, delay: float) -> None:
@@ -538,10 +552,21 @@ class RemnaWaveAPI:
 
         return headers
 
-    async def __aenter__(self):
+    def _session_cache_key(self) -> tuple:
+        return (
+            self.base_url,
+            self.auth_type,
+            self.api_key,
+            self.secret_key,
+            self.caddy_token,
+            self.username,
+            self.password,
+        )
+
+    def _build_session(self) -> aiohttp.ClientSession:
         conn_type = self._detect_connection_type()
 
-        logger.debug('Подключение к Remnawave: (тип: )', base_url=self.base_url, conn_type=conn_type)
+        logger.debug('Создаём общую HTTP-сессию Remnawave', base_url=self.base_url, conn_type=conn_type)
 
         headers = self._prepare_auth_headers()
 
@@ -555,7 +580,11 @@ class RemnaWaveAPI:
                 cookies = {self.secret_key: self.secret_key}
                 logger.debug('Используем куки: =***', secret_key=self.secret_key)
 
-        connector_kwargs = {}
+        # keep-alive пул: `rw-api` под HTTPS тяжелее всего реагирует на поток новых
+        # TLS-handshake-ов. Idle-коннекты держим минуту — окно перекрывает интервалы между
+        # фоновыми проходами. Лимит пула — дефолт aiohttp (100): пул теперь общий на процесс,
+        # а ожидание свободного коннекта засчитывается в connect-таймаут запроса.
+        connector_kwargs: dict[str, Any] = {'keepalive_timeout': 60}
 
         if conn_type == 'local':
             logger.debug('Используют локальные заголовки proxy')
@@ -573,11 +602,9 @@ class RemnaWaveAPI:
 
         connector = aiohttp.TCPConnector(**connector_kwargs)
 
-        session_kwargs = {
-            'timeout': aiohttp.ClientTimeout(
-                total=settings.REMNAWAVE_API_TOTAL_TIMEOUT,
-                connect=settings.REMNAWAVE_API_CONNECT_TIMEOUT,
-            ),
+        # Таймаут не фиксируем на сессии: он передаётся в каждый запрос (_request_timeout),
+        # чтобы правка REMNAWAVE_API_*_TIMEOUT в админке применялась без перезапуска.
+        session_kwargs: dict[str, Any] = {
             'headers': headers,
             'connector': connector,
         }
@@ -585,14 +612,59 @@ class RemnaWaveAPI:
         if cookies:
             session_kwargs['cookies'] = cookies
 
-        self.session = aiohttp.ClientSession(**session_kwargs)
-        self.authenticated = True
+        return aiohttp.ClientSession(**session_kwargs)
 
+    async def _get_or_create_session(self) -> aiohttp.ClientSession:
+        loop = asyncio.get_running_loop()
+        key = self._session_cache_key()
+        shared = RemnaWaveAPI._shared_sessions
+        entry = shared.get(key)
+        if entry is not None and entry[1] is loop and not entry[0].closed:
+            return entry[0]
+
+        # Проверка и вставка без await между ними — атомарны в пределах loop, лок не нужен.
+        session = self._build_session()
+        outdated = list(shared.values())
+        shared.clear()
+        shared[key] = (session, loop)
+
+        for old_session, old_loop in outdated:
+            await RemnaWaveAPI._dispose_session(old_session, old_loop)
+        return session
+
+    @staticmethod
+    async def _dispose_session(session: aiohttp.ClientSession, session_loop: asyncio.AbstractEventLoop) -> None:
+        if session.closed:
+            return
+        if session_loop is not asyncio.get_running_loop():
+            # Чужой (как правило, уже закрытый) loop: закрыть транспорты отсюда нельзя.
+            # detach() снимает коннектор, чтобы сборщик мусора не ругался на незакрытую сессию.
+            session.detach()
+            return
+        try:
+            await session.close()
+        except Exception as error:
+            logger.warning('Ошибка закрытия общей HTTP-сессии Remnawave', error=error)
+
+    @classmethod
+    async def close_shared_sessions(cls) -> None:
+        """Закрыть все общие HTTP-сессии. Вызывается при завершении процесса (main.py)."""
+        entries = list(cls._shared_sessions.values())
+        cls._shared_sessions.clear()
+        for session, session_loop in entries:
+            await cls._dispose_session(session, session_loop)
+
+    async def __aenter__(self):
+        self.session = await self._get_or_create_session()
+        self.authenticated = True
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
-        if self.session:
-            await self.session.close()
+        # Сессия общая на процесс: не закрываем и не отвязываем. Один инстанс может быть
+        # в нескольких перекрывающихся `async with` (SubscriptionService.get_api_client),
+        # и выход внутреннего блока не должен ломать внешний. После close_shared_sessions()
+        # поздний запрос упадёт явно — сессия уже закрыта.
+        return None
 
     async def _make_request(
         self,
@@ -624,7 +696,7 @@ class RemnaWaveAPI:
                 if data is not None:
                     kwargs['json'] = data
 
-                async with self.session.request(method, **kwargs) as response:
+                async with self.session.request(method, timeout=_request_timeout(), **kwargs) as response:
                     response_text = await response.text()
 
                     try:
@@ -1472,7 +1544,7 @@ class RemnaWaveAPI:
         if user_agent:
             request_headers['User-Agent'] = user_agent
         async with self.session.get(
-            f'{self.base_url}/api/sub/{short_uuid}', headers=request_headers or None
+            f'{self.base_url}/api/sub/{short_uuid}', headers=request_headers or None, timeout=_request_timeout()
         ) as response:
             if response.status >= 400:
                 raise RemnaWaveAPIError(f'Failed to get subscription: {response.status}')
