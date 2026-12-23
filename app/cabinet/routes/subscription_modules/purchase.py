@@ -657,7 +657,7 @@ async def submit_purchase(
         except Exception as e:
             logger.error('Failed to send admin notification for subscription purchase', error=e)
 
-        # Refresh expired objects after db.commit() in _record_subscription_event
+        # Reload the committed state before building the response
         await db.refresh(subscription)
 
         # Persist Yandex CID (if frontend cached it) and fire offline-conv
