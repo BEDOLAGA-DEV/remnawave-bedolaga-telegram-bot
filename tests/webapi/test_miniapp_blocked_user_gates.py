@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException
@@ -55,7 +55,9 @@ def tariffs_mode(monkeypatch):
 async def _activate_promo(db):
     from app.webapi.routes import miniapp
 
-    return await miniapp.activate_promo_code(MiniAppPromoCodeActivationRequest(initData='signed', code='BONUS'), db=db)
+    return await miniapp.activate_promo_code(
+        MiniAppPromoCodeActivationRequest(initData='signed', code='BONUS'), http_request=MagicMock(), db=db
+    )
 
 
 async def _claim_offer(db):

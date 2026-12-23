@@ -44,42 +44,48 @@ async def _run_topup(monkeypatch, *, cap: int, awarded_last_day: int):
     monkeypatch.setattr(referral_service, 'get_user_campaign_id', AsyncMock(return_value=None))
     monkeypatch.setattr(referral_service, 'get_referral_reward_payment_count', AsyncMock(return_value=0))
     monkeypatch.setattr(referral_service, 'calculate_referral_commission_percent', AsyncMock(return_value=25))
-    credit_calls = AsyncMock(return_value=True)
-    monkeypatch.setattr(referral_service, 'add_user_balance', credit_calls)
-    earnings = AsyncMock()
-    monkeypatch.setattr(referral_service, 'create_referral_earning', earnings)
+    # Бонус рефералу — на его баланс; награда рефереру — деньгами вместе со строкой ledger'а.
+    referee_bonus = AsyncMock(return_value=True)
+    monkeypatch.setattr(referral_service, 'add_user_balance', referee_bonus)
+    referrer_reward = AsyncMock(return_value=True)
+    monkeypatch.setattr(referral_service, 'credit_referral_commission', referrer_reward)
     db = SimpleNamespace(commit=AsyncMock(), execute=AsyncMock(), scalar=AsyncMock(return_value=awarded_last_day))
 
     assert await referral_service.process_referral_topup(db, referee.id, 10000, bot=None) is True
-    return credit_calls, earnings, referee
+    return referee_bonus, referrer_reward, referee
 
 
 @pytest.mark.usefixtures('legacy_scheme')
 async def test_cap_off_by_default_keeps_bonuses(monkeypatch):
     assert Settings.model_fields['REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP'].default == 0
-    credit_calls, earnings, referee = await _run_topup(monkeypatch, cap=0, awarded_last_day=50)
+    referee_bonus, referrer_reward, referee = await _run_topup(monkeypatch, cap=0, awarded_last_day=50)
 
-    amounts = [call.args[2] for call in credit_calls.await_args_list]
-    assert amounts == [10000, 10000 + 2500]  # referee bonus, inviter bonus + 25% commission
-    assert earnings.await_args.kwargs['reason'] == 'referral_first_topup'
+    assert [call.args[2] for call in referee_bonus.await_args_list] == [10000]
+    # Рефереру — фиксированный бонус + 25% комиссии одной наградой.
+    assert referrer_reward.await_args.kwargs['amount_kopeks'] == 10000 + 2500
+    assert referrer_reward.await_args.kwargs['reason'] == 'referral_first_topup'
     assert referee.has_made_first_topup
 
 
 @pytest.mark.usefixtures('legacy_scheme')
 async def test_under_cap_pays_bonuses(monkeypatch):
-    credit_calls, earnings, _ = await _run_topup(monkeypatch, cap=3, awarded_last_day=2)
+    referee_bonus, referrer_reward, _ = await _run_topup(monkeypatch, cap=3, awarded_last_day=2)
 
-    assert [call.args[2] for call in credit_calls.await_args_list] == [10000, 12500]
-    assert earnings.await_args.kwargs['reason'] == 'referral_first_topup'
+    assert [call.args[2] for call in referee_bonus.await_args_list] == [10000]
+    assert referrer_reward.await_args.kwargs['amount_kopeks'] == 12500
+    assert referrer_reward.await_args.kwargs['reason'] == 'referral_first_topup'
 
 
 @pytest.mark.usefixtures('legacy_scheme')
 async def test_over_cap_pays_commission_only(monkeypatch):
-    credit_calls, earnings, referee = await _run_topup(monkeypatch, cap=3, awarded_last_day=3)
+    referee_bonus, referrer_reward, referee = await _run_topup(monkeypatch, cap=3, awarded_last_day=3)
 
     # No referee bonus, no fixed inviter bonus: only 25% of the real deposit.
-    assert [(call.args[1].id, call.args[2]) for call in credit_calls.await_args_list] == [(1, 2500)]
-    assert earnings.await_args.kwargs['reason'] == 'referral_commission_topup'
+    referee_bonus.assert_not_awaited()
+    referrer_reward.assert_awaited_once()
+    assert referrer_reward.await_args.kwargs['recipient'].id == 1
+    assert referrer_reward.await_args.kwargs['amount_kopeks'] == 2500
+    assert referrer_reward.await_args.kwargs['reason'] == 'referral_commission_topup'
     # Still the referee's first top-up: the next one is not treated as first again.
     assert referee.has_made_first_topup
 

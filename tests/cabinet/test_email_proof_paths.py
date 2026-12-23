@@ -254,7 +254,7 @@ async def test_reset_confirms_the_address_and_closes_old_sessions(
 ) -> None:
     panel_sync = AsyncMock()
     monkeypatch.setattr(auth_routes, '_sync_subscription_from_panel_by_email', panel_sync)
-    monkeypatch.setattr(auth_routes, 'hash_password', MagicMock(return_value='new-hash'))
+    monkeypatch.setattr(auth_routes, 'hash_password_async', AsyncMock(return_value='new-hash'))
     async with memory_session(monkeypatch, TABLES) as db:
         user = User(
             auth_type='email',
@@ -295,7 +295,7 @@ async def test_reset_confirms_the_address_and_closes_old_sessions(
 
 @pytest.mark.asyncio
 async def test_reset_hands_out_what_waited_for_confirmation(monkeypatch, open_gates) -> None:
-    monkeypatch.setattr(auth_routes, 'hash_password', MagicMock(return_value='new-hash'))
+    monkeypatch.setattr(auth_routes, 'hash_password_async', AsyncMock(return_value='new-hash'))
     complete = AsyncMock(return_value=None)
     monkeypatch.setattr(auth_routes, '_complete_email_proof', complete)
     async with memory_session(monkeypatch, TABLES) as db:
@@ -422,7 +422,7 @@ async def test_confirmed_change_drops_the_reset_link_of_the_old_address(monkeypa
 @pytest.mark.asyncio
 @pytest.mark.parametrize(('roles', 'allowed'), [([], True), ([SimpleNamespace(role_id=3)], False)])
 async def test_auto_login_is_closed_to_accounts_with_a_cabinet_role(monkeypatch, roles, allowed) -> None:
-    from app.cabinet.auth.jwt_handler import create_auto_login_token
+    from app.cabinet.auth.auto_login import create_single_use_auto_login_token
 
     monkeypatch.setattr(settings, 'ADMIN_IDS', '', raising=False)
     monkeypatch.setattr(settings, 'ADMIN_EMAILS', '', raising=False)
@@ -442,9 +442,10 @@ async def test_auto_login_is_closed_to_accounts_with_a_cabinet_role(monkeypatch,
     issue = AsyncMock(return_value=SimpleNamespace(refresh_token='r'))
     monkeypatch.setattr(auth_routes, '_create_auth_response', issue)
     monkeypatch.setattr(auth_routes, '_store_refresh_token', AsyncMock())
+    monkeypatch.setattr(auth_routes, 'consume_auto_login_token', AsyncMock(return_value=True))
 
     call = auth_routes.auto_login(
-        request=AutoLoginRequest(token=create_auto_login_token(77)),
+        request=AutoLoginRequest(token=create_single_use_auto_login_token(77)),
         raw_request=_raw_request(),  # type: ignore[arg-type]
         db=AsyncMock(),
     )

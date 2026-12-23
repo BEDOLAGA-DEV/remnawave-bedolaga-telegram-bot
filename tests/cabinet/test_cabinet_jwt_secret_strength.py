@@ -101,8 +101,8 @@ def test_media_token_is_not_signed_with_the_raw_secret(monkeypatch):
     monkeypatch.setattr(settings, 'CABINET_JWT_SECRET', STRONG)
     exp = int(time.time()) + 60
     raw = hmac.new(STRONG.encode(), f'file.{exp}'.encode(), hashlib.sha256).hexdigest()
-    assert media._media_signature('file', exp) != raw
-    assert media._verify_media_token('file', media.make_media_token('file'))
+    assert media._media_signature('file', exp, purpose='download') != raw
+    assert media._verify_media_token('file', media.make_media_token('file', purpose='download'), purpose='download')
 
 
 def test_media_token_lives_one_hour():

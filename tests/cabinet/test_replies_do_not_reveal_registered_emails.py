@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
+from app.cabinet.auth import login_throttle
 from app.cabinet.routes import auth as auth_routes, landing
 from app.config import settings
 from app.database.models import GuestPurchaseStatus
@@ -39,12 +40,14 @@ class _RowResult:
 # --------------------------------------------------------------------------- вход по почте
 
 
-async def _login(monkeypatch, found, verify: MagicMock):
+async def _login(monkeypatch, found, verify: AsyncMock):
     monkeypatch.setattr(settings, 'TEST_EMAIL', '', raising=False)
     monkeypatch.setattr(auth_routes, 'require_email_auth_enabled', AsyncMock())
     monkeypatch.setattr(auth_routes, 'get_client_ip', MagicMock(return_value='203.0.113.9'))
     monkeypatch.setattr(auth_routes.RateLimitCache, 'is_ip_rate_limited', AsyncMock(return_value=False))
-    monkeypatch.setattr(auth_routes, 'verify_password', verify)
+    # Сверка пароля одна и та же в маршруте и в учёте неудачного входа.
+    monkeypatch.setattr(auth_routes, 'verify_password_async', verify)
+    monkeypatch.setattr(login_throttle, 'verify_password_async', verify)
     db = MagicMock()
     db.execute = AsyncMock(return_value=_RowResult(found))
     with pytest.raises(HTTPException) as refused:
@@ -67,14 +70,14 @@ async def _login(monkeypatch, found, verify: MagicMock):
     ids=['unknown-address', 'account-without-password', 'wrong-password'],
 )
 async def test_failed_email_login_reads_the_same_whatever_the_account(monkeypatch, found) -> None:
-    verify = MagicMock(return_value=False)
+    verify = AsyncMock(return_value=False)
 
     refused = await _login(monkeypatch, found, verify)
 
     assert refused.status_code == 401
     assert refused.detail == 'Invalid email or password'
     # Пароль проверяется всегда: время ответа не выдаёт, есть ли такой аккаунт.
-    verify.assert_called_once()
+    verify.assert_awaited_once()
 
 
 # --------------------------------------------------------------------------- оформление покупки

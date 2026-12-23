@@ -77,6 +77,7 @@ async def test_login_auto_endpoint_refuses_second_use(redis, monkeypatch):
     user = SimpleNamespace(id=7, telegram_id=None, status='active')
     monkeypatch.setattr(auth_routes, 'get_user_by_id', AsyncMock(return_value=user))
     monkeypatch.setattr(auth_routes, 'is_user_admin_by_env', lambda _u: SimpleNamespace(is_admin=False))
+    monkeypatch.setattr(auth_routes.UserRoleCRUD, 'get_user_roles', AsyncMock(return_value=[]))
     monkeypatch.setattr(
         auth_routes, '_create_auth_response', AsyncMock(return_value=SimpleNamespace(refresh_token='r'))
     )

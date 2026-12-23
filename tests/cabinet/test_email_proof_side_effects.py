@@ -65,8 +65,10 @@ def gates(monkeypatch):
     monkeypatch.setattr(auth_routes.RateLimitCache, 'is_ip_rate_limited', AsyncMock(return_value=False))
     monkeypatch.setattr(auth_routes.RateLimitCache, 'is_subject_rate_limited', AsyncMock(return_value=False))
     monkeypatch.setattr(auth_routes, 'enforce_verification_resend_throttle', AsyncMock())
-    monkeypatch.setattr(auth_routes, 'hash_password', MagicMock(return_value='new-hash'))
+    monkeypatch.setattr(auth_routes, 'hash_password_async', AsyncMock(return_value='new-hash'))
     monkeypatch.setattr(auth_routes, 'rotate_subscription_links', AsyncMock())
+    # Подтверждённая смена адреса выдаёт новую сессию; ролей у этих аккаунтов нет.
+    monkeypatch.setattr(auth_routes.UserRoleCRUD, 'get_user_permissions', AsyncMock(return_value=([], [], 0)))
 
 
 def _panel_user(pid: int, *, expire_at: datetime, status: PanelStatus = PanelStatus.ACTIVE) -> RemnaWaveUser:

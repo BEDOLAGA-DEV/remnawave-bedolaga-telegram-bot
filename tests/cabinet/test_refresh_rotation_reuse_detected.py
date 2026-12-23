@@ -19,11 +19,12 @@ from app.cabinet.auth import session_lifecycle
 from app.cabinet.auth.jwt_handler import create_refresh_token, get_token_payload
 from app.cabinet.routes import auth as auth_routes
 from app.cabinet.schemas.auth import RefreshTokenRequest
-from app.database.models import CabinetRefreshToken, User
+from app.database.models import CabinetRefreshToken, GuestPurchase, User
 from tests.fixtures.sqlite_memory import memory_session
 
 
-TABLES = [User.__table__, CabinetRefreshToken.__table__]
+# Завершение всех сессий гасит и вход со страницы покупки: guest_purchases тоже нужна.
+TABLES = [User.__table__, CabinetRefreshToken.__table__, GuestPurchase.__table__]
 
 
 def _hash(token: str) -> str:
@@ -197,16 +198,21 @@ async def test_email_change_and_unlink_reissue_after_revoking(monkeypatch):
     revoke = AsyncMock(return_value=2)
     monkeypatch.setattr(auth_routes, 'revoke_all_cabinet_sessions', revoke)
     response = SimpleNamespace(access_token='a', refresh_token='r', token_type='bearer', expires_in=900)
-    monkeypatch.setattr(auth_routes, '_create_auth_response', AsyncMock(return_value=response))
+    issue = AsyncMock(return_value=response)
+    monkeypatch.setattr(auth_routes, '_create_auth_response', issue)
     store = AsyncMock()
     monkeypatch.setattr(auth_routes, '_store_refresh_token', store)
     db = SimpleNamespace(commit=AsyncMock())
     user = SimpleNamespace(id=5)
 
-    session = await auth_routes._reissue_session_after_revocation(db, user, reason='email_change')
+    session = await auth_routes._reissue_session_after_revocation(
+        db, user, reason='email_change', auth_method='telegram'
+    )
 
     revoke.assert_awaited_once_with(db, user, reason='email_change')
     db.commit.assert_awaited()
+    # Новая сессия сохраняет способ входа той, что попросила изменение.
+    issue.assert_awaited_once_with(user, db, auth_method='telegram')
     store.assert_awaited_once_with(db, 5, 'r')
     assert session.refresh_token == 'r'
 

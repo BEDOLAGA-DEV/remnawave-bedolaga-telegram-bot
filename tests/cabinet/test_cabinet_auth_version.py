@@ -140,9 +140,18 @@ class _Rows:
 @pytest.mark.parametrize(('token_version', 'accepted'), [(0, False), (1, True)])
 async def test_refresh_token_of_an_earlier_version_is_refused(monkeypatch, token_version, accepted) -> None:
     refresh = create_refresh_token(41, auth_version=token_version, auth_method='telegram')
-    record = SimpleNamespace(is_valid=True, token_hash=hashlib.sha256(refresh.encode()).hexdigest())
+    record = SimpleNamespace(
+        id=9,
+        user_id=41,
+        revoked_at=None,
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+        is_valid=True,
+        token_hash=hashlib.sha256(refresh.encode()).hexdigest(),
+    )
     db = MagicMock()
     db.execute = AsyncMock(return_value=_Rows(record))
+    db.flush = AsyncMock()
+    db.commit = AsyncMock()
     monkeypatch.setattr(auth_routes, 'get_user_by_id', AsyncMock(return_value=_user(1)))
     monkeypatch.setattr(auth_routes.UserRoleCRUD, 'get_user_permissions', AsyncMock(return_value=([], [], 0)))
 
@@ -239,7 +248,7 @@ async def _password_login(monkeypatch, stale, locked):
     monkeypatch.setattr(auth_routes, 'require_email_auth_enabled', AsyncMock())
     monkeypatch.setattr(auth_routes, 'get_client_ip', MagicMock(return_value='203.0.113.9'))
     monkeypatch.setattr(auth_routes.RateLimitCache, 'is_ip_rate_limited', AsyncMock(return_value=False))
-    monkeypatch.setattr(auth_routes, 'verify_password', MagicMock(return_value=True))
+    monkeypatch.setattr(auth_routes, 'verify_password_async', AsyncMock(return_value=True))
     monkeypatch.setattr(auth_routes, 'lock_user_row', AsyncMock(return_value=locked))
     issue = AsyncMock(return_value=SimpleNamespace(refresh_token='r', campaign_bonus=None, user=None))
     monkeypatch.setattr(auth_routes, '_create_auth_response', issue)

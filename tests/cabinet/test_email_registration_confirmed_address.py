@@ -314,7 +314,7 @@ async def _login(monkeypatch: pytest.MonkeyPatch, user: SimpleNamespace) -> Asyn
     monkeypatch.setattr(auth_routes, 'require_email_auth_enabled', AsyncMock())
     monkeypatch.setattr(auth_routes, 'get_client_ip', MagicMock(return_value='203.0.113.9'))
     monkeypatch.setattr(auth_routes.RateLimitCache, 'is_ip_rate_limited', AsyncMock(return_value=False))
-    monkeypatch.setattr(auth_routes, 'verify_password', MagicMock(return_value=True))
+    monkeypatch.setattr(auth_routes, 'verify_password_async', AsyncMock(return_value=True))
     monkeypatch.setattr(
         auth_routes,
         '_create_auth_response',
@@ -406,7 +406,7 @@ async def _link_email(monkeypatch: pytest.MonkeyPatch, user: SimpleNamespace, em
     monkeypatch.setattr(auth_routes, 'get_client_ip', MagicMock(return_value='203.0.113.10'))
     monkeypatch.setattr(auth_routes.RateLimitCache, 'is_ip_rate_limited', AsyncMock(return_value=False))
     monkeypatch.setattr(auth_routes.disposable_email_service, 'is_disposable', MagicMock(return_value=False))
-    monkeypatch.setattr(auth_routes, 'hash_password', MagicMock(return_value='hashed'))
+    monkeypatch.setattr(auth_routes, 'hash_password_async', AsyncMock(return_value='hashed'))
 
     db = MagicMock()
     db.execute = AsyncMock(return_value=_NoRowResult())

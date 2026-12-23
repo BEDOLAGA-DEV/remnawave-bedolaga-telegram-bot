@@ -23,7 +23,8 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.cabinet.auth.jwt_handler import create_auto_login_token
+from app.cabinet.auth.auto_login import create_single_use_auto_login_token
+from app.cabinet.auth.jwt_handler import AUTH_VERSION_CLAIM
 from app.cabinet.routes import auth as auth_routes
 from app.cabinet.schemas.auth import AutoLoginRequest, EmailVerifyRequest, PasswordResetRequest
 from app.database.models import CabinetRefreshToken, GuestPurchase, ReferralEarning, Subscription, User
@@ -51,7 +52,7 @@ def flows(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(auth_routes, 'require_email_auth_enabled', AsyncMock())
     monkeypatch.setattr(auth_routes, 'get_client_ip', MagicMock(return_value='203.0.113.40'))
     monkeypatch.setattr(auth_routes.RateLimitCache, 'is_ip_rate_limited', AsyncMock(return_value=False))
-    monkeypatch.setattr(auth_routes, 'hash_password', MagicMock(return_value='owner-hash'))
+    monkeypatch.setattr(auth_routes, 'hash_password_async', AsyncMock(return_value='owner-hash'))
     monkeypatch.setattr(
         auth_routes,
         '_create_auth_response',
@@ -331,6 +332,8 @@ async def test_reset_link_used_twice_is_refused(monkeypatch, flows) -> None:
 @pytest.mark.asyncio
 async def test_purchase_auto_login_stops_working_after_the_handover(monkeypatch, flows) -> None:
     monkeypatch.setattr(auth_routes.UserRoleCRUD, 'get_user_roles', AsyncMock(return_value=[]))
+    # Разовость автовхода проверена отдельно; здесь решает только версия входов.
+    monkeypatch.setattr(auth_routes, 'consume_auto_login_token', AsyncMock(return_value=True))
 
     async def get_user_by_id(db, user_id):
         return await db.get(User, user_id)
@@ -338,7 +341,7 @@ async def test_purchase_auto_login_stops_working_after_the_handover(monkeypatch,
     monkeypatch.setattr(auth_routes, 'get_user_by_id', get_user_by_id)
     async with memory_session(monkeypatch, TABLES) as db:
         user = await _seed(db)
-        earlier = create_auto_login_token(user.id, auth_version=0)
+        earlier = create_single_use_auto_login_token(user.id, extra_claims={AUTH_VERSION_CLAIM: 0})
         await _verify(db)
 
         with pytest.raises(HTTPException) as refused:
@@ -354,6 +357,8 @@ async def test_purchase_auto_login_stops_working_after_the_handover(monkeypatch,
 @pytest.mark.asyncio
 async def test_purchase_auto_login_issued_after_the_handover_still_works(monkeypatch, flows) -> None:
     monkeypatch.setattr(auth_routes.UserRoleCRUD, 'get_user_roles', AsyncMock(return_value=[]))
+    # Разовость автовхода проверена отдельно; здесь решает только версия входов.
+    monkeypatch.setattr(auth_routes, 'consume_auto_login_token', AsyncMock(return_value=True))
 
     async def get_user_by_id(db, user_id):
         return await db.get(User, user_id)
@@ -363,7 +368,9 @@ async def test_purchase_auto_login_issued_after_the_handover_still_works(monkeyp
         user = await _seed(db, email_verification_source='cabinet', cabinet_auth_version=3)
 
         await auth_routes.auto_login(
-            request=AutoLoginRequest(token=create_auto_login_token(user.id, auth_version=3)),
+            request=AutoLoginRequest(
+                token=create_single_use_auto_login_token(user.id, extra_claims={AUTH_VERSION_CLAIM: 3})
+            ),
             raw_request=_raw_request(),  # type: ignore[arg-type]
             db=db,
         )
