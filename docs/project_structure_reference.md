@@ -5464,6 +5464,9 @@
 - `tests/services/test_daily_reload_subscription.py` — Python-модуль
   Классы: нет
   Функции: `test_reload_daily_subscription_refetches_and_returns_loaded_object`, `test_reload_query_eager_loads_user_and_tariff` — The re-fetch must carry selectinload options for user AND tariff.
+- `tests/services/test_daily_resume_promo_group.py` — Python-модуль
+  Классы: нет
+  Функции: `test_cabinet_toggle_with_promo_group`, `test_miniapp_resume_with_promo_group`
 - `tests/services/test_daily_resume_refuses_panel_disabled.py` — Python-модуль
   Классы: нет
   Функции: `test_bot_resume_refuses_panel_disabled`, `test_cabinet_resume_refuses_panel_disabled`, `test_miniapp_resume_refuses_panel_disabled`

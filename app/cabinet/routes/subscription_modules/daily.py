@@ -57,6 +57,9 @@ async def toggle_subscription_pause(
         subscription = await lock_daily_accounting_subscription(db, subscription, user.id)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    # The accounting lock reloads the user row and drops its promo groups;
+    # load them again before pricing.
+    user = await lock_user_for_pricing(db, user.id)
 
     if subscription.is_trial:
         raise HTTPException(status_code=400, detail='Trial subscriptions must be converted through tariff purchase')
