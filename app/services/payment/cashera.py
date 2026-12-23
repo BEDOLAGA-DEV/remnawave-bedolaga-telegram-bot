@@ -16,6 +16,7 @@ from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
 from app.services import cashera_recurring_cancel as cashera_cancel
 from app.services.cashera_service import cashera_service, normalize_payment_url
+from app.services.payment.payer_identity import account_payer_ref, build_order_id
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -92,14 +93,11 @@ class CasheraPaymentMixin:
             return None
 
         payment_module = import_module('app.services.payment_service')
-        if user_id is not None:
-            user = await payment_module.get_user_by_id(db, user_id)
-            tg_id = user.telegram_id if user and user.telegram_id else f'u{user_id}'
-        else:
-            tg_id = 'guest'
+        user = await payment_module.get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
         # external_id Cashera: буквы, цифры и . _ - (до 255). Он же ключ идемпотентности.
-        order_id = f'cas{tg_id}_{uuid.uuid4().hex[:10]}'
+        order_id, _ = build_order_id('cas', payer_ref)
 
         metadata = {
             'user_id': user_id,

@@ -14,6 +14,7 @@ from app.config import settings
 from app.database.models import PaymentMethod, Subscription, TransactionType
 from app.localization.texts import get_texts
 from app.services.lava_service import lava_service
+from app.services.payment.payer_identity import account_payer_ref, build_order_id
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -87,15 +88,11 @@ class LavaPaymentMixin:
             return None
 
         payment_module = import_module('app.services.payment_service')
-        if user_id is not None:
-            user = await payment_module.get_user_by_id(db, user_id)
-            tg_id = user.telegram_id if user else user_id
-        else:
-            user = None
-            tg_id = 'guest'
+        user = await payment_module.get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
-        # 32 hex char (128 бит) суффикс — order_id уникален даже при публичном tg_id
-        order_id = f'lava{tg_id}_{uuid.uuid4().hex}'
+        # 32 hex char (128 бит) суффикс — order_id уникален даже при публичном id плательщика
+        order_id, _ = build_order_id('lava', payer_ref, suffix_length=32)
         amount_rubles = amount_kopeks / 100
         currency = settings.LAVA_CURRENCY
 
