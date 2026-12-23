@@ -65,6 +65,7 @@ from app.handlers.admin import (
 )
 from app.handlers.channel_member import register_handlers as register_channel_member_handlers
 from app.handlers.gift_activation import register_handlers as register_gift_activation_handlers
+from app.handlers.raffles import register_handlers as register_raffle_handlers
 from app.handlers.stars_payments import register_stars_handlers
 from app.handlers.subscription import register_gift_handlers
 from app.middlewares.auth import AuthMiddleware
@@ -246,6 +247,7 @@ async def setup_bot() -> tuple[Bot, Dispatcher]:
     admin_overpay_certificate.register_handlers(dp)
     register_channel_member_handlers(dp)
     register_gift_activation_handlers(dp)
+    register_raffle_handlers(dp)
     common.register_handlers(dp)
     user_contests.register_handlers(dp)
     user_polls.register_handlers(dp)

@@ -30,6 +30,7 @@ BUILTIN_CALLBACKS: set[str] = {
     'menu_promocode',
     'menu_referrals',
     'contests_menu',
+    'rf:m',
     'menu_support',
     'menu_info',
     'menu_language',
