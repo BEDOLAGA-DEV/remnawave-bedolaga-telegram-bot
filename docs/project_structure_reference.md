@@ -1293,7 +1293,7 @@
   Функции: `format_cispay_status`, `cispay_error_text`, `tariff_has_cispay_period`, `cispay_menu_rows`, `purchase_cispay_from_tariff`, `handle_cispay_recurrent`, `process_cispay_period` — Custom recurring period for an owned subscription, not a new tariff purchase.
 - `app/handlers/subscription/common.py` — Python-модуль
   Классы: нет
-  Функции: `is_tariff_copy_data` — Идёт ли по этому состоянию покупка ещё одной копии тарифа., `resolve_subscription_from_context` — Resolve subscription for multi-tariff bot handlers., `update_traffic_prices`, `format_traffic_display`, `validate_traffic_price`, `get_localized_value`, `render_guide_blocks` — Render block-format guide steps to HTML text., `build_redirect_link`, `get_device_name`, `load_app_config_async` — Load app config from Remnawave API (if configured), with TTL cache., `invalidate_app_config_cache` — Clear the cached app config so next call re-fetches from Remnawave., `get_apps_for_platform_async` — Get apps for a device type from Remnawave config., `normalize_app` — Normalize Remnawave app dict to a unified format with blocks., `get_platforms_list` — Extract available platforms from config for keyboard generation., `resolve_button_url` — Resolve template variables in button URLs (port of cabinet's _resolve_button_url)., `create_deep_link`, `get_reset_devices_confirm_keyboard`, `get_traffic_switch_keyboard`, `get_confirm_switch_traffic_keyboard`
+  Функции: `is_tariff_copy_data` — Идёт ли по этому состоянию покупка ещё одной копии тарифа., `answer_saved` — Экран не показался, но деньги и подписка уже сохранены: «ошибка» здесь звала бы платить снова., `finish_paid_sync` — Отказ панели сервис возвращает как None и откатывает сессию: повтор — за очередью, строки перечитываем., `resolve_subscription_from_context` — Resolve subscription for multi-tariff bot handlers., `update_traffic_prices`, `format_traffic_display`, `validate_traffic_price`, `get_localized_value`, `render_guide_blocks` — Render block-format guide steps to HTML text., `build_redirect_link`, `get_device_name`, `load_app_config_async` — Load app config from Remnawave API (if configured), with TTL cache., `invalidate_app_config_cache` — Clear the cached app config so next call re-fetches from Remnawave., `get_apps_for_platform_async` — Get apps for a device type from Remnawave config., `normalize_app` — Normalize Remnawave app dict to a unified format with blocks., `get_platforms_list` — Extract available platforms from config for keyboard generation., `resolve_button_url` — Resolve template variables in button URLs (port of cabinet's _resolve_button_url)., `create_deep_link`, `get_reset_devices_confirm_keyboard`, `get_traffic_switch_keyboard`, `get_confirm_switch_traffic_keyboard`
 - `app/handlers/subscription/countries.py` — Python-модуль
   Классы: нет
   Функции: `handle_add_countries`, `get_countries_price_by_uuids_fallback`, `handle_manage_country`, `apply_countries_changes`, `select_country`, `countries_continue`, `handle_add_country_to_subscription`, `confirm_add_countries_to_subscription`
@@ -1902,7 +1902,7 @@
   Функции: `resync_user_subscriptions_with_panel` — Resync all active subscriptions for a user with the RemnaWave panel.
 - `app/services/remnawave_retry_queue.py` — Python-модуль
   Классы: `RetryItem`, `RemnaWaveRetryQueue` (10 методов)
-  Функции: нет
+  Функции: `mark_panel_sync_skipped` — Record (or clear with None) that the current panel sync deliberately did nothing., `take_panel_sync_skip_reason`, `finish_paid_sync` — После оплаты: отказ панели (сервис вернул None) не ошибка для клиента, изменение довезёт очередь.
 - `app/services/remnawave_service.py` — Python-модуль
   Классы: `RemnaWaveConfigurationError`, `RemnaWaveService` (62 методов)
   Функции: нет
@@ -2272,7 +2272,7 @@
   Функции: `resolve_paritypay_method` — Определяет поле ``service`` для API ParityPay.
 - `app/services/payment/payer_identity.py` — Python-модуль
   Классы: `PayerIdentity` (1 методов), `PayerRecord`
-  Функции: `payer_from_user` — Плательщик-пользователь., `guest_payer_id` — Идентификатор гостя: сам токен покупки наружу не отдаём — по нему забирают подписку., `guest_email_payer_id` — Идентификатор гостя по оставленной почте: стабилен между покупками, саму почту не раскрывает., `payer_from_guest` — Гость лендинга: аккаунта нет, есть контакт, который он оставил (почта или Telegram)., `resolve_user_payer` — Плательщик по id пользователя. Точечный select — это горячий путь оплаты., `resolve_guest_payer` — Плательщик-гость по токену покупки лендинга.
+  Функции: `payer_from_user` — Плательщик-пользователь., `account_payer_ref` — Стабильный идентификатор аккаунта для номеров заказов и customer id шлюзов., `build_order_id` — Номер заказа ``<prefix><payer_ref>_<hex>``; возвращает его и случайный суффикс., `provider_customer_id` — Customer id для шлюза: аккаунт — свой стабильный id, гость — id этой покупки., `guest_payer_id` — Идентификатор гостя: сам токен покупки наружу не отдаём — по нему забирают подписку., `guest_email_payer_id` — Идентификатор гостя по оставленной почте: стабилен между покупками, саму почту не раскрывает., `payer_from_guest` — Гость лендинга: аккаунта нет, есть контакт, который он оставил (почта или Telegram)., `resolve_user_payer` — Плательщик по id пользователя. Точечный select — это горячий путь оплаты., `resolve_guest_payer` — Плательщик-гость по токену покупки лендинга.
 - `app/services/payment/payhot.py` — Python-модуль
   Классы: `PayHotPaymentMixin` (6 методов)
   Функции: нет
@@ -3590,6 +3590,9 @@
 - `tests/test_promo_group_base_discounts.py` — Python-модуль
   Классы: нет
   Функции: `base_discount_settings`, `test_base_promo_discount_applies_to_all_categories`, `test_specific_category_discount_overrides_base`
+- `tests/test_purchase_keeps_bought_traffic.py` — Python-модуль
+  Классы: `FrozenDateTime` (1 методов), `PurchasePersisted`
+  Функции: `test_classic_purchase_keeps_active_packages_and_honours_reset_setting`
 - `tests/test_readme_payment_providers.py` — Python-модуль
   Классы: нет
   Функции: `test_table_has_no_rows_for_unknown_providers` — Каждая строка таблицы указывает на существующий шлюз.
@@ -4418,7 +4421,7 @@
   Функции: `test_paid_landing_purchase_visible_without_provider_user`, `test_landing_deduplicates_provider_and_transaction_but_preserves_other_payment`, `test_internal_and_unpaid_purchases_are_excluded`, `test_cryptobot_payload_does_not_duplicate_landing_purchase`, `test_confirmed_gift_replay_and_http_details_keep_source_identity`, `test_payment_confirmed_between_admin_queries_is_not_duplicated`
 - `tests/database/test_admin_notification_rollback_postgres.py` — Python-модуль
   Классы: нет
-  Функции: `test_event_failure_logs_original_error_and_rolls_back`, `test_admin_event_does_not_repeat_cryptobot_credit`, `test_topup_reload_failure_does_not_read_expired_orm_in_error_log`, `test_rollback_failure_also_logs_scalar_identity`
+  Функции: `test_event_failure_logs_original_error_and_keeps_caller_session`, `test_admin_event_does_not_repeat_cryptobot_credit`, `test_topup_notification_is_sent_without_reload_after_event_failure`, `test_deadlocked_event_insert_keeps_committed_purchase_and_caller_objects` — #3376: the event INSERT deadlocks with a concurrent webhook transaction., `test_event_insert_gives_up_on_rows_the_caller_still_locks` — A caller that notifies before committing a FOR UPDATE must not hang on its own lock.
 - `tests/database/test_admin_recurring_payments_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_real_recurring_callback_is_visible_once_after_replay`, `test_recurring_read_queries_exclude_wallet_deposits_and_old_charges`
@@ -4620,6 +4623,9 @@
 - `tests/database/test_paid_base_grant_intent_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_committed_renewal_intent_survives_restart`
+- `tests/database/test_paid_buttons_charge_once_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_second_press_of_a_paid_button_is_not_charged`, `test_second_press_during_the_first_is_not_charged`, `test_switch_between_daily_tariffs_is_charged_once`, `test_direct_traffic_purchase_drops_only_the_postponed_one`, `test_failure_before_the_payment_takes_no_money_and_says_so`, `test_instant_switch_gives_the_new_limit_after_bought_traffic`, `test_unlimited_tariff_brings_back_a_customer_without_traffic`, `test_panel_failure_after_payment_is_not_shown_as_an_error`
 - `tests/database/test_paid_daily_reset_intent_postgres.py` — Python-модуль
   Классы: `Panel` (4 методов)
   Функции: `panel`, `charge`, `due`, `test_delivery_failure_and_restart`, `test_confirmed_reset_retries_only_limited_activation`, `test_attempt_is_durable_before_external_post`, `test_unknown_outcome_never_blindly_retries`, `test_late_marker_resolves_blocked_without_another_reset`, `test_late_ack_does_not_enable_an_exhausted_new_quota`, `test_invalid_panel_identity_rejected_before_reset`, `test_identity_and_cycle_rechecked_after_durable_claim`, `test_old_ack_never_changes_replacement_cycle`, `test_two_workers_send_one_reset`, `test_intent_failure_rolls_back_whole_charge`, `test_cancel_after_dispatch_leaves_durable_attempt`, `test_target_claim_unique_index_serializes_different_intents` — Different subscription locks cannot bypass the global destructive-target claim., `test_pending_current_cycle_is_covered_by_late_older_reset`, `test_foreign_subscription_owner_prevents_reset`, `test_repeated_paid_callback_has_one_intent_and_one_reset`, `test_matching_direct_ack_can_confirm_without_reset_marker`, `test_existing_policy_can_charge_without_reset_intent`, `test_fully_discounted_daily_charge_has_unique_durable_intent`, `test_known_unsent_claim_can_resume_without_duplicate`
@@ -4746,6 +4752,9 @@
 - `tests/database/test_provider_refund_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_concurrent_refund_notifications_debit_once`
+- `tests/database/test_purchase_keeps_bought_traffic_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_expired_managed_repurchase_keeps_packages_and_base`
 - `tests/database/test_quick_tariff_renewal_postgres.py` — Python-модуль
   Классы: `QuickRenewalPanel` (1 методов)
   Функции: `checkout`, `test_quick_renewal_charges_tariff_and_preserves_paid_parameters`, `test_insufficient_balance_cart_retains_tariff_and_subscription`, `test_stale_simple_checkout_does_not_sell_classic_parameters_to_tariff`, `test_quick_tariff_renewal_price_variants`, `test_quick_tariff_renewal_rejects_unsupported_checkout_before_charge`, `test_quick_tariff_renewal_rolls_back_debit_and_discount_when_ledger_fails`, `test_saved_quick_renewal_cannot_switch_tariff_or_leave_unrecorded_charge`, `test_saved_tariff_renewal_preserves_addons_bought_after_cart`, `test_quick_renewal_reloads_devices_after_waiting_for_concurrent_change`, `test_registered_simple_callback_uses_tariff_renewal`
@@ -4809,6 +4818,9 @@
 - `tests/database/test_simple_purchase_traffic_reset_postgres.py` — Python-модуль
   Классы: `PanelBoundary`
   Функции: `test_simple_payment_resets_db_and_panel_together`
+- `tests/database/test_site_payment_survives_panel_outage_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `customer`, `test_paid_change_is_confirmed_and_queued`, `test_nothing_is_charged_when_the_panel_is_asked_first`, `test_automatic_purchase_is_finished_and_not_repeated`, `test_a_reason_the_customer_can_fix_is_shown`, `test_a_row_deleted_meanwhile_does_not_lose_the_retry`, `test_new_payment_gets_all_the_attempts_and_the_periodic_scan_does_not`
 - `tests/database/test_squad_catalog_restrictions_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_last_assigned_squad_deletion_preserves_restriction_and_disables_sales`, `test_partial_deletion_and_explicit_all_servers_keep_their_meaning`
@@ -5371,6 +5383,9 @@
 - `tests/handlers/test_info_menu_keyboard.py` — Python-модуль
   Классы: нет
   Функции: `test_rules_button_shown_by_default`, `test_rules_button_hidden_when_disabled`, `test_custom_page_buttons_added`, `test_no_custom_buttons_without_pages`
+- `tests/handlers/test_instant_switch_single_commit.py` — Python-модуль
+  Классы: нет
+  Функции: `flow`, `test_paid_switch_records_transaction_in_the_debit_commit`, `test_free_switch_keys_accounting_by_its_history_record`
 - `tests/handlers/test_legacy_subscription_addons.py` — Python-модуль
   Классы: нет
   Функции: `tariffs_mode`, `test_traffic_topup_is_refused_for_legacy_subscription`, `test_device_change_is_refused_for_legacy_subscription`
@@ -5499,7 +5514,7 @@
   Функции: `test_editor_modules_are_found`, `test_every_cabinet_field_is_editable_from_telegram`, `test_telegram_editor_writes_only_real_columns` — Дни триала писались в атрибут, которого не было в модели — молча терялись., `test_new_editor_modules_are_registered_from_tariff_router`
 - `tests/handlers/test_tariff_extend_subscription_id.py` — Python-модуль
   Классы: нет
-  Функции: `test_confirm_keyboard_puts_subscription_id_first_period_last`, `test_extend_keyboard_embeds_subscription_id_before_tariff_and_period`
+  Функции: `test_confirm_keyboard_puts_subscription_id_first_end_date_last`, `test_extend_keyboard_embeds_subscription_id_before_tariff_and_period`
 - `tests/handlers/test_tariff_preview_price_matches_engine.py` — Python-модуль
   Классы: нет
   Функции: `test_preview_uses_engine_price_with_extra_devices`
@@ -5790,7 +5805,7 @@
   Функции: `test_apply_campaign_bonus_refreshes_user_before_attribute_access` — Пользователь перечитывается асинхронно на входе — до любых sync-чтений, `test_apply_campaign_bonus_survives_refresh_failure` — Сбой refresh (например, PendingRollbackError) не роняет начисление —
 - `tests/services/test_cart_cleanup_redis.py` — Python-модуль
   Классы: `PublicationProbe` (4 методов)
-  Функции: `carts`, `test_finished_cart_does_not_delete_replacement`, `test_completed_global_and_subscription_aliases_are_both_removed`, `test_new_save_of_same_options_is_preserved`, `test_dispatch_completion_preserves_new_topup_intent`, `test_legacy_cart_cleanup_compares_payload`, `test_repriced_revision_still_cleans_its_aliases`, `test_subscription_only_cleanup_consumes_its_own_intent`, `test_save_publishes_matching_aliases_and_intent`, `test_old_intent_does_not_authorize_unconfirmed_replacement`, `test_independently_confirmed_subscription_carts_remain_eligible`, `test_expired_source_intent_cannot_use_neighbor_intent`, `test_stale_collected_revision_cannot_use_replacement_intent`, `test_legacy_global_intent_requires_explicit_confirmation`, `test_explicit_intent_clear_revokes_all_sources`, `test_topup_priority_uses_actual_cart_permission`, `test_old_gift_completion_preserves_replacement_and_independent_intent`, `test_old_gift_failure_or_update_cannot_overwrite_replacement`, `test_gift_metadata_update_preserves_ttl_and_other_source_permission`, `test_manual_gift_cleanup_preserves_replacement`, `test_gift_resume_does_not_delete_subscription_cart`, `test_manual_gift_shortfall_resume_preserves_new_selection`, `test_initial_gift_shortfall_does_not_replace_new_checkout`, `test_conditional_gift_publication_checks_snapshot_at_redis_boundary`, `test_conditional_gift_publication_fails_closed_without_redis`, `test_gift_resume_does_not_restore_cart_replaced_during_quote`, `test_manual_gift_requote_requires_explicit_confirmation_before_new_price_intent`, `test_price_metadata_change_always_revokes_original_permission`
+  Функции: `carts`, `test_finished_cart_does_not_delete_replacement`, `test_completed_global_and_subscription_aliases_are_both_removed`, `test_only_the_first_press_takes_the_cart`, `test_new_save_of_same_options_is_preserved`, `test_dispatch_completion_preserves_new_topup_intent`, `test_legacy_cart_cleanup_compares_payload`, `test_repriced_revision_still_cleans_its_aliases`, `test_subscription_only_cleanup_consumes_its_own_intent`, `test_save_publishes_matching_aliases_and_intent`, `test_old_intent_does_not_authorize_unconfirmed_replacement`, `test_independently_confirmed_subscription_carts_remain_eligible`, `test_expired_source_intent_cannot_use_neighbor_intent`, `test_stale_collected_revision_cannot_use_replacement_intent`, `test_legacy_global_intent_requires_explicit_confirmation`, `test_explicit_intent_clear_revokes_all_sources`, `test_topup_priority_uses_actual_cart_permission`, `test_old_gift_completion_preserves_replacement_and_independent_intent`, `test_old_gift_failure_or_update_cannot_overwrite_replacement`, `test_gift_metadata_update_preserves_ttl_and_other_source_permission`, `test_manual_gift_cleanup_preserves_replacement`, `test_gift_resume_does_not_delete_subscription_cart`, `test_manual_gift_shortfall_resume_preserves_new_selection`, `test_initial_gift_shortfall_does_not_replace_new_checkout`, `test_conditional_gift_publication_checks_snapshot_at_redis_boundary`, `test_conditional_gift_publication_fails_closed_without_redis`, `test_gift_resume_does_not_restore_cart_replaced_during_quote`, `test_manual_gift_requote_requires_explicit_confirmation_before_new_price_intent`, `test_price_metadata_change_always_revokes_original_permission`
 - `tests/services/test_cashera_import_cycle.py` — Python-модуль
   Классы: нет
   Функции: `test_module_is_not_on_import_cycle`
@@ -5799,7 +5814,7 @@
   Функции: `stub`, `test_interval_mapping`, `test_amount_rounds_up_to_whole_rubles`, `test_reconcile_decision`, `test_enable_creates_binding_with_rounded_amount_and_disables_balance_autopay`, `test_enable_is_idempotent_for_live_binding`, `test_enable_refuses_trial_before_calling_cashera`, `test_subscription_activation_event`, `test_locally_cancelled_binding_alive_at_cashera_is_cancelled_again`, `test_paid_charge_extends_once_and_writes_transaction`, `test_failed_charge_marks_past_due_but_keeps_cancelled`, `test_charge_on_locally_cancelled_binding_extends_but_does_not_resurrect` — Деньги взяты — продлеваем; запись не воскрешаем и повторяем удалённую отмену., `test_missed_charges_are_replayed_from_history`, `test_recurring_charge_is_not_treated_as_topup` — Списание приходит с чужим external_id — оно не должно падать в поиск пополнения., `test_purchase_without_subscription_creates_expired_placeholder`, `test_managed_charge_persists_base_intent_even_if_panel_delivery_fails`
 - `tests/services/test_channel_check_uncertain.py` — Python-модуль
   Классы: нет
-  Функции: `test_member_check_returns_true_when_user_is_member`, `test_member_check_returns_false_on_confirmed_user_not_found` — A BadRequest with 'user not found' is a confirmed non-membership —, `test_member_check_returns_none_on_network_error` — Transient network error must NOT be treated as 'not a member' —, `test_member_check_returns_none_on_bot_removed_from_channel` — Bot's own access loss is the operator's problem, not the user's —, `test_member_check_returns_none_on_unknown_bad_request` — Unrecognised BadRequest message — treat as uncertain rather than, `test_member_check_returns_none_on_double_rate_limit_failure` — Telegram is rate-limiting us hard — the user is not at fault., `test_member_check_returns_none_on_generic_exception` — Any unexpected error keeps the user's access., `test_check_user_subscriptions_preserves_last_known_on_uncertain` — Integration: when API check is uncertain (None), the public result
+  Функции: `test_member_check_returns_true_when_user_is_member`, `test_member_check_returns_false_on_confirmed_user_not_found` — A BadRequest with 'user not found' is a confirmed non-membership —, `test_member_check_returns_none_on_network_error` — Transient network error must NOT be treated as 'not a member' —, `test_member_check_returns_none_on_bot_removed_from_channel` — Bot's own access loss is the operator's problem, not the user's —, `test_member_check_returns_none_on_unknown_bad_request` — Unrecognised BadRequest message — treat as uncertain rather than, `test_member_check_returns_none_on_double_rate_limit_failure` — Telegram is rate-limiting us hard — the user is not at fault., `test_member_check_returns_none_on_generic_exception` — Any unexpected error keeps the user's access., `test_check_user_subscriptions_preserves_last_known_on_uncertain` — Integration: when API check is uncertain (None), the public result, `test_forced_check_asks_the_api_even_with_a_fresh_stored_row`, `test_forced_check_lets_through_when_members_cannot_be_read`, `test_forced_check_still_refuses_a_confirmed_non_member`, `test_passive_check_keeps_the_fresh_stored_row`, `test_check_button_paths_force_the_api`
 - `tests/services/test_checkout_squad_validation.py` — Python-модуль
   Классы: нет
   Функции: `test_only_fresh_valid_catalog_can_block_checkout`, `test_catalog_failure_preserves_existing_outage_checkout_semantics`, `test_preflight_is_bounded`, `test_cancellation_propagates`
@@ -5863,6 +5878,9 @@
 - `tests/services/test_daily_selected_devices_pricing.py` — Python-модуль
   Классы: нет
   Функции: `test_daily_saved_device_price`, `test_daily_first_and_later_charge_agree_without_offer`, `test_daily_wallet_charge_uses_saved_policy`, `test_other_daily_resume_entrypoints_charge_saved_devices`, `test_offer_applies_only_to_initial_daily_charge`, `test_daily_checkout_and_later_charge_reject_ineligible_group_discount`, `test_selected_daily_public_checkout_prorates_monthly_unit_with_floor`
+- `tests/services/test_daily_stats_include_today.py` — Python-модуль
+  Классы: нет
+  Функции: `test_campaign_chart_ends_today_and_counts_todays_registration`, `test_global_daily_stats_end_today`
 - `tests/services/test_daily_subscription_traffic_reset.py` — Python-модуль
   Классы: нет
   Функции: `test_defers_drop_when_panel_resets_and_user_over_limit` — MONTH + used 130 > нового лимита 100 → понижение ОТКЛАДЫВАЕТСЯ до сброса панели., `test_applies_drop_cleanly_when_user_under_limit` — MONTH + used 40 <= нового лимита 100 → лимит понижается, сброса used нет., `test_no_reset_tariff_resets_used_when_over_limit` — NO_RESET (панель сама не сбрасывает) + used 130 > 100 → лимит вниз + сброс used (clamp)., `test_forces_drop_after_grace_even_if_panel_resets` — MONTH, но докупка просрочена >40д → не ждём вечно: понижаем + добиваем used., `test_traffic_reset_only_loop_runs_processor` — #630055: с ВЫКЛЮЧЕННЫМИ суточными тарифами джоба сброса докупок всё равно, `test_managed_expiry_never_resets_spent_traffic_or_defers_expiry`
@@ -5899,6 +5917,9 @@
 - `tests/services/test_expiry_asks_the_panel_first.py` — Python-модуль
   Классы: нет
   Функции: `test_alive_in_the_panel_is_not_expired_and_takes_the_panel_date`, `test_expired_in_the_panel_is_expired_in_the_bot`, `test_silent_panel_falls_back_to_the_bot_date` — Панель не отвечает — последняя известная истина у бота, гасим по ней., `test_open_grace_overlay_is_not_taken_for_a_panel_renewal`, `test_grace_tail_left_in_the_panel_is_not_a_renewal_either` — После конца грейса панель ещё несколько минут ACTIVE с погашенной датой.
+- `tests/services/test_finish_paid_sync_skip_vs_failure.py` — Python-модуль
+  Классы: нет
+  Функции: `queue`, `test_grace_without_panel_id_is_not_queued`, `test_deleted_panel_user_of_dead_subscription_is_not_queued`, `test_panel_failure_is_queued_even_after_an_earlier_skip`, `test_repeat_enqueue_keeps_attempts`, `test_new_paid_change_restarts_attempts`
 - `tests/services/test_format_email_datetime.py` — Python-модуль
   Классы: нет
   Функции: `test_default_format_is_locale_independent` — The fallback shape must be ``DD.MM.YYYY, HH:MM`` — no month, `test_explicit_fmt_arg_overrides_settings` — Caller-provided ``fmt`` wins over the global setting — lets, `test_settings_override_takes_effect_without_restart` — An admin who updates ``EMAIL_DATE_FORMAT`` via system_settings, `test_empty_or_invalid_setting_falls_back_to_default` — Operator misconfiguration (empty / non-string) must not crash, `test_localizes_to_configured_timezone` — UTC datetime gets shifted to ``settings.TIMEZONE`` before formatting., `test_naive_datetime_is_treated_as_utc` — Some legacy paths still pass naive datetimes. Treat them as, `test_iso_string_is_parsed_and_reformatted` — Legacy callers that pre-isoformat'd their datetime get parsed, `test_unparseable_string_passes_through` — If the caller pre-formatted the string in some custom shape we, `test_empty_input_returns_placeholder` — ``None`` / empty must not render the literal Python repr or, `test_custom_placeholder_respected`, `test_non_datetime_non_string_input_returns_placeholder` — Garbage input (int, list, etc.) → placeholder. Defensive., `test_no_microseconds_in_output` — REGRESSION (2026-05-18): user saw, `test_no_offset_in_output` — Non-UTC TZ values also must not leak the offset into the email., `test_notification_delivery_service_uses_format_email_datetime` — ``notify_subscription_expiring`` and ``notify_autopay_success``, `test_auto_purchase_service_sends_machine_dates_to_the_cabinet` — Даты в WebSocket-событиях кабинета — не для человека., `test_helper_signature_is_stable` — The helper is called from 9+ production sites. Lock its
@@ -6154,6 +6175,9 @@
 - `tests/services/test_paritypay_signature.py` — Python-модуль
   Классы: нет
   Функции: `test_signature_payload_sorts_keys_and_joins_values`, `test_valid_signature_accepted`, `test_tampered_amount_breaks_signature`, `test_wrong_key_and_empty_signature_rejected`, `test_blank_secret_fails_closed`, `test_number_text_from_json_is_preserved` — Числа не должны переформатироваться: иначе подпись отправителя не сойдётся., `test_parse_rejects_non_object_and_broken_json`, `test_amount_to_kopeks`, `test_kopeks_to_amount`, `test_amount_roundtrip_has_no_float_drift` — Через float 0.1+0.2 ломается; здесь Decimal и обратный путь обязан сходиться.
+- `tests/services/test_payer_id_without_telegram.py` — Python-модуль
+  Классы: `Gateway`, `RecordingApi` (2 методов), `DummySession` (4 методов), `Harness` (3 методов)
+  Функции: `anyio_backend`, `test_email_only_users_get_distinct_payer_ids`, `test_guest_purchases_get_unique_ids`, `test_telegram_users_keep_their_telegram_id`, `test_account_payer_ref_formats`, `test_build_order_id_suffix_and_limit`, `test_webhook_credits_the_paying_email_user`
 - `tests/services/test_payer_identity.py` — Python-модуль
   Классы: нет
   Функции: `test_telegram_user_is_identified_by_telegram_id_and_username`, `test_username_is_not_prefixed_twice`, `test_name_is_used_without_username`, `test_telegram_user_without_any_names_is_named_by_id`, `test_verified_email_is_the_contact`, `test_email_user_is_identified_by_internal_id`, `test_unverified_email_is_never_the_contact` — Адрес назначается до подтверждения, MulenPay фискализирует платёж — чек чужому ящику не нужен., `test_broken_telegram_name_does_not_reach_the_provider` — Обрезанный эмодзи (одинокий суррогат) и управляющие символы из имени не уходят в запрос., `test_whitespace_only_fields_fall_through`, `test_overlong_values_are_cut`, `test_platega_metadata_has_both_string_fields`, `test_guest_with_email_contact`, `test_guest_with_telegram_contact`, `test_guest_without_contact_is_still_filled`, `test_resolve_user_payer_reads_the_user`, `test_resolve_user_payer_without_the_user_is_still_filled`, `test_resolve_user_payer_survives_a_database_error` — Данные плательщика не имеют права сорвать создание платежа., `test_resolve_guest_payer_reads_the_purchase`, `test_resolve_guest_payer_without_the_purchase_is_still_filled`, `test_platega_required_email`, `test_platega_guest_identity_is_stable_between_orders`, `test_platega_rejects_invalid_email_without_rewriting_it`, `test_platega_rejects_guest_without_stable_identity`, `test_platega_guest_username_is_not_a_permanent_identifier`
@@ -6472,6 +6496,9 @@
 - `tests/services/test_subscription_deletion_panel_target.py` — Python-модуль
   Классы: нет
   Функции: `test_multi_tariff_takes_the_subscriptions_own_account` — Мультитариф: у подписки свой аккаунт, его и удаляем., `test_single_tariff_falls_back_to_the_user_account` — Однотарифный: колонка подписки пуста, но аккаунт есть — и его надо снять., `test_single_tariff_spares_account_of_a_live_sibling` — Однотарифный: живая соседка сидит на том же аккаунте — не трогаем его., `test_single_tariff_ignores_dead_sibling` — Мёртвая соседка ничего не держит — аккаунт всё равно отключаем., `test_single_tariff_uses_subscription_id_when_user_has_none` — Историческая строка: id остался только на подписке — работаем по нему., `test_single_tariff_deletion_disables_shared_account` — Однотарифный, соседок нет: доступ снят, аккаунт остался живым для новой покупки., `test_single_tariff_deletion_leaves_live_sibling_alone` — Уборка отработавшей строки не должна трогать аккаунт живой соседки., `test_multi_tariff_deletion_deletes_own_account` — Мультитариф: аккаунт подписки удаляется и помечается намеренным., `test_open_grace_aborts_before_anything_irreversible` — Грейс-гард обязан пробрасываться наружу, а не глохнуть внутри сервиса., `test_step_order_is_pinned` — Порядок шагов удаления — не косметика, каждый стоит там не случайно., `test_multi_tariff_deletion_honours_disable_mode` — REMNAWAVE_USER_DELETE_MODE=disable: аккаунт подписки отключается, а не удаляется., `no_hotpay_consent_in_legacy_scenarios` — HOT Pay obligations are independent of these legacy scenarios; covered on PostgreSQL.
+- `tests/services/test_subscription_event_own_session.py` — Python-модуль
+  Классы: нет
+  Функции: `test_failed_event_write_leaves_purchase_session_intact`, `test_event_write_does_not_commit_caller_pending_changes`, `test_email_notice_guard_does_not_raise_on_unreadable_user`
 - `tests/services/test_subscription_extend_cabinet_mode.py` — Python-модуль
   Классы: нет
   Функции: `cabinet_mode` — Полностью настроенный cabinet-режим: и режим меню, и URL кабинета., `test_multi_tariff_cabinet_button_opens_that_subscription_renewal` — РЕГРЕССИЯ: раньше здесь была callback-кнопка, уводившая в бота., `test_single_tariff_cabinet_button_opens_cabinet` — Одиночный режим работал и раньше — поведение не должно поменяться., `test_multi_tariff_without_id_falls_back_to_subscription_list` — Без id конкретной подписки вести некуда — открываем список подписок., `test_bot_mode_keeps_callback_button` — Вне cabinet-режима кнопка обязана остаться обычным callback'ом., `test_cabinet_mode_without_url_falls_back_to_callback` — Cabinet-режим без ``MINIAPP_CUSTOM_URL`` не должен ломать кнопку., `test_dynamic_callback_keeps_subscription_section_styling` — Стиль берётся по секции ``subscription``, а не теряется из-за ``se:{id}``., `test_dynamic_callback_is_not_added_to_static_mapping` — ``se:{id}`` динамический — в статическом маппинге ему места нет., `test_call_sites_do_not_build_extend_callback_by_hand` — РЕГРЕССИЯ: каждый ручной ``f'se:{...}'`` — это ещё одна кнопка в бота., `test_expired_notification_keyboard_opens_cabinet` — Сквозная проверка на том самом уведомлении из отчёта пользователя.
@@ -6594,7 +6621,7 @@
   Функции: `test_usage_reader_selects_account_and_preserves_transaction`
 - `tests/services/test_traffic_purchase_atomic.py` — Python-модуль
   Классы: нет
-  Функции: `test_managed_topup_requires_snapshot_before_any_mutation`, `test_debit_and_grant_roll_back_together`, `test_successful_grant_remains_uncommitted_until_caller_commits`, `test_prepare_migrates_before_lease_then_reads_snapshot`, `test_purchase_commits_debit_package_and_ledger_together`, `test_topup_reactivation_preserves_managed_administrative_disable`
+  Функции: `test_managed_topup_requires_snapshot_before_any_mutation`, `test_debit_and_grant_roll_back_together`, `test_successful_grant_remains_uncommitted_until_caller_commits`, `test_prepare_migrates_before_lease_then_reads_snapshot`, `test_purchase_commits_debit_package_and_ledger_together`, `test_topup_reactivation_preserves_managed_administrative_disable`, `test_telegram_topup_queues_panel_retry_when_sync_fails` — Отказ панели сервис возвращает как None: оплаченный трафик всё равно должен уйти в очередь повтора.
 - `tests/services/test_traffic_purchase_boundaries.py` — Python-модуль
   Классы: нет
   Функции: `test_subscription_crud_does_not_import_traffic_orchestrators`
