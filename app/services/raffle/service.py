@@ -1,0 +1,155 @@
+"""Фоновый цикл розыгрышей: сверка начислений, авто-заморозка, напоминания, рассылка.
+
+Запускается из ``main.py`` рядом с ``referral_contest_service``. Один процесс
+(uvicorn ``workers=1``): состояние цикла живёт в памяти, а claim-строки очереди
+уведомлений делают отправку безопасной и при двух экземплярах.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time as _time
+from datetime import UTC, datetime, timedelta
+
+import structlog
+from aiogram import Bot
+from sqlalchemy import select
+
+from app.config import settings
+from app.database.models import Raffle
+
+from .constants import RAFFLE_ACTIVE
+
+
+logger = structlog.get_logger(__name__)
+
+TICK_SECONDS = 60
+
+
+class RaffleService:
+    def __init__(self) -> None:
+        self.bot: Bot | None = None
+        self._task: asyncio.Task | None = None
+        self._last_reconcile = 0.0
+
+    def set_bot(self, bot: Bot) -> None:
+        self.bot = bot
+
+    def is_running(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    async def start(self) -> None:
+        if not settings.RAFFLES_ENABLED:
+            logger.info('Модуль розыгрышей выключен (RAFFLES_ENABLED=false)')
+            return
+        if self.is_running():
+            return
+        self._task = asyncio.create_task(self._loop())
+
+    async def stop(self) -> None:
+        if self._task is None:
+            return
+        self._task.cancel()
+        try:
+            await self._task
+        except asyncio.CancelledError:
+            pass
+        self._task = None
+
+    async def _loop(self) -> None:
+        while True:
+            try:
+                await self.tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.warning('Цикл розыгрышей: ошибка итерации', error=str(error))
+            await asyncio.sleep(TICK_SECONDS)
+
+    async def tick(self, *, now: datetime | None = None) -> None:
+        """Одна итерация. Каждый шаг в своей сессии: сбой одного не мешает остальным."""
+        from app.database.database import AsyncSessionLocal
+
+        from . import menu_cache, notifications
+        from .accrual import any_accruing_raffle
+
+        now = now or datetime.now(UTC)
+        async with AsyncSessionLocal() as db:
+            await menu_cache.refresh(db)
+            has_accruing = await any_accruing_raffle(db)
+
+        interval = max(30, int(settings.RAFFLE_RECONCILE_INTERVAL_SECONDS))
+        if has_accruing and _time.monotonic() - self._last_reconcile >= interval:
+            self._last_reconcile = _time.monotonic()
+            await self._reconcile_all()
+
+        await self._auto_freeze(now)
+
+        async with AsyncSessionLocal() as db:
+            await notifications.schedule_reminders(db, now=now)
+        async with AsyncSessionLocal() as db:
+            await notifications.requeue_failed(db)
+            await notifications.dispatch_pending(db, bot=self.bot)
+
+    async def _reconcile_all(self) -> None:
+        from app.database.database import AsyncSessionLocal
+
+        from .accrual import reconcile_raffle
+
+        async with AsyncSessionLocal() as db:
+            raffle_ids = (
+                (
+                    await db.execute(
+                        select(Raffle.id).where(Raffle.status == RAFFLE_ACTIVE, Raffle.is_published.is_(True))
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        for raffle_id in raffle_ids:
+            try:
+                async with AsyncSessionLocal() as db:
+                    raffle = await db.get(Raffle, raffle_id)
+                    if raffle is None:
+                        continue
+                    created = await reconcile_raffle(db, raffle)
+                    if created:
+                        logger.info('Сверка розыгрыша начислила билеты', raffle_id=raffle_id, awards=created)
+            except Exception as error:
+                logger.warning('Сверка розыгрыша не удалась', raffle_id=raffle_id, error=str(error))
+
+    async def _auto_freeze(self, now: datetime) -> None:
+        """Авто-заморозка за ``auto_freeze_minutes_before_draw`` до эфира (решение владельца №15)."""
+        from app.database.database import AsyncSessionLocal
+
+        from .errors import RaffleError
+        from .freeze import freeze_allowed_at, freeze_raffle
+
+        async with AsyncSessionLocal() as db:
+            candidates = (
+                (
+                    await db.execute(
+                        select(Raffle).where(
+                            Raffle.status == RAFFLE_ACTIVE,
+                            Raffle.auto_freeze_minutes_before_draw.is_not(None),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        for raffle in candidates:
+            due_at = raffle.draw_at - timedelta(minutes=int(raffle.auto_freeze_minutes_before_draw or 0))
+            if now < due_at or now < freeze_allowed_at(raffle) or now >= raffle.draw_at + timedelta(hours=24):
+                continue
+            try:
+                async with AsyncSessionLocal() as db:
+                    await freeze_raffle(db, raffle.id, actor_user_id=None, auto=True)
+                    await db.commit()
+            except RaffleError as error:
+                logger.warning('Авто-заморозка пропущена', raffle_id=raffle.id, code=error.code)
+            except Exception as error:
+                logger.warning('Авто-заморозка не удалась', raffle_id=raffle.id, error=str(error))
+
+
+raffle_service = RaffleService()

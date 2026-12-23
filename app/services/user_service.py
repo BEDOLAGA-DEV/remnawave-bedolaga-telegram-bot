@@ -1459,6 +1459,10 @@ class UserService:
                 await db.execute(update(AdminRole).where(AdminRole.created_by == user_id).values(created_by=None))
                 await db.execute(update(UserRole).where(UserRole.assigned_by == user_id).values(assigned_by=None))
                 await db.execute(update(AccessPolicy).where(AccessPolicy.created_by == user_id).values(created_by=None))
+                # Розыгрыши: подтверждённые победы снимаются до удаления (остальное — CASCADE / SET NULL).
+                from app.services.raffle.account import revoke_for_deleted_user
+
+                await revoke_for_deleted_user(db, user_id)
                 await db.execute(delete(User).where(User.id == user_id))
                 await db.commit()
                 logger.info('✅ Пользователь окончательно удален из базы', user_id=user_id)

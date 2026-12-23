@@ -212,6 +212,14 @@ async def create_transaction(
             except Exception as exc:
                 logger.debug('Не удалось отправить Yandex purchase для пользователя', user_id=user_id, exc=exc)
 
+        # Розыгрыши: билеты за реальные платежи. Своя фоновая сессия, сбой не влияет на платёж.
+        try:
+            from app.services.raffle.accrual import notify_real_payment
+
+            notify_real_payment(transaction)
+        except Exception as exc:
+            logger.warning('Хук розыгрыша не сработал', transaction_id=transaction.id, exc=exc)
+
     return transaction
 
 
@@ -283,6 +291,15 @@ async def emit_transaction_side_effects(
             yandex_conv.spawn_bg(yandex_conv.fire_purchase_bg(user_id, abs(amount_kopeks)))
         except Exception as exc:
             logger.debug('Не удалось отправить Yandex purchase для пользователя', user_id=user_id, exc=exc)
+
+    # Розыгрыши: билеты считаются по сохранённой строке (abs(amount_kopeks) провайдерской
+    # части), а не по сумме события — смешанная оплата не даёт билетов за доплату с баланса.
+    try:
+        from app.services.raffle.accrual import notify_real_payment
+
+        notify_real_payment(transaction)
+    except Exception as exc:
+        logger.warning('Хук розыгрыша не сработал', exc=exc)
 
 
 async def get_transaction_by_id(db: AsyncSession, transaction_id: int) -> Transaction | None:

@@ -485,6 +485,24 @@ async def main():
                 logger.error('❌ Ошибка запуска сервиса конкурсов', error=e)
 
         async with timeline.stage(
+            'Розыгрыши',
+            '🎟',
+            success_message='Сервис розыгрышей готов',
+        ) as stage:
+            try:
+                from app.services.raffle.service import raffle_service
+
+                raffle_service.set_bot(bot)
+                await raffle_service.start()
+                if raffle_service.is_running():
+                    stage.log('Сверка начислений и напоминания запущены')
+                else:
+                    stage.skip('Розыгрыши выключены настройками')
+            except Exception as e:
+                stage.warning(f'Ошибка запуска сервиса розыгрышей: {e}')
+                logger.error('❌ Ошибка запуска сервиса розыгрышей', error=e)
+
+        async with timeline.stage(
             'Ротация игр',
             '🎲',
             success_message='Мини-игры готовы',
@@ -1077,6 +1095,13 @@ async def main():
             await referral_contest_service.stop()
         except Exception as e:
             logger.error('Ошибка остановки сервиса конкурсов', error=e)
+
+        try:
+            from app.services.raffle.service import raffle_service
+
+            await raffle_service.stop()
+        except Exception as e:
+            logger.error('Ошибка остановки сервиса розыгрышей', error=e)
 
         try:
             await traffic_accounting_worker.stop()

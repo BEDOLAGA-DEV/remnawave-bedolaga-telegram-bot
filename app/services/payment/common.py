@@ -571,6 +571,13 @@ async def try_fulfill_guest_purchase(
                 purchase_id=existing.id,
                 provider=provider_name,
             )
+            # Розыгрыши: подарок, оплаченный провайдером, даёт билеты покупателю (после commit).
+            try:
+                from app.services.raffle.accrual import notify_guest_gift
+
+                notify_guest_gift(existing.id)
+            except Exception:
+                logger.warning('Raffle hook for paid gift failed', purchase_id=existing.id)
             # NaloGO receipt: payment received, fulfillment deferred until code activation
             try:
                 await db.refresh(existing)

@@ -1158,6 +1158,11 @@ async def execute_merge(
     # 10l. Переназначение wheel_spins
     await db.execute(update(WheelSpin).where(WheelSpin.user_id == secondary.id).values(user_id=primary.id))
 
+    # 10l-r. Розыгрыши: начисления, билеты, снимок, победы, участие (дедуп по PK), анкета
+    from app.services.raffle.account import merge_accounts as merge_raffle_accounts
+
+    await merge_raffle_accounts(db, primary.id, secondary.id)
+
     # 10m. Обновление FK ссылок в advertising_campaigns
     # partner_user_id — владение (переназначаем)
     await db.execute(

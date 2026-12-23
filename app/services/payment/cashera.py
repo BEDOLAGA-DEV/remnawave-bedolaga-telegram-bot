@@ -416,6 +416,11 @@ class CasheraPaymentMixin:
 
             await reverse_referral_commissions(db, payment.transaction_id, reason=REVERSAL_REASON_PAYMENT_REFUND)
 
+            # Билеты розыгрышей за возвращённый платёж — в том же commit.
+            from app.services.raffle.annul import safe_annul_for_transaction
+
+            await safe_annul_for_transaction(db, payment.transaction_id, reason='payment_refund')
+
         reversal['debited_kopeks'] = debit
         reversal['shortfall_kopeks'] = shortfall
         reversal['balance_before'] = old_balance
