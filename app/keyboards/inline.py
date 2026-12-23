@@ -2730,6 +2730,8 @@ def get_add_traffic_keyboard(
     subscription_end_date: datetime = None,
     discount_percent: int = 0,
     sub_id: int | None = None,
+    *,
+    current_gb: int,
 ) -> InlineKeyboardMarkup:
     from app.config import settings
 
@@ -2793,7 +2795,7 @@ def get_add_traffic_keyboard(
             else:
                 text += f' (discount {discount_percent}%: -{total_discount // 100}₽)'
 
-        buttons.append([InlineKeyboardButton(text=text, callback_data=f'add_traffic_{gb}')])
+        buttons.append([InlineKeyboardButton(text=text, callback_data=f'add_traffic_{gb}_{current_gb}')])
 
     buttons.append([InlineKeyboardButton(text=texts.BACK, callback_data=back_cb)])
 
@@ -2806,6 +2808,8 @@ def get_add_traffic_keyboard_from_tariff(
     subscription_end_date: datetime = None,
     discount_percent: int = 0,
     sub_id: int | None = None,
+    *,
+    current_gb: int,
 ) -> InlineKeyboardMarkup:
     """
     Клавиатура для докупки трафика из настроек тарифа.
@@ -2816,6 +2820,7 @@ def get_add_traffic_keyboard_from_tariff(
         subscription_end_date: Дата окончания подписки для расчета цены
         discount_percent: Процент скидки
         sub_id: ID подписки для формирования обратной ссылки в multi-tariff режиме
+        current_gb: Лимит на экране: после покупки он другой, и повторное нажатие не списывает снова
     """
     texts = get_texts(language)
     language_code = (language or DEFAULT_LANGUAGE).split('-')[0].lower()
@@ -2861,7 +2866,7 @@ def get_add_traffic_keyboard_from_tariff(
             else:
                 text += f' (discount {discount_percent}%: -{discount_value // 100}₽)'
 
-        buttons.append([InlineKeyboardButton(text=text, callback_data=f'add_traffic_{gb}')])
+        buttons.append([InlineKeyboardButton(text=text, callback_data=f'add_traffic_{gb}_{current_gb}')])
 
     buttons.append([InlineKeyboardButton(text=texts.BACK, callback_data=back_cb)])
 

@@ -535,7 +535,7 @@ async def transition_to_unlimited_locked(db, subscription, panel, *, now=None, r
     state.base_budget_bytes = 0
     state.last_base_operation_at = now or datetime.now(UTC)
     state.next_refresh_at = None
-    state.quota_disabled = False
+    # quota_disabled снимет доставка, когда включит клиента: иначе отключение за трафик она примет за запрет админа.
     subscription.traffic_limit_gb = 0
     subscription.purchased_traffic_gb = 0
     subscription.traffic_reset_at = None

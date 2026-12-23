@@ -224,9 +224,9 @@ def _safe_int(value: object | None, default: int = 0) -> int:
         return default
 
 
-async def _delete_cart_for_subscription(user_id: int, cart_data: dict) -> None:
+async def _delete_cart_for_subscription(user_id: int, cart_data: dict) -> bool:
     """Remove only the processed saved revision, preserving newer cart aliases."""
-    await user_cart_service.delete_processed_cart(user_id, cart_data)
+    return await user_cart_service.delete_processed_cart(user_id, cart_data)
 
 
 async def _prepare_auto_extend_context(
@@ -1942,6 +1942,11 @@ async def _auto_add_devices(
         )
         return False
 
+    # Корзину забираем под блокировкой и до списания: второе нажатие её уже не найдёт.
+    if not await _delete_cart_for_subscription(user.id, cart_data):
+        await db.rollback()
+        return False
+
     # Списываем баланс
     description = f'Покупка {devices_to_add} доп. устройств'
     try:
@@ -2049,9 +2054,6 @@ async def _auto_add_devices(
             error=error,
         )
     await finish_paid_sync(db, synced, subscription, user)
-
-    # Очищаем корзину (транзакция уже создана в subtract_user_balance)
-    await _delete_cart_for_subscription(user.id, cart_data)
 
     logger.info(
         '✅ Автопокупка устройств: пользователь добавил устройства',
@@ -2346,6 +2348,10 @@ async def _auto_add_traffic(
             description=description,
             commit=False,
         )
+        # Корзину забираем под блокировкой: второе нажатие её уже не найдёт и не спишет.
+        if not await _delete_cart_for_subscription(user.id, cart_data):
+            await db.rollback()
+            return False
         await db.commit()
         await db.refresh(subscription)
     except Exception as error:
@@ -2394,9 +2400,6 @@ async def _auto_add_traffic(
                 user_id=subscription.user_id,
                 action='update',
             )
-
-    # Clear cart (transaction already created in subtract_user_balance)
-    await _delete_cart_for_subscription(user.id, cart_data)
 
     logger.info(
         '✅ Автопокупка трафика: пользователь добавил трафик',

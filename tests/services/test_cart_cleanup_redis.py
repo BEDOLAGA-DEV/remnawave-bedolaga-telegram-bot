@@ -78,6 +78,14 @@ async def test_completed_global_and_subscription_aliases_are_both_removed(carts)
     assert not await service.has_topup_intent(uid)
 
 
+async def test_only_the_first_press_takes_the_cart(carts):
+    service, uid, _ = carts
+    assert await service.save_user_cart(uid, {'cart_mode': 'add_traffic', 'subscription_id': 10, 'traffic_gb': 10})
+    first, second = await service.get_user_cart(uid), await service.get_user_cart(uid)
+    assert await auto._delete_cart_for_subscription(uid, first) is True
+    assert await auto._delete_cart_for_subscription(uid, second) is False
+
+
 async def test_new_save_of_same_options_is_preserved(carts):
     service, uid, _ = carts
     cart = {'cart_mode': 'daily_tariff_purchase', 'subscription_id': 10, 'tariff_id': 1, 'return_to_cart': True}

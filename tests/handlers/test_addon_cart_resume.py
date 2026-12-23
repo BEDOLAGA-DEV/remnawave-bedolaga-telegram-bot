@@ -202,16 +202,22 @@ async def test_button_with_still_insufficient_balance_sends_back_to_topup():
 
 
 @pytest.mark.asyncio
-async def test_button_reports_failure_without_deleting_cart():
+@pytest.mark.parametrize('cart_left', [True, False])
+async def test_button_reports_failure_without_deleting_cart(cart_left):
     from app.handlers.subscription.addon_cart import resume_addon_cart_from_button
 
     callback = _callback()
 
-    with patch('app.handlers.subscription.addon_cart.resume_addon_cart', AsyncMock(return_value=False)):
+    with (
+        patch('app.handlers.subscription.addon_cart.resume_addon_cart', AsyncMock(return_value=False)),
+        patch('app.handlers.subscription.addon_cart.user_cart_service') as cart_service,
+    ):
+        cart_service.get_user_cart = AsyncMock(return_value=_traffic_cart() if cart_left else None)
         await resume_addon_cart_from_button(callback, _user(balance=10000), AsyncMock(), _traffic_cart())
 
     args, kwargs = callback.answer.call_args
-    assert '❌' in args[0] and kwargs.get('show_alert') is True
+    # Корзины уже нет — её забрало первое нажатие, и звать повторить нельзя.
+    assert ('❌' in args[0]) is cart_left and kwargs.get('show_alert') is True
 
 
 @pytest.mark.asyncio

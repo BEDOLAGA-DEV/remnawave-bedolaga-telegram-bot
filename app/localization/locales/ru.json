@@ -1043,6 +1043,8 @@
   "TARIFF_RENEW_PERIOD_DISCOUNTS_HINT": "\n🎁 <i>Скидки зависят от выбранного периода</i>",
   "TARIFF_RENEW_PICK_SUBSCRIPTION": "🔄 <b>Продление подписки</b>\n\nВыберите подписку для продления:",
   "TARIFF_RENEW_SESSION_EXPIRED": "Сессия устарела, откройте продление заново",
+  "SUBSCRIPTION_CHANGE_SAVED": "✅ Готово, подписка обновлена. Подробности — в разделе «Моя подписка».",
+  "PAYMENT_BUTTON_USED": "Эта кнопка уже сработала или устарела, повторно деньги не списаны. Если нужно ещё раз, откройте раздел заново.",
   "TARIFF_RENEW_SUB_BUTTON": "🔄 {name} ({days}д.)",
   "TARIFF_RENEW_SUCCESS": "🎉 <b>Подписка успешно продлена!</b>\n\n📦 Тариф: <b>{name}</b>\n📊 Трафик: {traffic}\n📱 Устройств: {devices}\n📅 Добавлено: {period}\n💰 Списано: {price}",
   "TARIFF_RENEW_TITLE": "🔄 <b>Продление подписки</b>{discount_hint}\n\n📦 Тариф: <b>{name}</b>\n📊 Трафик: {traffic}\n📱 Устройств: {devices}\n\nВыберите период продления:",

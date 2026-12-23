@@ -19,6 +19,7 @@ from app.database.models import User
 from app.keyboards.inline import get_insufficient_balance_keyboard_with_cart
 from app.localization.texts import get_texts
 from app.services.subscription_auto_purchase_service import resume_addon_cart
+from app.services.user_cart_service import user_cart_service
 
 
 def _price_kopeks(cart_data: dict) -> int:
@@ -54,9 +55,15 @@ async def resume_addon_cart_from_button(
 
     # Сама покупка шлёт человеку итог («Трафик добавлен» / «Устройства добавлены»)
     # и чистит корзину; здесь — только короткий ответ на нажатие.
+    user_id = db_user.id
     succeeded = await resume_addon_cart(db, db_user, cart_data, bot=callback.bot)
     if succeeded:
         await callback.answer(texts.t('ADDON_CART_COMPLETED'))
+        return
+
+    # Корзину уже забрало первое нажатие: оно и купит, звать повторить нельзя.
+    if not await user_cart_service.get_user_cart(user_id):
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
         return
 
     await callback.answer(
