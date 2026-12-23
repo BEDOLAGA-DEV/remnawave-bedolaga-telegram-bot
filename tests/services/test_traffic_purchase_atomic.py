@@ -1,7 +1,7 @@
 """A failed allowance write cannot leave a committed debit or nominal package."""
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -314,3 +314,77 @@ async def test_topup_reactivation_preserves_managed_administrative_disable(mode,
     )
     await reactivate_subscription(AsyncMock(), sub, commit=False)
     assert sub.status == expected
+
+
+@pytest.mark.parametrize('panel_result', ['none', 'error'])
+async def test_telegram_topup_queues_panel_retry_when_sync_fails(monkeypatch, panel_result):
+    """Отказ панели сервис возвращает как None: оплаченный трафик всё равно должен уйти в очередь повтора."""
+    from types import SimpleNamespace
+
+    from app.config import Settings
+    from app.database.models import Tariff
+    from app.handlers.subscription import traffic as telegram
+    from app.services.pricing_engine import PricingEngine
+    from app.services.remnawave_retry_queue import remnawave_retry_queue
+    from app.services.traffic_accounting_service import lock_accounting_subscription
+
+    now = datetime.now(UTC)
+    async with database(monkeypatch) as db:
+        sub = await db.get(Subscription, 1)
+        user = await db.get(User, 1)
+        user.balance_kopeks = 10000
+        db.add(
+            Tariff(
+                id=1, name='Test', traffic_limit_gb=10, traffic_topup_enabled=True, traffic_topup_packages={'5': 100}
+            )
+        )
+        await db.flush()
+        sub.tariff_id = 1
+        sub.traffic_limit_gb = 10
+        sub.status = 'active'
+        sub.is_trial = False
+        sub.end_date = now + timedelta(days=29)
+        sub.remnawave_id = 'panel-user'
+        await db.commit()
+
+        async def prepare(db, subscription, **kwargs):
+            locked, _ = await lock_accounting_subscription(db, subscription.id)
+            return locked, None
+
+        async def update(db, subscription, **kwargs):
+            if panel_result == 'error':
+                raise RuntimeError('panel down')
+            # Отказ панели сервис отдаёт как None.
+
+        enable = AsyncMock()
+        enqueue = MagicMock()
+        monkeypatch.setattr(remnawave_retry_queue, 'enqueue', enqueue)
+        monkeypatch.setattr('app.services.traffic_purchase_service.prepare_traffic_purchase', prepare)
+        monkeypatch.setattr('app.services.traffic_purchase_service.finish_traffic_purchase', AsyncMock())
+        monkeypatch.setattr(Settings, 'is_tariffs_mode', lambda self: True)
+        monkeypatch.setattr(Settings, 'is_traffic_topup_enabled', lambda self: True)
+        monkeypatch.setattr(Settings, 'get_traffic_topup_packages', lambda self: [{'gb': 5, 'price': 100}])
+        monkeypatch.setattr(Settings, 'is_multi_tariff_enabled', lambda self: True)
+        monkeypatch.setattr(PricingEngine, 'calculate_traffic_discount', lambda *args: (100, 0, 0))
+        monkeypatch.setattr('app.utils.pricing_utils.calculate_prorated_price', lambda *args: (100, 30))
+        monkeypatch.setattr('app.services.yandex_offline_conv_service.store_cid_only', AsyncMock())
+        monkeypatch.setattr(
+            'app.services.admin_notification_service.AdminNotificationService', lambda *args: AsyncMock()
+        )
+        monkeypatch.setattr(telegram, '_resolve_subscription', AsyncMock(return_value=(sub, 1)))
+        monkeypatch.setattr(
+            telegram,
+            'SubscriptionService',
+            lambda: SimpleNamespace(update_remnawave_user=update, enable_remnawave_user=enable),
+        )
+        callback = AsyncMock()
+        callback.data = 'add_traffic_5_10'
+
+        await telegram.add_traffic(callback, user, db)
+
+        await db.refresh(user)
+        await db.refresh(sub)
+        assert user.balance_kopeks == 9900
+        assert sub.traffic_limit_gb == 15
+        enqueue.assert_called_once_with(subscription_id=1, user_id=1, action='update')
+        enable.assert_not_awaited()

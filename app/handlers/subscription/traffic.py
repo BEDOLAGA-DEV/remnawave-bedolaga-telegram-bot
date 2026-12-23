@@ -36,6 +36,7 @@ from app.utils.subscription_time import local_days_until
 from .common import (
     _get_period_hint_from_subscription,
     answer_saved,
+    finish_paid_sync,
     get_confirm_switch_traffic_keyboard,
     get_traffic_switch_keyboard,
     logger,
@@ -841,9 +842,10 @@ async def add_traffic(callback: types.CallbackQuery, db_user: User, db: AsyncSes
 
         await finish_traffic_purchase(db, subscription, payment_transaction)
 
+        synced = None
         try:
             subscription_service = SubscriptionService()
-            await subscription_service.update_remnawave_user(db, subscription)
+            synced = await subscription_service.update_remnawave_user(db, subscription)
             # При отказе панели сервис откатывает сессию, и объекты нужно перечитать.
             await db.refresh(db_user)
             await db.refresh(subscription)
@@ -854,18 +856,16 @@ async def add_traffic(callback: types.CallbackQuery, db_user: User, db: AsyncSes
                 if settings.is_multi_tariff_enabled() and subscription.remnawave_id
                 else db_user.remnawave_id
             )
-            if _en_panel_id and subscription.status == 'active':
+            if synced is not None and _en_panel_id and subscription.status == 'active':
                 await subscription_service.enable_remnawave_user(_en_panel_id)
         except Exception as e:
             # Трафик уже оплачен и начислен: «ошибка» на экране толкнула бы клиента заплатить снова.
             await db.rollback()
             logger.error('Ошибка обновления Remnawave после докупки трафика', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
+            synced = None
 
-            remnawave_retry_queue.enqueue(subscription_id=subscription_id, user_id=user_id, action='update')
-
-        await db.refresh(db_user)
-        await db.refresh(subscription)
+        retry = {'subscription_id': subscription_id, 'user_id': user_id, 'action': 'update'}
+        await finish_paid_sync(db, synced, retry, db_user, subscription)
 
         # Отправляем уведомление админам о докупке трафика
         try:

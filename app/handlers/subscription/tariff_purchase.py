@@ -52,7 +52,7 @@ from app.utils.subscription_utils import (
     resolve_tariff_renewal_device_limit,
 )
 
-from .common import answer_saved
+from .common import answer_saved, finish_paid_sync
 
 
 logger = structlog.get_logger(__name__)
@@ -109,16 +109,6 @@ async def _resolve_subscription(callback, db_user, db, state=None):
 def _paid_until_stamp(subscription: Subscription) -> int:
     """Срок, который клиент видел на экране оплаты: после оплаты он другой, и повторное нажатие не списывает снова."""
     return int(subscription.end_date.timestamp())
-
-
-async def _finish_paid_sync(db: AsyncSession, synced: object | None, retry: dict, *rows: object) -> None:
-    """Отказ панели сервис возвращает как None и откатывает сессию: повтор — за очередью, строки перечитываем."""
-    if synced is None:
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        remnawave_retry_queue.enqueue(**retry)
-    for row in rows:
-        await db.refresh(row)
 
 
 async def _resolve_switch_subscription(callback, db_user, db, state=None):
@@ -3164,7 +3154,7 @@ async def confirm_tariff_extend(
         except Exception as e:
             logger.error('Ошибка обновления Remnawave', error=e)
 
-        await _finish_paid_sync(db, synced, retry, db_user, subscription, tariff)
+        await finish_paid_sync(db, synced, retry, db_user, subscription, tariff)
 
         # Отправляем уведомление админу
         try:
@@ -3964,7 +3954,7 @@ async def confirm_tariff_switch(
         except Exception as e:
             logger.error('Ошибка обновления Remnawave при переключении тарифа', error=e)
 
-        await _finish_paid_sync(db, synced, retry, db_user, subscription, tariff)
+        await finish_paid_sync(db, synced, retry, db_user, subscription, tariff)
 
         # Гарантированный сброс устройств при смене тарифа
         await db.refresh(db_user)
@@ -5319,6 +5309,16 @@ async def confirm_instant_switch(
 
         lift_traffic_limit_after_switch(subscription)
 
+        # Списание, новый тариф и запись в истории — одним commit, как в кабинете; бесплатная смена — нулевой записью.
+        switch_transaction = await create_transaction(
+            db,
+            user_id=db_user.id,
+            type=TransactionType.SUBSCRIPTION_PAYMENT,
+            amount_kopeks=charged,
+            description=charge_text if charged else f"Переход на тариф '{new_tariff.name}'",
+            commit=False,
+        )
+
         if accounting_panel is not None:
             from app.services.traffic_accounting_service import change_managed_tariff_locked
 
@@ -5326,12 +5326,42 @@ async def confirm_instant_switch(
                 db,
                 subscription,
                 accounting_panel,
-                operation_key=f'user-switch:{datetime.now(UTC).isoformat()}',
+                operation_key=f'user-switch:{switch_transaction.id}',
                 reset_base=reset_used_traffic,
             )
         await db.commit()
         paid = True
+
+        if charged:
+            from app.database.crud.transaction import emit_transaction_side_effects
+
+            await emit_transaction_side_effects(
+                db,
+                switch_transaction,
+                amount_kopeks=charged,
+                user_id=db_user.id,
+                type=TransactionType.SUBSCRIPTION_PAYMENT,
+                payment_method=PaymentMethod.BALANCE,
+                description=charge_text,
+            )
+        await db.refresh(db_user)
         await db.refresh(subscription)
+
+        if charged:
+            try:
+                admin_notification_service = AdminNotificationService(callback.bot)
+                await admin_notification_service.send_subscription_purchase_notification(
+                    db,
+                    db_user,
+                    subscription,
+                    switch_transaction,
+                    charged_days,
+                    was_trial_conversion=False,
+                    amount_kopeks=charged,
+                    purchase_type='tariff_switch',
+                )
+            except Exception as e:
+                logger.error('Ошибка отправки уведомления админу', error=e)
 
         # Обновляем пользователя в Remnawave (сброс трафика по админ-настройке)
         sync = {'reset_traffic': reset_used_traffic, 'reset_reason': 'мгновенное переключение тарифа'}
@@ -5347,7 +5377,7 @@ async def confirm_instant_switch(
         except Exception as e:
             logger.error('Ошибка обновления Remnawave при мгновенном переключении', error=e)
 
-        await _finish_paid_sync(db, synced, retry, db_user, subscription, new_tariff)
+        await finish_paid_sync(db, synced, retry, db_user, subscription, new_tariff)
 
         # Гарантированный сброс устройств при смене тарифа
         _reset_panel_id_instant = (
@@ -5382,32 +5412,6 @@ async def confirm_instant_switch(
                         )
             except Exception as e:
                 logger.error('Ошибка сброса устройств при переключении тарифа', error=e)
-
-        # Создаем транзакцию если была оплата
-        if charged:
-            await create_transaction(
-                db,
-                user_id=db_user.id,
-                type=TransactionType.SUBSCRIPTION_PAYMENT,
-                amount_kopeks=charged,
-                description=charge_text,
-            )
-
-            # Отправляем уведомление админу
-            try:
-                admin_notification_service = AdminNotificationService(callback.bot)
-                await admin_notification_service.send_subscription_purchase_notification(
-                    db,
-                    db_user,
-                    subscription,
-                    None,
-                    charged_days,
-                    was_trial_conversion=False,
-                    amount_kopeks=charged,
-                    purchase_type='tariff_switch',
-                )
-            except Exception as e:
-                logger.error('Ошибка отправки уведомления админу', error=e)
 
         await state.clear()
 

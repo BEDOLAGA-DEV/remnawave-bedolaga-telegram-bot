@@ -1273,7 +1273,7 @@
   Функции: `format_cispay_status`, `cispay_error_text`, `tariff_has_cispay_period`, `cispay_menu_rows`, `purchase_cispay_from_tariff`, `handle_cispay_recurrent`, `process_cispay_period` — Custom recurring period for an owned subscription, not a new tariff purchase.
 - `app/handlers/subscription/common.py` — Python-модуль
   Классы: нет
-  Функции: `answer_saved` — Экран не показался, но деньги и подписка уже сохранены: «ошибка» здесь звала бы платить снова., `resolve_subscription_from_context` — Resolve subscription for multi-tariff bot handlers., `update_traffic_prices`, `format_traffic_display`, `validate_traffic_price`, `get_localized_value`, `render_guide_blocks` — Render block-format guide steps to HTML text., `build_redirect_link`, `get_device_name`, `load_app_config_async` — Load app config from Remnawave API (if configured), with TTL cache., `invalidate_app_config_cache` — Clear the cached app config so next call re-fetches from Remnawave., `get_apps_for_platform_async` — Get apps for a device type from Remnawave config., `normalize_app` — Normalize Remnawave app dict to a unified format with blocks., `get_platforms_list` — Extract available platforms from config for keyboard generation., `resolve_button_url` — Resolve template variables in button URLs (port of cabinet's _resolve_button_url)., `create_deep_link`, `get_reset_devices_confirm_keyboard`, `get_traffic_switch_keyboard`, `get_confirm_switch_traffic_keyboard`
+  Функции: `answer_saved` — Экран не показался, но деньги и подписка уже сохранены: «ошибка» здесь звала бы платить снова., `finish_paid_sync` — Отказ панели сервис возвращает как None и откатывает сессию: повтор — за очередью, строки перечитываем., `resolve_subscription_from_context` — Resolve subscription for multi-tariff bot handlers., `update_traffic_prices`, `format_traffic_display`, `validate_traffic_price`, `get_localized_value`, `render_guide_blocks` — Render block-format guide steps to HTML text., `build_redirect_link`, `get_device_name`, `load_app_config_async` — Load app config from Remnawave API (if configured), with TTL cache., `invalidate_app_config_cache` — Clear the cached app config so next call re-fetches from Remnawave., `get_apps_for_platform_async` — Get apps for a device type from Remnawave config., `normalize_app` — Normalize Remnawave app dict to a unified format with blocks., `get_platforms_list` — Extract available platforms from config for keyboard generation., `resolve_button_url` — Resolve template variables in button URLs (port of cabinet's _resolve_button_url)., `create_deep_link`, `get_reset_devices_confirm_keyboard`, `get_traffic_switch_keyboard`, `get_confirm_switch_traffic_keyboard`
 - `app/handlers/subscription/countries.py` — Python-модуль
   Классы: нет
   Функции: `handle_add_countries`, `get_countries_price_by_uuids_fallback`, `handle_manage_country`, `apply_countries_changes`, `select_country`, `countries_continue`, `handle_add_country_to_subscription`, `confirm_add_countries_to_subscription`
@@ -5035,6 +5035,9 @@
 - `tests/handlers/test_info_menu_keyboard.py` — Python-модуль
   Классы: нет
   Функции: `test_rules_button_shown_by_default`, `test_rules_button_hidden_when_disabled`, `test_custom_page_buttons_added`, `test_no_custom_buttons_without_pages`
+- `tests/handlers/test_instant_switch_single_commit.py` — Python-модуль
+  Классы: нет
+  Функции: `flow`, `test_paid_switch_records_transaction_in_the_debit_commit`, `test_free_switch_keys_accounting_by_its_history_record`
 - `tests/handlers/test_legacy_subscription_addons.py` — Python-модуль
   Классы: нет
   Функции: `tariffs_mode`, `test_traffic_topup_is_refused_for_legacy_subscription`, `test_device_change_is_refused_for_legacy_subscription`
@@ -6153,7 +6156,7 @@
   Функции: `test_usage_reader_selects_account_and_preserves_transaction`
 - `tests/services/test_traffic_purchase_atomic.py` — Python-модуль
   Классы: нет
-  Функции: `test_managed_topup_requires_snapshot_before_any_mutation`, `test_debit_and_grant_roll_back_together`, `test_successful_grant_remains_uncommitted_until_caller_commits`, `test_prepare_migrates_before_lease_then_reads_snapshot`, `test_purchase_commits_debit_package_and_ledger_together`, `test_topup_reactivation_preserves_managed_administrative_disable`
+  Функции: `test_managed_topup_requires_snapshot_before_any_mutation`, `test_debit_and_grant_roll_back_together`, `test_successful_grant_remains_uncommitted_until_caller_commits`, `test_prepare_migrates_before_lease_then_reads_snapshot`, `test_purchase_commits_debit_package_and_ledger_together`, `test_topup_reactivation_preserves_managed_administrative_disable`, `test_telegram_topup_queues_panel_retry_when_sync_fails` — Отказ панели сервис возвращает как None: оплаченный трафик всё равно должен уйти в очередь повтора.
 - `tests/services/test_traffic_purchase_boundaries.py` — Python-модуль
   Классы: нет
   Функции: `test_subscription_crud_does_not_import_traffic_orchestrators`

@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 import structlog
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_traffic_prices, settings
 from app.database.models import Subscription, User
@@ -34,6 +35,16 @@ async def answer_saved(callback: CallbackQuery, texts: Texts) -> None:
         await callback.message.answer(texts.t('SUBSCRIPTION_CHANGE_SAVED'))
     except Exception as error:
         logger.warning('Не удалось сообщить клиенту об оплаченной покупке', error=error)
+
+
+async def finish_paid_sync(db: AsyncSession, synced: object | None, retry: dict, *rows: object) -> None:
+    """Отказ панели сервис возвращает как None и откатывает сессию: повтор — за очередью, строки перечитываем."""
+    if synced is None:
+        from app.services.remnawave_retry_queue import remnawave_retry_queue
+
+        remnawave_retry_queue.enqueue(**retry)
+    for row in rows:
+        await db.refresh(row)
 
 
 async def resolve_subscription_from_context(
