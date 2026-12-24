@@ -84,14 +84,53 @@ class PlategaPaymentMixin:
     # списывается — его решает админ, комиссия и билеты сторнируются.
     _REVERSAL_STATUSES = {'CHARGEBACKED', 'PARTIALLY_REFUNDED'}
 
+    async def _platega_review_refund(
+        self, db: AsyncSession, payment: Any, payload: dict[str, Any], refund_id: Any, *, money_returned: bool
+    ) -> bool:
+        """Частичный возврат без применимой суммы: статус и тревога — по каждому возврату."""
+        from app.services.payment.provider_reversals import after_reversal_commit, mark_review
+
+        platega_crud = import_module('app.database.crud.platega')
+        locked = await platega_crud.get_platega_payment_by_id_for_update(db, payment.id)
+        if not locked:
+            await db.rollback()
+            return False
+        was_paid = bool(locked.is_paid or locked.transaction_id)
+        outcome = mark_review(
+            locked,
+            provider='platega',
+            status='PARTIALLY_REFUNDED',
+            money_returned=money_returned,
+            event_key=f'refund:{refund_id or payload.get("refundedAmount")}:{payload.get("refundStatus")}',
+            refund_status=payload.get('refundStatus'),
+        )
+        locked.status = 'PARTIALLY_REFUNDED'
+        locked.callback_payload = payload
+        if was_paid:
+            locked.is_paid = True
+        locked.updated_at = datetime.now(UTC)
+        await db.commit()
+        await after_reversal_commit(db, outcome)
+        return True
+
+    @staticmethod
+    def _credit_blocked(payment: Any) -> bool:
+        """Под блокировкой строки: возврат/чарджбэк уже учтён — CONFIRMED не зачисляет."""
+        from app.services.payment.provider_reversals import reversal_blocks_credit
+
+        if reversal_blocks_credit(payment):
+            logger.warning('Platega: платёж уже возвращён, оплата не зачисляется', payment_id=payment.id)
+            return True
+        return False
+
     async def _platega_reversal_outcome(
         self, db: AsyncSession, payment: Any, payload: dict[str, Any], status_raw: str
     ) -> bool | None:
         """Сторно комиссии и билетов по проигранному чарджбэку или частичному возврату.
 
-        ``False`` — сторно не применимо (отклонённый возврат, неясная сумма): дальше
-        обычная обработка статуса с тревогой. Заголовки X-MerchantId/X-Secret проверены
-        в webserver.
+        Отклонённый возврат или неясная сумма — только статус и тревога по каждому
+        возврату (``_platega_review_refund``). ``False`` — строку платежа не взять.
+        Заголовки X-MerchantId/X-Secret проверены в webserver.
         """
         from app.database.models import PaymentMethod, PlategaPayment
         from app.services.payment.provider_reversals import Reversal, apply_reversal, lock_payment_source
@@ -99,17 +138,19 @@ class PlategaPaymentMixin:
         cumulative = None
         key = 'chargebacked'
         if status_raw == 'PARTIALLY_REFUNDED':
+            refund_id = payload.get('refundId')
             if str(payload.get('refundStatus') or '') != 'Succeeded':
-                return False
+                # Отклонённый возврат — деньги не двигались; о каждом таком возврате — тревога.
+                return await self._platega_review_refund(db, payment, payload, refund_id, money_returned=False)
             try:
                 cumulative = int((Decimal(str(payload.get('refundedAmount'))) * 100).to_integral_value())
                 original = int((Decimal(str(payload.get('amount'))) * 100).to_integral_value())
             except (InvalidOperation, ValueError, TypeError):
-                return False
+                cumulative = original = None
             # Единицы — те же, что у суммы платежа: amount совпадает с платежом, возврат не больше.
-            if original != payment.amount_kopeks or not 0 < cumulative <= payment.amount_kopeks:
-                return False
-            key = f'refund:{payload.get("refundId") or cumulative}'
+            if original != payment.amount_kopeks or cumulative is None or not 0 < cumulative <= payment.amount_kopeks:
+                return await self._platega_review_refund(db, payment, payload, refund_id, money_returned=True)
+            key = f'refund:{refund_id or cumulative}'
         platega_crud = import_module('app.database.crud.platega')
         try:
             await lock_payment_source(db, PlategaPayment, payment.id)
@@ -917,6 +958,14 @@ class PlategaPaymentMixin:
                 await db.commit()
                 return True
 
+            from app.services.payment.provider_reversals import reversal_blocks_credit
+
+            if reversal_blocks_credit(payment):
+                # Чарджбэк/возврат пришёл раньше CONFIRMED: деньги у плательщика, не зачисляем.
+                logger.warning('Platega: платёж уже возвращён, CONFIRMED не зачисляется', payment_id=payment.id)
+                await db.commit()
+                return True
+
             # Inline field updates — NO intermediate commit that would release FOR UPDATE lock
             payment.status = status_raw
             payment.callback_payload = payload
@@ -1002,6 +1051,9 @@ class PlategaPaymentMixin:
                         locked.is_paid = True
                         locked.updated_at = datetime.now(UTC)
                         await db.commit()
+                    payment = locked
+                elif self._credit_blocked(locked):
+                    await db.commit()
                     payment = locked
                 else:
                     payment = locked
