@@ -6441,7 +6441,7 @@
   "ADMIN_PRICE_UI_021": "🔄 Сбрасывать трафик при оплате",
   "ADMIN_PRICE_UI_022": "🔄 Сбрасывать трафик при смене тарифа",
   "ADMIN_PRICE_UI_023": "🗓 Стратегия сброса трафика",
-  "ADMIN_PRICE_UI_024": "Доступные значения: DAY, WEEK, MONTH, NEVER.",
+  "ADMIN_PRICE_UI_024": "Доступные значения: NO_RESET, DAY, WEEK, MONTH, MONTH_ROLLING, MONTH_PAID_PERIOD.",
   "ADMIN_PRICE_UI_025": "⚙️ Режим выбора трафика",
   "ADMIN_PRICE_UI_026": "Определяет, выбирают ли пользователи пакеты или получают фиксированный лимит.",
   "ADMIN_PRICE_UI_027": "📏 Фиксированный лимит трафика (ГБ)",

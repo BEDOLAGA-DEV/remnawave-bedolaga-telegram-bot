@@ -6441,7 +6441,7 @@
   "ADMIN_PRICE_UI_021": "🔄 بازنشانی ترافیک هنگام پرداخت",
   "ADMIN_PRICE_UI_022": "🔄 بازنشانی ترافیک هنگام تغییر تعرفه",
   "ADMIN_PRICE_UI_023": "🗓 راهبرد بازنشانی ترافیک",
-  "ADMIN_PRICE_UI_024": "مقادیر مجاز: DAY, WEEK, MONTH, NEVER.",
+  "ADMIN_PRICE_UI_024": "مقادیر مجاز: NO_RESET, DAY, WEEK, MONTH, MONTH_ROLLING, MONTH_PAID_PERIOD.",
   "ADMIN_PRICE_UI_025": "⚙️ حالت انتخاب ترافیک",
   "ADMIN_PRICE_UI_026": "تعیین می‌کند کاربران بسته انتخاب کنند یا سقف ثابتی دریافت کنند.",
   "ADMIN_PRICE_UI_027": "📏 سقف ثابت ترافیک (گیگابایت)",

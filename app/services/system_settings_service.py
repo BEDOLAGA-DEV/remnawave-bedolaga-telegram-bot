@@ -674,6 +674,8 @@ class BotConfigurationService:
             ChoiceOption('DAY', '📅 Ежедневно'),
             ChoiceOption('WEEK', '🗓 Еженедельно'),
             ChoiceOption('MONTH', '📆 Ежемесячно'),
+            ChoiceOption('MONTH_ROLLING', '🔄 Ежемесячно от даты создания'),
+            ChoiceOption('MONTH_PAID_PERIOD', '💳 Ежемесячно от начала оплаченного периода'),
         ],
         'SUPPORT_SYSTEM_MODE': [
             ChoiceOption('tickets', '🎫 Только тикеты'),

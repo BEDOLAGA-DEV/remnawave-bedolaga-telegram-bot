@@ -6441,7 +6441,7 @@
   "ADMIN_PRICE_UI_021": "🔄 付款时重置流量",
   "ADMIN_PRICE_UI_022": "🔄 更换套餐时重置流量",
   "ADMIN_PRICE_UI_023": "🗓 流量重置策略",
-  "ADMIN_PRICE_UI_024": "可用值：DAY、WEEK、MONTH、NEVER。",
+  "ADMIN_PRICE_UI_024": "可用值：NO_RESET、DAY、WEEK、MONTH、MONTH_ROLLING、MONTH_PAID_PERIOD。",
   "ADMIN_PRICE_UI_025": "⚙️ 流量选择模式",
   "ADMIN_PRICE_UI_026": "决定用户是选择流量包还是使用固定限额。",
   "ADMIN_PRICE_UI_027": "📏 固定流量上限（GB）",

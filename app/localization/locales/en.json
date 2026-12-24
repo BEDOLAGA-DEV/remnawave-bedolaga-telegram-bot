@@ -6441,7 +6441,7 @@
   "ADMIN_PRICE_UI_021": "🔄 Reset traffic on payment",
   "ADMIN_PRICE_UI_022": "🔄 Reset traffic on plan change",
   "ADMIN_PRICE_UI_023": "🗓 Traffic reset strategy",
-  "ADMIN_PRICE_UI_024": "Available values: DAY, WEEK, MONTH, NEVER.",
+  "ADMIN_PRICE_UI_024": "Available values: NO_RESET, DAY, WEEK, MONTH, MONTH_ROLLING, MONTH_PAID_PERIOD.",
   "ADMIN_PRICE_UI_025": "⚙️ Traffic selection mode",
   "ADMIN_PRICE_UI_026": "Determines whether users select packages or receive a fixed limit.",
   "ADMIN_PRICE_UI_027": "📏 Fixed traffic limit (GB)",
