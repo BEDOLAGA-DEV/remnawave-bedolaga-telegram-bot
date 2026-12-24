@@ -127,7 +127,8 @@ async def test_rejected_purchase_topup_keeps_input_open_until_user_retries(payme
         pytest.param(5055, 10000, '50.55', '51', id='fractional-minimum'),
         pytest.param(4999999, 5000000, '49999.99', '50000', id='manual-input-ceiling'),
         pytest.param(5055, 5099, '50.55', None, id='no-valid-whole-ruble-example'),
-        pytest.param(5000001, 6000000, '50000.01', None, id='minimum-exceeds-manual-input-ceiling'),
+        pytest.param(5000001, 6000000, '50000.01', '50001', id='provider-allows-more-than-fifty-thousand'),
+        pytest.param(7000, 6000, '70', None, id='minimum-exceeds-maximum'),
     ],
 )
 async def test_minimum_hint_only_suggests_an_accepted_whole_ruble_amount(
@@ -150,7 +151,7 @@ async def test_minimum_hint_only_suggests_an_accepted_whole_ruble_amount(
         await handler(message, user, AsyncMock(), 4000, state)
 
     hint = message.answer.await_args.args[0]
-    if minimum > 5000000:
+    if minimum > maximum:
         assert 'Выберите другой способ оплаты' in hint
         assert displayed_minimum in hint
         assert 'отправьте боту сообщение' not in hint

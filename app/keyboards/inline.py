@@ -1709,15 +1709,26 @@ def _apply_payment_method_order(keyboard: list[list[InlineKeyboardButton]]) -> N
         keyboard[index] = row
 
 
-def get_payment_methods_keyboard(amount_kopeks: int, language: str = DEFAULT_LANGUAGE) -> InlineKeyboardMarkup:
+def get_payment_methods_keyboard(
+    amount_kopeks: int, language: str = DEFAULT_LANGUAGE, *, respect_minimum: bool = False
+) -> InlineKeyboardMarkup:
+    """``respect_minimum``: сумма меньше минимума способа не подставляется — откроется обычный ввод суммы."""
     texts = get_texts(language)
     keyboard = []
     has_direct_payment_methods = False
 
     amount_kopeks = max(0, int(amount_kopeks or 0))
 
+    minimums: dict = {}
+    if respect_minimum and amount_kopeks:
+        from app.keyboards.topup_amounts import resolve_config_method_id
+        from app.services.payment_method_config_service import _get_method_defaults
+
+        minimums = {name: defaults.get('default_min') or 0 for name, defaults in _get_method_defaults().items()}
+
     def _build_callback(method: str) -> str:
-        if amount_kopeks > 0:
+        minimum = minimums.get(resolve_config_method_id(method), 0) if minimums else 0
+        if 0 < amount_kopeks >= minimum:
             return f'topup_amount|{method}|{amount_kopeks}'
         return f'topup_{method}'
 
