@@ -18,6 +18,7 @@ from app.database.crud.user_promo_group import add_user_to_promo_group, has_user
 from app.database.models import PromoCode, PromoCodeType, PromoCodeUse, Subscription, SubscriptionStatus, User
 from app.services.remnawave_service import RemnaWaveService
 from app.services.subscription_service import SubscriptionService
+from app.utils.formatters import format_days_declension
 
 
 logger = structlog.get_logger(__name__)
@@ -604,7 +605,9 @@ class PromoCodeService:
             tariff_label = ''
             if settings.is_multi_tariff_enabled() and getattr(target_sub, 'tariff', None):
                 tariff_label = f' «{target_sub.tariff.name}»'
-            effects.append(f'⏰ Подписка{tariff_label} продлена на {promocode.subscription_days} дней')
+            effects.append(
+                f'⏰ Подписка{tariff_label} продлена на {format_days_declension(promocode.subscription_days)}'
+            )
             logger.info(
                 '✅ Подписка пользователя продлена на дней в RemnaWave',
                 _format_user_log=self._format_user_log(user),
@@ -702,8 +705,7 @@ class PromoCodeService:
             else:
                 await add_user_balance(db, user, promocode.balance_bonus_kopeks, f'Бонус по промокоду {promocode.code}')
 
-            balance_bonus_rubles = promocode.balance_bonus_kopeks / 100
-            effects.append(f'💰 Баланс пополнен на {balance_bonus_rubles}₽')
+            effects.append(f'💰 Баланс пополнен на {settings.format_price(promocode.balance_bonus_kopeks)}')
 
         if promocode.type == PromoCodeType.TRIAL_SUBSCRIPTION.value:
             from app.database.crud.subscription import create_trial_subscription
@@ -793,7 +795,7 @@ class PromoCodeService:
                 await self._refresh_after_panel_call(db, user, promocode, existing_same_tariff_sub, panel_result)
 
                 effects.append(
-                    f'⏰ Подписка «{trial_tariff.name if trial_tariff else ""}» продлена на {trial_days} дней'
+                    f'⏰ Подписка «{trial_tariff.name if trial_tariff else ""}» продлена на {format_days_declension(trial_days)}'
                 )
                 logger.info(
                     '✅ Триал промокод: продлена существующая подписка',
@@ -845,7 +847,7 @@ class PromoCodeService:
                         subscription_id=trial_subscription.id, user_id=user.id, action='update'
                     )
 
-                effects.append(f'🎁 Активирована тестовая подписка на {trial_days} дней')
+                effects.append(f'🎁 Активирована тестовая подписка на {format_days_declension(trial_days)}')
                 logger.info(
                     '✅ Создана триал подписка для пользователя на дней',
                     _format_user_log=self._format_user_log(user),

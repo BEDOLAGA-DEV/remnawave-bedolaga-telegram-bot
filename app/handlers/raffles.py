@@ -204,6 +204,8 @@ def build_card_text(texts, raffle, card: dict, lang: str) -> str:
             total=summary['total'], active=summary['active'], pending=summary['pending_profile']
         )
     ]
+    if raffle.max_tickets_per_user:
+        mine.append(texts.t('RAFFLE_CARD_TICKET_LIMIT').format(limit=raffle.max_tickets_per_user))
     profile = card['profile']
     if profile['mode'] == PROFILE_MODE_AT_HANDOVER:
         mine.append(texts.t('RAFFLE_CARD_PROFILE_AT_HANDOVER'))

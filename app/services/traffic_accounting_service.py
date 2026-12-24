@@ -571,12 +571,31 @@ async def refresh_paid_base_locked(db, subscription, panel, *, operation_key: st
     return account
 
 
+async def _retire_except_packages(db, subscription_id, account):
+    """Retire every balance except packages that still have a purchase row.
+
+    A package is paid for separately and lives until its own expiry: it survives a
+    tariff change and waits out an unlimited tariff. A caller which really drops
+    packages deletes their rows first, and their balances retire with them.
+    """
+    from sqlalchemy import select
+
+    from app.database.models import TrafficPurchase
+
+    rows = await db.scalars(select(TrafficPurchase.id).where(TrafficPurchase.subscription_id == subscription_id))
+    kept = {f'purchase:{purchase_id}' for purchase_id in rows.all()}
+    return replace(
+        account,
+        allowances=tuple(item if item.key in kept else replace(item, remaining_bytes=0) for item in account.allowances),
+    )
+
+
 async def transition_to_unlimited_locked(db, subscription, panel, *, now=None, refresh_calendar=True):
-    """Explicit purchase of unlimited quota retires balances, retaining history."""
+    """Move to unlimited quota: the base retires, unexpired packages wait unspent."""
     from app.services.traffic_accounting_store import load_account, save_account
 
     account = await reconcile_account_locked(db, subscription, panel, now=now, refresh_calendar=refresh_calendar)
-    retired = replace(account, allowances=tuple(replace(item, remaining_bytes=0) for item in account.allowances))
+    retired = await _retire_except_packages(db, subscription.id, account)
     _, state = await load_account(db, subscription.id)
     await save_account(db, subscription.id, retired, expected_revision=state.revision)
     state.phase = 'unlimited'
@@ -612,7 +631,7 @@ async def refresh_managed_account(db, subscription, *, operation_key=None, now=N
 
 
 async def change_managed_tariff_locked(db, subscription, panel, *, operation_key, reset_base, now=None):
-    """Admin switch retires old packages; resize preserves already spent base."""
+    """Replace the base of the old tariff; unexpired packages keep their remainder."""
     from app.services.traffic_accounting import Allowance, refresh_base
     from app.services.traffic_accounting_store import _aware, load_account, save_account
 
@@ -634,7 +653,7 @@ async def change_managed_tariff_locked(db, subscription, panel, *, operation_key
     consumed = max(0, state.base_budget_bytes - base_remaining)
     nominal = _base_bytes(subscription)
     amount = nominal if reset_base else max(0, nominal - consumed)
-    retired = replace(account, allowances=tuple(replace(a, remaining_bytes=0) for a in account.allowances))
+    retired = await _retire_except_packages(db, subscription.id, account)
     from zoneinfo import ZoneInfo
 
     from app.services.panel_sync.traffic_strategy import get_business_reset_strategy

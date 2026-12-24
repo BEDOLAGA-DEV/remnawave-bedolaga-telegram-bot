@@ -15,7 +15,8 @@
 * вызов CRUD ``extend_subscription(db, ...)``;
 * вызов ``reconcile_tariff_traffic_limit(...)``;
 * вызов ``_apply_base_limit_preserving_active_purchases(...)`` (новая база плюс
-  активные докупки — классическая покупка, #3384);
+  активные докупки — классическая покупка, #3384) или обёртки над ним для смены
+  тарифа ``apply_tariff_traffic_limit(...)``;
 * явное присвоение ``traffic_limit_gb`` (покупка/смена тарифа сама задаёт лимит).
 
 Остальные места перечислены в ``KNOWN_WITHOUT_RULE`` с причиной; новое место
@@ -72,7 +73,11 @@ def _applies_rule(node: ast.AST) -> bool:
         if isinstance(child, ast.Call):
             func = child.func
             name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
-            if name in ('reconcile_tariff_traffic_limit', '_apply_base_limit_preserving_active_purchases'):
+            if name in (
+                'reconcile_tariff_traffic_limit',
+                '_apply_base_limit_preserving_active_purchases',
+                'apply_tariff_traffic_limit',
+            ):
                 return True
             if name == 'extend_subscription' and isinstance(func, ast.Name):
                 return True  # CRUD-функция, не метод модели

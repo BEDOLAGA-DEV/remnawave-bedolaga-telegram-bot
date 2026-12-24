@@ -70,7 +70,7 @@ from app.services.payment_service import (
     get_wata_payment_by_id,
     get_wata_payment_by_link_id,
 )
-from app.services.pricing_engine import PricingEngine
+from app.services.pricing_engine import PricingEngine, pricing_engine
 from app.services.privacy_policy_service import PrivacyPolicyService
 from app.services.promo_offer_service import promo_offer_service
 from app.services.promocode_attempt_guard import (
@@ -111,11 +111,13 @@ from app.services.tariff_period_validation import (
     validate_subscription_renewal_period,
 )
 from app.services.tariff_switch_policy import (
+    apply_tariff_traffic_limit,
     paid_to_free_switch_blocked,
     paid_to_free_switch_blocked_for,
     paid_to_free_switch_error,
-    remaining_days_for_switch,
     should_reset_used_traffic,
+    switch_remaining_days,
+    tariff_switch_limits,
 )
 from app.services.traffic_reset_policy import should_reset_traffic_on_tariff_purchase
 from app.services.trial_activation_service import (
@@ -140,7 +142,12 @@ from app.utils.pricing_utils import (
 )
 from app.utils.promo_offer import get_user_active_promo_discount_percent
 from app.utils.subscription_time import days_left_rounded_up
-from app.utils.subscription_utils import get_happ_cryptolink_redirect_link, resolve_tariff_renewal_device_limit
+from app.utils.subscription_utils import (
+    daily_devices_billing_version_after_switch,
+    get_happ_cryptolink_redirect_link,
+    resolve_daily_devices_billing_version,
+    resolve_tariff_purchase_device_limit,
+)
 from app.utils.telegram_webapp import (
     TelegramWebAppAuthError,
     parse_webapp_init_data,
@@ -6681,6 +6688,7 @@ async def _build_tariff_model(
     current_tariff=None,
     remaining_days: int = 0,
     user=None,
+    subscription=None,
 ) -> MiniAppTariff:
     """Преобразует объект тарифа в модель для API."""
     servers: list[MiniAppConnectedServer] = []
@@ -6698,17 +6706,36 @@ async def _build_tariff_model(
                     )
                 )
 
+    # Какую подписку займёт покупка: в мульти-тарифе — только подписку этого же тарифа.
+    purchase_target = subscription
+    if settings.is_multi_tariff_enabled() and subscription is not None and subscription.tariff_id != tariff.id:
+        purchase_target = None
+    purchase_device_limit = resolve_tariff_purchase_device_limit(tariff, purchase_target)
+
     periods: list[MiniAppTariffPeriod] = []
     if tariff.period_prices:
-        for period_str, original_price_kopeks in sorted(tariff.period_prices.items(), key=lambda x: int(x[0])):
-            if original_price_kopeks is None or original_price_kopeks < 0:
+        for period_str, base_price_kopeks in sorted(tariff.period_prices.items(), key=lambda x: int(x[0])):
+            if base_price_kopeks is None or base_price_kopeks < 0:
                 continue
             period_days = int(period_str)
+            # Устройства сверх тарифа, которые останутся за подпиской, входят в цену покупки
+            devices_kopeks = PricingEngine.tariff_device_price(tariff, purchase_device_limit, period_days)
+            original_price_kopeks = base_price_kopeks + devices_kopeks
 
             # Применяем скидку промогруппы + promo-offer (stacked)
             group_pct = promo_group.get_discount_percent('period', period_days) if promo_group else 0
             offer_pct = get_user_active_promo_discount_percent(user) if user else 0
-            if group_pct > 0 or offer_pct > 0:
+            if devices_kopeks:
+                devices_pct = promo_group.get_discount_percent('devices', period_days) if promo_group else 0
+                price_kopeks = PricingEngine.apply_discount(
+                    PricingEngine.apply_discount(base_price_kopeks, group_pct)
+                    + PricingEngine.apply_discount(devices_kopeks, devices_pct),
+                    offer_pct,
+                )
+                discount_percent = (
+                    round((1 - price_kopeks / original_price_kopeks) * 100) if original_price_kopeks else 0
+                )
+            elif group_pct > 0 or offer_pct > 0:
                 price_kopeks, _, _ = PricingEngine.apply_stacked_discounts(original_price_kopeks, group_pct, offer_pct)
                 # Комбинированный процент для отображения
                 remaining = (100 - group_pct) * (100 - offer_pct)
@@ -6751,7 +6778,13 @@ async def _build_tariff_model(
     ):
         # PricingEngine обрабатывает все случаи: periodic↔periodic, daily→periodic, periodic→daily
         try:
-            result = _calculate_tariff_switch(current_tariff, tariff, remaining_days, user=user)
+            result = _calculate_tariff_switch(
+                current_tariff,
+                tariff,
+                remaining_days,
+                user=user,
+                device_limit=resolve_tariff_purchase_device_limit(tariff, subscription),
+            )
             switch_cost_kopeks = result.upgrade_cost
             switch_cost_label = settings.format_price(result.upgrade_cost) if result.upgrade_cost > 0 else None
             is_upgrade = result.is_upgrade
@@ -6765,18 +6798,18 @@ async def _build_tariff_model(
     raw_daily_price_kopeks = getattr(tariff, 'daily_price_kopeks', 0) if is_daily else 0
     daily_price_kopeks = raw_daily_price_kopeks
 
-    # Применяем скидку промогруппы + promo-offer для суточного тарифа (period_hint=1)
+    # Та же цена, что спишет покупка: со скидками и устройствами, которые останутся за подпиской
     if is_daily and daily_price_kopeks > 0:
-        daily_group_pct = (
-            promo_group.get_discount_percent('period', 1)
-            if promo_group and hasattr(promo_group, 'get_discount_percent')
-            else 0
+        daily_pricing = await pricing_engine.calculate_tariff_purchase_price(
+            tariff,
+            1,
+            device_limit=purchase_device_limit,
+            user=user,
+            daily_devices_billing_version=resolve_daily_devices_billing_version(
+                tariff, purchase_target, purchase_device_limit
+            ),
         )
-        daily_offer_pct = get_user_active_promo_discount_percent(user) if user else 0
-        if daily_group_pct > 0 or daily_offer_pct > 0:
-            daily_price_kopeks, _, _ = PricingEngine.apply_stacked_discounts(
-                raw_daily_price_kopeks, daily_group_pct, daily_offer_pct
-            )
+        daily_price_kopeks = daily_pricing.final_total
 
     daily_price_label = (
         settings.format_price(daily_price_kopeks) + '/день' if is_daily and daily_price_kopeks > 0 else None
@@ -6892,7 +6925,7 @@ async def get_tariffs_endpoint(
     current_tariff_model: MiniAppCurrentTariff | None = None
     current_tariff = None
 
-    remaining_days = remaining_days_for_switch(subscription.end_date if subscription else None)
+    remaining_days = switch_remaining_days(subscription) if subscription else 0
 
     if current_tariff_id:
         current_tariff = await get_tariff_by_id(db, current_tariff_id)
@@ -6910,6 +6943,7 @@ async def get_tariffs_endpoint(
             current_tariff=current_tariff,
             remaining_days=remaining_days,
             user=user,
+            subscription=subscription,
         )
         tariff_models.append(model)
 
@@ -7009,10 +7043,24 @@ async def purchase_tariff_endpoint(
 
             matching_sub = await get_subscription_by_user_and_tariff(db, user.id, tariff.id, include_inactive=True)
         else:
-            candidate = await get_subscription_by_user_id(db, user.id)
-            if candidate is not None and candidate.tariff_id == tariff.id:
-                matching_sub = candidate
-    device_limit = matching_sub.device_limit if matching_sub else None
+            # Подписка с другим тарифом — это смена: её устройства сохраняются и входят в цену
+            matching_sub = await get_subscription_by_user_id(db, user.id)
+    # Поиск подписки мог закоммитить и отпустить кошелёк: берём его снова и перечитываем подписку.
+    user = await lock_user_for_pricing(db, user.id)
+    if matching_sub is not None and matching_sub.tariff_id != tariff.id:
+        from app.services.traffic_purchase_service import settle_packages_before_switch
+
+        try:
+            settled = await settle_packages_before_switch(db, matching_sub)
+        except Exception as error:
+            logger.warning('Покупка тарифа отклонена до оплаты: учёт трафика недоступен', error=error)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail='Tariff was not purchased. No funds were charged. Please try again.',
+            ) from error
+        if settled:
+            return await purchase_tariff_endpoint(payload, db)
+    device_limit = resolve_tariff_purchase_device_limit(tariff, matching_sub)
 
     result = await pricing_engine.calculate_tariff_purchase_price(
         tariff,
@@ -7021,7 +7069,7 @@ async def purchase_tariff_endpoint(
         user=user,
         **(
             {'daily_devices_billing_version': 1}
-            if getattr(matching_sub, 'daily_devices_billing_version', 0) == 1
+            if resolve_daily_devices_billing_version(tariff, matching_sub, device_limit)
             else {}
         ),
     )
@@ -7143,11 +7191,7 @@ async def purchase_tariff_endpoint(
     )
 
     if subscription:
-        # Preserve extra purchased devices when renewing the same tariff
-        if subscription.tariff_id == tariff.id:
-            effective_device_limit = resolve_tariff_renewal_device_limit(tariff.device_limit, subscription.device_limit)
-        else:
-            effective_device_limit = tariff.device_limit
+        effective_device_limit = resolve_tariff_purchase_device_limit(tariff, subscription)
         # Смена/продление тарифа
         subscription = await extend_subscription(
             remember_purchase_period=True,
@@ -7253,6 +7297,7 @@ def _calculate_tariff_switch(
     new_tariff,
     remaining_days: int,
     user=None,
+    device_limit: int | None = None,
 ):
     """Рассчитывает стоимость переключения тарифа.
 
@@ -7270,6 +7315,7 @@ def _calculate_tariff_switch(
             new_tariff,
             remaining_days,
             user=user,
+            device_limit=device_limit,
         )
     except TariffSwitchPricingUnavailableError as error:
         raise HTTPException(status_code=400, detail='Tariff pricing is unavailable') from error
@@ -7297,7 +7343,7 @@ async def preview_tariff_switch_endpoint(
         eligible = [
             s
             for s in subs
-            if s.tariff_id and s.status in ('active', 'trial', 'limited') and remaining_days_for_switch(s.end_date) > 0
+            if s.tariff_id and s.status in ('active', 'trial', 'limited') and switch_remaining_days(s) > 0
         ]
         subscription = eligible[0] if len(eligible) == 1 else None
     if not subscription or not subscription.tariff_id:
@@ -7306,10 +7352,7 @@ async def preview_tariff_switch_endpoint(
             detail={'code': 'no_subscription', 'message': 'No active subscription with tariff'},
         )
 
-    if (
-        subscription.status not in ('active', 'trial', 'limited')
-        or remaining_days_for_switch(subscription.end_date) == 0
-    ):
+    if subscription.status not in ('active', 'trial', 'limited') or switch_remaining_days(subscription) == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={'code': 'subscription_inactive', 'message': 'Subscription is not active'},
@@ -7374,10 +7417,13 @@ async def preview_tariff_switch_endpoint(
             detail={'code': 'tariff_not_available', 'message': 'Tariff not available for your promo group'},
         )
 
-    remaining_days = remaining_days_for_switch(subscription.end_date)
+    remaining_days = switch_remaining_days(subscription)
 
     # Рассчитываем стоимость переключения (PricingEngine обрабатывает все случаи: periodic↔periodic, daily↔periodic)
-    switch_result = _calculate_tariff_switch(current_tariff, new_tariff, remaining_days, user=user)
+    limits = await tariff_switch_limits(db, subscription, new_tariff)
+    switch_result = _calculate_tariff_switch(
+        current_tariff, new_tariff, remaining_days, user=user, device_limit=limits.device_limit
+    )
     upgrade_cost = switch_result.upgrade_cost
     is_upgrade = switch_result.is_upgrade
 
@@ -7403,6 +7449,13 @@ async def preview_tariff_switch_endpoint(
         missing_amount_kopeks=missing,
         missing_amount_label=settings.format_price(missing, round_kopeks=False) if missing > 0 else '',
         is_upgrade=is_upgrade,
+        new_traffic_limit_gb=limits.traffic_limit_gb,
+        kept_traffic_gb=limits.kept_traffic_gb,
+        new_device_limit=limits.device_limit,
+        extra_devices=limits.extra_devices,
+        current_traffic_limit_gb=subscription.traffic_limit_gb,
+        current_device_limit=subscription.device_limit,
+        extra_devices_cost_kopeks=switch_result.devices_cost,
         message=None,
     )
 
@@ -7429,7 +7482,7 @@ async def switch_tariff_endpoint(
         eligible = [
             s
             for s in subs
-            if s.tariff_id and s.status in ('active', 'trial', 'limited') and remaining_days_for_switch(s.end_date) > 0
+            if s.tariff_id and s.status in ('active', 'trial', 'limited') and switch_remaining_days(s) > 0
         ]
         subscription = eligible[0] if len(eligible) == 1 else None
     if not subscription or not subscription.tariff_id:
@@ -7462,10 +7515,7 @@ async def switch_tariff_endpoint(
     if subscription.user_id != user.id:
         raise HTTPException(status_code=404, detail='Subscription not found')
 
-    if (
-        subscription.status not in ('active', 'trial', 'limited')
-        or remaining_days_for_switch(subscription.end_date) == 0
-    ):
+    if subscription.status not in ('active', 'trial', 'limited') or switch_remaining_days(subscription) == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={'code': 'subscription_inactive', 'message': 'Subscription is not active'},
@@ -7540,12 +7590,29 @@ async def switch_tariff_endpoint(
     from app.services.grace_access_echo import undo_grace_overlay_echo
 
     await undo_grace_overlay_echo(db, subscription)
-    remaining_days = remaining_days_for_switch(subscription.end_date)
+    remaining_days = switch_remaining_days(subscription)
 
     # Рассчитываем стоимость (PricingEngine обрабатывает все случаи)
-    switch_result = _calculate_tariff_switch(current_tariff, new_tariff, remaining_days, user=user)
+    new_device_limit = resolve_tariff_purchase_device_limit(new_tariff, subscription)
+    switch_result = _calculate_tariff_switch(
+        current_tariff, new_tariff, remaining_days, user=user, device_limit=new_device_limit
+    )
     upgrade_cost = switch_result.upgrade_cost
     new_period_days = switch_result.new_period_days
+    from app.localization.texts import get_texts
+
+    if (payload.expected_upgrade_cost_kopeks not in (None, upgrade_cost)) or (
+        payload.expected_device_limit not in (None, new_device_limit)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                'code': 'switch_terms_changed',
+                'message': get_texts(getattr(user, 'language', None)).t('CISREC_ERROR_QUOTECHANGED'),
+                'upgrade_cost_kopeks': upgrade_cost,
+                'new_device_limit': new_device_limit,
+            },
+        )
 
     current_is_daily = getattr(current_tariff, 'is_daily', False) if current_tariff else False
     new_is_daily = getattr(new_tariff, 'is_daily', False)
@@ -7617,30 +7684,19 @@ async def switch_tariff_endpoint(
         squads = [s.squad_uuid for s in all_servers if s.squad_uuid]
 
     # Обновляем подписку - меняем тариф без изменения даты
-    from app.database.crud.subscription import calc_device_limit_on_tariff_switch, ensure_tariff_copy_key
+    from app.database.crud.subscription import ensure_tariff_copy_key
 
     # Тариф уже есть в другой подписке — эта станет его копией (ключ до записи тарифа).
     await ensure_tariff_copy_key(db, subscription, new_tariff.id)
-    subscription.daily_devices_billing_version = 0
+    subscription.daily_devices_billing_version = daily_devices_billing_version_after_switch(
+        new_tariff, new_device_limit
+    )
     subscription.tariff_id = new_tariff.id
     if accounting_panel is not None:
         subscription.tariff = new_tariff
-    subscription.traffic_limit_gb = new_tariff.traffic_limit_gb
-    subscription.device_limit = calc_device_limit_on_tariff_switch(
-        current_device_limit=subscription.device_limit,
-        old_tariff_device_limit=current_tariff.device_limit if current_tariff else None,
-        new_tariff_device_limit=new_tariff.device_limit,
-        max_device_limit=new_tariff.max_device_limit,
-    )
+    await apply_tariff_traffic_limit(db, subscription, new_tariff)
+    subscription.device_limit = new_device_limit
     subscription.connected_squads = squads
-    # Сбрасываем докупленный трафик при смене тарифа
-    from sqlalchemy import delete as sql_delete
-
-    from app.database.models import TrafficPurchase
-
-    await db.execute(sql_delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
-    subscription.purchased_traffic_gb = 0
-    subscription.traffic_reset_at = None
 
     # Счётчик трафика обнуляет только ОПЛАЧЕННОЕ переключение (см. tariff_switch_policy).
     reset_used_traffic = should_reset_used_traffic(upgrade_cost)
@@ -7656,7 +7712,8 @@ async def switch_tariff_endpoint(
     new_is_daily = getattr(new_tariff, 'is_daily', False)
     old_is_daily = getattr(current_tariff, 'is_daily', False)
 
-    if new_is_daily:
+    # С суточного на суточный ничего не списано: оплаченный срок и дата списания прежние, как в кабинете
+    if new_is_daily and not old_is_daily:
         # Переход на суточный тариф
         subscription.is_daily_paused = False
         subscription.last_daily_charge_at = datetime.now(UTC)

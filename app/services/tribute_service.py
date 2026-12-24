@@ -17,6 +17,7 @@ from app.database.database import get_db
 from app.database.models import PaymentMethod, TransactionType
 from app.external.tribute import TributeService as TributeAPI
 from app.localization.texts import get_texts
+from app.logging_safety import webhook_fields
 from app.services.payment_service import PaymentService
 
 # Описание автосписания доната (recurrent_donation): по нему розыгрыши отличают рекуррент.
@@ -86,7 +87,7 @@ class TributeService:
             logger.error('Некорректный JSON в Tribute webhook')
             return {'status': 'error', 'reason': 'invalid_json'}
 
-        logger.info('Получен Tribute webhook', dumps=json.dumps(webhook_data, ensure_ascii=False))
+        logger.info('Получен Tribute webhook', **webhook_fields(webhook_data))
 
         processed_data = await self.tribute_api.process_webhook(webhook_data)
         if not processed_data:
@@ -132,6 +133,11 @@ class TributeService:
         # около суток). Повтор безопасен: транзакция и баланс — один коммит, зачисленный payment_id пропускается.
         # Но только ДО коммита: после него деньги уже на балансе, повтор не нужен — отвечаем 200.
         credited = False
+        alert_fields = {
+            'payment_id': payment_data.get('payment_id'),
+            'user_telegram_id': payment_data.get('user_id'),
+            'amount_kopeks': payment_data.get('amount_kopeks'),
+        }
         try:
             user_telegram_id = payment_data['user_id']
             amount_kopeks = payment_data['amount_kopeks']
@@ -293,11 +299,17 @@ class TributeService:
             if credited:
                 # Баланс уже пополнен — сбой в уведомлениях/побочных эффектах. Отвечаем 200: повтор не нужен.
                 alert_logger.error(
-                    'Tribute: оплата зачислена, но обработка после зачисления упала', error=e, exc_info=True
+                    'Tribute: оплата зачислена, но обработка после зачисления упала',
+                    error=e,
+                    exc_info=True,
+                    **alert_fields,
                 )
                 return
             alert_logger.error(
-                'Tribute: ошибка зачисления, ответ 5xx — Tribute повторит доставку', error=e, exc_info=True
+                'Tribute: ошибка зачисления, ответ 5xx — Tribute повторит доставку',
+                error=e,
+                exc_info=True,
+                **alert_fields,
             )
             raise
 

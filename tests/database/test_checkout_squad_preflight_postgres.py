@@ -138,6 +138,7 @@ async def test_bot_and_saved_checkout_refuse_all_deleted_squads(postgres_databas
             assert not await handler(db, user, {'tariff_id': 3, 'period_days': 30}, bot=bot)
             assert 'Серверы' in bot.send_message.await_args.kwargs['text']
         else:
+            monkeypatch.setattr('app.services.tariff_switch_policy.TariffSwitchLimits.terms', lambda *_: 'shown')
             handler, data = {
                 'telegram_daily': (telegram.confirm_daily_tariff_purchase, 'tariff_daily_confirm:3'),
                 'telegram_extend': (
@@ -146,10 +147,10 @@ async def test_bot_and_saved_checkout_refuse_all_deleted_squads(postgres_databas
                 ),
                 'telegram_switch': (
                     telegram.confirm_tariff_switch,
-                    f'tariff_switch_confirm:3:30:{int(source.end_date.timestamp())}',
+                    f'tariff_switch_confirm:3:30:{int(source.end_date.timestamp())}:shown',
                 ),
-                'telegram_daily_switch': (telegram.confirm_daily_tariff_switch, 'tariff_daily_switch:3'),
-                'telegram_instant': (telegram.confirm_instant_switch, 'tariff_instant_switch:3'),
+                'telegram_daily_switch': (telegram.confirm_daily_tariff_switch, 'tariff_daily_switch:3:shown'),
+                'telegram_instant': (telegram.confirm_instant_switch, 'tariff_instant_switch:3:shown'),
             }[flow]
             callback = SimpleNamespace(
                 data=data, answer=AsyncMock(), message=SimpleNamespace(edit_text=AsyncMock()), bot=bot

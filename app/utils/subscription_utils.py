@@ -157,17 +157,52 @@ def resolve_tariff_renewal_device_limit(base_limit: int | None, current_limit: i
 
 
 def resolve_tariff_purchase_device_limit(tariff, subscription: Subscription | None = None) -> int:
-    """Price and provision the same device limit when a paid classic row gets its first tariff."""
+    """Лимит устройств, за который платят и который получают при покупке ``tariff``.
+
+    У живой подписки с другим тарифом (или без него) переходят только докупленные
+    устройства, поэтому связь ``subscription.tariff`` должна быть загружена.
+    """
+    from app.services.tariff_switch_policy import switch_remaining_days
+
     base = tariff.device_limit
     if subscription is not None and subscription.tariff_id == tariff.id:
         return resolve_tariff_renewal_device_limit(base, subscription.device_limit)
     if base == 0:
         return 0
-    if subscription is not None and subscription.tariff_id is None and not subscription.is_trial:
-        limit = max(base or 1, subscription.device_limit or 0)
-        maximum = tariff.max_device_limit or (settings.MAX_DEVICES_LIMIT if settings.MAX_DEVICES_LIMIT > 0 else None)
-        return min(limit, maximum) if maximum else limit
+    if (
+        subscription is not None
+        and not subscription.is_trial
+        # Истёкшая подписка с другим тарифом — покупка заново: переносить и оплачивать нечего.
+        and (subscription.tariff_id is None or switch_remaining_days(subscription) > 0)
+    ):
+        from app.database.crud.subscription import calc_device_limit_on_tariff_switch
+        from app.services.pricing_engine import PricingEngine
+
+        source = subscription.tariff if subscription.tariff_id is not None else None
+        purchased = PricingEngine.extra_devices(source, subscription.device_limit)
+        return calc_device_limit_on_tariff_switch(subscription.device_limit, purchased, base, tariff.max_device_limit)
     return base if base is not None else 1
+
+
+def daily_devices_billing_version_after_switch(tariff, device_limit: int | None) -> int:
+    """Версия посуточной оплаты устройств для подписки, перешедшей на ``tariff``.
+
+    1 — перенесённые устройства сверх тарифа входят в суточное списание (месячная
+    цена / 30). При версии 0 суточный тариф списывает только свою цену, и такие
+    устройства остались бы бесплатными навсегда.
+    """
+    included = tariff.device_limit
+    return int(bool(getattr(tariff, 'is_daily', False) and included and (device_limit or 0) > included))
+
+
+def resolve_daily_devices_billing_version(tariff, subscription: Subscription | None, device_limit: int | None) -> int:
+    """Версия, по которой считать цену устройств при покупке ``tariff`` на эту подписку."""
+    if subscription is None:
+        return 0
+    # Классическая подписка без тарифа сохраняет свою версию: её первая суточная покупка считается по-прежнему.
+    if subscription.tariff_id in (None, tariff.id):
+        return int(getattr(subscription, 'daily_devices_billing_version', 0) == 1)
+    return daily_devices_billing_version_after_switch(tariff, device_limit)
 
 
 def resolve_min_device_limit(tariff: object | None = None) -> int:

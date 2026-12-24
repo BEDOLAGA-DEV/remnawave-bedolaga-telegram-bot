@@ -57,7 +57,11 @@ from app.services.tariff_period_validation import (
     ensure_tariff_total_payable,
     resolve_tariff_purchase_period,
 )
-from app.services.tariff_switch_policy import paid_to_free_switch_blocked_for, paid_to_free_switch_error
+from app.services.tariff_switch_policy import (
+    paid_to_free_switch_blocked_for,
+    paid_to_free_switch_error,
+    switch_remaining_days,
+)
 from app.services.traffic_reset_policy import should_reset_traffic_on_tariff_purchase
 from app.services.user_cart_service import user_cart_service
 from app.utils.pricing_utils import (
@@ -66,7 +70,10 @@ from app.utils.pricing_utils import (
     calculate_price_per_month,
     format_period_description,
 )
-from app.utils.subscription_utils import resolve_tariff_purchase_device_limit
+from app.utils.subscription_utils import (
+    resolve_daily_devices_billing_version,
+    resolve_tariff_purchase_device_limit,
+)
 from app.utils.timezone import format_local_datetime
 
 from ...dependencies import get_cabinet_db, get_current_cabinet_user
@@ -296,7 +303,14 @@ async def _build_tariff_response(
     original_daily_price = getattr(tariff, 'daily_price_kopeks', 0) or 0
     daily_price, daily_discount_percent = PricingEngine.daily_group_price(original_daily_price, user)
     if tariff.is_daily and extra_devices_count:
-        daily_devices_cost = extra_devices_count * extra_device_price_per_month
+        daily_devices_cost = pricing_engine.tariff_device_price(
+            tariff,
+            actual_device_limit,
+            1,
+            daily_devices_billing_version=resolve_daily_devices_billing_version(
+                tariff, subscription, actual_device_limit
+            ),
+        )
         devices_percent = promo_group.get_discount_percent('devices', 1) if promo_group else 0
         daily_price += pricing_engine.apply_discount(daily_devices_cost, devices_percent)
         original_daily_price += daily_devices_cost
@@ -463,6 +477,9 @@ async def get_purchase_options(
             subscription_is_expired = False
             if subscription:
                 subscription_status = subscription.actual_status
+                if subscription_status == 'expired' and switch_remaining_days(subscription) > 0:
+                    # Суточная подписка между списаниями или на паузе не истекла: это смена, а не покупка
+                    subscription_status = 'active'
                 subscription_is_expired = subscription_status == 'expired'
 
             # Free (0₽) source tariff: switching is blocked (free_tariff_cannot_switch,
@@ -475,7 +492,17 @@ async def get_purchase_options(
 
             tariff_responses = []
             for tariff in tariffs:
-                tariff_data = await _build_tariff_response(db, tariff, current_tariff_id, language, user, subscription)
+                # В мульти-тарифе покупка другого тарифа — новая подписка, а не смена этой.
+                purchase_target = subscription
+                if (
+                    settings.is_multi_tariff_enabled()
+                    and subscription is not None
+                    and subscription.tariff_id not in (None, tariff.id)
+                ):
+                    purchase_target = None
+                tariff_data = await _build_tariff_response(
+                    db, tariff, current_tariff_id, language, user, purchase_target
+                )
                 # In multi-tariff mode: mark purchased tariffs so frontend can filter them
                 if settings.is_multi_tariff_enabled() and tariff.id in purchased_tariff_ids:
                     tariff_data['is_purchased'] = True
@@ -1065,6 +1092,21 @@ async def purchase_tariff(
         # logging "Тариф уже активен" — the exact production scenario
         # the bot-side fix already closed (commit 5cd53e4c).
         existing_subscription = await _resolve_tariff_purchase_target(db, user, tariff, request)
+        # Поиск подписки мог закоммитить и отпустить кошелёк: берём его снова и перечитываем подписку.
+        user = await lock_user_for_pricing(db, user.id)
+        if existing_subscription is not None and existing_subscription.tariff_id != tariff.id:
+            from app.services.traffic_purchase_service import settle_packages_before_switch
+
+            try:
+                settled = await settle_packages_before_switch(db, existing_subscription)
+            except Exception as error:
+                logger.warning('Покупка тарифа отклонена до оплаты: учёт трафика недоступен', error=error)
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail='Tariff was not purchased. No funds were charged. Please try again.',
+                ) from error
+            if settled:
+                return await purchase_tariff(request, user=user, db=db)
         if (
             is_daily_tariff
             and existing_subscription is not None
@@ -1120,7 +1162,7 @@ async def purchase_tariff(
                 user=user,
                 **(
                     {'daily_devices_billing_version': 1}
-                    if getattr(existing_subscription, 'daily_devices_billing_version', 0) == 1
+                    if resolve_daily_devices_billing_version(tariff, existing_subscription, device_limit)
                     else {}
                 ),
             )

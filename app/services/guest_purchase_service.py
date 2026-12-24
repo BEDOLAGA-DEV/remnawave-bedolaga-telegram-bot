@@ -615,7 +615,7 @@ async def fulfill_purchase(
             logger.info(
                 'Gift fulfillment deferred until claim',
                 purchase_id=purchase.id,
-                token_prefix=purchase_token[:5],
+                token_length=len(purchase_token),
             )
             return purchase
 

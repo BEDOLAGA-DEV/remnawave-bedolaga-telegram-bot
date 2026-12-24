@@ -20,6 +20,7 @@ from app.external.heleket_webhook import HeleketWebhookHandler
 from app.external.pal24_client import Pal24APIError
 from app.external.tribute import TributeService as TributeAPI
 from app.external.wata_webhook import WataWebhookHandler
+from app.logging_safety import webhook_fields
 from app.services.pal24_service import Pal24Service
 from app.services.payment_service import PaymentService
 from app.services.tribute_service import TributeService
@@ -394,7 +395,7 @@ async def _parse_pal24_payload(request: Request) -> dict[str, str]:
             if isinstance(data, dict):
                 return {str(k): str(v) for k, v in data.items()}
         except json.JSONDecodeError:
-            logger.debug('Pal24 webhook body не удалось распарсить как JSON', raw_body=raw_body)
+            logger.debug('Pal24 webhook body не удалось распарсить как JSON', body_length=len(raw_body))
 
     return {}
 
@@ -691,7 +692,7 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
 
             signature = request.headers.get('Signature') or request.headers.get('X-YooKassa-Signature')
             if signature:
-                logger.info('ℹ️ Получена подпись YooKassa', signature=signature)
+                logger.info('ℹ️ Получена подпись YooKassa')
 
             try:
                 webhook_data = json.loads(body)
@@ -799,7 +800,7 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                     return JSONResponse({'status': 'ok'})
 
                 order_id = payload.get('orderId') or payload.get('order_id') or 'unknown'
-                logger.error('Wata webhook processing failed', order_id=order_id, payload=payload)
+                logger.error('Wata webhook processing failed', order_id=order_id)
                 return JSONResponse(
                     {'status': 'error', 'reason': 'not_processed'},
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -1104,7 +1105,6 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.info(
                     'CloudPayments check webhook received',
                     raw_body_count=len(raw_body),
-                    headers=dict(request.headers),
                 )
 
                 if not _cloudpayments_signature_valid(request, raw_body):
@@ -1214,7 +1214,6 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.info(
                     'CloudPayments universal webhook received',
                     raw_body_count=len(raw_body),
-                    headers=dict(request.headers),
                 )
 
                 if not _cloudpayments_signature_valid(request, raw_body):
@@ -1224,7 +1223,7 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 try:
                     form_data = await request.form()
                     webhook_data = cloudpayments_service.parse_webhook_data(dict(form_data))
-                    logger.info('CloudPayments webhook parsed data', webhook_data=webhook_data)
+                    logger.info('CloudPayments webhook parsed data', **webhook_fields(webhook_data))
                 except Exception as error:
                     logger.error('CloudPayments webhook parse error', error=error)
                     # Может быть это Check уведомление - просто разрешаем

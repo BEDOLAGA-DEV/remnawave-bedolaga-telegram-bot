@@ -48,7 +48,7 @@ from app.services.subscription_service import SubscriptionService
 from app.services.user_service import UserService
 from app.states import AdminStates
 from app.utils.decorators import admin_required, error_handler
-from app.utils.formatters import format_datetime, format_time_ago
+from app.utils.formatters import format_datetime, format_days_declension, format_time_ago
 from app.utils.formatting import user_html_link
 from app.utils.photo_message import safe_edit_or_resend
 from app.utils.subscription_time import format_time_left, local_days_until
@@ -4850,16 +4850,16 @@ async def _add_subscription_traffic(
 
         if gb == 0:
             if subscription.traffic_limit_gb:
+                from sqlalchemy import delete
+
+                from app.database.models import TrafficPurchase
                 from app.services.traffic_accounting_service import transition_to_unlimited_locked
                 from app.services.traffic_purchase_service import prepare_traffic_purchase
 
                 subscription, accounting_panel = await prepare_traffic_purchase(db, subscription)
-                await transition_to_unlimited_locked(db, subscription, accounting_panel)
-                from sqlalchemy import delete
-
-                from app.database.models import TrafficPurchase
-
+                # Строки — до перехода: учёт гасит остатки тех пакетов, у которых строки уже нет
                 await db.execute(delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
+                await transition_to_unlimited_locked(db, subscription, accounting_panel)
                 await db.commit()
         else:
             from app.services.traffic_purchase_service import prepare_traffic_purchase
@@ -5721,6 +5721,7 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
                     chat_id=target_user.telegram_id,
                     text=recipient_texts.t('ADMIN_USERS_PURCHASE_114').format(
                         value1=period_days,
+                        days_text=format_days_declension(period_days, recipient_texts.language),
                         value2=settings.format_price(price_kopeks),
                         value3=format_datetime(subscription.end_date),
                         value4=tariff_line,
@@ -6171,6 +6172,13 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
         await callback.answer(texts.t('ADMIN_USERS_PURCHASE_073'), show_alert=True)
         return
 
+    if existing_subscription is not None and existing_subscription.tariff_id != tariff.id:
+        from app.services.traffic_purchase_service import settle_packages_before_switch
+
+        if await settle_packages_before_switch(db, existing_subscription):
+            await admin_buy_tariff_execute(callback, db_user, db)
+            return
+
     if existing_subscription is None and target == ADMIN_TARIFF_BUY_NEW_COPY:
         from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
 
@@ -6338,6 +6346,7 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
                         ),
                         value3=Texts.format_device_limit(subscription.device_limit),
                         value4=period,
+                        days_text=format_days_declension(period, recipient_texts.language),
                         value5=settings.format_price(price_kopeks),
                         value6=format_datetime(subscription.end_date),
                     ),
@@ -6593,10 +6602,22 @@ async def select_admin_tariff_change(callback: types.CallbackQuery, db_user: Use
         await callback.answer(texts.t('ADMIN_USERS_PURCHASE_079'), show_alert=True)
         return
 
+    from app.database.crud.subscription import calc_device_limit_on_admin_tariff_change
+    from app.services.tariff_switch_policy import tariff_switch_limits
+
+    # Показываем то, что получится: докупленный трафик и устройства сохраняются
+    old_tariff = await get_tariff_by_id(db, subscription.tariff_id) if subscription.tariff_id else None
+    new_device_limit = calc_device_limit_on_admin_tariff_change(
+        current_device_limit=subscription.device_limit,
+        old_tariff_device_limit=old_tariff.device_limit if old_tariff else None,
+        new_tariff_device_limit=tariff.device_limit,
+        max_device_limit=tariff.max_device_limit,
+    )
+    limits = await tariff_switch_limits(db, subscription, tariff, device_limit=new_device_limit)
     traffic_str = (
         '♾️'
-        if tariff.traffic_limit_gb == 0
-        else texts.t('ADMIN_USERS_LIMITS_011').format(value1=tariff.traffic_limit_gb)
+        if limits.traffic_limit_gb == 0
+        else texts.t('ADMIN_USERS_LIMITS_011').format(value1=limits.traffic_limit_gb)
     )
     servers_count = len(tariff.allowed_squads) if tariff.allowed_squads else 0
 
@@ -6604,7 +6625,7 @@ async def select_admin_tariff_change(callback: types.CallbackQuery, db_user: Use
     user_link = user_html_link(user)
     text += f'👤 {user_link}\n\n'
     text += texts.t('ADMIN_USERS_PURCHASE_028').format(value1=html.escape(tariff.name))
-    text += texts.t('ADMIN_USERS_STATS_011').format(value1=Texts.format_device_limit(tariff.device_limit))
+    text += texts.t('ADMIN_USERS_STATS_011').format(value1=Texts.format_device_limit(limits.device_limit))
     text += texts.t('ADMIN_USERS_PURCHASE_030').format(value1=traffic_str)
     text += texts.t('ADMIN_USERS_PURCHASE_031').format(value1=servers_count)
     text += texts.t('ADMIN_USERS_PURCHASE_032')
@@ -6703,10 +6724,12 @@ async def confirm_admin_tariff_change(callback: types.CallbackQuery, db_user: Us
 
         # Preserve extra purchased devices above the old tariff's base limit
         from app.database.crud.subscription import calc_device_limit_on_admin_tariff_change
-        from app.services.paid_traffic_reset_service import prepare_admin_tariff_accounting
+        from app.services.tariff_switch_policy import apply_tariff_traffic_limit
         from app.services.traffic_accounting_service import change_managed_tariff_locked
+        from app.services.traffic_purchase_service import prepare_user_tariff_switch
 
-        subscription, managed_panel = await prepare_admin_tariff_accounting(db, subscription)
+        await db.commit()  # учёт открывает свои сессии и ждал бы блокировку этой
+        subscription, managed_panel = await prepare_user_tariff_switch(db, subscription)
         confirmation_key = None
         if managed_panel is not None:
             from hashlib import sha256
@@ -6743,18 +6766,10 @@ async def confirm_admin_tariff_change(callback: types.CallbackQuery, db_user: Us
             max_device_limit=tariff.max_device_limit,
         )
 
-        subscription.traffic_limit_gb = tariff.traffic_limit_gb
+        # Оплаченный трафик живёт до своего срока и после смены тарифа администратором
+        await apply_tariff_traffic_limit(db, subscription, tariff)
         subscription.connected_squads = tariff.allowed_squads or []
         subscription.updated_at = datetime.now(UTC)
-
-        # Сбрасываем докупленный трафик при смене тарифа
-        from sqlalchemy import delete as sql_delete
-
-        from app.database.models import TrafficPurchase
-
-        await db.execute(sql_delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
-        subscription.purchased_traffic_gb = 0
-        subscription.traffic_reset_at = None
 
         # Сброс использованного трафика по админ-настройке
         if settings.RESET_TRAFFIC_ON_TARIFF_SWITCH and managed_panel is None:
@@ -6808,8 +6823,8 @@ async def confirm_admin_tariff_change(callback: types.CallbackQuery, db_user: Us
                 value1=html.escape(tariff.name),
                 value2=Texts.format_device_limit(subscription.device_limit),
                 value3='♾️'
-                if tariff.traffic_limit_gb == 0
-                else texts.t('ADMIN_USERS_LIMITS_011').format(value1=tariff.traffic_limit_gb),
+                if subscription.traffic_limit_gb == 0
+                else texts.t('ADMIN_USERS_LIMITS_011').format(value1=subscription.traffic_limit_gb),
                 value4=len(tariff.allowed_squads) if tariff.allowed_squads else 0,
             ),
             reply_markup=types.InlineKeyboardMarkup(

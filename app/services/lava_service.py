@@ -401,18 +401,11 @@ class LavaService:
             except (ValueError, TypeError) as parse_error:
                 logger.warning(
                     'Lava webhook: невалидный JSON для альтернативной проверки',
-                    error=str(parse_error),
-                    received_prefix=received[:8],
-                    expected_raw_prefix=expected_raw[:8],
+                    error_type=type(parse_error).__name__,
                 )
                 return False
 
-            logger.warning(
-                'Lava webhook: invalid signature',
-                received_prefix=received[:8],
-                expected_raw_prefix=expected_raw[:8],
-                expected_canonical_prefix=expected_canonical[:8] if expected_canonical else None,
-            )
+            logger.warning('Lava webhook: invalid signature', body_length=len(raw_body))
             return False
         except Exception as error:
             logger.error('Lava webhook verify error', error=str(error), exc_info=True)

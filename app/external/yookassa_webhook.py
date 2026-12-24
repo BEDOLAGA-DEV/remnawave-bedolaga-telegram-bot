@@ -16,6 +16,7 @@ from aiohttp import web
 
 from app.config import settings
 from app.database.database import AsyncSessionLocal
+from app.logging_safety import webhook_fields
 from app.utils.client_ip import (
     CLOUDFLARE_TRUSTED_NETWORKS,
     first_untrusted_hop,
@@ -220,7 +221,7 @@ class YooKassaWebhookHandler:
 
             signature = request.headers.get('Signature') or request.headers.get('X-YooKassa-Signature')
             if signature:
-                logger.info('ℹ️ Получена подпись YooKassa', signature=signature)
+                logger.info('ℹ️ Получена подпись YooKassa')
 
             try:
                 webhook_data = json.loads(body)
@@ -229,7 +230,7 @@ class YooKassaWebhookHandler:
                 return web.Response(status=400, text='Invalid JSON')
 
             logger.info('📊 Обработка webhook YooKassa', get=webhook_data.get('event', 'unknown_event'))
-            logger.debug('🔍 Полные данные webhook', webhook_data=webhook_data)
+            logger.debug('🔍 Данные webhook YooKassa', **webhook_fields(webhook_data))
 
             event_type = webhook_data.get('event')
             if not event_type:

@@ -142,8 +142,11 @@ async def test_legacy_subscription_period_confirmation_does_not_say_unknown_tari
     from app.services import pricing_engine as pricing_module
 
     sub = _legacy_sub(datetime.now(UTC) + timedelta(days=10))
+    sub.device_limit = 1
     _patch(monkeypatch, sub, switch_enabled=True)
-    price = SimpleNamespace(final_total=20000, original_total=20000, promo_group_discount=0, promo_offer_discount=0)
+    price = SimpleNamespace(
+        final_total=20000, original_total=20000, promo_group_discount=0, promo_offer_discount=0, devices_price=0
+    )
     monkeypatch.setattr(pricing_module.pricing_engine, 'calculate_tariff_purchase_price', AsyncMock(return_value=price))
     user = _user()
     user.balance_kopeks = 100_000
@@ -152,7 +155,9 @@ async def test_legacy_subscription_period_confirmation_does_not_say_unknown_tari
     state = _state()
     state.get_data = AsyncMock(return_value={'current_tariff_id': None, 'active_subscription_id': sub.id})
 
-    await tp.select_tariff_switch_period(callback, user, AsyncMock(), state)
+    db = AsyncMock()
+    db.scalar.return_value = 0
+    await tp.select_tariff_switch_period(callback, user, db, state)
 
     _, text = await _shown_markup_and_text(callback)
     assert 'Неизвестно' not in text

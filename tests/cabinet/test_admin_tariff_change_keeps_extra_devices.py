@@ -63,8 +63,32 @@ def test_global_cap_applies_without_tariff_cap(monkeypatch):
     assert calc_device_limit_on_admin_tariff_change(11, 8, 8, None) == 9
 
 
-def test_user_switch_still_resets_to_new_base():
-    assert calc_device_limit_on_tariff_switch(11, 8, 8, None) == 8
+@pytest.mark.parametrize(
+    ('current', 'purchased', 'new_base', 'max_limit', 'expected'),
+    [
+        # Включённые устройства не переходят, докупленные — да.
+        (5, 0, 1, None, 1),
+        (6, 1, 1, None, 2),
+        # Докупленные занимают место в большем тарифе, а не добавляются к нему.
+        (3, 1, 4, None, 4),
+        (7, 5, 4, None, 7),
+        # Не выше максимума нового тарифа.
+        (8, 7, 2, 6, 6),
+        # Безлимит нового тарифа остаётся безлимитом, безлимит прежнего не переносится.
+        (5, 4, 0, 3, 0),
+        (0, 0, 2, None, 2),
+        (None, 0, 2, None, 2),
+        (3, 2, None, None, 3),
+    ],
+)
+def test_user_switch_carries_only_purchased_devices(current, purchased, new_base, max_limit, expected):
+    assert calc_device_limit_on_tariff_switch(current, purchased, new_base, max_limit) == expected
+
+
+def test_user_switch_respects_the_global_cap(monkeypatch):
+    monkeypatch.setattr(settings, 'MAX_DEVICES_LIMIT', 4)
+
+    assert calc_device_limit_on_tariff_switch(9, 8, 2, None) == 4
 
 
 @pytest.mark.asyncio

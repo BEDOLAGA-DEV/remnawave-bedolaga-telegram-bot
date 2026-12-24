@@ -11,6 +11,7 @@ from app.services.pricing_engine import RenewalPricing, pricing_engine
 from app.services.tariff_period_validation import is_tariff_period_offered
 from app.services.tariff_purchase_devices import PurchaseDeviceSelection, resolve_purchase_device_selection
 from app.utils.cache import cache
+from app.utils.subscription_utils import resolve_daily_devices_billing_version
 
 
 MAX_PRICE_KOPEKS = 2_147_483_647
@@ -139,15 +140,18 @@ async def calculate_purchase_quote(
             raise PurchaseQuoteError('invalid_traffic')
         custom_traffic = traffic_limit = traffic_gb
 
+    devices_billing_version = (
+        1
+        if tariff.is_daily and devices.selectable
+        else resolve_daily_devices_billing_version(tariff, subscription, devices.effective_limit)
+    )
     pricing = await pricing_engine.calculate_tariff_purchase_price(
         tariff,
         period_days,
         device_limit=devices.effective_limit,
         custom_traffic_gb=custom_traffic,
         user=user,
-        daily_devices_billing_version=1
-        if tariff.is_daily and devices.selectable
-        else getattr(subscription, 'daily_devices_billing_version', 0),
+        daily_devices_billing_version=devices_billing_version,
     )
     for amount in (
         pricing.base_price,
@@ -178,9 +182,7 @@ async def calculate_purchase_quote(
         next_daily = PricingEngine.daily_subscription_price(
             SimpleNamespace(
                 device_limit=devices.effective_limit,
-                daily_devices_billing_version=1
-                if devices.selectable
-                else getattr(subscription, 'daily_devices_billing_version', 0),
+                daily_devices_billing_version=devices_billing_version,
             ),
             tariff,
             user,

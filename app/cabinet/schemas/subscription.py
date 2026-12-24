@@ -249,6 +249,10 @@ class TariffPurchaseRequest(BaseModel):
 
     checkout_id: UUID | None = Field(None, description='Stable purchase attempt ID; reuse on retries')
 
+    # Смена тарифа: что показал предпросмотр. При расхождении — 409 switch_terms_changed, без списания.
+    expected_upgrade_cost_kopeks: int | None = Field(None, ge=0)
+    expected_device_limit: int | None = Field(None, ge=0)
+
     tariff_id: int = Field(..., description='Tariff ID to purchase')
     period_days: int = Field(..., ge=1, le=3650, description='Period in days')
     traffic_gb: int | None = Field(

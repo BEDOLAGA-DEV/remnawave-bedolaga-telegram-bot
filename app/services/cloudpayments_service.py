@@ -302,7 +302,6 @@ class CloudPaymentsService:
             return True
 
         # Try with URL-decoded body (for X-Content-HMAC)
-        calculated_decoded = None
         try:
             decoded_body = unquote_plus(body.decode('utf-8')).encode('utf-8')
             calculated_decoded = calc_hmac(decoded_body)
@@ -311,12 +310,7 @@ class CloudPaymentsService:
         except Exception:
             pass
 
-        logger.warning(
-            'CloudPayments signature mismatch',
-            calculated_raw=calculated_raw[:20],
-            calculated_decoded=calculated_decoded[:20] if calculated_decoded else 'N/A',
-            signature=signature[:20],
-        )
+        logger.warning('CloudPayments signature mismatch', body_length=len(body))
         return False
 
     @staticmethod

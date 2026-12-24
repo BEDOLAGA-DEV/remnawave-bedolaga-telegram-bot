@@ -18,6 +18,7 @@ from app.services.payment_service import PaymentService
 from app.services.subscription_purchase_service import SubscriptionPurchaseService
 from app.states import SubscriptionStates
 from app.utils.decorators import error_handler
+from app.utils.formatters import format_days_declension
 from app.utils.pricing_utils import compute_simple_subscription_price
 from app.utils.subscription_time import local_days_until
 from app.utils.subscription_utils import (
@@ -194,7 +195,10 @@ async def start_simple_subscription_purchase(
     message_lines = [
         texts.t('SUBSCRIPTION_UI_SIMPLE_TITLE'),
         '',
-        texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(days=subscription_params['period_days']),
+        texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(
+            days=subscription_params['period_days'],
+            days_text=format_days_declension(subscription_params['period_days'], texts.language),
+        ),
     ]
 
     if show_devices:
@@ -672,7 +676,10 @@ async def handle_simple_subscription_pay_with_balance(
         success_lines = [
             texts.t('SUBSCRIPTION_UI_ACTIVATED_TITLE'),
             '',
-            texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(days=subscription_params['period_days']),
+            texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(
+                days=subscription_params['period_days'],
+                days_text=format_days_declension(subscription_params['period_days'], texts.language),
+            ),
         ]
 
         if show_devices:
@@ -901,7 +908,10 @@ async def handle_simple_subscription_other_payment_methods(
     message_lines = [
         texts.t('SUBSCRIPTION_UI_PAYMENT_TITLE'),
         '',
-        texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(days=subscription_params['period_days']),
+        texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(
+            days=subscription_params['period_days'],
+            days_text=format_days_declension(subscription_params['period_days'], texts.language),
+        ),
     ]
 
     if show_devices:
@@ -1050,10 +1060,14 @@ async def handle_simple_subscription_payment_method(
 
             await callback.bot.send_invoice(
                 chat_id=callback.from_user.id,
-                title=texts.t('SUBSCRIPTION_UI_INVOICE_TITLE').format(days=subscription_params['period_days']),
+                title=texts.t('SUBSCRIPTION_UI_INVOICE_TITLE').format(
+                    days=subscription_params['period_days'],
+                    days_text=format_days_declension(subscription_params['period_days'], texts.language),
+                ),
                 description=(
                     texts.t('SUBSCRIPTION_UI_INVOICE_DESCRIPTION').format(
                         days=subscription_params['period_days'],
+                        days_text=format_days_declension(subscription_params['period_days'], texts.language),
                         devices=subscription_params['device_limit'],
                         traffic=stars_traffic_label,
                     )
@@ -1232,7 +1246,10 @@ async def handle_simple_subscription_payment_method(
             message_lines = [
                 texts.t('SUBSCRIPTION_UI_YOOKASSA_TITLE'),
                 '',
-                texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(days=subscription_params['period_days']),
+                texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(
+                    days=subscription_params['period_days'],
+                    days_text=format_days_declension(subscription_params['period_days'], texts.language),
+                ),
             ]
 
             if show_devices:
@@ -2643,7 +2660,10 @@ async def confirm_simple_subscription_purchase(
         success_lines = [
             texts.t('SUBSCRIPTION_UI_ACTIVATED_TITLE'),
             '',
-            texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(days=subscription_params['period_days']),
+            texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(
+                days=subscription_params['period_days'],
+                days_text=format_days_declension(subscription_params['period_days'], texts.language),
+            ),
         ]
 
         if show_devices:

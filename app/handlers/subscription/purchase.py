@@ -62,6 +62,7 @@ from app.services.trial_activation_service import (
 )
 from app.services.user_cart_service import user_cart_service
 from app.utils.decorators import error_handler
+from app.utils.formatters import format_days_declension
 from app.utils.legacy_subscription import is_legacy_subscription as _legacy_subscription
 
 
@@ -667,6 +668,7 @@ async def show_trial_offer(callback: types.CallbackQuery, db_user: User, db: Asy
 
     trial_text = texts.TRIAL_AVAILABLE.format(
         days=trial_days,
+        days_text=format_days_declension(trial_days, texts.language),
         traffic=texts.format_traffic(trial_traffic),
         devices=trial_device_limit if trial_device_limit is not None else '',
         devices_line=devices_line,
@@ -2018,6 +2020,7 @@ async def confirm_extend_subscription(
 
     success_message = texts.t('SUBSCRIPTION_UI_RENEW_SUCCESS_DETAILS').format(
         days=days,
+        days_text=format_days_declension(days, texts.language),
         date=format_local_datetime(refreshed_end_date, '%d.%m.%Y %H:%M'),
         amount=texts.format_price(price),
     )
@@ -3868,7 +3871,9 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
 
             await callback.bot.send_invoice(
                 chat_id=callback.from_user.id,
-                title=texts.t('PAID_TRIAL_INVOICE_TITLE').format(days=trial_duration),
+                title=texts.t('PAID_TRIAL_INVOICE_TITLE').format(
+                    days=trial_duration, days_text=format_days_declension(trial_duration, texts.language)
+                ),
                 description=(
                     f'{texts.t("PERIOD")}: {trial_duration} {texts.t("DAYS")}\n'
                     f'{texts.t("DEVICES")}: {trial_devices}\n'
@@ -3891,7 +3896,9 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
             payment_result = await payment_service.create_yookassa_sbp_payment(
                 db=db,
                 amount_kopeks=trial_price_kopeks,
-                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(days=trial_duration),
+                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(
+                    days=trial_duration, days_text=format_days_declension(trial_duration, texts.language)
+                ),
                 user_id=db_user.id,
                 metadata={
                     'type': 'trial',
@@ -3931,7 +3938,9 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 db=db,
                 user_id=db_user.id,
                 amount_kopeks=trial_price_kopeks,
-                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(days=trial_duration),
+                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(
+                    days=trial_duration, days_text=format_days_declension(trial_duration, texts.language)
+                ),
                 metadata={
                     'type': 'trial',
                     'subscription_id': pending_subscription.id,
@@ -3983,7 +3992,9 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 user_id=db_user.id,
                 amount_usd=amount_usd,
                 asset=settings.CRYPTOBOT_DEFAULT_ASSET,
-                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(days=trial_duration),
+                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(
+                    days=trial_duration, days_text=format_days_declension(trial_duration, texts.language)
+                ),
                 payload=f'trial_{pending_subscription.id}_{db_user.id}',
             )
 
@@ -4032,7 +4043,9 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 db=db,
                 user_id=db_user.id,
                 amount_kopeks=trial_price_kopeks,
-                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(days=trial_duration),
+                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(
+                    days=trial_duration, days_text=format_days_declension(trial_duration, texts.language)
+                ),
                 language=db_user.language,
             )
 
@@ -4071,7 +4084,9 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 db=db,
                 user_id=db_user.id,
                 amount_kopeks=trial_price_kopeks,
-                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(days=trial_duration),
+                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(
+                    days=trial_duration, days_text=format_days_declension(trial_duration, texts.language)
+                ),
                 language=db_user.language,
             )
 
@@ -4113,7 +4128,9 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 db=db,
                 user_id=db_user.id,
                 amount_kopeks=trial_price_kopeks,
-                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(days=trial_duration),
+                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(
+                    days=trial_duration, days_text=format_days_declension(trial_duration, texts.language)
+                ),
                 language=db_user.language,
             )
 
@@ -4152,7 +4169,9 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 db=db,
                 user_id=db_user.id,
                 amount_kopeks=trial_price_kopeks,
-                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(days=trial_duration),
+                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(
+                    days=trial_duration, days_text=format_days_declension(trial_duration, texts.language)
+                ),
                 language=db_user.language,
             )
 
@@ -4202,7 +4221,9 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 db=db,
                 user_id=db_user.id,
                 amount_kopeks=trial_price_kopeks,
-                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(days=trial_duration),
+                description=texts.t('PAID_TRIAL_PAYMENT_DESC').format(
+                    days=trial_duration, days_text=format_days_declension(trial_duration, texts.language)
+                ),
                 language=db_user.language,
                 payment_method_code=method_code,
             )
@@ -4613,7 +4634,10 @@ async def handle_simple_subscription_purchase(
         simple_lines = [
             texts.t('SUBSCRIPTION_UI_SIMPLE_TITLE'),
             '',
-            texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(days=subscription_params['period_days']),
+            texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(
+                days=subscription_params['period_days'],
+                days_text=format_days_declension(subscription_params['period_days'], texts.language),
+            ),
         ]
 
         if settings.is_devices_selection_enabled():
@@ -4661,7 +4685,10 @@ async def handle_simple_subscription_purchase(
         simple_lines = [
             texts.t('SUBSCRIPTION_UI_SIMPLE_TITLE'),
             '',
-            texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(days=subscription_params['period_days']),
+            texts.t('SUBSCRIPTION_UI_PERIOD_DAYS').format(
+                days=subscription_params['period_days'],
+                days_text=format_days_declension(subscription_params['period_days'], texts.language),
+            ),
         ]
 
         if settings.is_devices_selection_enabled():
@@ -4791,6 +4818,7 @@ async def _extend_simple_tariff_subscription(
     await callback.message.edit_text(
         texts.t('SUBSCRIPTION_UI_RENEW_SUCCESS_DETAILS').format(
             days=period_days,
+            days_text=format_days_declension(period_days, texts.language),
             date=format_local_datetime(result.subscription.end_date, '%d.%m.%Y %H:%M'),
             amount=texts.format_price(price),
         ),
@@ -5013,6 +5041,7 @@ async def _extend_existing_subscription(
     # Отправляем сообщение пользователю
     success_message = texts.t('SUBSCRIPTION_UI_RENEW_SUCCESS_DETAILS').format(
         days=period_days,
+        days_text=format_days_declension(period_days, texts.language),
         date=format_local_datetime(new_end_date, '%d.%m.%Y %H:%M'),
         amount=texts.format_price(price_kopeks),
     )

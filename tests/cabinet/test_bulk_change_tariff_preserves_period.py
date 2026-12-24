@@ -67,6 +67,16 @@ def _user() -> SimpleNamespace:
     return SimpleNamespace(id=7, username='victim', subscriptions=[])
 
 
+@pytest.fixture(autouse=True)
+def tariff_limit(monkeypatch):
+    """Перенос докупок проверяется на PostgreSQL; здесь — только поля самой смены."""
+
+    async def set_limit(db, subscription, tariff):
+        subscription.traffic_limit_gb = tariff.traffic_limit_gb
+
+    monkeypatch.setattr('app.services.tariff_switch_policy.apply_tariff_traffic_limit', set_limit)
+
+
 @pytest.fixture
 def db() -> AsyncMock:
     session = AsyncMock()
@@ -96,7 +106,7 @@ async def test_change_tariff_preserves_remaining_period(db: AsyncMock) -> None:
         patch.object(bulk, '_sync_subscription_to_panel', AsyncMock(return_value={})),
         patch('app.database.crud.transaction.create_transaction', AsyncMock(return_value=None)),
         patch(
-            'app.services.paid_traffic_reset_service.prepare_admin_tariff_accounting',
+            'app.services.traffic_purchase_service.prepare_user_tariff_switch',
             AsyncMock(return_value=(sub, None)),
         ),
     ):
@@ -136,7 +146,7 @@ async def test_change_tariff_does_not_extend_almost_expired_sub(db: AsyncMock) -
         patch.object(bulk, '_sync_subscription_to_panel', AsyncMock(return_value={})),
         patch('app.database.crud.transaction.create_transaction', AsyncMock(return_value=None)),
         patch(
-            'app.services.paid_traffic_reset_service.prepare_admin_tariff_accounting',
+            'app.services.traffic_purchase_service.prepare_user_tariff_switch',
             AsyncMock(return_value=(sub, None)),
         ),
     ):
@@ -173,7 +183,7 @@ async def test_change_tariff_keeps_trial_a_trial(db: AsyncMock) -> None:
         patch.object(bulk, '_sync_subscription_to_panel', AsyncMock(return_value={})),
         patch('app.database.crud.transaction.create_transaction', AsyncMock(return_value=None)),
         patch(
-            'app.services.paid_traffic_reset_service.prepare_admin_tariff_accounting',
+            'app.services.traffic_purchase_service.prepare_user_tariff_switch',
             AsyncMock(return_value=(sub, None)),
         ),
     ):

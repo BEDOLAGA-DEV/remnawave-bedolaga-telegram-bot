@@ -14,6 +14,12 @@ from tests.database.test_quick_tariff_renewal_postgres import checkout
 pytestmark = pytest.mark.postgres
 
 
+@pytest.fixture(autouse=True)
+def shown_terms(monkeypatch):
+    """Сверку показанных условий проверяет отдельный тест; здесь условия всегда те, что на экране."""
+    monkeypatch.setattr('app.services.tariff_switch_policy.TariffSwitchLimits.terms', lambda *_: 'shown')
+
+
 @pytest.mark.parametrize('failure', ['extension', 'ledger', 'cancel'])
 @pytest.mark.parametrize('flow', ['renewal', 'switch'])
 async def test_tariff_renewal_failure_does_not_leave_a_debit(postgres_database, monkeypatch, failure, flow):
@@ -41,7 +47,7 @@ async def test_tariff_renewal_failure_does_not_leave_a_debit(postgres_database, 
                 )
             )
             await c.db.commit()
-            c.callback.data = f'tariff_switch_confirm:2:30:{int(c.end.timestamp())}'
+            c.callback.data = f'tariff_switch_confirm:2:30:{int(c.end.timestamp())}:shown'
             handler = telegram.confirm_tariff_switch
             monkeypatch.setattr(
                 'app.services.remnawave_service.RemnaWaveService',
@@ -232,7 +238,7 @@ async def test_tariff_switch_commits_target_and_payment_despite_panel_failure(po
             )
         )
         await c.db.commit()
-        c.callback.data = f'tariff_switch_confirm:2:30:{int(c.end.timestamp())}'
+        c.callback.data = f'tariff_switch_confirm:2:30:{int(c.end.timestamp())}:shown'
         c.state.get_data.return_value = {'active_subscription_id': 10}
         panel = SimpleNamespace(update_remnawave_user=AsyncMock(side_effect=RuntimeError('panel unavailable')))
         monkeypatch.setattr(telegram, 'SubscriptionService', lambda: panel)
@@ -246,9 +252,10 @@ async def test_tariff_switch_commits_target_and_payment_despite_panel_failure(po
         await c.db.refresh(c.user)
         await c.db.refresh(c.sub)
         transactions = list(await c.db.scalars(select(Transaction)))
-        assert c.user.balance_kopeks == 375000
-        assert len(transactions) == 1 and transactions[0].amount_kopeks == -25000
-        assert c.sub.tariff_id == 2 and c.sub.device_limit == 2
+        # Третье устройство осталось и оплачено как дополнительное (PRICE_PER_DEVICE), как при продлении.
+        assert c.user.balance_kopeks == 365000
+        assert len(transactions) == 1 and transactions[0].amount_kopeks == -35000
+        assert c.sub.tariff_id == 2 and c.sub.device_limit == 3
         assert c.sub.traffic_limit_gb == 200
         assert c.sub.end_date == c.end + timedelta(days=30)
         assert c.sub.pending_panel_expire_at == c.sub.end_date
@@ -268,6 +275,8 @@ async def test_lava_shift_observes_only_committed_manual_period(postgres_databas
     async with checkout(postgres_database, monkeypatch) as c:
         c.callback.data = 'tariff_ext_confirm:10:1:30' if flow == 'renewal' else 'tariff_switch_confirm:1:30'
         c.callback.data += f':{int(c.end.timestamp())}'
+        if flow == 'switch':
+            c.callback.data += ':shown'
         handler = telegram.confirm_tariff_extend if flow == 'renewal' else telegram.confirm_tariff_switch
         monkeypatch.setattr(
             'app.services.remnawave_service.RemnaWaveService',
@@ -282,7 +291,8 @@ async def test_lava_shift_observes_only_committed_manual_period(postgres_databas
                 user = await observer.get(User, c.user.id)
                 ledger = list(await observer.scalars(select(Transaction)))
                 assert sub.end_date == c.end + timedelta(days=days)
-                assert user.balance_kopeks == 400000 - (30000 if flow == 'renewal' else 20000)
+                # Тот же тариф и те же доп. устройства — одна цена на обоих экранах.
+                assert user.balance_kopeks == 400000 - 30000
                 assert len(ledger) == 1
                 committed_shifts.append((subscription_id, days))
 

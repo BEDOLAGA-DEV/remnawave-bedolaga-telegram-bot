@@ -18,6 +18,7 @@ from app.database.models import SubscriptionStatus, UserStatus
 from app.keyboards.inline import get_channel_sub_keyboard
 from app.localization.loader import DEFAULT_LANGUAGE
 from app.localization.texts import get_texts
+from app.logging_safety import redact_link_tokens
 from app.services.admin_notification_service import AdminNotificationService
 from app.services.channel_subscription_service import channel_subscription_service
 from app.services.subscription_service import SubscriptionService
@@ -46,7 +47,7 @@ async def save_pending_payload_to_redis(telegram_id: int, payload: str) -> bool:
         key = f'{REDIS_PAYLOAD_KEY_PREFIX}{telegram_id}'
         result = await cache.set(key, payload, expire=REDIS_PAYLOAD_TTL)
         if result:
-            logger.info('Saved pending payload to Redis', payload=payload, telegram_id=telegram_id)
+            logger.info('Saved pending payload to Redis', payload=redact_link_tokens(payload), telegram_id=telegram_id)
         return result
     except Exception as e:
         logger.error('Failed to save payload to Redis', telegram_id=telegram_id, error=e)
@@ -350,7 +351,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                         except Exception as _check_err:
                             logger.warning(
                                 'Не удалось проверить кампанию payload (первое касание)',
-                                existing_payload=existing_payload,
+                                existing_payload=redact_link_tokens(existing_payload),
                                 error=_check_err,
                             )
                             _db_check_failed = True
@@ -370,8 +371,8 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                 if existing_is_campaign:
                     logger.info(
                         '🔒 Payload кампании сохранён, перезапись пропущена',
-                        existing_payload=existing_payload,
-                        new_payload=payload,
+                        existing_payload=redact_link_tokens(existing_payload),
+                        new_payload=redact_link_tokens(payload),
                         telegram_id=telegram_id,
                     )
                     # Обновляем Redis-бэкап первого касания, чтобы он не протух
@@ -398,7 +399,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                 await state.set_data(state_data)
                 logger.info(
                     'Saved start payload for user (FSM)',
-                    payload=payload,
+                    payload=redact_link_tokens(payload),
                     telegram_id=telegram_id,
                 )
         else:
@@ -429,7 +430,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
         try:
             state_data = await state.get_data() or {}
         except Exception as error:
-            logger.error('Failed to get state data for campaign notification', payload=payload, error=error)
+            logger.error(
+                'Failed to get state data for campaign notification', payload=redact_link_tokens(payload), error=error
+            )
             return
 
         if state_data.get('campaign_notification_sent'):
@@ -464,7 +467,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                     await state.update_data(campaign_notification_sent=True)
                 await db.commit()
             except Exception as error:
-                logger.error('Error sending campaign visit notification', payload=payload, error=error)
+                logger.error(
+                    'Error sending campaign visit notification', payload=redact_link_tokens(payload), error=error
+                )
                 await db.rollback()
 
     # -- _deactivate (multi-channel) -------------------------------------------

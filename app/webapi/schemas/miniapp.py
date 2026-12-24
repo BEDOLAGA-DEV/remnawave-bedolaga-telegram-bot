@@ -690,6 +690,9 @@ class MiniAppTariffSwitchRequest(BaseModel):
     init_data: str = Field(...)
     tariff_id: int = Field(...)
     subscription_id: int | None = Field(default=None, alias='subscriptionId')
+    # Что показал предпросмотр. При расхождении — 409 switch_terms_changed, без списания.
+    expected_upgrade_cost_kopeks: int | None = Field(default=None, ge=0, alias='expectedUpgradeCostKopeks')
+    expected_device_limit: int | None = Field(default=None, ge=0, alias='expectedDeviceLimit')
 
 
 class MiniAppTariffSwitchPreviewResponse(BaseModel):
@@ -709,6 +712,15 @@ class MiniAppTariffSwitchPreviewResponse(BaseModel):
     missing_amount_kopeks: int = 0
     missing_amount_label: str = ''
     is_upgrade: bool = False  # True если новый тариф дороже
+    # Лимиты до и после смены: докупленный трафик живёт до своего срока, из устройств сохраняются докупленные.
+    # extra_devices_cost_kopeks входит в upgrade_cost_kopeks; ноль — доп. устройства войдут в цену продления.
+    current_traffic_limit_gb: int | None = None
+    current_device_limit: int | None = None
+    extra_devices_cost_kopeks: int = 0
+    new_traffic_limit_gb: int | None = None
+    kept_traffic_gb: int = 0
+    new_device_limit: int | None = None
+    extra_devices: int = 0
     message: str | None = None
 
 

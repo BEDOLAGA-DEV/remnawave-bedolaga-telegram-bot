@@ -151,7 +151,8 @@ async def test_classic_switch_preserves_spent_base_and_existing_package_policy(m
             )
         else:
             assert state.phase == 'unlimited'
-            assert account.remaining_bytes(now) == 0
+            # Остаток пакета ждёт на безлимите ровно там, где осталась его строка.
+            assert account.remaining_bytes(now) == (20 * GB if endpoint == 'miniapp' else 0)
 
 
 @pytest.mark.parametrize('endpoint', ['cabinet', 'miniapp'])

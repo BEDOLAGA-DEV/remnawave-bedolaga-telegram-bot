@@ -20,7 +20,8 @@ jobs:
   pytest:
     name: pytest (PostgreSQL ${{ matrix.postgres }}, shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Шард обычно идёт 15–40 минут, на медленном раннере — дольше: лимит ловит только зависание.
+    timeout-minutes: 75
 
     # Each shard gets its own PostgreSQL service: no shared test schemas.
     # Stable nodeid partitions preserve the complete suite on both versions.

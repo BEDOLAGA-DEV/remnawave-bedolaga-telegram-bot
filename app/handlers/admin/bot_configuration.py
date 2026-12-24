@@ -1024,7 +1024,14 @@ async def show_settings_history(
                     row.key, parsed_value, language=db_user.language
                 )
             except Exception:
-                formatted_value = row.value or '—'
+                # Нечитаемое значение секрета тоже остаётся секретом.
+                formatted_value = '—'
+                if row.value:
+                    formatted_value = (
+                        bot_configuration_service.SECRET_MASK
+                        if bot_configuration_service.is_secret_key(row.key)
+                        else html.escape(str(bot_configuration_service.mask_secret_value(row.key, row.value)))
+                    )
             lines.append(f'{ts_text} • <code>{row.key}</code> = {formatted_value}')
     else:
         lines.append(texts.t('BOT_SETTINGS_UI_SHOW_SETTINGS_HISTORY_066'))

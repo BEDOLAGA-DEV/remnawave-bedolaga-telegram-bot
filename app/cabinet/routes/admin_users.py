@@ -1538,10 +1538,12 @@ async def update_user_subscription(
 
         # Preserve extra purchased devices above the old tariff's base limit
         from app.database.crud.subscription import calc_device_limit_on_admin_tariff_change
-        from app.services.paid_traffic_reset_service import prepare_admin_tariff_accounting
+        from app.services.tariff_switch_policy import apply_tariff_traffic_limit
         from app.services.traffic_accounting_service import change_managed_tariff_locked
+        from app.services.traffic_purchase_service import prepare_user_tariff_switch
 
-        subscription, managed_panel = await prepare_admin_tariff_accounting(db, subscription)
+        await db.commit()  # учёт открывает свои сессии и ждал бы блокировку этой
+        subscription, managed_panel = await prepare_user_tariff_switch(db, subscription)
         if managed_panel is not None and subscription.tariff_id == tariff.id:
             return UpdateSubscriptionResponse(success=True, message='Tariff already selected')
         tariff_changed = subscription.tariff_id != tariff.id
@@ -1557,7 +1559,8 @@ async def update_user_subscription(
         subscription.tariff_id = request.tariff_id
         if managed_panel is not None:
             subscription.tariff = tariff
-        subscription.traffic_limit_gb = tariff.traffic_limit_gb
+        # Оплаченный трафик живёт до своего срока и после смены тарифа администратором
+        await apply_tariff_traffic_limit(db, subscription, tariff)
         subscription.device_limit = calc_device_limit_on_admin_tariff_change(
             current_device_limit=subscription.device_limit,
             old_tariff_device_limit=old_tariff.device_limit if old_tariff else None,
@@ -1574,13 +1577,6 @@ async def update_user_subscription(
         # day expired, got picked up by try_auto_extend_expired_after_topup (which
         # only renews is_trial=False subs) and granted a full ~30-day tariff period.
         # A trial stays a trial across a tariff change and expires normally.
-
-        # Сбрасываем докупленный трафик при смене тарифа
-        from sqlalchemy import delete as sql_delete
-
-        await db.execute(sql_delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
-        subscription.purchased_traffic_gb = 0
-        subscription.traffic_reset_at = None
 
         if settings.RESET_TRAFFIC_ON_TARIFF_SWITCH and managed_panel is None:
             subscription.traffic_used_gb = 0.0

@@ -578,7 +578,7 @@ class RemnaWaveAPI:
                 logger.debug('Используем куки: =***', key_name=key_name)
             else:
                 cookies = {self.secret_key: self.secret_key}
-                logger.debug('Используем куки: =***', secret_key=self.secret_key)
+                logger.debug('Используем куку панели без отдельного имени')
 
         # keep-alive пул: `rw-api` под HTTPS тяжелее всего реагирует на поток новых
         # TLS-handshake-ов. Idle-коннекты держим минуту — окно перекрывает интервалы между

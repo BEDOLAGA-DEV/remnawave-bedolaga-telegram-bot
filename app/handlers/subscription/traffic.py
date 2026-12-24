@@ -865,15 +865,14 @@ async def add_traffic(callback: types.CallbackQuery, db_user: User, db: AsyncSes
             return
 
         if traffic_gb == 0:
-            from app.services.traffic_accounting_service import transition_to_unlimited_locked
-
-            await transition_to_unlimited_locked(db, subscription, accounting_panel)
-            # При переходе на безлимит сбрасываем все докупки
+            # При покупке безлимита сбрасываем все докупки; строки — до перехода, учёт гасит остатки по ним
             from sqlalchemy import delete
 
             from app.database.models import TrafficPurchase
+            from app.services.traffic_accounting_service import transition_to_unlimited_locked
 
             await db.execute(delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
+            await transition_to_unlimited_locked(db, subscription, accounting_panel)
             subscription.purchased_traffic_gb = 0
             subscription.traffic_reset_at = None
         else:

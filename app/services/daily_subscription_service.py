@@ -587,6 +587,14 @@ class DailySubscriptionService:
         if not expired_purchases:
             return 0
 
+        if not subscription.traffic_limit_gb:
+            # Безлимитный тариф: пакет ждал возврата на лимитный и истёк. В лимите его
+            # не было, менять в подписке и в панели нечего.
+            for purchase in expired_purchases:
+                await db.delete(purchase)
+            await db.commit()
+            return len(expired_purchases)
+
         # Считаем сколько ГБ нужно убрать
         total_expired_gb = sum(p.traffic_gb for p in expired_purchases)
         old_limit = subscription.traffic_limit_gb

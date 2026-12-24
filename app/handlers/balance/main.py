@@ -18,10 +18,12 @@ from app.keyboards.inline import (
     get_pagination_keyboard,
     get_payment_methods_keyboard,
 )
+from app.keyboards.topup_amounts import resolve_config_method_id
 from app.localization.loader import DEFAULT_LANGUAGE
 from app.localization.texts import get_texts
 from app.states import BalanceStates
 from app.utils.decorators import error_handler
+from app.utils.photo_message import edit_or_answer_photo
 from app.utils.timezone import format_local_datetime
 from app.utils.topup_retry import MAX_MANUAL_TOPUP_RUBLES, MIN_MANUAL_TOPUP_RUBLES, format_topup_amount_retry
 
@@ -281,16 +283,8 @@ async def show_balance_menu(callback: types.CallbackQuery, db_user: User, db: As
 
     reply_markup = get_balance_keyboard(db_user.language)
 
-    try:
-        if callback.message and callback.message.text:
-            await callback.message.edit_text(balance_text, reply_markup=reply_markup)
-        elif callback.message and callback.message.caption:
-            await callback.message.edit_caption(balance_text, reply_markup=reply_markup)
-        else:
-            await callback.message.answer(balance_text, reply_markup=reply_markup)
-    except TelegramBadRequest as error:
-        logger.warning('Failed to edit balance message, sending a new one instead', error=error)
-        await callback.message.answer(balance_text, reply_markup=reply_markup)
+    # У rich-меню нет ни text, ни caption: общий помощник заменяет его, а не оставляет в чате.
+    await edit_or_answer_photo(callback, balance_text, reply_markup)
     await callback.answer()
 
 
@@ -372,6 +366,23 @@ async def handle_balance_history_pagination(callback: types.CallbackQuery, db_us
     await show_balance_history(callback, db_user, db, page)
 
 
+# Предел суммы в самих экранах CryptoBot и Heleket.
+_CRYPTO_MAX_AMOUNT_KOPEKS = 10_000_000
+_PENDING_AMOUNT_KEYS = ('platega_pending_amount', 'cashera_pending_amount')
+
+
+def _cart_shortage(cart_data: dict, balance_kopeks: int) -> int:
+    """Сколько не хватает на сохранённую корзину сейчас, а не когда её сохраняли.
+
+    После пополнения корзина может остаться (например, автопокупка не прошла), и
+    запомненная в ней недостача уже неверна.
+    """
+    price = int(cart_data.get('total_price') or cart_data.get('price_kopeks') or 0)
+    if price > 0:
+        return max(0, price - balance_kopeks)
+    return max(0, int(cart_data.get('missing_amount') or 0))
+
+
 @error_handler
 async def show_payment_methods(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     from app.config import settings
@@ -399,6 +410,12 @@ async def show_payment_methods(callback: types.CallbackQuery, db_user: User, db:
 
     payment_text = get_payment_methods_text(db_user.language)
 
+    # Сумма прошлого быстрого пополнения не должна сработать в этом: человек начинает заново.
+    state_data = await state.get_data() or {}
+    stale_amounts = {key: None for key in _PENDING_AMOUNT_KEYS if state_data.get(key)}
+    if stale_amounts:
+        await state.update_data(**stale_amounts)
+
     # Проверяем сохранённую корзину для автоподстановки суммы пополнения
     amount_kopeks = 0
     try:
@@ -406,15 +423,13 @@ async def show_payment_methods(callback: types.CallbackQuery, db_user: User, db:
 
         cart_data = await user_cart_service.get_user_cart(db_user.id)
         if cart_data and cart_data.get('saved_cart'):
-            missing = cart_data.get('missing_amount', 0)
-            if missing > 0:
-                amount_kopeks = missing
+            amount_kopeks = _cart_shortage(cart_data, db_user.balance_kopeks or 0)
     except Exception:
         pass
 
     full_text = payment_text
 
-    keyboard = get_payment_methods_keyboard(amount_kopeks, db_user.language)
+    keyboard = get_payment_methods_keyboard(amount_kopeks, db_user.language, respect_minimum=True)
 
     # Если сообщение недоступно, отправляем новое
     if isinstance(callback.message, InaccessibleMessage):
@@ -547,6 +562,14 @@ async def request_support_topup(callback: types.CallbackQuery, db_user: User):
     await callback.answer()
 
 
+def _manual_topup_limit(payment_method: str) -> int:
+    """Максимум провайдера: он же показан на экране ввода суммы."""
+    provider = resolve_config_method_id(payment_method)
+    if provider in ('cryptobot', 'heleket'):
+        return _CRYPTO_MAX_AMOUNT_KOPEKS
+    return getattr(settings, f'{provider.upper()}_MAX_AMOUNT_KOPEKS', None) or MAX_MANUAL_TOPUP_RUBLES * 100
+
+
 @error_handler
 async def process_topup_amount(message: types.Message, db_user: User, state: FSMContext):
     texts = get_texts(db_user.language)
@@ -567,26 +590,31 @@ async def process_topup_amount(message: types.Message, db_user: User, state: FSM
             return
 
         if amount_rubles < MIN_MANUAL_TOPUP_RUBLES:
+            payment_method = (await state.get_data()).get('payment_method', 'stars')
             await message.answer(
                 format_topup_amount_retry(
-                    db_user.language, MIN_MANUAL_TOPUP_RUBLES * 100, MAX_MANUAL_TOPUP_RUBLES * 100, too_low=True
+                    db_user.language,
+                    MIN_MANUAL_TOPUP_RUBLES * 100,
+                    _manual_topup_limit(payment_method),
+                    too_low=True,
                 ),
                 reply_markup=get_back_keyboard(db_user.language, callback_data='balance_topup'),
             )
             return
 
-        if amount_rubles > MAX_MANUAL_TOPUP_RUBLES:
+        data = await state.get_data()
+        payment_method = data.get('payment_method', 'stars')
+        max_amount_kopeks = _manual_topup_limit(payment_method)
+        if amount_rubles * 100 > max_amount_kopeks:
             await message.answer(
                 format_topup_amount_retry(
-                    db_user.language, MIN_MANUAL_TOPUP_RUBLES * 100, MAX_MANUAL_TOPUP_RUBLES * 100, too_low=False
+                    db_user.language, MIN_MANUAL_TOPUP_RUBLES * 100, max_amount_kopeks, too_low=False
                 ),
                 reply_markup=get_back_keyboard(db_user.language, callback_data='balance_topup'),
             )
             return
 
         amount_kopeks = int(amount_rubles * 100)
-        data = await state.get_data()
-        payment_method = data.get('payment_method', 'stars')
 
         if payment_method in ['yookassa', 'yookassa_sbp']:
             if amount_kopeks < settings.YOOKASSA_MIN_AMOUNT_KOPEKS:

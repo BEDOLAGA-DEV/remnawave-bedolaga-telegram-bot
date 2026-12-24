@@ -69,6 +69,7 @@ from app.handlers.gift_activation import register_handlers as register_gift_acti
 from app.handlers.raffles import register_handlers as register_raffle_handlers
 from app.handlers.stars_payments import register_stars_handlers
 from app.handlers.subscription import register_gift_handlers
+from app.logging_safety import redact_callback_data
 from app.middlewares.auth import AuthMiddleware
 from app.middlewares.blacklist import BlacklistMiddleware
 from app.middlewares.button_stats import ButtonStatsMiddleware
@@ -95,7 +96,7 @@ logger = structlog.get_logger(__name__)
 
 async def debug_callback_handler(callback: types.CallbackQuery):
     logger.info('🔍 DEBUG CALLBACK:')
-    logger.info('Data', callback_data=callback.data)
+    logger.info('Data', callback_data=redact_callback_data(callback.data))
     logger.info('User', from_user_id=callback.from_user.id)
     logger.info('Username', username=callback.from_user.username)
 

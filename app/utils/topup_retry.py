@@ -4,6 +4,7 @@ from app.localization.texts import get_texts
 
 
 MIN_MANUAL_TOPUP_RUBLES = 1
+# Для способов без собственного максимума в настройках (Stars).
 MAX_MANUAL_TOPUP_RUBLES = 50000
 
 
@@ -15,9 +16,8 @@ def _rubles(kopeks: int) -> str:
 def format_topup_amount_retry(language: str, minimum: int, maximum: int, *, too_low: bool) -> str:
     texts = get_texts(language)
     lower = max(minimum, MIN_MANUAL_TOPUP_RUBLES * 100)
-    upper = min(maximum, MAX_MANUAL_TOPUP_RUBLES * 100)
-    values = {'minimum': _rubles(lower), 'maximum': _rubles(upper)}
-    if lower > upper:
+    values = {'minimum': _rubles(lower), 'maximum': _rubles(maximum)}
+    if lower > maximum:
         return texts.t('TOPUP_RETRY_NO_RANGE').format(**values)
     key = 'TOPUP_RETRY_TOO_LOW' if too_low else 'TOPUP_RETRY_TOO_HIGH'
     fallback = (
@@ -29,7 +29,7 @@ def format_topup_amount_retry(language: str, minimum: int, maximum: int, *, too_
     )
     message = texts.t(key, fallback).format(**values)
     whole_ruble_example = (lower + 99) // 100
-    if whole_ruble_example * 100 <= upper:
+    if whole_ruble_example * 100 <= maximum:
         message += '\n\n' + texts.t('TOPUP_RETRY_EXAMPLE').format(
             amount=whole_ruble_example,
         )

@@ -305,10 +305,12 @@ async def _do_change_tariff(
 
     # Preserve extra purchased devices above the old tariff's base limit
     from app.database.crud.subscription import calc_device_limit_on_admin_tariff_change
-    from app.services.paid_traffic_reset_service import prepare_admin_tariff_accounting
+    from app.services.tariff_switch_policy import apply_tariff_traffic_limit
     from app.services.traffic_accounting_service import change_managed_tariff_locked
+    from app.services.traffic_purchase_service import prepare_user_tariff_switch
 
-    sub, managed_panel = await prepare_admin_tariff_accounting(db, sub)
+    await db.commit()  # учёт открывает свои сессии и ждал бы блокировку этой
+    sub, managed_panel = await prepare_user_tariff_switch(db, sub)
     if managed_panel is not None and sub.tariff_id == tariff.id:
         return BulkUserResult(user_id=user.id, success=True, message='Tariff already selected', username=user.username)
 
@@ -323,7 +325,8 @@ async def _do_change_tariff(
     sub.tariff_id = tariff.id
     if managed_panel is not None:
         sub.tariff = tariff
-    sub.traffic_limit_gb = tariff.traffic_limit_gb
+    # Оплаченный трафик живёт до своего срока и после смены тарифа администратором
+    await apply_tariff_traffic_limit(db, sub, tariff)
     sub.device_limit = calc_device_limit_on_admin_tariff_change(
         current_device_limit=sub.device_limit,
         old_tariff_device_limit=old_tariff.device_limit if old_tariff else None,
@@ -339,11 +342,6 @@ async def _do_change_tariff(
     # day expired, got picked up by try_auto_extend_expired_after_topup (which
     # only renews is_trial=False subs) and granted a full ~30-day tariff period.
     # A trial stays a trial across a tariff change and expires normally.
-
-    # Reset purchased traffic on tariff change
-    await db.execute(sa_delete(TrafficPurchase).where(TrafficPurchase.subscription_id == sub.id))
-    sub.purchased_traffic_gb = 0
-    sub.traffic_reset_at = None
 
     if settings.RESET_TRAFFIC_ON_TARIFF_SWITCH and managed_panel is None:
         sub.traffic_used_gb = 0.0
