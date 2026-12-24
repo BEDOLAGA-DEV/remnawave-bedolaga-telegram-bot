@@ -2629,12 +2629,14 @@ class BotConfigurationService:
         await upsert_system_setting(db, key, raw_value)
         if commit:
             await db.commit()
+        previous = getattr(settings, key, None)
         if cls._is_env_override(key):
             logger.info('Настройка сохранена в БД, но не применена: значение задаётся через окружение', key=key)
             cls._overrides_raw.pop(key, None)
         else:
             cls._overrides_raw[key] = raw_value
             cls._apply_to_settings(key, value)
+        await cls._after_effective_change(key, previous)
 
         if key in {'WEB_API_DEFAULT_TOKEN', 'WEB_API_DEFAULT_TOKEN_NAME'}:
             await cls._sync_default_web_api_token()
@@ -2643,6 +2645,31 @@ class BotConfigurationService:
             from app.database.crud.tariff import load_period_prices_from_db
 
             await load_period_prices_from_db(db)
+
+    @classmethod
+    async def _after_effective_change(cls, key: str, previous: Any) -> None:
+        """Довести состояние, которое зависит от применённого значения настройки.
+
+        Сама настройка уже сохранена и применена: сбой здесь её не откатывает,
+        а только пишется в лог. Состояние подписок при этом не портится — оно
+        остаётся прежним, как до исправления; пересчёт идемпотентен.
+        """
+        if key != 'DEFAULT_TRAFFIC_RESET_STRATEGY':
+            return
+        current = getattr(settings, key, None)
+        if previous == current:
+            return
+        try:
+            from app.services.traffic_reset_strategy_change import apply_default_reset_strategy_change
+
+            await apply_default_reset_strategy_change(previous, current)
+        except Exception as error:
+            logger.warning(
+                'Не удалось перенести подписки на новую стратегию сброса трафика',
+                key=key,
+                error_type=type(error).__name__,
+                error=str(error),
+            )
 
     @classmethod
     async def reset_value(
@@ -2668,11 +2695,13 @@ class BotConfigurationService:
         if commit:
             await db.commit()
         cls._overrides_raw.pop(key, None)
+        previous = getattr(settings, key, None)
         if cls._is_env_override(key):
             logger.info('Настройка сброшена в БД, используется значение из окружения', key=key)
         else:
             original = cls.get_original_value(key)
             cls._apply_to_settings(key, original)
+        await cls._after_effective_change(key, previous)
 
         if key in {'WEB_API_DEFAULT_TOKEN', 'WEB_API_DEFAULT_TOKEN_NAME'}:
             await cls._sync_default_web_api_token()
