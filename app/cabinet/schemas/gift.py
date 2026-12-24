@@ -103,6 +103,7 @@ class GiftPurchaseStatusResponse(BaseModel):
     gift_code: str | None = None
     bot_claim_url: str | None = None
     cabinet_claim_url: str | None = None
+    refunded: bool = False
 
 
 class PendingGiftResponse(BaseModel):

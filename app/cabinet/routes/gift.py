@@ -46,6 +46,7 @@ from app.services.guest_purchase_service import (
     GuestPurchaseError,
     TariffChoiceRequiredError,
     create_purchase,
+    is_closed_by_refund,
     notify_gift_claim_available,
 )
 from app.services.payment_method_config_service import get_enabled_methods_for_user
@@ -670,6 +671,7 @@ async def get_gift_purchase_status(
         gift_code=gift_code,
         bot_claim_url=bot_claim_url,
         cabinet_claim_url=cabinet_claim_url,
+        refunded=is_closed_by_refund(purchase),
     )
 
 

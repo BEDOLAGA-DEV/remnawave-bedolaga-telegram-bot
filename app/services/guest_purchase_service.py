@@ -247,6 +247,11 @@ def is_fully_refunded(purchase: GuestPurchase) -> bool:
     return amount > 0 and int(getattr(purchase, 'refunded_kopeks', 0) or 0) >= amount
 
 
+def is_closed_by_refund(purchase: GuestPurchase) -> bool:
+    """Покупка не состоялась, потому что деньги вернулись, а не потому, что оплата не прошла."""
+    return purchase.status == GuestPurchaseStatus.FAILED.value and is_fully_refunded(purchase)
+
+
 def refuse_if_refunded(purchase: GuestPurchase) -> bool:
     """Под блокировкой строки покупки: возвращённая целиком невыданная покупка закрывается.
 

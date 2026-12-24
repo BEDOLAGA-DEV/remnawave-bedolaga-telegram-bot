@@ -52,6 +52,7 @@ from .errors import RaffleNotFound
 from .i18n import pick_text
 from .live import contact_links, profile_payload
 from .profile import mask_name
+from .views import held_total
 
 
 logger = structlog.get_logger(__name__)
@@ -171,7 +172,7 @@ async def list_raffles(
         item = raffle_brief(raffle, lang)
         item['participants_count'] = participants.get(raffle.id, 0)
         item['tickets_by_status'] = tickets.get(raffle.id, {})
-        item['tickets_total'] = sum(tickets.get(raffle.id, {}).values())
+        item['tickets_total'] = held_total(tickets.get(raffle.id, {}))
         item['late_awards_count'] = late.get(raffle.id, 0)
         item['needs_redraw_count'] = redraw.get(raffle.id, 0)
         items.append(item)
@@ -306,7 +307,7 @@ async def raffle_detail(db: AsyncSession, raffle: Raffle, lang: str) -> dict[str
         'counters': {
             'participants': (await participant_counts(db, ids)).get(raffle.id, 0),
             'tickets_by_status': tickets,
-            'tickets_total': sum(tickets.values()),
+            'tickets_total': held_total(tickets),
             'late_awards': (await late_award_counts(db, ids)).get(raffle.id, 0),
             'needs_redraw': (await redraw_counts(db, ids)).get(raffle.id, 0),
         },
@@ -410,11 +411,12 @@ async def participants(
     for row in rows:
         user = users.get(row.user_id)
         profile = profiles.get(row.user_id)
+        by_status = {s: int(getattr(row, s) or 0) for s in TICKET_STATUSES}
         item: dict[str, Any] = {
             'user_id': row.user_id,
             'display_name': _public_nick(user),
-            'tickets_total': int(row.total or 0),
-            'tickets_by_status': {s: int(getattr(row, s) or 0) for s in TICKET_STATUSES},
+            'tickets_total': held_total(by_status),
+            'tickets_by_status': by_status,
             'awarded_amount_kopeks': int(amounts.get(row.user_id, 0) or 0),
             'has_profile': profile is not None,
             'profile_url': f'/admin/users/{row.user_id}',
@@ -558,7 +560,7 @@ async def stats(db: AsyncSession, raffle_id: int) -> dict[str, Any]:
         'raffle_id': raffle_id,
         'participants_count': (await participant_counts(db, [raffle_id])).get(raffle_id, 0),
         'tickets_by_status': tickets,
-        'tickets_total': sum(tickets.values()),
+        'tickets_total': held_total(tickets),
         'real_payments_total_kopeks': sum(v['amount_kopeks'] for v in by_method.values()),
         'real_payments_count': sum(v['count'] for v in by_method.values()),
         'awarded_amount_kopeks': awards_by_status.get(AWARD_ACTIVE, {}).get('amount_kopeks', 0),

@@ -33,6 +33,7 @@ from .constants import (
     RAFFLE_COMPLETED,
     RAFFLE_FROZEN,
     TICKET_ACTIVE,
+    TICKET_ANNULLED,
     TICKET_PENDING_PROFILE,
     TICKET_STATUSES,
     TICKET_WON,
@@ -113,9 +114,14 @@ async def ticket_counts(db: AsyncSession, raffle_id: int, user_id: int) -> dict[
     return dict(counts)
 
 
+def held_total(counts: dict[str, int]) -> int:
+    """Сколько билетов есть на руках: аннулированные (возврат, решение админа) не считаются."""
+    return sum(count for status, count in counts.items() if status != TICKET_ANNULLED)
+
+
 def summary_from_counts(counts: dict[str, int]) -> dict[str, int]:
     return {
-        'total': sum(counts.values()),
+        'total': held_total(counts),
         'active': counts.get(TICKET_ACTIVE, 0),
         'pending_profile': counts.get(TICKET_PENDING_PROFILE, 0),
         'won': counts.get(TICKET_WON, 0),
@@ -189,6 +195,7 @@ async def raffle_card(db: AsyncSession, raffle: Raffle, user: User, lang: str) -
         'banner_url': banner_url(raffle),
         'prizes': await prizes_of(db, raffle.id, lang),
         'thresholds': await thresholds_of(db, raffle.id),
+        'max_tickets_per_user': raffle.max_tickets_per_user,
         'accrual_starts_at': raffle.accrual_starts_at,
         'accrual_ends_at': raffle.accrual_ends_at,
         'draw_at': raffle.draw_at,

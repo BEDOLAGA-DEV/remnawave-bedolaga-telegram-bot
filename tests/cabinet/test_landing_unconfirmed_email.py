@@ -488,3 +488,21 @@ async def test_payhot_completes_a_purchase_waiting_for_the_account_owner(monkeyp
         with pytest.raises(RuntimeError):
             await payhot_fulfillment.fulfill_payhot_payment(db, SimpleNamespace(), 7)
         complete.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ('purchase_status', 'refunded_kopeks', 'expected'),
+    [('failed', 10_000, True), ('failed', 0, False), ('failed', 9_999, False), ('delivered', 10_000, False)],
+)
+def test_status_tells_a_refund_from_a_failed_payment(purchase_status, refunded_kopeks, expected):
+    purchase = GuestPurchase(
+        token='r' * 64,
+        status=purchase_status,
+        contact_type='email',
+        contact_value='buyer@example.com',
+        period_days=30,
+        amount_kopeks=10_000,
+        refunded_kopeks=refunded_kopeks,
+        is_gift=False,
+    )
+    assert landing._build_purchase_status_response(purchase).refunded is expected
