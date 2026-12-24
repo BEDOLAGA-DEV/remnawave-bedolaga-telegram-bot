@@ -7712,7 +7712,8 @@ async def switch_tariff_endpoint(
     new_is_daily = getattr(new_tariff, 'is_daily', False)
     old_is_daily = getattr(current_tariff, 'is_daily', False)
 
-    if new_is_daily:
+    # С суточного на суточный ничего не списано: оплаченный срок и дата списания прежние, как в кабинете
+    if new_is_daily and not old_is_daily:
         # Переход на суточный тариф
         subscription.is_daily_paused = False
         subscription.last_daily_charge_at = datetime.now(UTC)

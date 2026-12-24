@@ -225,6 +225,7 @@ async def test_tariff_switch_rechecks_agreement_created_during_unlocked_prefligh
         subscription = await db.get(Subscription, 1)
         subscription.traffic_accounting_mode = 'legacy'
         subscription.traffic_limit_gb = 10
+        subscription.remnawave_id = 77
         db.add(TrafficPurchase(subscription_id=1, traffic_gb=1, expires_at=datetime.now(UTC) + timedelta(days=1)))
         await db.commit()
         balance = (await db.get(User, 1)).balance_kopeks

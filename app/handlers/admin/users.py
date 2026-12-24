@@ -6172,6 +6172,13 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
         await callback.answer(texts.t('ADMIN_USERS_PURCHASE_073'), show_alert=True)
         return
 
+    if existing_subscription is not None and existing_subscription.tariff_id != tariff.id:
+        from app.services.traffic_purchase_service import settle_packages_before_switch
+
+        if await settle_packages_before_switch(db, existing_subscription):
+            await admin_buy_tariff_execute(callback, db_user, db)
+            return
+
     if existing_subscription is None and target == ADMIN_TARIFF_BUY_NEW_COPY:
         from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
 

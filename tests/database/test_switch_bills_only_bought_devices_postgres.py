@@ -381,3 +381,23 @@ async def test_miniapp_shows_the_daily_price_it_charges(postgres_database, monke
         await session.commit()
         async with maker() as db:
             assert BALANCE - (await get_user_by_id(db, 1)).balance_kopeks == shown
+
+
+@pytest.mark.parametrize('switch', [_cabinet_switch, _miniapp_switch])
+async def test_free_switch_between_daily_tariffs_gives_no_free_day(postgres_database, monkeypatch, switch):
+    async with _shop(
+        postgres_database, monkeypatch, source='daily', target='daily', included=1, bought=0, new_included=1
+    ) as (session, user, maker):
+        sub = user.subscriptions[0]
+        sub.last_daily_charge_at = datetime.now(UTC) - timedelta(days=1, minutes=5)
+        await session.commit()
+        before = (sub.end_date, sub.last_daily_charge_at)
+
+        await switch(session, user)
+        await session.commit()
+
+        async with maker() as db:
+            fresh = await get_user_by_id(db, 1)
+            sub = fresh.subscriptions[0]
+            assert (sub.tariff_id, fresh.balance_kopeks) == (2, BALANCE)
+            assert (sub.end_date, sub.last_daily_charge_at) == before

@@ -4339,6 +4339,11 @@ async def confirm_daily_tariff_switch(
     ).scalar_one()
     was_trial = bool(subscription.is_trial)
 
+    if subscription.tariff_id == tariff.id and not was_trial and switch_remaining_days(subscription) > 0:
+        # Первое нажатие уже перевело на этот тариф и списало день
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
+        return
+
     settled = await _settle_packages(callback, db, subscription, texts)
     if settled is None:
         return

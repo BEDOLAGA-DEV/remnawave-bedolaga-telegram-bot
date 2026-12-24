@@ -285,13 +285,15 @@ async def settle_packages_before_switch(db, subscription) -> bool:
     Без учёта пакет переносился целиком, а счётчик обнулялся: израсходованные гигабайты
     выдавались ещё раз. Учёт знает остаток, и на новый тариф переходит только он.
 
-    Вызывать до списания денег. True — подписка принята, транзакция закрыта и блокировки
-    отпущены: вызывающий начинает операцию заново. Отказ учёта пробрасывается.
+    Вызывать до списания денег. True — транзакция закрыта и блокировки отпущены: вызывающий
+    начинает операцию заново, со всеми проверками. Отказ учёта пробрасывается.
     """
     from app.database.models import TrafficPurchase
 
     mode = getattr(subscription, 'traffic_accounting_mode', None) or 'legacy'
-    if mode == 'managed' or not subscription.traffic_limit_gb:
+    # Аккаунта в панели уже нет, принимать нечего: повторный заход идёт без учёта.
+    unavailable = db.info.setdefault('packages_without_panel_account', set())
+    if mode == 'managed' or not subscription.traffic_limit_gb or subscription.id in unavailable:
         return False
     if mode == 'legacy':
         packages = await db.scalar(
@@ -307,9 +309,10 @@ async def settle_packages_before_switch(db, subscription) -> bool:
     except BaseException:
         await db.rollback()
         raise
-    managed = prepared.traffic_accounting_mode == 'managed'
+    if prepared.traffic_accounting_mode != 'managed':
+        unavailable.add(prepared.id)
     await db.commit()
-    return managed
+    return True
 
 
 async def lock_daily_accounting_subscription(db, subscription, user_id):

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -19,6 +20,7 @@ from app.config import settings
 from app.database.crud.tariff import get_tariff_by_id
 from app.database.crud.user import get_user_by_id
 from app.database.models import Base, Subscription, Tariff, TrafficPurchase, User
+from app.handlers.subscription import tariff_purchase as tp
 from app.services.subscription_service import SubscriptionService
 from app.services.tariff_switch_policy import tariff_switch_limits
 from app.services.traffic_accounting_delivery import deliver_account_projection
@@ -54,7 +56,7 @@ PATHS = {
 
 
 @asynccontextmanager
-async def _shop(dsn, monkeypatch, *, target: str, used: int, panel_fails: bool = False):
+async def _shop(dsn, monkeypatch, *, target: str, used: int, panel_fails: bool = False, panel_missing=False):
     switches._quiet(monkeypatch)
     monkeypatch.setattr(settings, 'DEFAULT_TRAFFIC_RESET_STRATEGY', 'MONTH')
     monkeypatch.setattr(settings, 'RESET_TRAFFIC_ON_TARIFF_SWITCH', True)
@@ -82,7 +84,8 @@ async def _shop(dsn, monkeypatch, *, target: str, used: int, panel_fails: bool =
 
     api = AsyncMock()
     api.get_user_by_id = AsyncMock(
-        return_value=panel, side_effect=RuntimeError('panel is down') if panel_fails else None
+        return_value=None if panel_missing else panel,
+        side_effect=RuntimeError('panel is down') if panel_fails else None,
     )
     api.update_user = AsyncMock(side_effect=update_user)
     api.get_user_devices_all = AsyncMock(return_value={'devices': [], 'total': 0})
@@ -196,3 +199,37 @@ async def test_unknown_usage_refuses_before_the_charge(postgres_database, monkey
         async with maker() as db:
             fresh = await get_user_by_id(db, 1)
             assert (fresh.balance_kopeks, fresh.subscriptions[0].tariff_id) == (switches.BALANCE, 1)
+
+
+@pytest.mark.parametrize('panel_missing', [True, False])
+@pytest.mark.parametrize(
+    ('target', 'screen', 'data', 'confirm', 'price'),
+    [
+        ('period', tp.select_tariff_switch_period, 'tariff_sw_period:2:30', tp.confirm_tariff_switch, 60000),
+        ('daily', tp.select_tariff_switch, 'tariff_sw_select:2', tp.confirm_daily_tariff_switch, 1000),
+    ],
+)
+async def test_two_simultaneous_confirms_charge_once(
+    postgres_database, monkeypatch, target, screen, data, confirm, price, panel_missing
+):
+    """Подготовка учёта отпускает блокировки — и когда аккаунта в панели уже нет, проверки идут заново."""
+    async with _shop(postgres_database, monkeypatch, target=target, used=40, panel_missing=panel_missing) as (
+        session,
+        user,
+        maker,
+        _api,
+        _panel,
+    ):
+        _, button = await switches._shown_switch(screen, data, session, user)
+        await session.commit()
+
+        async def tap():
+            async with maker() as db:
+                await confirm(switches._callback(button), await get_user_by_id(db, 1), db, switches._state())
+                await db.commit()
+
+        await asyncio.wait_for(asyncio.gather(tap(), tap()), timeout=60)
+
+        async with maker() as db:
+            fresh = await get_user_by_id(db, 1)
+            assert (switches.BALANCE - fresh.balance_kopeks, fresh.subscriptions[0].tariff_id) == (price, 2)
