@@ -101,6 +101,36 @@ async def stage_paid_base_grant(db, subscription, *, operation_key: str, reset_b
     return intent
 
 
+async def _follow_current_calendar(db, subscription, state, intent) -> None:
+    """Intent staged before a reset strategy change follows the strategy in force now.
+
+    The intent froze ``business_strategy``/``expires_at`` at payment time. If the
+    default strategy (or the tariff's own mode) changed before delivery, applying
+    the frozen values would restore the old calendar on this subscription. The
+    expiry is recomputed from the payment moment with the current strategy.
+    """
+    if intent.target_unlimited:
+        return
+    from app.database.models import Tariff
+    from app.services.panel_sync.traffic_strategy import get_business_reset_strategy
+    from app.services.traffic_accounting_service import calendar_anchors
+
+    tariff = await db.get(Tariff, subscription.tariff_id) if subscription.tariff_id else None
+    strategy = get_business_reset_strategy(tariff)
+    if strategy == intent.business_strategy:
+        return
+    anchor, next_anchor = calendar_anchors(strategy, state, subscription)
+    expiry = next_base_refresh(
+        strategy,
+        now=_aware(intent.requested_at),
+        anchor=anchor,
+        next_anchor=next_anchor,
+        timezone=ZoneInfo(state.calendar_timezone),
+    )
+    intent.business_strategy = strategy
+    intent.expires_at = expiry or datetime.max.replace(tzinfo=UTC)
+
+
 async def apply_pending_base_grants_locked(db, subscription, panel, *, now=None):
     """Fresh usage first; never resurrect an old grant after a newer base operation."""
     from app.services.traffic_accounting_service import reconcile_account_locked, transition_to_unlimited_locked
@@ -127,6 +157,8 @@ async def apply_pending_base_grants_locked(db, subscription, panel, *, now=None)
         newer_operation = state.last_base_operation_at is not None and _aware(intent.requested_at) <= _aware(
             state.last_base_operation_at
         )
+        if intent.tariff_id == subscription.tariff_id:
+            await _follow_current_calendar(db, subscription, state, intent)
         if (
             intent.tariff_id != subscription.tariff_id
             or intent.target_unlimited != current_unlimited

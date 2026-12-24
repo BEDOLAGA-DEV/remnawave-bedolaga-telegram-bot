@@ -293,8 +293,11 @@ async def test_change_between_panel_read_and_lock_cancels_the_reset(monkeypatch,
 
 async def test_global_default_covers_subscriptions_without_a_tariff(monkeypatch):
     from app.config import settings
+    from app.services import traffic_reset_strategy_change
 
     monkeypatch.setattr(settings, 'DEFAULT_TRAFFIC_RESET_STRATEGY', 'MONTH_PAID_PERIOD')
+    # The default-strategy reconcile has already applied the value (gate open).
+    monkeypatch.setattr(traffic_reset_strategy_change, '_settled', True)
     async with scan_db(monkeypatch, tariff_id=None) as (_db, factory):
         panel = Panel(factory)
         assert await PaidPeriodResetScan().run(factory, panel, now=AFTER) == 1

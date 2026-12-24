@@ -100,14 +100,24 @@ class TrafficAccountingWorker:
             await asyncio.sleep(self.drain_pause_seconds if processed >= self.batch_size else self.interval_seconds)
 
     async def _run_paid_period_resets(self):
+        from app.services import traffic_reset_strategy_change as strategy_change
+
         while True:
+            # Сначала сверка общей стратегии: при старте она же переносит смену
+            # через .env, а её ворота держат сканирование ниже до снятия отметок.
+            try:
+                await strategy_change.reconcile_default_reset_strategy(self._factory())
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.warning('Default traffic reset strategy reconcile failed', error_type=type(error).__name__)
             try:
                 await self.run_paid_period_resets()
             except asyncio.CancelledError:
                 raise
             except Exception as error:
                 logger.warning('Paid-period traffic reset scan failed', error_type=type(error).__name__)
-            await asyncio.sleep(self.poll_seconds)
+            await strategy_change.wait_for_kick(self.poll_seconds)
 
     async def _legacy_candidates(self, db, now):
         allowance = max(1, self.batch_size // 5)

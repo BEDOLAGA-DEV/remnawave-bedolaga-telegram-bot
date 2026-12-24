@@ -2631,14 +2631,14 @@ class BotConfigurationService:
         await upsert_system_setting(db, key, raw_value)
         if commit:
             await db.commit()
-        previous = getattr(settings, key, None)
         if cls._is_env_override(key):
             logger.info('Настройка сохранена в БД, но не применена: значение задаётся через окружение', key=key)
             cls._overrides_raw.pop(key, None)
         else:
+            cls._before_apply(key)
             cls._overrides_raw[key] = raw_value
             cls._apply_to_settings(key, value)
-        await cls._after_effective_change(key, previous)
+            cls._after_apply(key)
 
         if key in {'WEB_API_DEFAULT_TOKEN', 'WEB_API_DEFAULT_TOKEN_NAME'}:
             await cls._sync_default_web_api_token()
@@ -2649,29 +2649,26 @@ class BotConfigurationService:
             await load_period_prices_from_db(db)
 
     @classmethod
-    async def _after_effective_change(cls, key: str, previous: Any) -> None:
-        """Довести состояние, которое зависит от применённого значения настройки.
+    def _before_apply(cls, key: str) -> None:
+        """До того, как значение попадёт в память: закрыть то, что от него зависит."""
+        if key == 'DEFAULT_TRAFFIC_RESET_STRATEGY':
+            from app.services import traffic_reset_strategy_change
 
-        Сама настройка уже сохранена и применена: сбой здесь её не откатывает,
-        а только пишется в лог. Состояние подписок при этом не портится — оно
-        остаётся прежним, как до исправления; пересчёт идемпотентен.
+            # Сканирование классических сбросов не берёт подписки по общей
+            # стратегии, пока сверка не применила к ним новое значение.
+            traffic_reset_strategy_change.mark_unsettled()
+
+    @classmethod
+    def _after_apply(cls, key: str) -> None:
+        """После применения: разбудить фоновую сверку.
+
+        Саму работу делает идемпотентная сверка воркера учёта трафика, а не этот
+        вызов: при ``commit=False`` транзакция вызывающего ещё не закоммичена.
         """
-        if key != 'DEFAULT_TRAFFIC_RESET_STRATEGY':
-            return
-        current = getattr(settings, key, None)
-        if previous == current:
-            return
-        try:
-            from app.services.traffic_reset_strategy_change import apply_default_reset_strategy_change
+        if key == 'DEFAULT_TRAFFIC_RESET_STRATEGY':
+            from app.services import traffic_reset_strategy_change
 
-            await apply_default_reset_strategy_change(previous, current)
-        except Exception as error:
-            logger.warning(
-                'Не удалось перенести подписки на новую стратегию сброса трафика',
-                key=key,
-                error_type=type(error).__name__,
-                error=str(error),
-            )
+            traffic_reset_strategy_change.kick()
 
     @classmethod
     async def reset_value(
@@ -2697,13 +2694,13 @@ class BotConfigurationService:
         if commit:
             await db.commit()
         cls._overrides_raw.pop(key, None)
-        previous = getattr(settings, key, None)
         if cls._is_env_override(key):
             logger.info('Настройка сброшена в БД, используется значение из окружения', key=key)
         else:
             original = cls.get_original_value(key)
+            cls._before_apply(key)
             cls._apply_to_settings(key, original)
-        await cls._after_effective_change(key, previous)
+            cls._after_apply(key)
 
         if key in {'WEB_API_DEFAULT_TOKEN', 'WEB_API_DEFAULT_TOKEN_NAME'}:
             await cls._sync_default_web_api_token()

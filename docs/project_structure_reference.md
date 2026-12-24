@@ -1989,7 +1989,7 @@
   Классы: `SystemErrorLogService` (13 методов)
   Функции: нет
 - `app/services/system_settings_service.py` — Python-модуль
-  Классы: `SettingDefinition` (1 методов), `ChoiceOption`, `ReadOnlySettingError`, `BotConfigurationService` (56 методов)
+  Классы: `SettingDefinition` (1 методов), `ChoiceOption`, `ReadOnlySettingError`, `BotConfigurationService` (57 методов)
   Функции: `normalize_settings_language` — Resolve supported BCP-47 language tags without accepting locale paths., `mask_url_credentials` — Скрыть логин и пароль (и query, если ``mask_query``) в URL, оставив схему, хост и путь.
 - `app/services/tabpay_service.py` — Python-модуль
   Классы: `TabPayAPIError` (1 методов), `TabPayNetworkError`, `TabPayService` (15 методов)
@@ -2068,7 +2068,7 @@
   Функции: `should_reset_traffic_on_daily_charge` — Обнулять ли израсходованный трафик после успешного суточного списания., `should_reset_traffic_on_tariff_purchase` — Обнулять ли израсходованный трафик при покупке тарифа из кабинета., `lift_panel_traffic_limit` — Снять с аккаунта в панели статус «трафик исчерпан» после оплаты новых суток.
 - `app/services/traffic_reset_strategy_change.py` — Python-модуль
   Классы: нет
-  Функции: `apply_default_reset_strategy_change` — Привести состояние подписок, живущих по общей стратегии, к новой стратегии.
+  Функции: `inherited_paid_period_ready` — Общая стратегия применена к подпискам: сканированию сбросов можно их брать., `mark_unsettled` — Закрыть ворота сканирования ДО применения нового значения в памяти., `kick` — Разбудить сверку (вызывается после сохранения настройки)., `wait_for_kick`, `reconcile_default_reset_strategy` — Один идемпотентный проход сверки; повторять можно сколько угодно.
 - `app/services/trial_activation_service.py` — Python-модуль
   Классы: `TrialPaymentError`, `TrialPaymentInsufficientFunds` (1 методов), `TrialPaymentChargeFailed`, `TrialActivationReversionResult`
   Функции: `claim_trial_for_user` — Locks the user row and marks the trial as taken, or returns ``None``., `release_trial_claim` — Gives the trial back when activation failed before a subscription existed., `get_trial_activation_charge_amount` — Returns the configured activation charge in kopeks if payment is enabled., `preview_trial_activation_charge` — Validates that the user can afford the trial activation charge., `charge_trial_activation_if_required` — Charges the user's balance if paid trial activation is enabled., `refund_trial_activation_charge` — Refunds a previously charged trial activation amount back to the user., `rollback_trial_subscription_activation` — Attempts to undo a previously created trial subscription., `revert_trial_activation` — Rolls back a trial subscription and refunds any charged amount.
@@ -5039,8 +5039,8 @@
   Классы: нет
   Функции: `seed`, `stage_purchase`, `test_parallel_purchase_never_loses_quota_or_partially_charges`, `test_telegram_accounting_failure_preserves_language_after_rollback`
 - `tests/database/test_traffic_reset_strategy_change_postgres.py` — Python-модуль
-  Классы: нет
-  Функции: `test_strategy_change_moves_inherited_subscriptions_in_batches`
+  Классы: `Queue` (3 методов)
+  Функции: `strategy_db` — 1: no tariff, 2: tariff without own mode, 3: tariff with own mode, 4+: no tariff., `test_enabling_paid_period_clears_inherited_markers_then_opens_the_gate`, `test_env_change_across_restart_is_migrated_and_a_rerun_changes_nothing` — No set_value call at all: the stored record still says MONTH, the process starts with PAID., `test_first_run_without_a_record_assumes_the_current_value`, `test_a_locked_row_keeps_the_gate_closed_until_the_next_pass`, `test_managed_calendars_follow_the_new_default_and_only_move_earlier`, `test_managed_calendar_from_no_reset_gets_the_next_boundary`, `test_switch_to_no_reset_ends_with_one_non_expiring_base` — The boundary's own calendar base (key base:calendar:{B}, expiring at B) must not collide., `test_grant_staged_before_the_switch_follows_the_new_strategy`, `test_legacy_panel_strategy_is_resynced_in_throttled_batches`, `test_resync_waits_while_the_panel_queue_is_busy`
 - `tests/database/test_trial_used_at_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_parallel_trial_activations_grant_one_trial`, `test_parallel_payment_activations_activate_paid_trial_once`, `test_migration_matches_fresh_schema_and_backfills`
@@ -6792,9 +6792,9 @@
 - `tests/services/test_traffic_queue_notice_localization.py` — Python-модуль
   Классы: `Session` (2 методов)
   Функции: `test_actual_traffic_notice_localizes_without_changing_threshold_or_cooldown`, `test_actual_queue_notification_language_and_existing_cooldown`
-- `tests/services/test_traffic_reset_strategy_change.py` — Python-модуль
+- `tests/services/test_traffic_reset_strategy_gate.py` — Python-модуль
   Классы: нет
-  Функции: `strategy_db`, `test_enabling_paid_period_clears_only_inherited_markers`, `test_switching_away_from_paid_period_keeps_markers`, `test_same_value_is_a_no_op`, `test_managed_calendar_follows_the_new_default_and_only_moves_earlier`, `test_managed_calendar_from_no_reset_gets_the_next_boundary`, `test_switch_to_no_reset_ends_with_one_non_expiring_base`, `test_setting_change_triggers_the_migration_once`, `test_set_value_runs_the_hook_only_when_the_effective_value_changes`
+  Функции: `test_gate_closes_before_the_value_is_applied`, `test_env_locked_value_does_not_close_the_gate`, `test_scan_ignores_inherited_subscriptions_while_the_gate_is_closed`, `test_kick_wakes_the_reconcile_loop`
 - `tests/services/test_trial_warning_hours.py` — Python-модуль
   Классы: нет
   Функции: `test_trial_query_uses_configured_warning_window`, `test_trial_warning_keeps_legacy_deduplication_and_retries_failed_delivery`, `test_trial_notice_does_not_claim_two_hours_when_twelve_remain`, `test_followup_query_includes_entire_configured_third_wave_day`, `test_trial_warning_uses_runtime_override_unless_env_pins_it`

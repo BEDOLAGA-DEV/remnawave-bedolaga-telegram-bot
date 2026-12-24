@@ -140,6 +140,15 @@ def reset_due(panel, boundary: datetime) -> bool | None:
     return reference < boundary - _FRESH_ACCOUNT_TOLERANCE
 
 
+def _inherited_mode_ready() -> bool:
+    """Общая стратегия — MONTH_PAID_PERIOD, и сверка уже сняла устаревшие отметки."""
+    from app.services.traffic_reset_strategy_change import inherited_paid_period_ready
+
+    return (settings.DEFAULT_TRAFFIC_RESET_STRATEGY or '').upper() == PAID_PERIOD_STRATEGY and (
+        inherited_paid_period_ready()
+    )
+
+
 def _paid_period_mode_condition():
     """SQL: подписка в режиме MONTH_PAID_PERIOD (свой режим тарифа или общий по умолчанию)."""
     from sqlalchemy import and_, or_
@@ -147,7 +156,7 @@ def _paid_period_mode_condition():
     from app.database.models import Tariff
 
     condition = Tariff.traffic_reset_mode == PAID_PERIOD_STRATEGY
-    if (settings.DEFAULT_TRAFFIC_RESET_STRATEGY or '').upper() == PAID_PERIOD_STRATEGY:
+    if _inherited_mode_ready():
         # Подписка без тарифа (классический режим) живёт по общей настройке.
         condition = or_(condition, Tariff.id.is_(None), Tariff.traffic_reset_mode.is_(None))
     return and_(condition, or_(Tariff.id.is_(None), Tariff.is_daily.is_(False)))
@@ -171,6 +180,7 @@ def is_reset_candidate(subscription, user, tariff, now: datetime) -> bool:
         and not subscription.grace_session_open
         and not (tariff is not None and getattr(tariff, 'is_daily', False))
         and get_business_reset_strategy(tariff) == PAID_PERIOD_STRATEGY
+        and (getattr(tariff, 'traffic_reset_mode', None) is not None or _inherited_mode_ready())
     )
 
 

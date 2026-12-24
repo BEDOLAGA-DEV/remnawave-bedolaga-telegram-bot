@@ -490,12 +490,20 @@ async def reconcile_account_locked(db, subscription, panel, *, now=None, refresh
         if upcoming is None and state.business_strategy != 'NO_RESET':
             raise AccountingConflict('Scheduled base refresh has no calendar boundary')
         # NO_RESET with a refresh still scheduled: the reset strategy was switched
-        # off after this boundary was planned (apply_default_reset_strategy_change).
-        # The running cycle ends at its boundary with one last base that never expires.
-        expiry = upcoming or datetime.max.replace(tzinfo=UTC)
-        account = refresh_base(
-            account, Allowance(f'base:calendar:{(upcoming or boundary).isoformat()}', _base_bytes(subscription), expiry)
-        )
+        # off after this boundary was planned (traffic_reset_strategy_change).
+        # The running cycle ends at its boundary with one last base that never
+        # expires. Its key has its own namespace: ``base:calendar:{boundary}`` is
+        # the key of the base issued FOR this boundary (expiring at it), and reusing
+        # it with another expiry is a conflict on every retry.
+        if upcoming is None:
+            allowance = Allowance(
+                f'base:calendar-final:{boundary.isoformat()}',
+                _base_bytes(subscription),
+                datetime.max.replace(tzinfo=UTC),
+            )
+        else:
+            allowance = Allowance(f'base:calendar:{upcoming.isoformat()}', _base_bytes(subscription), upcoming)
+        account = refresh_base(account, allowance)
         refreshed = True
     await save_account(db, subscription.id, account, expected_revision=state.revision)
     if refreshed:
