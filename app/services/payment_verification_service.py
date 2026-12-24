@@ -305,8 +305,10 @@ class AutoPaymentVerificationService:
         Overpay повторы вебхука не документирует, поэтому бот сам повторяет проверку
         возврата по расписанию в платеже; это не опция, а часть обработки возврата.
         """
-        if not self._payment_service or not settings.is_overpay_enabled():
+        if not self._payment_service:
             return
+        # Цикл идёт всегда, Overpay проверяется внутри: включение провайдера на лету
+        # работает без перезапуска.
         self._reversal_task = asyncio.create_task(self._reversal_check_loop())
 
     async def _reversal_check_loop(self) -> None:
@@ -315,8 +317,9 @@ class AutoPaymentVerificationService:
         try:
             while True:
                 try:
-                    async with AsyncSessionLocal() as session:
-                        await retry_overpay_reversal_checks(session, self._payment_service)
+                    if settings.is_overpay_enabled():
+                        async with AsyncSessionLocal() as session:
+                            await retry_overpay_reversal_checks(session, self._payment_service)
                 except asyncio.CancelledError:
                     raise
                 except Exception as error:

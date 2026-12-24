@@ -468,7 +468,10 @@ class OverpayPaymentMixin:
         overpay_crud = import_module('app.database.crud.overpay')
         if _reversal_check_not_due(payment, from_webhook=from_webhook):
             # Проверка этого заказа уже запланирована: API и админов не дёргаем на каждый повтор.
-            # Это обработано (повторит сам бот) — не сбой.
+            # Это обработано (повторит сам бот) — не сбой. Вебхук в первый час после
+            # остановки серии не теряется: новая серия начнётся через час после остановки.
+            if from_webhook:
+                await self._restart_reversal_check_after_give_up(db, payment.id, webhook_status)
             return True
         try:
             remote = await overpay_service.get_payment(payment.order_id)
@@ -536,6 +539,32 @@ class OverpayPaymentMixin:
             raise
         await after_reversal_commit(db, outcome)
         return True
+
+    async def _restart_reversal_check_after_give_up(
+        self, db: AsyncSession, payment_id: int, webhook_status: str
+    ) -> None:
+        """Остановленная серия + новый вебхук: новая серия с первой проверкой через час после остановки."""
+        overpay_crud = import_module('app.database.crud.overpay')
+        try:
+            locked = await overpay_crud.get_overpay_payment_by_id_for_update(db, payment_id)
+            check = dict((locked.metadata_json or {}).get(REVERSAL_CHECK_KEY) or {}) if locked else {}
+            gave_up_at = _parse_moment(check.get('gave_up_at'))
+            if locked is None or check.get('next_at') is not None or gave_up_at is None:
+                await db.rollback()
+                return
+            locked.metadata_json = {
+                **(locked.metadata_json or {}),
+                REVERSAL_CHECK_KEY: {
+                    'status': webhook_status,
+                    'attempts': 0,
+                    'next_at': (gave_up_at + REVERSAL_CHECK_RESTART_AFTER).isoformat(),
+                    'gave_up_at': None,
+                },
+            }
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
 
     async def _schedule_reversal_check(self, db: AsyncSession, payment_id: int, webhook_status: str, **context) -> None:
         """Неподтверждённый возврат: запомнить и запланировать проверку; тревога — первая и последняя."""
