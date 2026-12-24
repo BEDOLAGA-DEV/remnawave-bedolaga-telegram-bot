@@ -229,7 +229,10 @@ class RollyPayPaymentMixin:
                     logger.warning('RollyPay webhook: payment_id не совпадает', order_id=payment.order_id)
                     return False
                 return await self._apply_rollypay_reversal(
-                    db, payment, chargeback=event_type in ROLLYPAY_CHARGEBACK_EVENTS or rollypay_status == 'chargeback'
+                    db,
+                    payment,
+                    payload=payload,
+                    chargeback=event_type in ROLLYPAY_CHARGEBACK_EVENTS or rollypay_status == 'chargeback',
                 )
 
             # Lock payment row immediately to prevent concurrent webhook processing (TOCTOU race)
@@ -319,7 +322,9 @@ class RollyPayPaymentMixin:
             logger.exception('RollyPay webhook: ошибка обработки', error=e)
             return False
 
-    async def _apply_rollypay_reversal(self, db: AsyncSession, payment: Any, *, chargeback: bool) -> bool:
+    async def _apply_rollypay_reversal(
+        self, db: AsyncSession, payment: Any, *, chargeback: bool, payload: dict[str, Any] | None = None
+    ) -> bool:
         """Чарджбэк — весь платёж; возврат — статус и тревога (сумма не документирована).
 
         Подпись X-Signature (HMAC по ``timestamp.body``) проверена в webserver.
@@ -360,7 +365,15 @@ class RollyPayPaymentMixin:
                     payment_amount_kopeks=locked.amount_kopeks,
                 )
             else:
-                outcome = mark_review(locked, provider='rollypay', status=status, order_id=locked.order_id)
+                from app.services.payment.provider_reversals import event_key_from
+
+                outcome = mark_review(
+                    locked,
+                    provider='rollypay',
+                    status=status,
+                    event_key=event_key_from(payload, 'refund_request_id', 'refund_id', 'event_id'),
+                    order_id=locked.order_id,
+                )
             locked.status = status
             locked.updated_at = datetime.now(UTC)
             await db.commit()

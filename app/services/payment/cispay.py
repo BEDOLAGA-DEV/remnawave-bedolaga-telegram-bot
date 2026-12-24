@@ -462,7 +462,17 @@ class CisPayPaymentMixin:
                 from app.services.payment.provider_reversals import mark_review
 
                 payment.status = 'refunded'
-                review_outcome = mark_review(payment, provider='cispay', status='REFUNDED', order_id=payment.order_id)
+                from app.services.payment.provider_reversals import event_key_from
+
+                # id операции возврата в вебхуке не документирован; если придёт — тревога
+                # по каждому возврату, иначе одна на статус.
+                review_outcome = mark_review(
+                    payment,
+                    provider='cispay',
+                    status='REFUNDED',
+                    event_key=event_key_from(data, 'refund_id', 'refund_transaction_id'),
+                    order_id=payment.order_id,
+                )
             payment.updated_at = datetime.now(UTC)
             await db.commit()
         except Exception:
