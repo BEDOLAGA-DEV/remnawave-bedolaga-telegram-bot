@@ -25,6 +25,7 @@ from app.database.models import (
     User,
 )
 
+from . import pii
 from .constants import (
     CONTACT_CHANNEL_FIELD,
     CONTACT_CHANNELS,
@@ -316,6 +317,9 @@ async def save_profile(
     if config is None:
         config = merged_field_config(await visible_profile_raffles(db))
     normalized = {field: normalize_field(field, value, config) for field, value in values.items()}
+    if not pii.encryption_ready():
+        # Открытый текст ПДн в БД не пишется (решение владельца №14).
+        raise pii.PiiKeyMissing('raffle_pii_key_missing')
 
     profile = await db.get(RaffleParticipantProfile, user.id, with_for_update=True)
     now = datetime.now(UTC)
@@ -330,8 +334,17 @@ async def save_profile(
             except ValueError:
                 normalized['telegram_username'] = None
         db.add(profile)
-    for field, value in normalized.items():
-        setattr(profile, field, value)
+        current: dict[str, str | None] = {}
+    else:
+        existing = pii.view(profile)
+        if existing.unreadable:
+            # Старая запись зашифрована ключом, которого нет: не затираем её пустыми полями.
+            raise pii.PiiKeyMissing('raffle_pii_key_unknown')
+        current = {field: getattr(existing, field) for field in pii.ENCRYPTED_FIELDS}
+    plain = {**current, **{k: v for k, v in normalized.items() if k in pii.ENCRYPTED_FIELDS}}
+    pii.write_values(profile, plain)
+    if 'preferred_contact' in normalized:
+        profile.preferred_contact = normalized['preferred_contact']
     if profile.preferred_contact and profile.preferred_contact not in allowed_contact_channels(config):
         profile.preferred_contact = None
     profile.updated_at = now

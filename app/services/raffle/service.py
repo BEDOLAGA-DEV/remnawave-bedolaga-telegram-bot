@@ -32,6 +32,7 @@ class RaffleService:
         self.bot: Bot | None = None
         self._task: asyncio.Task | None = None
         self._last_reconcile = 0.0
+        self._last_pii_pass = 0.0
 
     def set_bot(self, bot: Bot) -> None:
         self.bot = bot
@@ -45,6 +46,10 @@ class RaffleService:
             return
         if self.is_running():
             return
+        from .pii import encryption_ready
+
+        if not encryption_ready():
+            logger.warning('RAFFLE_PII_ENCRYPTION_KEY не задан: анкеты участников розыгрышей не сохраняются')
         self._task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
@@ -89,6 +94,10 @@ class RaffleService:
             self._last_reconcile = _time.monotonic()
             await self._reconcile_all()
 
+        if _time.monotonic() - self._last_pii_pass >= interval:
+            self._last_pii_pass = _time.monotonic()
+            await self._reencrypt_profiles()
+
         # Повтор аннулирований по возвратам: запрос в БД, пока не выполнен.
         from .annul import process_annul_requests
 
@@ -130,6 +139,18 @@ class RaffleService:
                         logger.info('Сверка розыгрыша начислила билеты', raffle_id=raffle_id, awards=created)
             except Exception as error:
                 logger.warning('Сверка розыгрыша не удалась', raffle_id=raffle_id, error=str(error))
+
+    async def _reencrypt_profiles(self) -> None:
+        """Старые открытые анкеты (до 0156) и анкеты прежним ключом — шифруются текущим ключом."""
+        from app.database.database import AsyncSessionLocal
+
+        from .pii import reencrypt_profiles
+
+        try:
+            async with AsyncSessionLocal() as db:
+                await reencrypt_profiles(db)
+        except Exception as error:
+            logger.warning('Шифрование анкет розыгрышей не удалось', error_type=type(error).__name__)
 
     async def _auto_freeze(self, now: datetime) -> None:
         """Авто-заморозка за ``auto_freeze_minutes_before_draw`` до эфира (решение владельца №15)."""

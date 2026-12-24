@@ -32,8 +32,9 @@ from app.database.models import (
     User,
 )
 
+from . import pii
 from .audit import chain_is_valid
-from .classifier import ELIGIBLE_GIFT_STATUSES, ELIGIBLE_TRANSACTION_TYPES, resolve_gift_method
+from .classifier import ELIGIBLE_GIFT_STATUSES, ELIGIBLE_TRANSACTION_TYPES, parse_gaps, resolve_gift_method
 from .constants import (
     AWARD_ACTIVE,
     AWARD_LATE,
@@ -173,6 +174,19 @@ async def list_raffles(
     return {'items': items, 'total': total, 'page': page, 'limit': limit}
 
 
+async def _missed_while_unpublished(db: AsyncSession, raffle: Raffle) -> int | None:
+    """Сколько платежей пропущено, пока розыгрыш снят с публикации (для диалога «догонять?»)."""
+    if raffle.is_published:
+        return None
+    from .accrual import count_missed_payments
+    from .lifecycle import paused_window
+
+    window = paused_window(raffle, datetime.now(UTC))
+    if window is None:
+        return None
+    return await count_missed_payments(db, raffle, *window)
+
+
 async def raffle_detail(db: AsyncSession, raffle: Raffle, lang: str) -> dict[str, Any]:
     """Полная карточка для админки: все поля, пороги, призы, правила уведомлений."""
     thresholds = (
@@ -239,6 +253,12 @@ async def raffle_detail(db: AsyncSession, raffle: Raffle, lang: str) -> dict[str
         'exclude_admins': raffle.exclude_admins,
         'auto_freeze_minutes_before_draw': raffle.auto_freeze_minutes_before_draw,
         'publish_numbers_after_draw': raffle.publish_numbers_after_draw,
+        'count_recurrent_payments': raffle.count_recurrent_payments,
+        'max_tickets_per_user': raffle.max_tickets_per_user,
+        'unpublished_at': raffle.unpublished_at,
+        'missed_while_unpublished': await _missed_while_unpublished(db, raffle),
+        'accrual_gaps': [{'starts_at': start, 'ends_at': end} for start, end in parse_gaps(raffle.accrual_gaps)],
+        'pii_encryption_ready': pii.encryption_ready(),
         'frozen_at': raffle.frozen_at,
         'frozen_by_user_id': raffle.frozen_by_user_id,
         'snapshot_hash': raffle.snapshot_hash,
@@ -340,16 +360,12 @@ async def participants(
             literal = needle.lstrip('@').replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
             like = f'%{literal}%'
             conditions.append(sub.c.user_id.in_(select(User.id).where(User.username.ilike(like, escape='\\'))))
-            conditions.append(
-                sub.c.user_id.in_(
-                    select(RaffleParticipantProfile.user_id).where(
-                        or_(
-                            RaffleParticipantProfile.last_name.ilike(like, escape='\\'),
-                            RaffleParticipantProfile.phone.ilike(like, escape='\\'),
-                        )
-                    )
+            # Анкета зашифрована: по ней только точный поиск — телефон/WhatsApp или фамилия (HMAC).
+            pii_conditions = pii.search_conditions(needle)
+            if pii_conditions:
+                conditions.append(
+                    sub.c.user_id.in_(select(RaffleParticipantProfile.user_id).where(or_(*pii_conditions)))
                 )
-            )
         query = query.where(or_(*conditions))
     total = int(await db.scalar(select(func.count()).select_from(query.subquery())) or 0)
     rows = (await db.execute(query.order_by(sub.c.user_id).offset(offset).limit(limit))).all()

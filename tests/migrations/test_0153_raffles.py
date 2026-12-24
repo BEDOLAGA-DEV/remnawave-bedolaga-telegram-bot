@@ -1,5 +1,8 @@
 """Миграция 0153: свежая установка (create_all) и обновлённая приходят к одной схеме.
 
+Модели розыгрышей с тех пор дополнила 0156, поэтому «обновлённая» база — это
+0153 + 0156 (отдельные проверки 0156 — в ``test_0156_raffle_owner_decisions``).
+
 Плюс идемпотентность (повторный upgrade) и обратимость. Частичные уникальные
 индексы побед проверяются по условию WHERE в SQLite.
 """
@@ -35,6 +38,10 @@ def _migration():
     return importlib.import_module('migrations.alembic.versions.0153_raffles')
 
 
+def _followup():
+    return importlib.import_module('migrations.alembic.versions.0156_raffle_owner_decisions')
+
+
 def _referenced(conn) -> None:
     for name in ('users', 'transactions', 'guest_purchases'):
         conn.execute(sa.text(f'CREATE TABLE {name} (id INTEGER PRIMARY KEY)'))
@@ -55,6 +62,7 @@ def _upgraded(path, times=1):
         with Operations.context(MigrationContext.configure(conn)):
             for _ in range(times):
                 _migration().upgrade()
+                _followup().upgrade()
     return engine
 
 
@@ -106,6 +114,7 @@ def test_partial_winner_indexes_have_where_clause(both):
 def test_downgrade_and_reupgrade(tmp_path):
     engine = _upgraded(tmp_path / 'db.db')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        _followup().downgrade()
         _migration().downgrade()
         assert not set(TABLES) & set(sa.inspect(conn).get_table_names())
         _migration().upgrade()

@@ -18,6 +18,7 @@ from app.database.models import (
     RaffleParticipantProfile,
     RaffleParticipation,
     RafflePaymentAward,
+    RafflePdConsentPage,
     RafflePrize,
     RaffleThreshold,
     RaffleTicket,
@@ -25,6 +26,7 @@ from app.database.models import (
     Transaction,
     User,
     UserRole,
+    YooKassaPayment,
 )
 from app.services.raffle.queue import default_rules
 from tests.fixtures.sqlite_memory import memory_session
@@ -50,6 +52,8 @@ TABLES = [
     RaffleNotificationRule.__table__,
     RaffleNotificationLog.__table__,
     RaffleAnnulRequest.__table__,
+    RafflePdConsentPage.__table__,
+    YooKassaPayment.__table__,
 ]
 
 NOW = datetime.now(UTC).replace(microsecond=0)

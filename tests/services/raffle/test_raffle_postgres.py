@@ -302,3 +302,74 @@ async def test_partial_unique_indexes_and_varchar_limits(postgres_database):
             )
         )
         assert kind == 'timestamp with time zone'
+
+
+# --- Решения владельца (0156) -----------------------------------------------------------
+
+
+async def test_concurrent_accruals_respect_ticket_cap(postgres_database):
+    """Лимит на участника держится при параллельных платежах: строка участия FOR UPDATE."""
+    async with postgres_sessions(postgres_database, TABLES, count=6) as sessions:
+        seed, *workers = sessions
+        raffle = await _seed(seed, raffle_kwargs={'max_tickets_per_user': 7})
+        txs = [await make_tx(seed, 1, 60_000, external_id=f'cap-{i}') for i in range(len(workers))]
+        await asyncio.wait_for(
+            asyncio.gather(
+                *(accrual.accrue_transaction(db, tx.id) for db, tx in zip(workers, txs, strict=True)),
+                return_exceptions=True,
+            ),
+            TIMEOUT,
+        )
+        held = await seed.scalar(
+            select(func.count(RaffleTicket.id)).where(
+                RaffleTicket.raffle_id == raffle.id, RaffleTicket.status == 'active'
+            )
+        )
+        assert held == 7
+        assert await seed.scalar(select(func.count(RafflePaymentAward.id))) == len(workers)
+
+
+async def test_encrypted_profile_fits_columns_and_recurrent_clause_runs(postgres_database):
+    from app.database.models import RaffleParticipantProfile, YooKassaPayment
+    from app.services.raffle import pii
+
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (seed,):
+        await _seed(seed)
+        longest = 'Я' * 64  # 128 байт UTF-8 — самый длинный шифротекст поля ФИО
+        row = RaffleParticipantProfile(user_id=1)
+        pii.write_values(
+            row,
+            {
+                'last_name': longest,
+                'first_name': longest,
+                'middle_name': longest,
+                'phone': '+' + '9' * 15,
+                'telegram_username': 'a' * 32,
+                'whatsapp': '+' + '9' * 15,
+            },
+        )
+        seed.add(row)
+        await seed.commit()
+        stored = await seed.get(RaffleParticipantProfile, 1, populate_existing=True)
+        assert pii.view(stored).last_name == longest
+        lengths = await seed.execute(
+            text(
+                'SELECT column_name, character_maximum_length FROM information_schema.columns '
+                "WHERE table_name = 'raffle_participant_profiles' AND column_name IN ('last_name', 'phone')"
+            )
+        )
+        assert {name: length for name, length in lengths.all()} == {'last_name': 512, 'phone': 512}
+
+        tx = await make_tx(seed, 1, 60_000, external_id='yk-auto')
+        seed.add(
+            YooKassaPayment(
+                user_id=1,
+                yookassa_payment_id='yk-auto',
+                amount_kopeks=60_000,
+                status='succeeded',
+                metadata_json={'purpose': 'recurrent_topup'},
+                transaction_id=tx.id,
+            )
+        )
+        await seed.commit()
+        assert await accrual.is_recurrent_transaction(seed, tx.id)

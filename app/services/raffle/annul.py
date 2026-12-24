@@ -50,6 +50,7 @@ from .constants import (
     RAFFLE_FROZEN,
     SOURCE_TRANSACTION,
     TICKET_ANNULLED,
+    TICKET_BURNED,
     WINNER_CONFIRMED,
     WINNER_REVOKED,
 )
@@ -131,9 +132,13 @@ async def annul_awards(
     for ticket in tickets:
         if ticket.status == TICKET_ANNULLED:
             continue
+        was_burned = ticket.status == TICKET_BURNED
         ticket.status = TICKET_ANNULLED
         ticket.status_changed_at = now
         result.tickets_annulled += 1
+        if was_burned:
+            # Билет позднего платежа уже сгорел: участнику сообщать не о чем.
+            continue
         notify_users[(ticket.raffle_id, ticket.user_id)] = notify_users.get((ticket.raffle_id, ticket.user_id), 0) + 1
 
     if ticket_ids:
@@ -381,11 +386,29 @@ async def restore_for_transaction(db: AsyncSession, transaction_id: int, *, reas
         award.annulled_at = None
         award.annul_reason = None
         complete = await profile_service.is_complete_for(db, raffle, award.user_id)
-        await db.execute(
-            update(RaffleTicket)
-            .where(RaffleTicket.award_id == award.id, RaffleTicket.status == TICKET_ANNULLED)
-            .values(status=profile_service.initial_ticket_status(raffle, complete), status_changed_at=now)
+        ticket_ids = list(
+            (
+                await db.execute(
+                    select(RaffleTicket.id)
+                    .where(RaffleTicket.award_id == award.id, RaffleTicket.status == TICKET_ANNULLED)
+                    .order_by(RaffleTicket.id)
+                )
+            )
+            .scalars()
+            .all()
         )
+        if raffle.max_tickets_per_user:
+            # Лимит на участника: пока билеты были аннулированы, участник мог получить
+            # другие. Восстанавливаем только то, что влезает; остальные остаются аннулированы.
+            from .accrual import remaining_capacity
+
+            ticket_ids = ticket_ids[: await remaining_capacity(db, raffle, award.user_id, now)]
+        if ticket_ids:
+            await db.execute(
+                update(RaffleTicket)
+                .where(RaffleTicket.id.in_(ticket_ids))
+                .values(status=profile_service.initial_ticket_status(raffle, complete), status_changed_at=now)
+            )
         restored += 1
     await db.flush()
     return restored

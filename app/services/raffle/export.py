@@ -1,9 +1,10 @@
-"""Выгрузка розыгрыша в CSV (участники, билеты, начисления, победители).
+"""Выгрузка розыгрыша в CSV или XLSX (участники, билеты, начисления, победители).
 
 Содержит ПДн — доступна только с правом ``raffle:pii``; сам факт выгрузки
 журналируется вызывающим роутом. Каждая строковая ячейка проходит
-``sanitize_csv_cell`` (защита от формул). XLSX: ``openpyxl`` в зависимостях
-проекта нет, поэтому формат ``xlsx`` отклоняется (``xlsx_unavailable``).
+``sanitize_csv_cell`` (защита от формул): в XLSX строка с ``=`` в начале иначе
+стала бы формулой. XLSX пишется ``openpyxl`` в write-only режиме; символы,
+запрещённые в XML, вырезаются.
 """
 
 from __future__ import annotations
@@ -56,6 +57,27 @@ def _cell(value: Any) -> Any:
     if isinstance(value, dict | list):
         return sanitize_csv_cell(str(value))
     return value
+
+
+def to_xlsx(header: list[str], rows: Iterable[list[Any]], *, sheet_title: str) -> bytes:
+    """Книга XLSX с одним листом. Строки — как в CSV: санитизированы, даты ISO-строкой."""
+    from openpyxl import Workbook
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+
+    def xlsx_cell(value: Any) -> Any:
+        value = _cell(value)
+        if isinstance(value, str):
+            return ILLEGAL_CHARACTERS_RE.sub('', value)
+        return value
+
+    workbook = Workbook(write_only=True)
+    sheet = workbook.create_sheet(title=sheet_title[:31])
+    sheet.append([xlsx_cell(value) for value in header])
+    for row in rows:
+        sheet.append([xlsx_cell(value) for value in row])
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
 
 
 def to_csv(header: list[str], rows: Iterable[list[Any]]) -> str:
@@ -200,13 +222,19 @@ _AWARD_HEADER = (
 )
 
 
-async def export_csv(db: AsyncSession, raffle_id: int, kind: str, *, fmt: str, lang: str) -> tuple[str, int]:
-    """CSV-текст и число строк. ``fmt='xlsx'`` без openpyxl → ``xlsx_unavailable``."""
+EXPORT_MEDIA_TYPES = {
+    'csv': 'text/csv',
+    'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+}
+
+
+async def export_file(db: AsyncSession, raffle_id: int, kind: str, *, fmt: str, lang: str) -> tuple[bytes | str, int]:
+    """Содержимое файла (CSV-текст или байты XLSX) и число строк."""
     if kind not in EXPORT_KINDS:
         raise RaffleValidation('invalid_export_kind')
     if fmt not in EXPORT_FORMATS:
         raise RaffleValidation('invalid_export_format')
-    if fmt == 'xlsx':
-        raise RaffleValidation('xlsx_unavailable')
     header, rows = await export_rows(db, raffle_id, kind, lang=lang)
+    if fmt == 'xlsx':
+        return to_xlsx(header, rows, sheet_title=kind), len(rows)
     return to_csv(header, rows), len(rows)

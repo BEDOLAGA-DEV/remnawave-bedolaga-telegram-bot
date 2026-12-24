@@ -24,7 +24,7 @@ from app.database.models import (
     User,
 )
 
-from . import profile as profile_service
+from . import consent_page, pii, profile as profile_service
 from .constants import (
     CARRY_CARRY,
     LIVE_TICKET_STATUSES,
@@ -80,6 +80,25 @@ async def has_visible_raffle(db: AsyncSession) -> int | None:
         .order_by(Raffle.draw_at, Raffle.id)
         .limit(1)
     )
+
+
+async def dashboard_banner(db: AsyncSession, raffle_id: int | None, user: User, lang: str) -> dict[str, Any] | None:
+    """Баннер на главной кабинета: ближайший опубликованный активный/замороженный розыгрыш (§9.5)."""
+    if raffle_id is None:
+        return None
+    raffle = await db.get(Raffle, raffle_id)
+    if raffle is None or not raffle.is_published or raffle.status not in (RAFFLE_ACTIVE, RAFFLE_FROZEN):
+        return None
+    return {
+        'id': raffle.id,
+        'title': pick_text(raffle.title_i18n, lang),
+        'status': raffle.status,
+        'banner_url': banner_url(raffle),
+        'accrual_ends_at': raffle.accrual_ends_at,
+        'draw_at': raffle.draw_at,
+        'stream_url': raffle.stream_url,
+        'my_tickets': summary_from_counts(await ticket_counts(db, raffle.id, user.id)),
+    }
 
 
 async def ticket_counts(db: AsyncSession, raffle_id: int, user_id: int) -> dict[str, int]:
@@ -237,7 +256,10 @@ async def profile_view(db: AsyncSession, user: User, lang: str) -> dict[str, Any
     raffles = await profile_service.visible_profile_raffles(db)
     config = profile_service.merged_field_config(raffles)
     profile = await profile_service.get_profile(db, user.id)
-    values = {field: getattr(profile, field) for field in config} if profile is not None else {}
+    shown = pii.view(profile)
+    values = {field: getattr(shown, field) for field in config} if shown is not None else {}
+    # Один текст согласия на все розыгрыши — юридическая страница (решение владельца №12).
+    consent_text = await consent_page.consent_html(db, lang)
     rules = []
     for raffle in raffles:
         participation = await db.get(RaffleParticipation, (raffle.id, user.id))
@@ -246,7 +268,7 @@ async def profile_view(db: AsyncSession, user: User, lang: str) -> dict[str, Any
                 'raffle_id': raffle.id,
                 'title': pick_text(raffle.title_i18n, lang),
                 'accepted_at': participation.rules_accepted_at if participation else None,
-                'pd_consent_text': pick_text(raffle.pd_consent_text_i18n, lang) or None,
+                'pd_consent_text': consent_text,
             }
         )
     return {
@@ -255,6 +277,8 @@ async def profile_view(db: AsyncSession, user: User, lang: str) -> dict[str, Any
         'values': values,
         'exists': profile is not None,
         'pd_consent_at': profile.pd_consent_at if profile is not None else None,
+        'pd_consent_text': consent_text,
+        'storage_available': pii.encryption_ready(),
         'raffles_rules': rules,
     }
 
@@ -272,6 +296,21 @@ async def published_numbers(db: AsyncSession, raffle: Raffle) -> list[dict[str, 
         {'live_number': number, 'public_code': code, 'excluded': excluded_at is not None}
         for number, code, excluded_at in rows.all()
     ]
+
+
+async def public_numbers_raffle(db: AsyncSession, raffle_id: int) -> Raffle | None:
+    """Розыгрыш для публичной страницы номеров: опубликован, завершён, админ включил публикацию.
+
+    Без ограничения «30 дней после завершения» — список нужен для проверки и позже.
+    """
+    return await db.scalar(
+        select(Raffle).where(
+            Raffle.id == raffle_id,
+            Raffle.is_published.is_(True),
+            Raffle.status == RAFFLE_COMPLETED,
+            Raffle.publish_numbers_after_draw.is_(True),
+        )
+    )
 
 
 def cabinet_url(path: str) -> str:

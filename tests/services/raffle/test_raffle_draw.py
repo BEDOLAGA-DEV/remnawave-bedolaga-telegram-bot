@@ -18,7 +18,7 @@ from app.database.models import (
     RaffleWinner,
     UserRole,
 )
-from app.services.raffle import accrual, annul, freeze, lifecycle, live, notifications, profile
+from app.services.raffle import accrual, annul, freeze, lifecycle, live, notifications, pii, profile
 from app.services.raffle.audit import chain_is_valid
 from app.services.raffle.codes import normalize_lookup_input, snapshot_hash
 from app.services.raffle.errors import RaffleConflict
@@ -133,7 +133,7 @@ async def test_profile_gating_before_draw(monkeypatch):
         await db.commit()
         assert set((await db.execute(select(RaffleTicket.status))).scalars()) == {'active'}
         stored = await profile.get_profile(db, 1)
-        assert stored.telegram_username == 'member_one'  # подставлен ник из Telegram
+        assert pii.view(stored).telegram_username == 'member_one'  # подставлен ник из Telegram (шифрован)
 
         await profile.delete_profile(db, member, source='test')
         await db.commit()

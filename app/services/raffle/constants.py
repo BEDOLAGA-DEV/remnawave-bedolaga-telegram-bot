@@ -27,8 +27,8 @@ CARRY_MODES: Final = (CARRY_BURN, CARRY_CARRY)
 # --- Начисление ---------------------------------------------------------------
 AWARD_ACTIVE: Final = 'active'
 AWARD_ANNULLED: Final = 'annulled'
-# Платёж оплачен в периоде, но дошёл после заморозки: билеты в этот розыгрыш не
-# идут (решение владельца №7), запись остаётся для учёта и идемпотентности.
+# Платёж оплачен в периоде, но дошёл после заморозки: его билеты выпускаются сразу
+# сгоревшими (``burned``) и не переносятся (решение владельца №7, утро 24.12).
 AWARD_LATE: Final = 'late'
 
 SOURCE_TRANSACTION: Final = 'transaction'
@@ -58,6 +58,8 @@ TICKET_STATUSES: Final = (
 )
 # Билеты, которые «живы» для участника (счётчик в разделе и напоминаниях).
 LIVE_TICKET_STATUSES: Final = (TICKET_ACTIVE, TICKET_PENDING_PROFILE)
+# Билеты, которые идут в лимит «максимум билетов на человека» (решение владельца №18).
+CAPPED_TICKET_STATUSES: Final = (TICKET_ACTIVE, TICKET_PENDING_PROFILE, TICKET_WON)
 
 # --- Эфир ---------------------------------------------------------------------
 WINNER_CONFIRMED: Final = 'confirmed'

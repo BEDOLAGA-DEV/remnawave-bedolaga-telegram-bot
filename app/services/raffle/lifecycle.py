@@ -38,6 +38,7 @@ from .constants import (
     NOTIFY_EVENTS,
     NOTIFY_REMINDER,
     PROFILE_MODE_BEFORE_DRAW,
+    PROFILE_MODE_NONE,
     PROFILE_MODES,
     RAFFLE_ACTIVE,
     RAFFLE_CANCELLED,
@@ -77,7 +78,10 @@ _EDITABLE = {
     'exclude_admins',
     'auto_freeze_minutes_before_draw',
     'publish_numbers_after_draw',
+    'count_recurrent_payments',
+    'max_tickets_per_user',
 }
+MAX_TICKETS_PER_USER_LIMIT = 1_000_000
 
 
 def _aware(value: datetime) -> datetime:
@@ -151,8 +155,14 @@ def _clean_value(field: str, value: Any) -> Any:
         if not isinstance(value, int) or not 0 <= value <= 7 * 24 * 60:
             raise RaffleValidation('invalid_auto_freeze_minutes')
         return value
-    if field in ('one_prize_per_user', 'exclude_admins', 'publish_numbers_after_draw'):
+    if field in ('one_prize_per_user', 'exclude_admins', 'publish_numbers_after_draw', 'count_recurrent_payments'):
         return bool(value)
+    if field == 'max_tickets_per_user':
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_TICKETS_PER_USER_LIMIT:
+            raise RaffleValidation('invalid_max_tickets_per_user')
+        return value
     if field == 'carry_over_target_id':
         return int(value) if value is not None else None
     raise RaffleValidation('unknown_field', field=field)
@@ -245,6 +255,8 @@ async def update_raffle(
     for field, value in cleaned.items():
         setattr(raffle, field, value)
     _check_dates(raffle)
+    if raffle.is_published and raffle.profile_mode != previous_mode:
+        _require_pii_storage(raffle)
     if raffle.profile_mode != previous_mode and raffle.profile_mode != PROFILE_MODE_BEFORE_DRAW:
         await promote_pending_tickets(db, raffle)
     raffle.version = (raffle.version or 0) + 1
@@ -253,10 +265,64 @@ async def update_raffle(
     return raffle
 
 
-async def set_published(db: AsyncSession, raffle_id: int, published: bool) -> Raffle:
+def _require_pii_storage(raffle: Raffle) -> None:
+    """Розыгрыш с анкетой нельзя показывать без ключа шифрования анкет (решение №14)."""
+    from . import pii
+
+    if raffle.profile_mode != PROFILE_MODE_NONE and not pii.encryption_ready():
+        raise RaffleConflict('pii_encryption_key_missing')
+
+
+def paused_window(raffle: Raffle, now: datetime) -> tuple[datetime, datetime] | None:
+    """Часть периода начисления, пока розыгрыш был снят с публикации (или ``None``)."""
+    if raffle.unpublished_at is None or raffle.status != RAFFLE_ACTIVE:
+        return None
+    start = max(raffle.unpublished_at, raffle.accrual_starts_at)
+    end = min(now, raffle.accrual_ends_at)
+    return (start, end) if end > start else None
+
+
+async def set_published(
+    db: AsyncSession, raffle_id: int, published: bool, *, catch_up_missed: bool | None = None
+) -> Raffle:
+    """Публикация и снятие. Обратная публикация в период начисления — с выбором догонки (№17).
+
+    Снятие запоминает ``unpublished_at``. При обратной публикации активного
+    розыгрыша платежи окна выключения: ``catch_up_missed=True`` — догонит сверка,
+    ``False`` — окно пишется в ``accrual_gaps`` и билетов за него не будет.
+    Без выбора: если пропущенных платежей нет — публикуется, иначе 409
+    ``catch_up_choice_required`` с их числом, чтобы кабинет спросил админа.
+    """
     raffle = await lock_raffle(db, raffle_id)
     if raffle.status == RAFFLE_CANCELLED and published:
         raise RaffleConflict('raffle_cancelled')
+    now = datetime.now(UTC)
+    if published:
+        _require_pii_storage(raffle)
+        window = paused_window(raffle, now) if not raffle.is_published else None
+        if window is not None:
+            if catch_up_missed is None:
+                from .accrual import count_missed_payments
+
+                missed = await count_missed_payments(db, raffle, *window)
+                if missed:
+                    raise RaffleConflict(
+                        'catch_up_choice_required',
+                        missed_payments=missed,
+                        paused_from=window[0].isoformat(),
+                        paused_until=window[1].isoformat(),
+                    )
+            elif not catch_up_missed:
+                raffle.accrual_gaps = [*(raffle.accrual_gaps or []), [window[0].isoformat(), window[1].isoformat()]]
+            logger.info(
+                'Розыгрыш снова опубликован',
+                raffle_id=raffle.id,
+                catch_up_missed=catch_up_missed,
+                gap_recorded=catch_up_missed is False,
+            )
+        raffle.unpublished_at = None
+    elif raffle.is_published:
+        raffle.unpublished_at = now
     raffle.is_published = published
     raffle.version = (raffle.version or 0) + 1
     await db.flush()
@@ -270,6 +336,8 @@ async def activate(db: AsyncSession, raffle_id: int) -> Raffle:
     raffle = await lock_raffle(db, raffle_id)
     if raffle.status != RAFFLE_DRAFT:
         raise RaffleConflict('raffle_not_draft')
+    if raffle.is_published:
+        _require_pii_storage(raffle)
     thresholds = await db.scalar(select(func.count(RaffleThreshold.id)).where(RaffleThreshold.raffle_id == raffle.id))
     if not thresholds:
         raise RaffleConflict('thresholds_required')

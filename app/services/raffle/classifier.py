@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from app.database.crud.transaction import REAL_PAYMENT_METHODS
@@ -97,7 +97,30 @@ def transaction_is_candidate(transaction: Any) -> bool:
         return False
     if getattr(transaction, 'disputed_at', None) is not None:
         return False
+    if is_reissued_credit(transaction):
+        return False
     return transaction_paid_at(transaction) is not None
+
+
+# Повторное зачисление тех же денег, а не новый платёж: отмена возврата Apple
+# пишет ещё одну строку apple_iap без external_id (``AppleIAPService`` REFUND_REVERSED),
+# а билеты исходной покупки восстанавливает ``safe_restore_for_transaction``.
+# Настоящая покупка Apple всегда несёт external_id (transactionId).
+REISSUED_CREDIT_METHODS: tuple[str, ...] = ('apple_iap',)
+
+
+def is_reissued_credit(transaction: Any) -> bool:
+    return getattr(transaction, 'payment_method', None) in REISSUED_CREDIT_METHODS and not getattr(
+        transaction, 'external_id', None
+    )
+
+
+def reissued_credit_clause():
+    from sqlalchemy import and_
+
+    from app.database.models import Transaction
+
+    return and_(Transaction.payment_method.in_(REISSUED_CREDIT_METHODS), Transaction.external_id.is_(None))
 
 
 def gift_is_candidate(purchase: Any) -> bool:
@@ -152,6 +175,82 @@ def pick_threshold(thresholds: Iterable[tuple[int, int]], amount_kopeks: int) ->
 def in_accrual_window(starts_at: datetime, ends_at: datetime, paid_at: datetime) -> bool:
     """Полуинтервал ``[start, end)``: платёж ровно в ``end`` не считается."""
     return starts_at <= paid_at < ends_at
+
+
+# Как отличить автосписание провайдера от платежа, который пользователь сделал сам
+# (решение владельца №2). Транзакция признака не хранит — признак в данных провайдера:
+#   CisPay   — external_id ``cisrec:{charge}`` (cispay_recurrent_service);
+#   PayHot   — external_id ``payhot:charge:{attempt}`` (``payhot:first:`` — первый
+#              платёж, подтверждённый пользователем, — не автосписание);
+#   Platega  — описание «СБП-автопродление Platega» (тип subscription_payment);
+#   Lava     — описание «Автопродление Lava»;
+#   Cashera  — описание «Автопродление <имя>» (имя настраивается, поэтому префикс);
+#   YooKassa — автопополнение сохранённой картой: ``yookassa_payments.metadata_json``
+#              ``purpose = 'recurrent_topup'`` по ``transaction_id``.
+# У Platega/Lava/Cashera первое списание подписки неотличимо от следующих и тоже
+# считается автосписанием. Tribute ``recurrent_donation`` не отличить от разового доната.
+PLATEGA_RECURRENT_DESCRIPTION = 'СБП-автопродление Platega'
+LAVA_RECURRENT_DESCRIPTION = 'Автопродление Lava'
+CASHERA_RECURRENT_DESCRIPTION_PREFIX = 'Автопродление '
+
+
+def recurrent_transaction_clause():
+    """SQL-условие «транзакция — автосписание провайдера» (для ``transactions``)."""
+    from sqlalchemy import and_, exists, or_
+
+    from app.database.models import PaymentMethod, Transaction, YooKassaPayment
+
+    subscription = Transaction.type == TransactionType.SUBSCRIPTION_PAYMENT.value
+    return or_(
+        Transaction.external_id.like('cisrec:%'),
+        Transaction.external_id.like('payhot:charge:%'),
+        and_(
+            subscription,
+            Transaction.payment_method == PaymentMethod.PLATEGA.value,
+            Transaction.description == PLATEGA_RECURRENT_DESCRIPTION,
+        ),
+        and_(
+            subscription,
+            Transaction.payment_method == PaymentMethod.LAVA.value,
+            Transaction.description == LAVA_RECURRENT_DESCRIPTION,
+        ),
+        and_(
+            subscription,
+            Transaction.payment_method == PaymentMethod.CASHERA.value,
+            Transaction.description.like(f'{CASHERA_RECURRENT_DESCRIPTION_PREFIX}%'),
+        ),
+        and_(
+            Transaction.payment_method == PaymentMethod.YOOKASSA.value,
+            exists().where(
+                YooKassaPayment.transaction_id == Transaction.id,
+                YooKassaPayment.metadata_json['purpose'].as_string() == 'recurrent_topup',
+            ),
+        ),
+    )
+
+
+def parse_gaps(gaps: Any) -> list[tuple[datetime, datetime]]:
+    """``accrual_gaps`` розыгрыша → список ``[start, end)`` (битые записи пропускаются)."""
+    result: list[tuple[datetime, datetime]] = []
+    for item in gaps or ():
+        try:
+            start, end = (datetime.fromisoformat(str(value)) for value in item)
+        except (TypeError, ValueError):
+            continue
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=UTC)
+        if end.tzinfo is None:
+            end = end.replace(tzinfo=UTC)
+        if end > start:
+            result.append((start, end))
+    return result
+
+
+def in_accrual_gap(gaps: Any, paid_at: datetime) -> bool:
+    """Платёж попал в окно, когда розыгрыш был выключен без догонки (решение владельца №17)."""
+    if paid_at.tzinfo is None:
+        paid_at = paid_at.replace(tzinfo=UTC)
+    return any(start <= paid_at < end for start, end in parse_gaps(gaps))
 
 
 def method_excluded(excluded: Sequence[str] | None, method: str | None) -> bool:
