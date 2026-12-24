@@ -26,7 +26,7 @@ _HEADER_VALUE = re.compile(
 
 # Токены в ссылках и кнопках: по ним забирают подарок, купон или входят в кабинет.
 _LINK_TOKEN = re.compile(r'(?i)(?<![a-z0-9])(giftclaim|gift|coupon|webauth|guest_purchase)([_-])[a-z0-9_-]{12,}')
-_EVENT_NAME = re.compile(r'[a-z]+(?:_[a-z]+)+')
+_EVENT_NAME = re.compile(r'[a-z]{1,32}(?:_[a-z]{1,32}){1,5}')
 _WEBHOOK_LOG_FIELDS = (
     'id',
     'name',
