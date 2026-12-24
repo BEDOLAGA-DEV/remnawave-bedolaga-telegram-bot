@@ -1237,6 +1237,13 @@ class YooKassaPaymentMixin:
                     amount_rubles=payment.amount_kopeks / 100,
                 )
 
+            if transaction is not None and transaction.type == TransactionType.SUBSCRIPTION_PAYMENT.value:
+                # Прямая покупка подписки или триала идёт без emit_transaction_side_effects:
+                # быстрый путь розыгрыша вызывается отдельно (идемпотентен по ключу платежа).
+                from app.services.raffle.accrual import notify_real_payment
+
+                notify_real_payment(transaction)
+
             # Сохраняем привязанный метод оплаты для рекуррентных платежей
             if settings.YOOKASSA_RECURRENT_ENABLED and event_object:
                 await self._save_payment_method_if_available(db, payment, event_object)

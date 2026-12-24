@@ -157,6 +157,10 @@ async def fulfill_payhot_payment(db, service, payment_id):
         if purchase is None or purchase.payment_id != payment.order_id:
             raise ValueError('PayHot guest fulfillment mismatch')
         if purchase.is_gift:
+            # Розыгрыши: подарок, оплаченный провайдером, даёт билеты покупателю (commit уже сделан).
+            from app.services.raffle.accrual import notify_guest_gift
+
+            notify_guest_gift(purchase.id)
             if await _claim(db, payment_id, 'guest_notification') is None:
                 return
             try:
