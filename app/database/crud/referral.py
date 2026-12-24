@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import and_, func, select
+from sqlalchemy import String, and_, cast, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -112,10 +112,28 @@ async def create_referral_earning(
     return earning
 
 
+def earning_payment_key():
+    """Ключ «одно начисление за один платёж»: (платёж-источник, причина, уровень).
+
+    Частичный возврат выделяет сторнированную часть начисления в отдельную строку
+    с тем же источником — это всё ещё одна выплата, а не две. Строка без источника
+    считается сама по себе (по своему id).
+    """
+    source = func.coalesce(
+        cast(ReferralEarning.source_transaction_id, String), literal('e') + cast(ReferralEarning.id, String)
+    )
+    return source + literal(':') + ReferralEarning.reason + literal(':') + cast(ReferralEarning.level, String)
+
+
+def earning_payment_count():
+    """``COUNT`` выплат, а не строк ``referral_earnings`` (см. ``earning_payment_key``)."""
+    return func.count(func.distinct(earning_payment_key()))
+
+
 async def get_commission_payment_count(db: AsyncSession, referrer_id: int, referral_id: int) -> int:
     """Подсчитать количество комиссионных начислений реферера за платежи конкретного реферала."""
     result = await db.execute(
-        select(func.count(ReferralEarning.id)).where(
+        select(earning_payment_count()).where(
             and_(
                 ReferralEarning.user_id == referrer_id,
                 ReferralEarning.referral_id == referral_id,
@@ -322,7 +340,7 @@ async def get_referral_statistics(db: AsyncSession) -> dict:
             ReferralEarning.level,
             func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0).label('money'),
             func.coalesce(func.sum(ReferralEarning.days_granted), 0).label('days'),
-            func.count(ReferralEarning.id).label('rows'),
+            earning_payment_count().label('rows'),
         )
         .group_by(ReferralEarning.level)
         .order_by(ReferralEarning.level.asc())

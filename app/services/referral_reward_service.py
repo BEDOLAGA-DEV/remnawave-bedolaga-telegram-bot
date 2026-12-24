@@ -294,7 +294,10 @@ async def count_level_payments(db: AsyncSession, referrer_id: int, referral_id: 
     админ его задал: он ставит «не больше 5 выплат на реферала» и не получает ни
     одной. Считается то, что заплатил этот уровень, а не вся история пары.
     """
-    query = select(func.count(ReferralEarning.id)).where(
+    from app.database.crud.referral import earning_payment_count
+
+    # Выплаты, а не строки: сторно частичного возврата выделяет строку той же выплаты.
+    query = select(earning_payment_count()).where(
         ReferralEarning.user_id == referrer_id,
         ReferralEarning.referral_id == referral_id,
         ReferralEarning.level == level,

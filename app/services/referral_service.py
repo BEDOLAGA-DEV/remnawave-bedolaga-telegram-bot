@@ -147,8 +147,11 @@ async def get_paid_referrals_count(db: AsyncSession, referrer_id: int) -> int:
 
 
 async def get_referral_reward_payment_count(db: AsyncSession, referrer_id: int, referral_id: int) -> int:
+    from app.database.crud.referral import earning_payment_count
+
+    # Выплаты, а не строки: сторно частичного возврата выделяет строку той же выплаты.
     result = await db.execute(
-        select(func.count(ReferralEarning.id)).where(
+        select(earning_payment_count()).where(
             ReferralEarning.user_id == referrer_id,
             ReferralEarning.referral_id == referral_id,
             ReferralEarning.reason.in_(['referral_first_topup', 'referral_commission_topup']),
