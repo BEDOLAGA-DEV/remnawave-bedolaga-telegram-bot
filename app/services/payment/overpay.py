@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from importlib import import_module
 from typing import Any
 
@@ -36,6 +37,15 @@ OVERPAY_STATUS_MAP: dict[str, tuple[str, bool]] = {
 }
 
 OVERPAY_OPTIONS = ('fps', 'card', 'int')
+
+# Статусы после оплаты (pay-docs.overpay.io/api/spec): refunded — «Captured funds were
+# returned to the cardholder» (окончательно, сумма — amount_refunded заказа);
+# chargeback — «a chargeback was opened», representment — «challenged by the merchant»,
+# refund_in_progress — возврат идёт, reversed — снятие холда без списания. Тело вебхука
+# приложением не аутентифицируется (mTLS — на прокси), поэтому статус и сумма берутся
+# только из GET /orders/{id}.
+OVERPAY_REVERSAL_STATUSES = frozenset({'refunded', 'chargeback', 'representment', 'refund_in_progress', 'reversed'})
+OVERPAY_PENDING_REVERSAL_STATUSES = frozenset({'chargeback', 'representment', 'refund_in_progress', 'reversed'})
 
 
 class OverpayPaymentMixin:
@@ -272,6 +282,9 @@ class OverpayPaymentMixin:
                 )
                 return False
 
+            if overpay_status in OVERPAY_REVERSAL_STATUSES:
+                return await self._apply_overpay_reversal(db, payment, webhook_status=overpay_status)
+
             # Lock payment row immediately to prevent concurrent webhook processing (TOCTOU race)
             locked = await overpay_crud.get_overpay_payment_by_id_for_update(db, payment.id)
             if not locked:
@@ -282,6 +295,11 @@ class OverpayPaymentMixin:
             # Проверка дублирования (re-check from locked row)
             if payment.is_paid:
                 logger.info('Overpay webhook: платеж уже обработан', order_id=payment.order_id)
+                return True
+            from app.services.payment.provider_reversals import reversal_blocks_credit
+
+            if reversal_blocks_credit(payment):
+                logger.warning('Overpay webhook: платёж уже возвращён, не зачисляем', order_id=payment.order_id)
                 return True
 
             # Маппинг статуса
@@ -354,6 +372,84 @@ class OverpayPaymentMixin:
         except Exception as e:
             logger.exception('Overpay webhook: ошибка обработки', error=e)
             return False
+
+    async def _apply_overpay_reversal(self, db: AsyncSession, payment: Any, *, webhook_status: str) -> bool:
+        """Возврат/чарджбэк по вебхуку — только после подтверждения через API Overpay.
+
+        API недоступен или не подтверждает (всё ещё ``charged``) — деньги, комиссия и
+        билеты не меняются, админам тревога, ответ не-200: Overpay повторит.
+        ``refunded`` — сумма ``amount_refunded`` (накопленная, рубли); открытый спор и
+        возврат в процессе — только статус и тревога.
+        """
+        from app.database.models import OverpayPayment
+        from app.services.payment.provider_reversals import (
+            Reversal,
+            after_reversal_commit,
+            alert_unverified,
+            apply_reversal,
+            lock_payment_source,
+            mark_review,
+        )
+
+        overpay_crud = import_module('app.database.crud.overpay')
+        try:
+            remote = await overpay_service.get_payment(payment.order_id)
+            order = remote if isinstance(remote, dict) and remote.get('status') else None
+            if order is None:
+                orders = (remote or {}).get('orders') or [] if isinstance(remote, dict) else []
+                order = orders[0] if orders and isinstance(orders[0], dict) else {}
+            remote_status = order.get('status')
+        except Exception as error:
+            alert_unverified(
+                'overpay', status=webhook_status, order_id=payment.order_id, error_type=type(error).__name__
+            )
+            return False
+        if remote_status not in OVERPAY_REVERSAL_STATUSES:
+            alert_unverified('overpay', status=webhook_status, order_id=payment.order_id, api_status=remote_status)
+            return False
+
+        cumulative = None
+        if remote_status == 'refunded':
+            currency = str(order.get('currency') or payment.currency or 'RUB').upper()
+            raw_refunded = order.get('amount_refunded')
+            try:
+                cumulative = int((Decimal(str(raw_refunded)) * 100).to_integral_value()) if raw_refunded else None
+            except (InvalidOperation, ValueError):
+                cumulative = None
+            if currency != (payment.currency or 'RUB').upper() or (raw_refunded and cumulative is None):
+                alert_unverified('overpay', status=webhook_status, order_id=payment.order_id, api_status=remote_status)
+                return False
+        try:
+            await lock_payment_source(db, OverpayPayment, payment.id)
+            locked = await overpay_crud.get_overpay_payment_by_id_for_update(db, payment.id)
+            if not locked:
+                await db.rollback()
+                return False
+            if remote_status in OVERPAY_PENDING_REVERSAL_STATUSES:
+                outcome = mark_review(
+                    locked, provider='overpay', status=remote_status, money_returned=False, order_id=locked.order_id
+                )
+            else:
+                outcome = await apply_reversal(
+                    db,
+                    locked,
+                    Reversal(
+                        provider='overpay',
+                        payment_method=PaymentMethod.OVERPAY,
+                        status=remote_status,
+                        key=f'refunded:{cumulative if cumulative is not None else "full"}',
+                        cumulative_kopeks=cumulative,
+                    ),
+                    payment_amount_kopeks=locked.amount_kopeks,
+                )
+            locked.status = OVERPAY_STATUS_MAP[remote_status][0]
+            locked.updated_at = datetime.now(UTC)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
+        await after_reversal_commit(db, outcome)
+        return True
 
     async def _finalize_overpay_payment(
         self,
