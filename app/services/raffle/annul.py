@@ -373,8 +373,12 @@ async def annul_for_transaction(
     return result
 
 
-async def annul_for_guest_purchase(db: AsyncSession, guest_purchase_id: int, *, reason: str) -> AnnulResult:
-    """Возврат или чарджбэк гостевой покупки (без транзакции): все её билеты и «надгробия». Без commit.
+async def annul_for_guest_purchase(
+    db: AsyncSession, guest_purchase_id: int, *, reason: str, remaining_kopeks: int | None = None
+) -> AnnulResult:
+    """Возврат или чарджбэк подарка (без транзакции): все его билеты и «надгробия». Без commit.
+
+    ``remaining_kopeks`` — остаток после частичного возврата: билеты пересчитываются по нему.
 
     Как полное аннулирование платежа: сначала розыгрыши окна и начислений FOR SHARE,
     затем начисления под блокировкой; розыгрышам окна без начисления — «надгробие»,
@@ -413,6 +417,14 @@ async def annul_for_guest_purchase(db: AsyncSession, guest_purchase_id: int, *, 
         )
     raffles = await _lock_raffles(db, window_raffle_ids | {award.raffle_id for award in awards})
     awards = list((await db.execute(query)).scalars().all())
+    if remaining_kopeks:
+        # Частичный возврат подарка: билеты по остатку покупки, как у платежа; розыгрыши
+        # без начисления «надгробия» не получают — сверка начислит по остатку.
+        from types import SimpleNamespace
+
+        return await _trim_for_partial_refund(
+            db, SimpleNamespace(id=None), awards, remaining_kopeks, raffles=raffles, reason=reason, actor_user_id=None
+        )
     result = await annul_awards(db, awards, reason=reason, raffles=raffles)
 
     buyer_id = getattr(purchase, 'buyer_user_id', None)

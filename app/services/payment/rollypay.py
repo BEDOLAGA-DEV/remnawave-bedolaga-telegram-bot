@@ -342,11 +342,20 @@ class RollyPayPaymentMixin:
                 await db.rollback()
                 return False
             if chargeback:
+                # Возврат с неизвестной суммой уже сообщён: списывается остаток платежа, а
+                # в тревоге — предупреждение, чтобы админ не списал тот возврат второй раз.
+                reported = 'refunded' in ((locked.metadata_json or {}).get('provider_reversals') or {}).get(
+                    'reviewed', []
+                )
                 outcome = await apply_reversal(
                     db,
                     locked,
                     Reversal(
-                        provider='rollypay', payment_method=PaymentMethod.ROLLYPAY, status=status, key='chargeback'
+                        provider='rollypay',
+                        payment_method=PaymentMethod.ROLLYPAY,
+                        status=status,
+                        key='chargeback',
+                        context={'refund_reported_earlier': True} if reported else {},
                     ),
                     payment_amount_kopeks=locked.amount_kopeks,
                 )

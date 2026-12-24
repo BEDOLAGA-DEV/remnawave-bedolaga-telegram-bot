@@ -48,6 +48,9 @@ KIND_GUEST = 'guest'
 KIND_BEFORE_PAID = 'before_paid'
 KIND_REVIEW = 'review'
 KIND_UNVERIFIED = 'unverified'
+KIND_ANOMALY = 'anomaly'
+KIND_AFTER_REPORTED_REFUND = 'after_reported_refund'
+KIND_FAILED = 'failed'
 
 _ALERT_KEYS = {
     KIND_DEBITED: 'PAYMENT_REVERSAL_ALERT_DEBITED',
@@ -58,6 +61,9 @@ _ALERT_KEYS = {
     KIND_BEFORE_PAID: 'PAYMENT_REVERSAL_ALERT_BEFORE_PAID',
     KIND_REVIEW: 'PAYMENT_REVERSAL_ALERT_REVIEW',
     KIND_UNVERIFIED: 'PAYMENT_REVERSAL_ALERT_UNVERIFIED',
+    KIND_ANOMALY: 'PAYMENT_REVERSAL_ALERT_ANOMALY',
+    KIND_AFTER_REPORTED_REFUND: 'PAYMENT_REVERSAL_ALERT_AFTER_REPORTED_REFUND',
+    KIND_FAILED: 'PAYMENT_REVERSAL_ALERT_FAILED',
 }
 
 
@@ -77,6 +83,7 @@ class Reversal:
     amount_kopeks: int | None = None
     cumulative_kopeks: int | None = None
     debit_balance: bool = True
+    context: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -91,6 +98,7 @@ class ReversalOutcome:
     payment_method: PaymentMethod | None = None
     guest_purchase_id: int | None = None
     guest_token: str | None = None
+    guest_remaining_kopeks: int = 0
     context: dict[str, Any] = field(default_factory=dict)
 
 
@@ -128,7 +136,12 @@ async def lock_payment_source(db: AsyncSession, model: Any, payment_id: int) -> 
 async def apply_reversal(
     db: AsyncSession, payment: Any, reversal: Reversal, *, payment_amount_kopeks: int
 ) -> ReversalOutcome | None:
-    """Учитывает операцию возврата/чарджбэка. Без commit; ``None`` — уже учтена или нечего."""
+    """Учитывает операцию возврата/чарджбэка. Без commit; ``None`` — уже учтена или нечего.
+
+    Ключ операции учитывается только вместе с деньгами и наградами. Возврат до
+    зачисления ключ не расходует: платёж помечается (поздний «оплачен» не зачислит), а
+    если зачисление всё же случилось раньше, повтор того же возврата сторнирует награды.
+    """
     state = _state(payment)
     keys = dict(state.get('keys') or {})
     if reversal.key in keys:
@@ -142,9 +155,6 @@ async def apply_reversal(
     else:
         delta = min(int(reversal.amount_kopeks), payment_amount - done)
     delta = max(delta, 0)
-    keys[reversal.key] = delta
-    state.update(keys=keys, total=done + delta, last_status=reversal.status)
-
     outcome = ReversalOutcome(
         kind=KIND_REVIEW,
         provider=reversal.provider,
@@ -153,69 +163,147 @@ async def apply_reversal(
         user_id=getattr(payment, 'user_id', None),
         reversed_kopeks=delta,
     )
-    transaction_id = getattr(payment, 'transaction_id', None)
+    if reversal.context:
+        outcome.context.update(reversal.context)
     if delta <= 0:
+        keys[reversal.key] = 0
+        state.update(keys=keys, last_status=reversal.status)
         _store_state(payment, state)
         return None
 
-    if transaction_id is not None:
-        source = await db.scalar(
-            select(Transaction).where(Transaction.id == transaction_id).execution_options(populate_existing=True)
-        )
-        if source is not None and source.type == TransactionType.DEPOSIT.value and reversal.debit_balance:
-            from app.services.payment.provider_refunds import apply_provider_refund
-
-            result = await apply_provider_refund(
-                db,
-                user_id=source.user_id,
-                payment_method=reversal.payment_method,
-                refund_external_id=f'{reversal.provider}_refund:{reversal.key}'[:255],
-                refund_kopeks=delta,
-                description=f'Возврат платежа {reversal.provider} #{getattr(payment, "id", "")}',
-                source_transaction_id=source.id,
-            )
-            outcome.provider_result = result
-            outcome.payment_method = reversal.payment_method
-            outcome.kind = KIND_SHORTFALL if result.shortfall_kopeks else KIND_DEBITED
-        elif source is not None:
-            from app.services.payment_refund_share import reverse_rewards_for_refund
-
-            await reverse_rewards_for_refund(db, source.id, delta)
-            outcome.kind = KIND_DIRECT_PURCHASE if source.type != TransactionType.DEPOSIT.value else KIND_BALANCE_KEPT
-    elif _guest_purchase_token(payment) is not None:
-        outcome.guest_token = _guest_purchase_token(payment)
-        outcome.kind = KIND_GUEST
-    elif not getattr(payment, 'is_paid', False):
+    transaction_id = getattr(payment, 'transaction_id', None)
+    guest_token = _guest_purchase_token(payment) if transaction_id is None else None
+    if transaction_id is None and guest_token is None:
+        # Возврат до зачисления: деньги у плательщика, поздний «оплачен» не зачисляется.
+        # Ключ не расходуется — повтор после зачисления сторнирует награды.
         state['before_paid'] = True
+        pending = dict(state.get('before_paid_keys') or {})
+        if reversal.key in pending:
+            _store_state(payment, state)
+            return None
+        pending[reversal.key] = delta
+        state.update(before_paid_keys=pending, last_status=reversal.status)
+        _store_state(payment, state)
         outcome.kind = KIND_BEFORE_PAID
+        outcome.context['partial'] = delta < payment_amount
+        return outcome
+
+    keys[reversal.key] = delta
+    state.update(keys=keys, total=done + delta, last_status=reversal.status)
     _store_state(payment, state)
+
+    if transaction_id is None:
+        await _guest_reversal(db, outcome, guest_token, delta=delta, refunded_total=done + delta)
+        return outcome
+
+    source = await db.scalar(
+        select(Transaction).where(Transaction.id == transaction_id).execution_options(populate_existing=True)
+    )
+    if source is None:
+        outcome.kind = KIND_ANOMALY
+        outcome.context['reason'] = 'source_transaction_missing'
+        return outcome
+    if source.type == TransactionType.DEPOSIT.value and reversal.debit_balance:
+        from app.services.payment.provider_refunds import apply_provider_refund
+
+        result = await apply_provider_refund(
+            db,
+            user_id=source.user_id,
+            payment_method=reversal.payment_method,
+            # Строка платежа в ключе: у шлюза ключ операции уникален только внутри платежа.
+            refund_external_id=f'{reversal.provider}_refund:{getattr(payment, "id", "")}:{reversal.key}'[:255],
+            refund_kopeks=delta,
+            description=f'Возврат платежа {reversal.provider} #{getattr(payment, "id", "")}',
+            source_transaction_id=source.id,
+        )
+        outcome.payment_method = reversal.payment_method
+        if not result.applied:
+            # Такая операция по ЭТОМУ платежу уже записана, а отметки в платеже нет:
+            # ничего не списано — разбор вручную, не «баланс списан».
+            outcome.kind = KIND_ANOMALY
+            outcome.context['reason'] = 'refund_already_recorded'
+            return outcome
+        outcome.provider_result = result
+        outcome.kind = KIND_SHORTFALL if result.shortfall_kopeks else KIND_DEBITED
+        return outcome
+
+    from app.services.payment_refund_share import reverse_rewards_for_refund
+
+    await reverse_rewards_for_refund(db, source.id, delta)
+    outcome.kind = KIND_DIRECT_PURCHASE if source.type != TransactionType.DEPOSIT.value else KIND_BALANCE_KEPT
     return outcome
 
 
+async def _guest_reversal(
+    db: AsyncSession, outcome: ReversalOutcome, guest_token: str, *, delta: int, refunded_total: int
+) -> None:
+    """Гостевая покупка: своя SUBSCRIPTION_PAYMENT — доля наград; подарок — билеты по остатку.
+
+    Покупка на лендинге (не подарок) пишет SUBSCRIPTION_PAYMENT с ``external_id =
+    purchase.payment_id``: по ней сторнируются доля комиссии и билеты, как у прямой оплаты.
+    Подарок транзакции не пишет — его билеты пересчитываются по остатку покупки после commit.
+    """
+    from app.database.models import GuestPurchase
+    from app.services.guest_purchase_service import _resolve_payment_method
+
+    purchase = await db.scalar(select(GuestPurchase).where(GuestPurchase.token == guest_token))
+    outcome.kind = KIND_GUEST
+    if purchase is None:
+        outcome.context['reason'] = 'guest_purchase_missing'
+        return
+    outcome.guest_purchase_id = purchase.id
+    if not purchase.is_gift and purchase.payment_id:
+        source_id = await db.scalar(
+            select(Transaction.id).where(
+                Transaction.external_id == purchase.payment_id,
+                Transaction.payment_method == _resolve_payment_method(purchase.payment_method).value,
+                Transaction.type == TransactionType.SUBSCRIPTION_PAYMENT.value,
+            )
+        )
+        if source_id is not None:
+            from app.services.payment_refund_share import lock_source_for_refund, reverse_rewards_for_refund
+
+            await lock_source_for_refund(db, source_id)
+            await reverse_rewards_for_refund(db, source_id, delta)
+            outcome.kind = KIND_DIRECT_PURCHASE
+            outcome.guest_purchase_id = None
+            outcome.context['guest_purchase_id'] = purchase.id
+            return
+    amount = abs(int(purchase.amount_kopeks or 0))
+    outcome.guest_remaining_kopeks = max(amount - refunded_total, 0) if refunded_total < amount else 0
+
+
 def mark_review(
-    payment: Any, *, provider: str, status: str, money_returned: bool = True, **context: Any
+    payment: Any,
+    *,
+    provider: str,
+    status: str,
+    money_returned: bool = True,
+    event_key: str | None = None,
+    **context: Any,
 ) -> ReversalOutcome | None:
     """Статус сохранён, деньги и награды не тронуты (сумма не подтверждена, спор открыт).
 
-    ``money_returned`` — деньги точно вернулись плательщику (возврат, просто сумма
-    неизвестна); у гостевой покупки без транзакции тогда аннулируются её билеты. Для
-    открытого спора — ``False``. Тревожит один раз на статус. Без commit.
+    ``money_returned`` — деньги точно вернулись плательщику (сумма неизвестна); у
+    гостевого подарка тогда аннулируются его билеты. Для открытого спора — ``False``.
+    Тревожит один раз на событие: ``event_key`` (id операции шлюза) или статус. Без commit.
     """
     state = _state(payment)
     seen = list(state.get('reviewed') or [])
-    if status in seen:
+    marker = event_key or status
+    if marker in seen:
         return None
-    seen.append(status)
+    seen.append(marker)
     state['reviewed'] = seen
-    if not getattr(payment, 'is_paid', False) and getattr(payment, 'transaction_id', None) is None:
-        # Спор или возврат до зачисления: поздний «оплачен» деньги уже не зачислит.
+    if money_returned and not getattr(payment, 'is_paid', False) and getattr(payment, 'transaction_id', None) is None:
+        # Возврат до зачисления: поздний «оплачен» деньги уже не зачислит.
         state['before_paid'] = True
     _store_state(payment, state)
     guest_token = None
     if money_returned and getattr(payment, 'transaction_id', None) is None:
         guest_token = _guest_purchase_token(payment)
     return ReversalOutcome(
-        kind=KIND_GUEST if guest_token else KIND_REVIEW,
+        kind=KIND_REVIEW,
         provider=provider,
         status=status,
         payment_id=getattr(payment, 'id', None),
@@ -228,6 +316,11 @@ def mark_review(
 def alert_review(provider: str, *, status: str, **context: Any) -> None:
     """Статус сохранён, деньги и награды не тронуты — для строк без ``metadata_json``."""
     _alert(KIND_REVIEW, provider=provider, status=status, **context)
+
+
+def alert_failed(provider: str, *, status: str, **context: Any) -> None:
+    """Обработка возврата упала: ничего не менялось, ответ не-200 — шлюз повторит доставку."""
+    _alert(KIND_FAILED, provider=provider, status=status, **context)
 
 
 def alert_unverified(provider: str, *, status: str, **context: Any) -> None:
@@ -243,7 +336,7 @@ def _alert(kind: str, **context: Any) -> None:
 
 
 async def after_reversal_commit(db: AsyncSession, outcome: ReversalOutcome | None) -> None:
-    """После commit: события транзакции возврата, уведомления о сторно, билеты гостя, тревога."""
+    """После commit: события транзакции возврата, уведомления о сторно, билеты подарка, тревога."""
     if outcome is None:
         return
     context = {
@@ -264,25 +357,46 @@ async def after_reversal_commit(db: AsyncSession, outcome: ReversalOutcome | Non
         from app.services.referral_withdrawal_service import referral_withdrawal_service
 
         await referral_withdrawal_service.notify_remembered_auto_rejections(db)
-    elif outcome.kind == KIND_GUEST and outcome.guest_token:
+    elif outcome.kind == KIND_GUEST and outcome.guest_purchase_id is not None:
+        # Подарок: билеты по остатку покупки (0 — все).
+        await _annul_guest_tickets(db, outcome.guest_purchase_id, remaining_kopeks=outcome.guest_remaining_kopeks)
+        context['guest_purchase_id'] = outcome.guest_purchase_id
+    elif outcome.kind == KIND_REVIEW and outcome.guest_token:
+        # Возврат подарка с неизвестной суммой: билеты подарка аннулируются целиком;
+        # покупка на лендинге (не подарок) — только тревога, как пополнения.
         from app.database.models import GuestPurchase
 
-        guest_purchase_id = await db.scalar(select(GuestPurchase.id).where(GuestPurchase.token == outcome.guest_token))
-        if guest_purchase_id is not None:
-            await _annul_guest_tickets(db, guest_purchase_id)
-        context['guest_purchase_id'] = guest_purchase_id
-    _alert(outcome.kind, **context)
+        purchase = await db.scalar(select(GuestPurchase).where(GuestPurchase.token == outcome.guest_token))
+        if purchase is not None and purchase.is_gift:
+            await _annul_guest_tickets(db, purchase.id, remaining_kopeks=0)
+            context['guest_purchase_id'] = purchase.id
+            outcome.kind = KIND_GUEST
+    _alert(_alert_kind(outcome), **context)
 
 
-async def _annul_guest_tickets(db: AsyncSession, guest_purchase_id: int) -> None:
-    """Билеты гостевой покупки — отдельной транзакцией, без блокировок пользователя.
+def _alert_kind(outcome: ReversalOutcome) -> str:
+    if outcome.context.get('refund_reported_earlier') and outcome.kind in (
+        KIND_DEBITED,
+        KIND_SHORTFALL,
+        KIND_DIRECT_PURCHASE,
+        KIND_BALANCE_KEPT,
+    ):
+        return KIND_AFTER_REPORTED_REFUND
+    return outcome.kind
 
-    Сбой не теряется молча: тревога «билеты не аннулированы» уходит админам.
+
+async def _annul_guest_tickets(db: AsyncSession, guest_purchase_id: int, *, remaining_kopeks: int = 0) -> None:
+    """Билеты подарка — отдельной транзакцией, без блокировок пользователя.
+
+    ``remaining_kopeks`` > 0 — частичный возврат: билеты по остатку. Сбой не теряется
+    молча: тревога «билеты не аннулированы» уходит админам.
     """
     from app.services.raffle.annul import annul_for_guest_purchase
 
     try:
-        await annul_for_guest_purchase(db, guest_purchase_id, reason='payment_refund')
+        await annul_for_guest_purchase(
+            db, guest_purchase_id, reason='payment_refund', remaining_kopeks=remaining_kopeks or None
+        )
         await db.commit()
     except Exception as error:
         await db.rollback()
