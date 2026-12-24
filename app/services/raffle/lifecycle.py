@@ -521,7 +521,8 @@ async def complete(
     """Завершение: перенос или сгорание билетов (решение владельца №8).
 
     Перенос — только в явно указанный розыгрыш (в запросе или поле
-    ``carry_over_target_id``) в статусе ``draft``/``active``. Не указан — сгорают.
+    ``carry_over_target_id``) в статусе ``draft``/``active``. Не указан — сгорают;
+    выигравший билет, если не переносится, остаётся ``won``.
     """
     raffle_check = await get_raffle(db, raffle_id)
     target_id = carry_over_target_id if carry_over_target_id is not None else raffle_check.carry_over_target_id
@@ -569,10 +570,11 @@ async def complete(
 
                         capacity[ticket.user_id] = await remaining_capacity(db, target, ticket.user_id, now)
                     if capacity[ticket.user_id] <= 0:
-                        ticket.status = TICKET_BURNED
-                        ticket.status_changed_at = now
-                        burned += 1
                         over_cap += 1
+                        if ticket.status != TICKET_WON:
+                            ticket.status = TICKET_BURNED
+                            ticket.status_changed_at = now
+                            burned += 1
                         continue
                     capacity[ticket.user_id] -= 1
                 if ticket.user_id not in completeness:
@@ -581,7 +583,8 @@ async def complete(
                 ticket.status = profile_service.initial_ticket_status(target, completeness[ticket.user_id])
                 ticket.status_changed_at = now
                 moved += 1
-        else:
+        elif TICKET_WON not in statuses:
+            # Выигравший билет без переноса остаётся «выиграл»: победитель не должен видеть «сгорел».
             for ticket in tickets:
                 ticket.status = TICKET_BURNED
                 ticket.status_changed_at = now

@@ -91,6 +91,7 @@ class RaffleCardResponse(BaseModel):
     banner_url: str | None = None
     prizes: list[UserPrize]
     thresholds: list[ThresholdItem]
+    max_tickets_per_user: int | None = None
     accrual_starts_at: datetime
     accrual_ends_at: datetime
     draw_at: datetime

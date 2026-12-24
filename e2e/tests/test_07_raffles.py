@@ -113,10 +113,13 @@ def test_raffle_happy_path_with_refund(stand: Stand, catalog: dict[str, Any]) ->
     items = winners['items'] if isinstance(winners, dict) else winners
     assert [w['user_id'] for w in items] == [winner.user.id], items
 
-    # Завершение (carry_over_mode=burn по умолчанию): оставшиеся и выигравшие билеты сгорают.
+    # Завершение (carry_over_mode=burn по умолчанию): остальные билеты сгорают, выигравший остаётся «выиграл».
     done = expect(admin.post(f'/admin/raffles/{raffle_id}/complete', {'carry_over_target_id': None}))
     assert done['status'] == 'completed', done
-    assert done['burned'] == 4, done
+    assert done['burned'] == 3, done
+    after = _tickets(winner, raffle_id)['by_status']
+    assert int(after.get('won', 0)) == 1, after
+    assert int(after.get('burned', 0)) == 2, after
 
 
 @pytest.mark.parametrize('provider', ['yookassa', 'heleket'])

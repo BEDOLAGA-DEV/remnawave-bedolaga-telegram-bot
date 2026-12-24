@@ -43,6 +43,7 @@ from app.services.guest_purchase_service import (
     create_purchase,
     evaluate_guest_purchase_registration,
     is_admin_contact_email,
+    is_closed_by_refund,
     is_delivered_to_existing_account,
     validate_and_calculate,
 )
@@ -255,6 +256,8 @@ class PurchaseStatusResponse(BaseModel):
     # Покупке заведён отдельный аккаунт без почты: адрес из заказа записан на
     # аккаунт, где он не подтверждён. Вход — только автовходом с этой страницы.
     separate_account: bool = False
+    # Статус ``failed`` из-за возврата денег: «оплата не прошла» здесь неверно.
+    refunded: bool = False
 
 
 class PendingLandingPurchaseResponse(BaseModel):
@@ -485,6 +488,7 @@ def _build_purchase_status_response(
         bot_claim_url=bot_claim_url,
         cabinet_claim_url=cabinet_claim_url,
         account_login_required=account_login_required,
+        refunded=is_closed_by_refund(purchase),
     )
 
 

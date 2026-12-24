@@ -14,7 +14,7 @@ from app.database.models import (
     RafflePaymentAward,
     RaffleTicket,
 )
-from app.services.raffle import accrual, annul, freeze, lifecycle, notifications, queries, side_effects
+from app.services.raffle import accrual, annul, freeze, lifecycle, notifications, queries, side_effects, views
 
 from ._support import make_raffle, make_tx, raffle_db, user
 
@@ -271,3 +271,38 @@ async def test_participant_search_escapes_like_wildcards(monkeypatch):
         assert await found('%') == [3]
         assert await found('l_p') == [2]
         assert await found('alpha') == [1]
+
+
+# --- 8. Аннулированные билеты не входят в «сколько билетов» ------------------------------------
+
+
+async def test_annulled_tickets_are_not_counted_as_held(monkeypatch):
+    async with raffle_db(monkeypatch) as db:
+        owner = user(1)
+        db.add(owner)
+        raffle = await make_raffle(db)
+        tx_ids = [(await make_tx(db, 1, 50_000)).id for _ in range(2)]
+        for tx_id in tx_ids:
+            await accrual.accrue_transaction(db, tx_id)
+        await db.refresh(raffle)
+        await db.refresh(owner)
+        before = (await views.raffle_card(db, raffle, owner, 'ru'))['my_tickets_summary']['total']
+        await annul.annul_for_transaction(db, tx_ids[1], reason='payment_refund')
+        await db.refresh(raffle)
+        await db.refresh(owner)
+
+        card = await views.raffle_card(db, raffle, owner, 'ru')
+        held = card['my_tickets_summary']['total']
+        assert before == held * 2 > 0
+        assert card['max_tickets_per_user'] is None
+        raffle.max_tickets_per_user = 7
+        assert (await views.raffle_card(db, raffle, owner, 'ru'))['max_tickets_per_user'] == 7
+
+        tickets = await views.user_tickets(db, raffle, 1)
+        assert tickets['total'] == before  # список и страницы — со всеми билетами
+        assert tickets['by_status']['annulled'] == held
+
+        [participant] = (await queries.participants(db, raffle.id, include_pii=False))['items']
+        assert participant['tickets_total'] == held
+        assert participant['tickets_by_status']['annulled'] == held
+        assert (await queries.stats(db, raffle.id))['tickets_total'] == held
