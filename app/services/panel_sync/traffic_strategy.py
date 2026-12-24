@@ -46,6 +46,16 @@ def get_business_reset_strategy(tariff=None) -> str:
     return get_traffic_reset_strategy(tariff).value
 
 
+def counter_resets_periodically(tariff=None) -> bool:
+    """Обнулится ли счётчик used сам по календарю — панелью или ботом.
+
+    ``MONTH_PAID_PERIOD`` уходит в панель как ``NO_RESET``, но счётчик на границах
+    оплаченного периода обнуляет бот, поэтому для решений «подождать сброса» это
+    календарный режим, а не «без сброса».
+    """
+    return get_business_reset_strategy(tariff) != 'NO_RESET'
+
+
 def get_traffic_reset_strategy(tariff=None) -> TrafficLimitStrategy:
     """Стратегия сброса трафика: настройка тарифа, иначе общая из конфига.
 

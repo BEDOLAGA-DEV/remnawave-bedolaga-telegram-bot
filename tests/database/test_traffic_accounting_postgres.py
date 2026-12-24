@@ -114,7 +114,7 @@ async def test_paid_period_anchor_migration_is_idempotent(postgres_database):
                     migration.upgrade()
                     migration.upgrade()
                 columns = {column['name']: column for column in sa.inspect(sync).get_columns('subscriptions')}
-                for name in ('traffic_cycle_anchor_at', 'traffic_cycle_next_anchor_at'):
+                for name in ('traffic_cycle_anchor_at', 'traffic_cycle_next_anchor_at', 'last_paid_reset_boundary_at'):
                     assert columns[name]['nullable']
                     assert getattr(columns[name]['type'], 'timezone', False)
 

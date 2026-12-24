@@ -575,6 +575,7 @@ async def handle_simple_subscription_pay_with_balance(
                 paid_traffic_reset=False,
                 reset_used_traffic=reset_traffic,
                 commit=not atomic_purchase,
+                paid_period=True,
             )
 
             # Если текущая подписка была пробной, и мы обновляем её
@@ -2545,6 +2546,7 @@ async def confirm_simple_subscription_purchase(
                 paid_traffic_reset=False,
                 reset_used_traffic=reset_traffic,
                 commit=not atomic_purchase,
+                paid_period=True,
             )
 
             # Если текущая подписка была пробной, и мы обновляем её

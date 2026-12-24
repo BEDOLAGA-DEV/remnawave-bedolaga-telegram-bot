@@ -189,6 +189,7 @@ async def _grant(db, user, target, agreement, *, external_id, matched):
             paid_traffic_reset=False,
             reset_used_traffic=False,
             **kwargs,
+            paid_period=True,
         )
         if snapshot.get('is_daily'):
             await update_daily_charge_time(db, target, commit=False)

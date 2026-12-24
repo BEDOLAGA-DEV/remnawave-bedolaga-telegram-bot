@@ -197,17 +197,17 @@ async def _legacy_db(monkeypatch, db):
     sub.remnawave_id = 321
     sub.traffic_cycle_anchor_at = PAID
     sub.end_date = PAID + timedelta(days=360)
+    # The mode was already on at the purchase boundary.
+    sub.last_paid_reset_boundary_at = PAID
     await db.commit()
 
 
 async def test_legacy_reset_happens_once_per_boundary_even_after_lost_response(monkeypatch):
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    from app.services import traffic_paid_period
-    from app.services.traffic_paid_period import process_paid_period_resets
+    from app.services.traffic_paid_period import PaidPeriodResetScan, process_paid_period_resets
     from tests.services.test_traffic_accounting_store import database
 
-    traffic_paid_period._handled_boundaries.clear()
     async with database(monkeypatch) as db:
         await _legacy_db(monkeypatch, db)
         factory = async_sessionmaker(db.bind, expire_on_commit=False, autoflush=False)
@@ -218,9 +218,19 @@ async def test_legacy_reset_happens_once_per_boundary_even_after_lost_response(m
         assert api.resets == 1
         # The lost response left no local marker; the panel's own marker prevents a repeat.
         api.lose_response = False
-        traffic_paid_period._handled_boundaries.clear()
         assert await process_paid_period_resets(factory, api, now=now) == 0
         assert api.resets == 1
+        # That answer is recorded: a fresh scan (restart) does not ask the panel again.
+        fetched = []
+        original = api.get_user_by_id
+
+        async def counting(user_id):
+            fetched.append(user_id)
+            return await original(user_id)
+
+        api.get_user_by_id = counting
+        assert await process_paid_period_resets(factory, api, now=now, scan=PaidPeriodResetScan()) == 0
+        assert fetched == []
         # Next boundary resets again.
         assert await process_paid_period_resets(factory, api, now=at(2027, 1, 9, 16)) == 1
         assert api.resets == 2
@@ -230,11 +240,9 @@ async def test_legacy_reset_skips_managed_and_other_modes(monkeypatch):
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
     from app.database.models import Subscription
-    from app.services import traffic_paid_period
     from app.services.traffic_paid_period import process_paid_period_resets
     from tests.services.test_traffic_accounting_store import database
 
-    traffic_paid_period._handled_boundaries.clear()
     async with database(monkeypatch) as db:
         await _legacy_db(monkeypatch, db)
         sub = await db.get(Subscription, 1)

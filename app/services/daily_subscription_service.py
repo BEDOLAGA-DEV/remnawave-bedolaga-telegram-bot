@@ -790,12 +790,11 @@ class DailySubscriptionService:
         if new_limit_gb <= 0:
             return False  # безлимит — за лимит не уйти
 
-        from app.external.remnawave_api import TrafficLimitStrategy
-        from app.services.panel_sync.traffic_strategy import get_traffic_reset_strategy
+        from app.services.panel_sync.traffic_strategy import counter_resets_periodically
 
-        strategy = get_traffic_reset_strategy(subscription.tariff)
-        if strategy == TrafficLimitStrategy.NO_RESET:
-            return False  # панель сама не сбросит — откладывать бессмысленно
+        # MONTH_PAID_PERIOD: панель держит NO_RESET, но счётчик на границе периода обнуляет бот.
+        if not counter_resets_periodically(subscription.tariff):
+            return False  # счётчик сам не обнулится — откладывать бессмысленно
 
         # Защита от вечного откладывания: если докупка просрочена дольше одного
         # цикла сброса (с запасом), не ждём больше — понижаем лимит, used добьёт clamp.

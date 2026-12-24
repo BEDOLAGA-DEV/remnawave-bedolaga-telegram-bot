@@ -2897,6 +2897,9 @@ class Subscription(Base):
     # строк — якорем служит start_date.
     traffic_cycle_anchor_at = Column(AwareDateTime(), nullable=True)
     traffic_cycle_next_anchor_at = Column(AwareDateTime(), nullable=True)
+    # Последняя граница цикла, обработанная классическим сбросом (traffic_paid_period).
+    # NULL — режим только что включён: первая граница лишь записывается.
+    last_paid_reset_boundary_at = Column(AwareDateTime(), nullable=True)
 
     created_at = Column(AwareDateTime(), default=func.now())
     updated_at = Column(AwareDateTime(), default=func.now(), onupdate=func.now())
@@ -3134,11 +3137,20 @@ class Subscription(Base):
         return min((used / self.traffic_limit_gb) * 100, 100.0)
 
     def extend_subscription(self, days: int):
+        """Оплаченное рекуррентное продление (Lava, Platega, Cashera, CisPay).
+
+        Только оплаченные списания: якоря цикла MONTH_PAID_PERIOD двигаются здесь же.
+        """
+        now = datetime.now(UTC)
         end = _aware(self.end_date)
-        if end and end > datetime.now(UTC):
+        if end and end > now:
             self.end_date = end + timedelta(days=days)
         else:
-            self.end_date = datetime.now(UTC) + timedelta(days=days)
+            self.end_date = now + timedelta(days=days)
+        if days > 0:
+            from app.services.traffic_cycle_anchor import advance_paid_period
+
+            advance_paid_period(self, previous_end=end, now=now, restarted=False)
 
         if days > 0:
             self.pending_panel_expire_at = self.end_date

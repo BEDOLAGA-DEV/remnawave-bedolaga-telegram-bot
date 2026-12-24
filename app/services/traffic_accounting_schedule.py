@@ -7,6 +7,12 @@ is not evidence of the panel's timezone. This module does not switch strategies.
 ``MONTH_PAID_PERIOD`` has no panel equivalent: the cycle is anchored to the start
 of the current paid period (``anchor``) and restarts at the start of an already
 paid next period (``next_anchor``, set by an early renewal).
+
+Month lengths differ from plan lengths: a 30-day plan bought on 1 February ends
+on 3 March while the monthly boundary is 1 March. When a next paid period is
+already known, a monthly boundary less than ``PAID_PERIOD_MERGE_WINDOW`` before
+its start is skipped: the new period's own refresh replaces it, so the user
+never gets two fresh bases a few days apart.
 """
 
 from calendar import monthrange
@@ -22,6 +28,8 @@ def _month_after(year: int, month: int) -> tuple[int, int]:
 
 
 PAID_PERIOD_STRATEGY = 'MONTH_PAID_PERIOD'
+#: A monthly boundary this close before an already paid next period is skipped.
+PAID_PERIOD_MERGE_WINDOW = timedelta(days=7)
 
 
 def _add_months(local_anchor: datetime, months: int) -> datetime:
@@ -44,13 +52,17 @@ def last_paid_period_boundary(
     *, now: datetime, anchor: datetime, next_anchor: datetime | None, timezone: ZoneInfo
 ) -> datetime:
     """Latest cycle start at or before now (the anchor itself included)."""
-    local_anchor, _pending = _paid_period_cycle(now, anchor, next_anchor, timezone)
+    local_anchor, pending = _paid_period_cycle(now, anchor, next_anchor, timezone)
     if local_anchor > now:
         return local_anchor.astimezone(UTC)
     local_now = now.astimezone(timezone)
     months = (local_now.year - local_anchor.year) * 12 + local_now.month - local_anchor.month
     candidate = _add_months(local_anchor, months)
     if candidate > local_now:
+        months -= 1
+        candidate = _add_months(local_anchor, months)
+    if pending is not None and months > 0 and candidate >= pending - PAID_PERIOD_MERGE_WINDOW:
+        # Merged into the next paid period: that boundary never refreshes.
         candidate = _add_months(local_anchor, months - 1)
     return candidate.astimezone(UTC)
 
@@ -68,8 +80,8 @@ def next_paid_period_boundary(
         candidate = _add_months(local_anchor, months)
         if candidate <= local_now:
             candidate = _add_months(local_anchor, months + 1)
-    if pending is not None:
-        candidate = min(candidate, pending.astimezone(timezone))
+    if pending is not None and candidate >= pending - PAID_PERIOD_MERGE_WINDOW:
+        candidate = pending.astimezone(timezone)
     return candidate.astimezone(UTC)
 
 

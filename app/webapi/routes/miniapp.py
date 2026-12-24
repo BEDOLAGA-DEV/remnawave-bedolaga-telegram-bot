@@ -7161,6 +7161,7 @@ async def purchase_tariff_endpoint(
             paid_traffic_reset=False,
             reset_used_traffic=reset_used_traffic,
             commit=not managed_purchase,
+            paid_period=True,
         )
     else:
         # Создание новой подписки (или ещё одной копии тарифа)
@@ -7643,6 +7644,11 @@ async def switch_tariff_endpoint(
 
     # Счётчик трафика обнуляет только ОПЛАЧЕННОЕ переключение (см. tariff_switch_policy).
     reset_used_traffic = should_reset_used_traffic(upgrade_cost)
+    if reset_used_traffic:
+        # Оплаченная смена тарифа начинает новый цикл MONTH_PAID_PERIOD, бесплатная — нет.
+        from app.services.traffic_paid_period import restart_paid_period
+
+        restart_paid_period(subscription, now=datetime.now(UTC))
     if reset_used_traffic and accounting_panel is None:
         subscription.traffic_used_gb = 0.0
 

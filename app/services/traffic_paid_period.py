@@ -14,10 +14,20 @@
   (``process_paid_period_resets``).
 
 Состояние — два столбца подписки: якорь текущего цикла и начало уже
-оплаченного следующего периода. Идемпотентность сброса в классическом режиме
-держит сама панель: сбрасываем, только если её ``last_traffic_reset_at``
-раньше границы, поэтому потерянный ответ или повтор после падения второй раз
-счётчик не обнулят.
+оплаченного следующего периода. Двигает их только ОПЛАЧЕННЫЙ период: покупка,
+продление, оплаченная смена тарифа. Бонусные дни (рефералка, промокод, колесо,
+конкурс, дни от админа) якоря не трогают — иначе они давали бы лишнюю базу.
+Все места, где начинается или продлевается оплаченный срок, зовут
+``advance_paid_period``/``restart_paid_period`` (сторож
+``tests/contracts/test_paid_term_moves_traffic_cycle_anchor.py``).
+
+Классический сброс помнит обработанную границу в
+``subscriptions.last_paid_reset_boundary_at``: после рестарта панель заново не
+опрашивается. Первая граница после включения режима только записывается —
+действовать начинаем со следующей, иначе включение режима обнулило бы счётчики
+сразу. Идемпотентность самого сброса держит панель: сбрасываем, только если её
+``last_traffic_reset_at`` раньше границы, поэтому потерянный ответ или повтор
+после падения второй раз счётчик не обнулят.
 """
 
 from __future__ import annotations
@@ -30,53 +40,32 @@ import structlog
 
 from app.config import settings
 from app.services.traffic_accounting_schedule import PAID_PERIOD_STRATEGY, last_paid_period_boundary
+from app.services.traffic_cycle_anchor import (
+    _aware,
+    advance_paid_period,
+    paid_period_anchors,
+    restart_paid_period,
+)
 
 
 logger = structlog.get_logger(__name__)
 
+__all__ = [
+    'advance_paid_period',
+    'align_managed_paid_period_refresh',
+    'paid_period_anchors',
+    'process_paid_period_resets',
+    'reset_due',
+    'restart_paid_period',
+]
+
 #: Аккаунт, созданный чуть позже начала периода, сброса не требует.
 _FRESH_ACCOUNT_TOLERANCE = timedelta(minutes=10)
 _RESET_TIMEOUT_SECONDS = 15
-#: Последняя обработанная граница по подписке. Только экономит запросы к панели:
-#: после рестарта панель сама скажет, что сброс уже был.
-_handled_boundaries: dict[int, datetime] = {}
-
-
-def _aware(value: datetime | None) -> datetime | None:
-    if not isinstance(value, datetime):
-        return None
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
-
-
-def paid_period_anchors(subscription) -> tuple[datetime, datetime | None]:
-    """(якорь текущего цикла, начало следующего оплаченного периода или None)."""
-    anchor = (
-        _aware(getattr(subscription, 'traffic_cycle_anchor_at', None))
-        or _aware(getattr(subscription, 'start_date', None))
-        or _aware(getattr(subscription, 'created_at', None))
-        or datetime.now(UTC)
-    )
-    return anchor, _aware(getattr(subscription, 'traffic_cycle_next_anchor_at', None))
-
-
-def advance_paid_period(subscription, *, previous_end: datetime | None, now: datetime, restarted: bool) -> None:
-    """Сдвинуть якоря при продлении на days > 0. Вызывает только extend_subscription.
-
-    ``restarted`` — новый период начинается сейчас: подписка истекла, сменился
-    тариф или оплачен триал. Иначе это досрочное продление: следующий период
-    начнётся с прежней даты окончания. Если такой уже записан, остаётся более
-    ранний — третий подряд оплаченный период цикл не перезапускает.
-    """
-    anchor, pending = paid_period_anchors(subscription)
-    if pending is not None and pending <= now:
-        anchor, pending = pending, None
-    previous_end = _aware(previous_end)
-    if restarted or previous_end is None or previous_end <= now:
-        anchor, pending = now, None
-    elif pending is None:
-        pending = previous_end
-    subscription.traffic_cycle_anchor_at = anchor
-    subscription.traffic_cycle_next_anchor_at = pending
+#: Сколько подписок за проход сканирования классических сбросов и за сколько секунд.
+RESET_SCAN_LIMIT = 50
+RESET_SCAN_BUDGET_SECONDS = 30.0
+_SCAN_PAGE = 500
 
 
 async def align_managed_paid_period_refresh(db, subscription, *, now: datetime) -> None:
@@ -128,28 +117,70 @@ def reset_due(panel, boundary: datetime) -> bool | None:
     return reference < boundary - _FRESH_ACCOUNT_TOLERANCE
 
 
-async def _candidates(db, now: datetime):
-    from sqlalchemy import and_, or_, select
+def _paid_period_mode_condition():
+    """SQL: подписка в режиме MONTH_PAID_PERIOD (свой режим тарифа или общий по умолчанию)."""
+    from sqlalchemy import and_, or_
+
+    from app.database.models import Tariff
+
+    condition = Tariff.traffic_reset_mode == PAID_PERIOD_STRATEGY
+    if (settings.DEFAULT_TRAFFIC_RESET_STRATEGY or '').upper() == PAID_PERIOD_STRATEGY:
+        # Подписка без тарифа (классический режим) живёт по общей настройке.
+        condition = or_(condition, Tariff.id.is_(None), Tariff.traffic_reset_mode.is_(None))
+    return and_(condition, or_(Tariff.id.is_(None), Tariff.is_daily.is_(False)))
+
+
+def is_reset_candidate(subscription, user, tariff, now: datetime) -> bool:
+    """Те же условия, что у выборки кандидатов, — для повторной проверки под блокировкой."""
+    from app.services.panel_sync.traffic_strategy import get_business_reset_strategy
+
+    end = _aware(getattr(subscription, 'end_date', None))
+    return bool(
+        user is not None
+        and subscription is not None
+        and getattr(user, 'status', None) == 'active'
+        and subscription.traffic_accounting_mode == 'legacy'
+        and subscription.status in ('active', 'limited')
+        and not subscription.is_trial
+        and (subscription.traffic_limit_gb or 0) > 0
+        and end is not None
+        and end > now
+        and not subscription.grace_session_open
+        and not (tariff is not None and getattr(tariff, 'is_daily', False))
+        and get_business_reset_strategy(tariff) == PAID_PERIOD_STRATEGY
+    )
+
+
+def _boundary_for(row, now: datetime, timezone: ZoneInfo) -> datetime | None:
+    """Последняя наступившая граница цикла; None — цикл ещё не начался."""
+    anchor, pending = paid_period_anchors(row)
+    boundary = last_paid_period_boundary(now=now, anchor=anchor, next_anchor=pending, timezone=timezone)
+    return boundary if boundary <= now else None
+
+
+async def _candidate_page(db, now: datetime, after_id: int):
+    from sqlalchemy import and_, select
 
     from app.database.models import Subscription, Tariff, User
 
-    mode_condition = Tariff.traffic_reset_mode == PAID_PERIOD_STRATEGY
-    if (settings.DEFAULT_TRAFFIC_RESET_STRATEGY or '').upper() == PAID_PERIOD_STRATEGY:
-        mode_condition = or_(mode_condition, Tariff.traffic_reset_mode.is_(None))
     query = (
         select(
             Subscription.id,
+            Subscription.user_id,
+            Subscription.remnawave_id,
             Subscription.traffic_cycle_anchor_at,
             Subscription.traffic_cycle_next_anchor_at,
+            Subscription.last_paid_reset_boundary_at,
             Subscription.start_date,
             Subscription.created_at,
+            User.remnawave_id.label('user_remnawave_id'),
         )
         .join(User, User.id == Subscription.user_id)
-        .join(Tariff, Tariff.id == Subscription.tariff_id)
+        .outerjoin(Tariff, Tariff.id == Subscription.tariff_id)
         .where(
             and_(
-                mode_condition,
-                Tariff.is_daily.is_(False),
+                _paid_period_mode_condition(),
+                Subscription.id > after_id,
                 Subscription.traffic_accounting_mode == 'legacy',
                 Subscription.status.in_(('active', 'limited')),
                 Subscription.is_trial.is_(False),
@@ -160,96 +191,190 @@ async def _candidates(db, now: datetime):
             )
         )
         .order_by(Subscription.id)
+        .limit(_SCAN_PAGE)
     )
     return (await db.execute(query)).all()
 
 
-async def _reset_one(db, api, subscription_id: int, now: datetime, timezone: ZoneInfo) -> bool:
-    """Под блокировкой User → Subscription: миграция в учёт не пересечётся со сбросом."""
+async def _mark_boundary(session_factory, subscription_id: int, boundary: datetime) -> None:
+    """Граница обработана: сброс сделан, не нужен или невозможен. Только вперёд."""
+    from sqlalchemy import or_, update
+
+    from app.database.models import Subscription
+
+    async with session_factory() as db:
+        await db.execute(
+            update(Subscription)
+            .where(
+                Subscription.id == subscription_id,
+                or_(
+                    Subscription.last_paid_reset_boundary_at.is_(None),
+                    Subscription.last_paid_reset_boundary_at < boundary,
+                ),
+            )
+            .values(last_paid_reset_boundary_at=boundary, updated_at=Subscription.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        await db.commit()
+
+
+async def _foreign_owner(session_factory, row, panel_id: int, multi: bool) -> bool:
+    """Чужой аккаунт панели — читаем без блокировок, до запроса в панель."""
+    from types import SimpleNamespace
+
+    from app.services.panel_sync.identity import find_foreign_panel_owner
+
+    async with session_factory() as db:
+        user = SimpleNamespace(id=row.user_id, remnawave_id=row.user_remnawave_id)
+        subscription = SimpleNamespace(id=row.id, user_id=row.user_id, remnawave_id=row.remnawave_id)
+        return await find_foreign_panel_owner(db, user, subscription, panel_id, multi_tariff=multi) is not None
+
+
+async def _apply_reset(
+    session_factory, api, subscription_id: int, panel_id: int, boundary: datetime, now, timezone
+) -> bool:
+    """Под блокировкой User → Subscription заново проверить кандидата и сбросить счётчик.
+
+    Запрос к панели за отметкой сброса уже сделан без блокировок; здесь только
+    применение. Миграция в управляемый учёт, грейс, истечение или смена режима,
+    случившиеся между чтением и блокировкой, сброс отменяют.
+    """
     from sqlalchemy import select
 
-    from app.database.models import Subscription, User
-    from app.services.panel_sync.identity import find_foreign_panel_owner
+    from app.database.models import Subscription, Tariff, User
     from app.services.panel_sync.writer import reset_panel_traffic_counter
 
-    owner_id = await db.scalar(select(Subscription.user_id).where(Subscription.id == subscription_id))
-    if owner_id is None:
-        return False
-    user = await db.scalar(
-        select(User).where(User.id == owner_id).with_for_update().execution_options(populate_existing=True)
-    )
-    subscription = await db.scalar(
-        select(Subscription)
-        .where(Subscription.id == subscription_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if user is None or subscription is None or subscription.traffic_accounting_mode != 'legacy':
-        return False
-    anchor, pending = paid_period_anchors(subscription)
-    boundary = last_paid_period_boundary(now=now, anchor=anchor, next_anchor=pending, timezone=timezone)
-    if _handled_boundaries.get(subscription_id) == boundary:
-        return False
-    multi = settings.is_multi_tariff_enabled()
-    panel_id = subscription.remnawave_id if multi else user.remnawave_id
-    if not panel_id:
-        return False
-    if await find_foreign_panel_owner(db, user, subscription, panel_id, multi_tariff=multi) is not None:
-        logger.warning(
-            'Paid-period traffic reset skipped: panel account owned elsewhere', subscription_id=subscription_id
+    async with session_factory() as db:
+        owner_id = await db.scalar(select(Subscription.user_id).where(Subscription.id == subscription_id))
+        if owner_id is None:
+            return False
+        user = await db.scalar(
+            select(User).where(User.id == owner_id).with_for_update().execution_options(populate_existing=True)
         )
-        _handled_boundaries[subscription_id] = boundary
+        subscription = await db.scalar(
+            select(Subscription)
+            .where(Subscription.id == subscription_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        tariff = (
+            await db.get(Tariff, subscription.tariff_id)
+            if subscription is not None and subscription.tariff_id
+            else None
+        )
+        if (
+            not is_reset_candidate(subscription, user, tariff, now)
+            or _boundary_for(subscription, now, timezone) != boundary
+        ):
+            return False
+        marker = _aware(subscription.last_paid_reset_boundary_at)
+        if marker is None or marker >= boundary:
+            return False
+        multi = settings.is_multi_tariff_enabled()
+        if (subscription.remnawave_id if multi else user.remnawave_id) != panel_id:
+            return False  # аккаунт сменился после чтения панели
+        async with asyncio.timeout(_RESET_TIMEOUT_SECONDS):
+            response = await reset_panel_traffic_counter(api, user_id=panel_id)
+        used = getattr(response, 'used_traffic_bytes', None)
+        subscription.traffic_used_gb = (used or 0) / 1024**3
+        subscription.last_paid_reset_boundary_at = boundary
+        await db.commit()
+    logger.info('Paid-period traffic counter reset', subscription_id=subscription_id, boundary=boundary.isoformat())
+    return True
+
+
+async def _process_due(session_factory, api, row, boundary: datetime, now, timezone) -> bool:
+    multi = settings.is_multi_tariff_enabled()
+    panel_id = row.remnawave_id if multi else row.user_remnawave_id
+    if not panel_id:
+        await _mark_boundary(session_factory, row.id, boundary)
+        return False
+    if await _foreign_owner(session_factory, row, panel_id, multi):
+        logger.warning('Paid-period traffic reset skipped: panel account owned elsewhere', subscription_id=row.id)
+        await _mark_boundary(session_factory, row.id, boundary)
         return False
     async with asyncio.timeout(_RESET_TIMEOUT_SECONDS):
         panel = await api.get_user_by_id(panel_id)
-        if panel is None or panel.id != panel_id:
-            return False
-        due = reset_due(panel, boundary)
-        if due is None:
-            # Без отметки сброса повтор нельзя отличить от первого запроса: не трогаем.
-            logger.warning(
-                'Paid-period traffic reset skipped: panel does not report lastTrafficResetAt',
-                subscription_id=subscription_id,
-            )
-            _handled_boundaries[subscription_id] = boundary
-            return False
-        if due:
-            response = await reset_panel_traffic_counter(api, user_id=panel_id)
-            used = getattr(response, 'used_traffic_bytes', None)
-            subscription.traffic_used_gb = (used or 0) / 1024**3
-            logger.info(
-                'Paid-period traffic counter reset',
-                subscription_id=subscription_id,
-                boundary=boundary.isoformat(),
-            )
-    _handled_boundaries[subscription_id] = boundary
-    return bool(due)
+    if panel is None or panel.id != panel_id:
+        return False
+    due = reset_due(panel, boundary)
+    if due is None:
+        # Без отметки сброса повтор нельзя отличить от первого запроса: не трогаем.
+        logger.warning(
+            'Paid-period traffic reset skipped: panel does not report lastTrafficResetAt', subscription_id=row.id
+        )
+    if not due:
+        await _mark_boundary(session_factory, row.id, boundary)
+        return False
+    return await _apply_reset(session_factory, api, row.id, panel_id, boundary, now, timezone)
 
 
-async def process_paid_period_resets(session_factory, api, *, now: datetime | None = None) -> int:
-    """Классический учёт: обнулить счётчик панели на границах MONTH_PAID_PERIOD."""
-    moment = now or datetime.now(UTC)
-    timezone = ZoneInfo(settings.REMNAWAVE_TRAFFIC_RESET_TIMEZONE)
-    async with session_factory() as db:
-        rows = await _candidates(db, moment)
-    done = 0
-    for row in rows:
-        anchor, pending = paid_period_anchors(row)
-        boundary = last_paid_period_boundary(now=moment, anchor=anchor, next_anchor=pending, timezone=timezone)
-        if _handled_boundaries.get(row.id) == boundary:
-            continue
-        async with session_factory() as db:
+class PaidPeriodResetScan:
+    """Проход по классическим подпискам MONTH_PAID_PERIOD с лимитом и бюджетом времени.
+
+    Курсор по id переживает проходы: подписки, не успевшие в этот проход (или
+    упавшие), идут первыми в следующем, а не в конец очереди за свежими.
+    """
+
+    def __init__(self, *, limit: int = RESET_SCAN_LIMIT, budget_seconds: float = RESET_SCAN_BUDGET_SECONDS):
+        if limit <= 0 or budget_seconds <= 0:
+            raise ValueError('Scan limits must be positive')
+        self.limit = limit
+        self.budget_seconds = budget_seconds
+        self.cursor = 0
+
+    async def _rows(self, session_factory, now: datetime):
+        """После курсора до конца, затем с начала до курсора; страница — своя короткая сессия."""
+        start = self.cursor
+        for after, upto in ((start, None), (0, start)) if start else ((0, None),):
+            while True:
+                async with session_factory() as db:
+                    page = await _candidate_page(db, now, after)
+                if not page:
+                    break
+                for row in page:
+                    if upto is not None and row.id > upto:
+                        return
+                    yield row
+                after = page[-1].id
+
+    async def run(self, session_factory, api, *, now: datetime | None = None) -> int:
+        moment = now or datetime.now(UTC)
+        timezone = ZoneInfo(settings.REMNAWAVE_TRAFFIC_RESET_TIMEZONE)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.budget_seconds
+        done = attempted = 0
+        async for row in self._rows(session_factory, moment):
+            if attempted >= self.limit or loop.time() >= deadline:
+                break
+            boundary = _boundary_for(row, moment, timezone)
+            if boundary is None:
+                continue
+            marker = _aware(row.last_paid_reset_boundary_at)
+            if marker is not None and marker >= boundary:
+                continue
+            if marker is None:
+                # Первый проход после включения режима: граница только записывается,
+                # сбрасывать начинаем со следующей.
+                await _mark_boundary(session_factory, row.id, boundary)
+                continue
+            attempted += 1
+            self.cursor = row.id
             try:
-                if await _reset_one(db, api, row.id, moment, timezone):
+                if await _process_due(session_factory, api, row, boundary, moment, timezone):
                     done += 1
-                await db.commit()
             except asyncio.CancelledError:
                 raise
             except Exception as error:
-                await db.rollback()
                 logger.warning(
-                    'Paid-period traffic reset deferred',
-                    subscription_id=row.id,
-                    error_type=type(error).__name__,
+                    'Paid-period traffic reset deferred', subscription_id=row.id, error_type=type(error).__name__
                 )
-    return done
+        return done
+
+
+_default_scan = PaidPeriodResetScan()
+
+
+async def process_paid_period_resets(session_factory, api, *, now: datetime | None = None, scan=None) -> int:
+    """Классический учёт: обнулить счётчик панели на границах MONTH_PAID_PERIOD."""
+    return await (scan or _default_scan).run(session_factory, api, now=now)

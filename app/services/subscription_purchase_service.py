@@ -1132,10 +1132,16 @@ class MiniAppSubscriptionPurchaseService:
                     subscription.start_date = now
 
                 subscription.last_purchased_period_days = pricing.selection.period.days
+                previous_end = subscription.end_date
                 subscription.end_date = (
                     extension_base_date + timedelta(days=pricing.selection.period.days) + bonus_period
                 )
                 subscription.pending_panel_expire_at = subscription.end_date
+                from app.services.traffic_paid_period import advance_paid_period
+
+                advance_paid_period(
+                    subscription, previous_end=previous_end, now=now, restarted=bool(was_trial_conversion)
+                )
                 subscription.updated_at = now
                 subscription.traffic_used_gb = 0.0
 

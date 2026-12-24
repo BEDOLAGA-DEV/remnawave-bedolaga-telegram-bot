@@ -427,6 +427,16 @@ async def update_tariff(
         tariff.show_in_gift = show_in_gift
     # Режим сброса трафика
     if traffic_reset_mode is not ...:
+        if traffic_reset_mode == 'MONTH_PAID_PERIOD' and tariff.traffic_reset_mode != traffic_reset_mode:
+            # Режим (снова) включён: прежняя отметка обработанной границы устарела.
+            # Без неё первый проход сканирования только запишет границу и сбросит
+            # счётчики со следующей, а не сразу при включении.
+            await db.execute(
+                update(Subscription)
+                .where(Subscription.tariff_id == tariff.id)
+                .values(last_paid_reset_boundary_at=None, updated_at=Subscription.updated_at)
+                .execution_options(synchronize_session=False)
+            )
         tariff.traffic_reset_mode = traffic_reset_mode
     if panel_tag is not ...:
         tariff.panel_tag = normalize_panel_tag(panel_tag)

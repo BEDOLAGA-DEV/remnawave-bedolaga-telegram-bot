@@ -2570,8 +2570,17 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                 existing_subscription.start_date = current_time
 
             existing_subscription.last_purchased_period_days = period_days
+            previous_end = existing_subscription.end_date
             existing_subscription.end_date = extension_base_date + timedelta(days=period_days) + bonus_period
             existing_subscription.pending_panel_expire_at = existing_subscription.end_date
+            from app.services.traffic_paid_period import advance_paid_period
+
+            advance_paid_period(
+                existing_subscription,
+                previous_end=previous_end,
+                now=current_time,
+                restarted=bool(was_trial_conversion),
+            )
             existing_subscription.updated_at = current_time
 
             existing_subscription.traffic_used_gb = 0.0
@@ -4929,6 +4938,7 @@ async def _extend_existing_subscription(
             reset_used_traffic=reset_traffic,
             paid_traffic_reset=reset_traffic,
             commit=False,
+            paid_period=True,
         )
         transaction = await create_transaction(
             db=db,

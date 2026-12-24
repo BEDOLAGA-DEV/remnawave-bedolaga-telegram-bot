@@ -388,9 +388,14 @@ async def _build_subscription_info_async(db: AsyncSession, subscription: Subscri
     # Управляемый учёт: расход и остаток — из учёта, как у пользователя. Сырой
     # счётчик панели при этом не сбрасывается вместе с базой и показывается
     # отдельно (UserPanelInfoResponse), а не как расход подписки.
-    if getattr(subscription, 'traffic_accounting_mode', None) == 'managed':
+    # Во время миграции (``migrating``) учёт уже ведёт баланс, если его состояние
+    # готово (``traffic_accounting_summary`` тогда отвечает ``managed``); иначе
+    # остаётся классический расход.
+    accounting_mode = getattr(subscription, 'traffic_accounting_mode', None)
+    if accounting_mode in ('managed', 'migrating'):
         accounting = await _load_traffic_accounting_fields(db, subscription)
-        info = info.model_copy(update={k: v for k, v in accounting.items() if k in type(info).model_fields})
+        if accounting_mode == 'managed' or accounting.get('traffic_accounting_mode') == 'managed':
+            info = info.model_copy(update={k: v for k, v in accounting.items() if k in type(info).model_fields})
 
     # Platega SBP auto-renewal status — admin-only, needs a DB query, so it
     # lives here rather than in the sync builder. Gated to avoid a needless
