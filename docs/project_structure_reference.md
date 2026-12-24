@@ -1989,7 +1989,7 @@
   Классы: `SystemErrorLogService` (13 методов)
   Функции: нет
 - `app/services/system_settings_service.py` — Python-модуль
-  Классы: `SettingDefinition` (1 методов), `ChoiceOption`, `ReadOnlySettingError`, `BotConfigurationService` (55 методов)
+  Классы: `SettingDefinition` (1 методов), `ChoiceOption`, `ReadOnlySettingError`, `BotConfigurationService` (56 методов)
   Функции: `normalize_settings_language` — Resolve supported BCP-47 language tags without accepting locale paths., `mask_url_credentials` — Скрыть логин и пароль (и query, если ``mask_query``) в URL, оставив схему, хост и путь.
 - `app/services/tabpay_service.py` — Python-модуль
   Классы: `TabPayAPIError` (1 методов), `TabPayNetworkError`, `TabPayService` (15 методов)
@@ -2059,13 +2059,16 @@
   Функции: `read_panel_used_gb`
 - `app/services/traffic_paid_period.py` — Python-модуль
   Классы: `PaidPeriodResetScan` (3 методов)
-  Функции: `align_managed_paid_period_refresh` — Подтянуть ближе уже запланированное обновление управляемой квоты., `reset_due` — Нужен ли сброс счётчика для границы; None — панель не сообщает отметку сброса., `is_reset_candidate` — Те же условия, что у выборки кандидатов, — для повторной проверки под блокировкой., `process_paid_period_resets` — Классический учёт: обнулить счётчик панели на границах MONTH_PAID_PERIOD.
+  Функции: `align_managed_paid_period_refresh` — Подтянуть ближе уже запланированное обновление управляемой квоты., `unissued_cycle_start` — Начало текущего цикла, если базу этого цикла управляемый учёт ещё не выдавал., `reset_due` — Нужен ли сброс счётчика для границы; None — панель не сообщает отметку сброса., `is_reset_candidate` — Те же условия, что у выборки кандидатов, — для повторной проверки под блокировкой., `process_paid_period_resets` — Классический учёт: обнулить счётчик панели на границах MONTH_PAID_PERIOD.
 - `app/services/traffic_purchase_service.py` — Python-модуль
   Классы: нет
   Функции: `add_subscription_traffic`, `prepare_traffic_purchase` — Call before any monetary mutation or row locks in the caller transaction., `finish_traffic_purchase` — Run best-effort hooks only after the atomic purchase has committed., `prepare_user_tariff_switch` — Settle packaged traffic before a user switch mutates its nominal rights., `lock_daily_accounting_subscription` — Serialize daily state decisions with migration and grace before charging., `stage_daily_resume_grant` — Persist the reset decision in the same transaction as the new paid day.
 - `app/services/traffic_reset_policy.py` — Python-модуль
   Классы: нет
   Функции: `should_reset_traffic_on_daily_charge` — Обнулять ли израсходованный трафик после успешного суточного списания., `should_reset_traffic_on_tariff_purchase` — Обнулять ли израсходованный трафик при покупке тарифа из кабинета., `lift_panel_traffic_limit` — Снять с аккаунта в панели статус «трафик исчерпан» после оплаты новых суток.
+- `app/services/traffic_reset_strategy_change.py` — Python-модуль
+  Классы: нет
+  Функции: `apply_default_reset_strategy_change` — Привести состояние подписок, живущих по общей стратегии, к новой стратегии.
 - `app/services/trial_activation_service.py` — Python-модуль
   Классы: `TrialPaymentError`, `TrialPaymentInsufficientFunds` (1 методов), `TrialPaymentChargeFailed`, `TrialActivationReversionResult`
   Функции: `claim_trial_for_user` — Locks the user row and marks the trial as taken, or returns ``None``., `release_trial_claim` — Gives the trial back when activation failed before a subscription existed., `get_trial_activation_charge_amount` — Returns the configured activation charge in kopeks if payment is enabled., `preview_trial_activation_charge` — Validates that the user can afford the trial activation charge., `charge_trial_activation_if_required` — Charges the user's balance if paid trial activation is enabled., `refund_trial_activation_charge` — Refunds a previously charged trial activation amount back to the user., `rollback_trial_subscription_activation` — Attempts to undo a previously created trial subscription., `revert_trial_activation` — Rolls back a trial subscription and refunds any charged amount.
@@ -4399,6 +4402,9 @@
 - `tests/contracts/test_local_day_guard.py` — Python-модуль
   Классы: нет
   Функции: `find_violations`, `test_known_utc_sites_still_exist` — Список исключений не должен пережить переименование: каждая функция обязана существовать., `test_detector_sees_every_idiom` — Сторож не ослеп: на синтетическом примере находит все пять идиом., `test_app_has_no_hand_made_utc_days`
+- `tests/contracts/test_paid_renewal_paths_follow_paid_period.py` — Python-модуль
+  Классы: нет
+  Функции: `test_every_crud_renewal_says_whether_the_term_is_paid`, `test_not_paid_list_is_current`, `test_recurrent_model_method_renewals_pull_the_managed_refresh`, `test_detector_sees_every_recurrent_gateway`, `test_crud_extension_pulls_the_managed_refresh_itself`, `test_paid_renewal_paths_are_enumerated` — Самопроверка: известные оплаченные продления видны детектору как оплаченные.
 - `tests/contracts/test_paid_term_moves_traffic_cycle_anchor.py` — Python-модуль
   Классы: нет
   Функции: `collect_offenders`, `test_every_paid_term_moves_the_traffic_cycle_anchor`, `test_known_exceptions_still_exist`, `test_detector_sees_the_paths_from_the_review` — Самопроверка: без помощника эти функции попали бы в нарушители., `test_detector_flags_a_bare_assignment`
@@ -5032,6 +5038,9 @@
 - `tests/database/test_traffic_purchase_atomic_postgres.py` — Python-модуль
   Классы: нет
   Функции: `seed`, `stage_purchase`, `test_parallel_purchase_never_loses_quota_or_partially_charges`, `test_telegram_accounting_failure_preserves_language_after_rollback`
+- `tests/database/test_traffic_reset_strategy_change_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_strategy_change_moves_inherited_subscriptions_in_batches`
 - `tests/database/test_trial_used_at_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_parallel_trial_activations_grant_one_trial`, `test_parallel_payment_activations_activate_paid_trial_once`, `test_migration_matches_fresh_schema_and_backfills`
@@ -6765,6 +6774,9 @@
 - `tests/services/test_traffic_paid_period.py` — Python-модуль
   Классы: `LegacyPanel` (3 методов)
   Функции: `at`, `test_cycle_follows_the_day_of_payment` — Paid on 9 Nov for 360 days: refresh on 9 Dec, 9 Jan, ... at the payment time., `test_no_refresh_on_the_day_of_payment_itself`, `test_month_end_anchor_clamps_without_drifting`, `test_last_boundary_with_month_end_anchor`, `test_local_timezone_keeps_wall_clock_day`, `test_next_paid_period_start_interrupts_the_cycle` — Early renewal: the new cycle starts when the next paid period starts., `test_next_base_refresh_dispatches_paid_period`, `subscription`, `test_anchor_falls_back_to_start_date`, `test_early_renewal_schedules_next_period_start`, `test_second_early_renewal_keeps_the_earlier_period_start`, `test_renewal_after_next_period_started_promotes_it`, `test_expired_subscription_restarts_cycle_when_access_resumes`, `test_tariff_change_restarts_cycle`, `panel`, `test_reset_due_only_before_boundary`, `test_fresh_account_needs_no_reset`, `test_unknown_reset_marker_is_not_a_reset_decision`, `test_legacy_reset_happens_once_per_boundary_even_after_lost_response`, `test_legacy_reset_skips_managed_and_other_modes`, `test_managed_paid_period_refresh_follows_subscription_anchor`, `test_panel_gets_no_reset_while_the_bot_keeps_the_calendar`, `test_bot_admin_lists_the_mode`, `test_managed_refresh_is_only_pulled_earlier`
+- `tests/services/test_traffic_paid_period_recurrent.py` — Python-модуль
+  Классы: нет
+  Функции: `test_recurrent_charge_after_lapse_makes_the_new_cycle_base_due` — Lava/Platega/Cashera/CisPay: model method + align → the restarted cycle gets its base now., `test_recurrent_early_charge_keeps_the_running_cycle`, `test_paid_grant_of_a_restarted_cycle_issues_a_fresh_base` — The grant staged by the gateway must not carry last cycle's consumption over., `test_paid_grant_within_the_running_cycle_keeps_consumption`, `test_unissued_cycle_start_needs_a_base_operation_reference`
 - `tests/services/test_traffic_paid_period_scan.py` — Python-модуль
   Классы: `CountingFactory` (2 методов), `Panel` (3 методов)
   Функции: `at`, `test_monthly_boundary_just_before_the_next_paid_period_is_skipped` — 30 days from 1 Feb end on 3 Mar; the 1 Mar boundary would refresh twice in two days., `test_boundary_well_before_the_next_paid_period_is_kept`, `scan_db`, `test_panel_is_read_with_no_session_open_and_reset_applied`, `test_scan_is_bounded_and_continues_after_its_cursor`, `test_scan_stops_at_its_time_budget`, `test_unneeded_reset_is_marked_so_the_panel_is_not_asked_again`, `test_worker_runs_the_reset_scan_as_its_own_task`, `test_first_scan_after_enabling_only_records_the_boundary`, `test_switching_a_tariff_to_the_mode_forgets_old_markers`, `test_change_between_panel_read_and_lock_cancels_the_reset`, `test_global_default_covers_subscriptions_without_a_tariff`, `test_paid_period_counts_as_a_resetting_mode`, `test_daily_service_defers_a_limit_drop_until_the_paid_period_reset`
@@ -6780,6 +6792,9 @@
 - `tests/services/test_traffic_queue_notice_localization.py` — Python-модуль
   Классы: `Session` (2 методов)
   Функции: `test_actual_traffic_notice_localizes_without_changing_threshold_or_cooldown`, `test_actual_queue_notification_language_and_existing_cooldown`
+- `tests/services/test_traffic_reset_strategy_change.py` — Python-модуль
+  Классы: нет
+  Функции: `strategy_db`, `test_enabling_paid_period_clears_only_inherited_markers`, `test_switching_away_from_paid_period_keeps_markers`, `test_same_value_is_a_no_op`, `test_managed_calendar_follows_the_new_default_and_only_moves_earlier`, `test_managed_calendar_from_no_reset_gets_the_next_boundary`, `test_switch_to_no_reset_ends_with_one_non_expiring_base`, `test_setting_change_triggers_the_migration_once`, `test_set_value_runs_the_hook_only_when_the_effective_value_changes`
 - `tests/services/test_trial_warning_hours.py` — Python-модуль
   Классы: нет
   Функции: `test_trial_query_uses_configured_warning_window`, `test_trial_warning_keeps_legacy_deduplication_and_retries_failed_delivery`, `test_trial_notice_does_not_claim_two_hours_when_twelve_remain`, `test_followup_query_includes_entire_configured_third_wave_day`, `test_trial_warning_uses_runtime_override_unless_env_pins_it`
