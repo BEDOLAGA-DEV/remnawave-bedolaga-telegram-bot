@@ -18,6 +18,8 @@ __pycache__/
 htmlcov/
 .venv/
 tests/
+# Стенд и сценарии E2E (фейки монтируются томом), секреты прогона в e2e/.run
+e2e/
 .mypy_cache/
 .ruff_cache/
 

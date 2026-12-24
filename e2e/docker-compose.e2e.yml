@@ -1,0 +1,197 @@
+# Стенд сквозных (E2E) тестов: бот + кабинет + одноразовая панель Remnawave.
+#
+# Поднимается и убирается только через `make e2e`, `make e2e-up`, `make e2e-down`
+# (e2e/stand.py): он генерирует случайные пароли и секреты в e2e/.run/stand.env,
+# берёт глобальную блокировку PostgreSQL и после прогона делает `down -v`.
+#
+# Сеть `stand` внутренняя (internal: true): у бота, панели и фейков нет выхода
+# в интернет, поэтому ни Telegram, ни платёжные провайдеры не вызываются по-настоящему.
+# Наружу (только на 127.0.0.1) смотрит единственный контейнер `edge`.
+name: ${E2E_PROJECT:-bedolaga-e2e}
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: 20m
+      max-file: '2'
+
+services:
+  bot-db:
+    image: ${E2E_POSTGRES_IMAGE:-postgres:18-alpine}
+    <<: *logging
+    environment:
+      POSTGRES_DB: bot
+      POSTGRES_USER: bot
+      POSTGRES_PASSWORD: ${E2E_BOT_DB_PASSWORD:?run through e2e/stand.py}
+      POSTGRES_INITDB_ARGS: '--encoding=UTF8 --locale=C'
+      TZ: UTC
+    volumes:
+      - bot-db:/var/lib/postgresql
+    networks: [stand]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U bot -d bot']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  bot-redis:
+    image: ${E2E_VALKEY_IMAGE:-valkey/valkey:9-alpine}
+    <<: *logging
+    command: ['valkey-server', '--save', '', '--appendonly', 'no', '--requirepass', '${E2E_BOT_REDIS_PASSWORD:?run through e2e/stand.py}']
+    networks: [stand]
+    healthcheck:
+      test: ['CMD-SHELL', 'REDISCLI_AUTH="$$E2E_PW" valkey-cli ping | grep -q PONG']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    environment:
+      E2E_PW: ${E2E_BOT_REDIS_PASSWORD}
+
+  panel-db:
+    image: ${E2E_POSTGRES_IMAGE:-postgres:18-alpine}
+    <<: *logging
+    environment:
+      POSTGRES_DB: panel
+      POSTGRES_USER: panel
+      POSTGRES_PASSWORD: ${E2E_PANEL_DB_PASSWORD:?run through e2e/stand.py}
+      TZ: UTC
+    volumes:
+      - panel-db:/var/lib/postgresql
+    networks: [stand]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U panel -d panel']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  panel-redis:
+    image: ${E2E_VALKEY_IMAGE:-valkey/valkey:9-alpine}
+    <<: *logging
+    command: ['valkey-server', '--save', '', '--appendonly', 'no', '--maxmemory-policy', 'noeviction']
+    networks: [stand]
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  panel:
+    image: ${E2E_REMNAWAVE_IMAGE:-remnawave/backend:3}
+    <<: *logging
+    environment:
+      APP_PORT: '3000'
+      METRICS_PORT: '3001'
+      API_INSTANCES: '1'
+      DATABASE_URL: postgresql://panel:${E2E_PANEL_DB_PASSWORD}@panel-db:5432/panel
+      REDIS_HOST: panel-redis
+      REDIS_PORT: '6379'
+      APP_SECRET: ${E2E_PANEL_APP_SECRET:?run through e2e/stand.py}
+      JWT_AUTH_LIFETIME: '168'
+      FRONT_END_DOMAIN: '*'
+      PANEL_DOMAIN: panel.e2e.invalid
+      SUB_PUBLIC_DOMAIN: sub.e2e.invalid/api/sub
+      METRICS_USER: e2e
+      METRICS_PASS: ${E2E_PANEL_METRICS_PASSWORD:?run through e2e/stand.py}
+      IS_TELEGRAM_NOTIFICATIONS_ENABLED: 'false'
+      WEBHOOK_ENABLED: 'false'
+      TZ: UTC
+    depends_on:
+      panel-db: {condition: service_healthy}
+      panel-redis: {condition: service_healthy}
+    networks: [stand]
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -sf http://localhost:3001/health || exit 1']
+      interval: 3s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+
+  # Фейковый Bot API Telegram (8081) и фейковые API платёжных провайдеров
+  # (8082 — http, 443 — https для api.yookassa.ru с сертификатом тестового CA).
+  fakes:
+    image: ${E2E_BOT_IMAGE:-bedolaga-e2e-bot:local}
+    <<: *logging
+    user: root
+    command: ['python', '/e2e/fakes/server.py']
+    environment:
+      E2E_TLS_CERT: /e2e/certs/fakes.pem
+      E2E_TLS_KEY: /e2e/certs/fakes-key.pem
+      PYTHONUNBUFFERED: '1'
+    volumes:
+      - ./fakes:/e2e/fakes:ro
+      - ./.run/certs:/e2e/certs:ro
+    networks:
+      stand:
+        aliases:
+          - api.yookassa.ru
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/_e2e/health')"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  bot:
+    image: ${E2E_BOT_IMAGE:-bedolaga-e2e-bot:local}
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    <<: *logging
+    env_file:
+      - ./.run/stand.env
+    volumes:
+      - ./.run/certs/ca.pem:/e2e/ca.pem:ro
+      - ./.run/bot-logs:/app/logs:rw
+    depends_on:
+      bot-db: {condition: service_healthy}
+      bot-redis: {condition: service_healthy}
+      fakes: {condition: service_healthy}
+    networks: [stand]
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/unified')"]
+      interval: 3s
+      timeout: 5s
+      retries: 100
+      start_period: 20s
+    profiles: [app]
+
+  cabinet:
+    image: ${E2E_CABINET_IMAGE:-bedolaga-e2e-cabinet:local}
+    build:
+      context: ${E2E_CABINET_DIR:-../../bedolaga-cabinet}
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api
+        VITE_APP_NAME: E2E Cabinet
+        VITE_TELEGRAM_BOT_USERNAME: e2e_bedolaga_bot
+    <<: *logging
+    volumes:
+      - ./cabinet/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [stand]
+    profiles: [app]
+
+  # Единственный контейнер с выходом на хост: публикует порты стенда на 127.0.0.1.
+  edge:
+    image: ${E2E_NGINX_IMAGE:-nginx:alpine}
+    <<: *logging
+    volumes:
+      - ./edge/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks: [stand, public]
+    ports:
+      - 127.0.0.1:${E2E_PORT_BOT:-47080}:8000
+      - 127.0.0.1:${E2E_PORT_PANEL:-47030}:8001
+      - 127.0.0.1:${E2E_PORT_FAKES_TG:-47081}:8002
+      - 127.0.0.1:${E2E_PORT_FAKES_PAY:-47082}:8003
+      - 127.0.0.1:${E2E_PORT_CABINET:-47173}:8004
+      - 127.0.0.1:${E2E_PORT_BOT_DB:-47432}:8005
+      - 127.0.0.1:${E2E_PORT_BOT_REDIS:-47379}:8006
+      - 127.0.0.1:${E2E_PORT_PANEL_DB:-47433}:8007
+
+volumes:
+  bot-db:
+  panel-db:
+
+networks:
+  stand:
+    internal: true
+  public:
