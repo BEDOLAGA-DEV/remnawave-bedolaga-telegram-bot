@@ -5,16 +5,16 @@ tariff change or return after expiry). ``traffic_cycle_next_anchor_at`` is the
 start of a next period already paid by an early renewal. No backfill: older rows
 fall back to ``start_date``.
 
-Revision ID: 0148
-Revises: 0147
+Revision ID: 0155
+Revises: 0154
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 
-revision = '0148'
-down_revision = '0147'
+revision = '0155'
+down_revision = '0154'
 branch_labels = None
 depends_on = None
 

@@ -17,7 +17,7 @@ from tests.fixtures.postgres_db import lock_waiter_appeared, postgres_engine, po
 
 pytestmark = pytest.mark.postgres
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
-LATER_ACCOUNTING_STATE_MIGRATIONS = ('0147_traffic_counter_reset_marker.py',)
+LATER_ACCOUNTING_STATE_MIGRATIONS = ('0154_traffic_counter_reset_marker.py',)
 
 
 async def seed(db):
@@ -102,7 +102,7 @@ async def test_migration_does_not_touch_existing_quota_and_prevents_lossy_downgr
 
 
 async def test_paid_period_anchor_migration_is_idempotent(postgres_database):
-    migration = _load('0148_subscription_traffic_cycle_anchor.py')
+    migration = _load('0155_subscription_traffic_cycle_anchor.py')
     async with postgres_engine(postgres_database, list(Base.metadata.sorted_tables)) as engine:
         async with engine.begin() as connection:
 

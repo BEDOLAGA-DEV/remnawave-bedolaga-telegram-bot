@@ -5,16 +5,16 @@ at each calendar boundary. Without a reset the panel counter keeps growing, so
 the panel and the admin card show usage the bot no longer charges. The marker
 holds the boundary until delivery sees a panel reset at or after it.
 
-Revision ID: 0147
-Revises: 0146
+Revision ID: 0154
+Revises: 0153
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 
-revision = '0147'
-down_revision = '0146'
+revision = '0154'
+down_revision = '0153'
 branch_labels = None
 depends_on = None
 
