@@ -52,6 +52,9 @@
 !locales/**
 !.github/
 !.github/**
+# Сквозные тесты (стенд и сценарии); e2e/.run — одноразовые секреты и артефакты прогона
+!e2e/
+!e2e/**
 
 # ========== BLACKLIST: игнорируемые внутри папок ==========
 
@@ -92,6 +95,9 @@ docker-compose.override.yml
 .env
 .env.local
 .env.*.local
+
+# Стенд E2E: секреты, сертификаты, логи и артефакты прогона
+e2e/.run/
 
 # Runtime data
 logs/

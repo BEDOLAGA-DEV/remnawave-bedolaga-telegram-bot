@@ -29,6 +29,7 @@
 - `docker-compose.local.yml` — файл
 - `docker-compose.yml` — файл
 - `docs/`
+- `e2e/`
 - `main.py` — Python-модуль
   Классы: `GracefulExit` (2 методов)
   Функции: `main`
@@ -3078,6 +3079,71 @@
 
 - `docs/handoffs/handoff-2026-08-31-1659.md` — файл
 - `docs/handoffs/handoff-2026-08-31-1944.md` — файл
+
+## e2e
+
+- `e2e/README.md` — файл
+- `e2e/__init__.py` — Python-модуль
+  Классы: нет
+  Функции: нет
+- `e2e/cabinet/`
+- `e2e/docker-compose.e2e.yml` — файл
+- `e2e/edge/`
+- `e2e/fakes/`
+- `e2e/stand.py` — Python-модуль
+  Классы: нет
+  Функции: `log`, `cabinet_dir`, `compose_env`, `compose`, `acquire_lock`, `release_lock`, `make_certs`, `new_stand`, `load_stand`, `save_stand`, `bot_env`, `write_env`, `wait_http`, `bootstrap_panel`, `cmd_up`, `artifacts_dir`, `run_pytest`, `run_playwright`, `cmd_test`, `collect_logs`, `cmd_down`, `cmd_status`, `cmd_run`, `main`
+- `e2e/tests/`
+
+### e2e/cabinet
+
+- `e2e/cabinet/nginx.conf` — файл
+
+### e2e/edge
+
+- `e2e/edge/nginx.conf` — файл
+
+### e2e/fakes
+
+- `e2e/fakes/server.py` — Python-модуль
+  Классы: нет
+  Функции: `tg_method`, `tg_calls_view`, `health`, `platega_create`, `platega_status`, `heleket_create`, `heleket_info`, `cryptobot_api`, `cashera_create`, `cashera_get`, `cashera_by_external`, `cashera_h2h`, `yookassa_create_payment`, `yookassa_get_payment`, `yookassa_get_refund`, `ctl_requests`, `ctl_state`, `ctl_yookassa_succeed`, `ctl_yookassa_refund`, `ctl_set_status`, `ctl_reset`, `tg_app`, `pay_app`, `yookassa_app`, `main`
+
+### e2e/tests
+
+- `e2e/tests/__init__.py` — Python-модуль
+  Классы: нет
+  Функции: нет
+- `e2e/tests/conftest.py` — Python-модуль
+  Классы: нет
+  Функции: `pytest_collection_modifyitems`, `stand`, `catalog` — Серверы из панели и тестовый тариф — один раз на прогон., `cabinet_user` — Новый пользователь кабинета (email), уже вошедший.
+- `e2e/tests/support.py` — Python-модуль
+  Классы: `Db` (11 методов), `Panel` (7 методов), `CabinetUser`, `Cabinet` (11 методов), `TgUser` (1 методов), `FakeTelegram` (4 методов), `BotChat` (10 методов), `Providers` (13 методов), `Payment` (5 методов), `Stand` (5 методов)
+  Функции: `unique_ip` — Свой «клиентский» IP для каждого пользователя: rate limit кабинета считается по IP., `unique_telegram_id`, `unique_email`, `wait_until` — Повторяет `probe`, пока он не вернёт truthy; иначе падает с последним значением., `expect`, `start_payment`, `pay` — Пополнение «до конца»: инвойс + успешный вебхук + ожидание зачисления.
+- `e2e/tests/test_01_registration_trial.py` — Python-модуль
+  Классы: нет
+  Функции: `assert_panel_matches` — Пользователь панели совпадает с подпиской бота: срок, трафик, устройства, сквады., `test_cabinet_email_registration_then_trial`, `test_bot_start_registers_user_and_activates_trial`
+- `e2e/tests/test_02_topup_webhooks.py` — Python-модуль
+  Классы: нет
+  Функции: `test_topup_webhook_credits_once`, `test_topup_webhook_for_unknown_invoice_does_not_credit`
+- `e2e/tests/test_03_purchase.py` — Python-модуль
+  Классы: нет
+  Функции: `buy_tariff`, `test_cabinet_purchase_extend_traffic_devices`, `assert_ledger_matches_balance` — Баланс = сумма завершённых операций (зачисления «+», списания «−»)., `test_cabinet_purchase_with_insufficient_funds_is_refused`, `test_bot_purchase_and_extend_from_balance`
+- `e2e/tests/test_04_provider_purchase.py` — Python-модуль
+  Классы: нет
+  Функции: `test_tariff_paid_through_provider_webhook`
+- `e2e/tests/test_05_refunds.py` — Python-модуль
+  Классы: нет
+  Функции: `test_provider_refund_debits_balance_once`, `test_refund_after_balance_was_spent_never_goes_negative`, `test_platega_chargeback_keeps_balance_and_alerts_admins`
+- `e2e/tests/test_06_promo_referral.py` — Python-модуль
+  Классы: нет
+  Функции: `test_balance_promocode_is_single_use`, `test_days_promocode_extends_subscription_in_panel`, `test_referral_commission_for_cabinet_topups`, `test_referral_via_bot_start_link_and_tribute_payment`, `test_provider_refund_reverses_referral_commission`
+- `e2e/tests/test_07_raffles.py` — Python-модуль
+  Классы: нет
+  Функции: `test_raffle_happy_path_with_refund`, `test_raffle_tickets_annulled_by_provider_refund`
+- `e2e/tests/test_08_managed_traffic.py` — Python-модуль
+  Классы: нет
+  Функции: `test_traffic_purchase_keeps_consumed_traffic_and_month_reset`
 
 ## migrations
 
