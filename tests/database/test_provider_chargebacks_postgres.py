@@ -1238,7 +1238,7 @@ async def test_landing_refund_before_activation_records_the_share_for_the_activa
         await db.rollback()
         purchase = await db.scalar(select(GuestPurchase))
         assert purchase.refunded_kopeks == AMOUNT
-        assert alerts.error.call_args.kwargs['alert_kind'] == 'before_activation'
+        assert alerts.error.call_args.kwargs['alert_kind'] == 'before_activation_blocked'
 
         # Активация создаёт транзакцию сразу с возвращённой долей — комиссии с неё нет.
         transaction = await create_transaction(

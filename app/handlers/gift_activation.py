@@ -14,6 +14,7 @@ from app.services.gift_claim_service import (
     GiftClaimAlreadyOwnedError,
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
+    GiftClaimRefundedError,
     GiftClaimSelfActivationError,
     claim_bound_gift_for_user,
 )
@@ -119,6 +120,12 @@ async def handle_gift_activate(callback: types.CallbackQuery, db_user: User | No
         except GiftClaimSelfActivationError:
             await callback.message.edit_text(
                 texts.t('GIFT_ACTIVATION_SELF_CLAIM_ERROR'),
+                parse_mode=None,
+            )
+            return
+        except GiftClaimRefundedError:
+            await callback.message.edit_text(
+                texts.t('GIFT_ACTIVATION_REFUNDED_ERROR'),
                 parse_mode=None,
             )
             return

@@ -27,6 +27,7 @@ from app.services.gift_claim_service import (
     GiftClaimAlreadyOwnedError,
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
+    GiftClaimRefundedError,
     GiftClaimSelfActivationError,
     claim_gift_for_user,
 )
@@ -1385,6 +1386,13 @@ async def handle_gift_code_input(
     except GiftClaimAlreadyOwnedError:
         await message.answer(
             texts.t('GIFT_ACTIVATION_ALREADY_OWNED_ERROR'),
+            reply_markup=cancel_kb,
+            parse_mode='HTML',
+        )
+        return
+    except GiftClaimRefundedError:
+        await message.answer(
+            texts.t('GIFT_ACTIVATION_REFUNDED_ERROR'),
             reply_markup=cancel_kb,
             parse_mode='HTML',
         )

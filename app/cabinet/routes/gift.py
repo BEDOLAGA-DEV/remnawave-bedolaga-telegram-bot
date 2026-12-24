@@ -23,6 +23,7 @@ from app.services.gift_claim_service import (
     GiftClaimAlreadyOwnedError,
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
+    GiftClaimRefundedError,
     GiftClaimSelfActivationError,
     claim_gift_for_user,
 )
@@ -800,6 +801,12 @@ async def activate_gift_by_code(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='Cannot activate your own gift',
+        ) from exc
+    except GiftClaimRefundedError as exc:
+        from app.services.guest_purchase_service import GuestPurchaseRefundedError
+
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=GuestPurchaseRefundedError().as_detail()
         ) from exc
     except GiftClaimNotActivatableError as exc:
         raise HTTPException(
