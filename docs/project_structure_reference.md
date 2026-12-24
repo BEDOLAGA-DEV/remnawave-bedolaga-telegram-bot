@@ -838,7 +838,7 @@
   Функции: `get_recurrent_payments`, `upsert_recurrent_payments`, `set_recurrent_payments_enabled`
 - `app/database/crud/referral.py` — Python-модуль
   Классы: нет
-  Функции: `not_referee_directed` — Предикат «строка описывает МОЕГО реферала»., `get_user_campaign_id` — Получить campaign_id первой регистрации пользователя., `create_referral_earning` — Строка реферального ledger'а., `get_commission_payment_count` — Подсчитать количество комиссионных начислений реферера за платежи конкретного реферала., `get_referral_earnings_by_user`, `get_referral_earnings_by_referral`, `get_referral_earnings_sum` — Денежный заработок пригласившего за период., `get_referral_earnings_totals` — Заработок пригласившего: (копейки, дни)., `get_referral_statistics`, `get_top_referrers_by_period` — Получает топ рефереров за период., `get_user_referral_stats`
+  Функции: `not_referee_directed` — Предикат «строка описывает МОЕГО реферала»., `get_user_campaign_id` — Получить campaign_id первой регистрации пользователя., `create_referral_earning` — Строка реферального ledger'а., `earning_payment_key` — Ключ «одно начисление за один платёж»: (платёж-источник, причина, уровень)., `earning_payment_count` — ``COUNT`` выплат, а не строк ``referral_earnings`` (см. ``earning_payment_key``)., `get_commission_payment_count` — Подсчитать количество комиссионных начислений реферера за платежи конкретного реферала., `get_referral_earnings_by_user`, `get_referral_earnings_by_referral`, `get_referral_earnings_sum` — Денежный заработок пригласившего за период., `get_referral_earnings_totals` — Заработок пригласившего: (копейки, дни)., `get_referral_statistics`, `get_top_referrers_by_period` — Получает топ рефереров за период., `get_user_referral_stats`
 - `app/database/crud/referral_contest.py` — Python-модуль
   Классы: нет
   Функции: `create_referral_contest`, `list_referral_contests`, `get_referral_contests_count`, `get_referral_contest`, `update_referral_contest`, `toggle_referral_contest`, `get_contests_for_events`, `get_contests_for_summaries`, `add_contest_event`, `get_contest_leaderboard` — Получить лидерборд конкурса., `get_contest_participants` — Получить участников конкурса., `get_referrer_score`, `get_contest_events_count`, `get_contest_events`, `mark_daily_summary_sent`, `mark_final_summary_sent`, `delete_referral_contest`, `get_contest_payment_stats` — Получить статистику оплат по конкурсу., `get_contest_transaction_breakdown` — Получить разбивку транзакций по типам для конкурса., `upsert_contest_event` — Создать или обновить событие конкурса., `debug_contest_transactions` — Показать транзакции которые учитываются в конкурсе для отладки., `sync_contest_events` — Синхронизировать события конкурса с реальными данными., `cleanup_invalid_contest_events` — Удалить события конкурса для рефералов, зарегистрированных ВНЕ периода конкурса., `add_virtual_participant`, `list_virtual_participants`, `delete_virtual_participant`, `update_virtual_participant_count`, `get_contest_leaderboard_with_virtual` — Лидерборд с виртуальными участниками.
@@ -1802,7 +1802,7 @@
   Функции: `recover_terminal_payhot_receipts`
 - `app/services/payhot_recurrent_service.py` — Python-модуль
   Классы: нет
-  Функции: `agreement_state`, `terms_match`, `accept_enrollment_payment`, `deliver_payhot_renewal` — Recover panel delivery without replaying money or the calendar grant., `create_payhot_agreement` — Serialise checkout link creation; every unknown retry uses the saved key., `refresh_payhot_enrollment`, `accept_recurring_charge`, `process_payhot_recurring_callback`, `cancel_payhot_agreement`, `revoke_payhot_agreement`, `new_charges_enabled`, `prepare_payhot_charge`, `submit_payhot_charge` — Recover a single immutable request; never replace an unknown charge., `reconcile_payhot_agreements` — Bounded fair polling also runs when operators disable new enrollments.
+  Функции: `agreement_state`, `terms_match`, `accept_enrollment_payment`, `deliver_payhot_renewal` — Recover panel delivery without replaying money or the calendar grant., `create_payhot_agreement` — Serialise checkout link creation; every unknown retry uses the saved key., `refresh_payhot_enrollment`, `accept_recurring_charge` — ``refund_payment`` — канонический платёж HOT Pay этого списания при ``payment.refunded``., `process_payhot_recurring_callback`, `cancel_payhot_agreement`, `revoke_payhot_agreement`, `new_charges_enabled`, `prepare_payhot_charge`, `submit_payhot_charge` — Recover a single immutable request; never replace an unknown charge., `reconcile_payhot_agreements` — Bounded fair polling also runs when operators disable new enrollments.
 - `app/services/payhot_recurrent_terms.py` — Python-модуль
   Классы: `PayHotRecurrentTerms` (1 методов)
   Функции: `consent_terms_match` — No silent repricing or entitlement change under existing consent., `next_charge_due_at` — Charge at the end of paid access, never at an inferred provider interval., `renewed_paid_until` — Preserve remaining time; expired access starts anew at accepted_at.
@@ -1815,7 +1815,7 @@
   Функции: `refresh_display_name_overrides` — Reload names and saved order for synchronous Telegram keyboards., `get_display_name_override` — Sync read of a cabinet-set display name for a method, or None if not set., `get_display_sort_order`, `normalize_quick_amounts`, `get_effective_quick_amounts`, `ensure_payment_method_configs` — Initialize payment method configs if they don't exist yet., `get_all_configs` — Get supported payment method configs ordered by sort_order., `get_config_by_method_id` — Get a single config by method_id, ignoring retired backup entries., `update_config` — Update a payment method config., `update_sort_order` — Batch update sort order for all methods., `get_all_promo_groups` — Get all promo groups for the filter selector., `get_enabled_methods_for_user` — Get payment methods available for a specific user., `get_anore_checkout_policy` — Effective policy shared by checkout prompts and creation entry points., `get_payhot_checkout_policy` — Effective policy shared by checkout prompts and creation entry points., `get_cispay_checkout_policy` — Use bot settings for Telegram, cabinet configuration for cabinet/guest checkout.
 - `app/services/payment_refund_share.py` — Python-модуль
   Классы: `RefundShare` (2 методов)
-  Функции: `record_source_refund` — Прибавляет возврат к платежу-источнику и возвращает накопленную долю. Без commit., `clear_source_refund` — Провайдер отменил возврат целиком (Apple REFUND_REVERSED): доля снова 0. Без commit., `reverse_rewards_for_refund` — Возврат ``refund_kopeks`` по платежу: доля, сторно комиссий и запрос пересчёта билетов.
+  Функции: `lock_source_for_refund` — Первая блокировка пути возврата: строка платежа-источника, до плательщика., `record_source_refund` — Прибавляет возврат к платежу-источнику и возвращает накопленную долю. Без commit., `clear_source_refund` — Провайдер отменил возврат целиком (Apple REFUND_REVERSED): доля снова 0. Без commit., `reverse_rewards_for_refund` — Возврат ``refund_kopeks`` по платежу: доля, сторно комиссий и запрос пересчёта билетов.
 - `app/services/payment_search_service.py` — Python-модуль
   Классы: `StatusFilter`, `PeriodPreset`, `SearchParams` (2 методов), `SearchStats`
   Функции: `search_payments` — Search payments across all (or filtered) providers., `search_payments_stats` — Compute aggregated statistics for the given search filters.
@@ -1891,7 +1891,7 @@
   Классы: нет
   Функции: `resolve_recurrent_purchase_selection`, `resolve_new_copy_placeholder` — Заготовка под новую копию тарифа для оформления через автопродление., `resolve_lava_purchase_product`, `calculate_recurrent_purchase_terms` — The provider's real cadence and recurring price, without temporary discounts., `validate_recurrent_setup_terms` — Fail closed if provider setup no longer matches the buyer's consent., `preview_recurrent_purchase`, `prepare_recurrent_device_purchase` — Atomically bind one checkout to its new unpaid row, never rewrite paid limits., `recoverable_recurrent_checkout` — Return durable proof of an untouched owned pending checkout, never a paid row., `find_recurrent_pending_intent`
 - `app/services/referral_commission_ledger.py` — Python-модуль
-  Классы: `SourcePaymentDisputedError`, `CommissionReversal`, `CommissionRestore`, `DisputeOutcome`, `DepositNotFoundError`, `NotADepositError`
+  Классы: `SourcePaymentDisputedError`, `SourcePaymentRefundedError`, `CommissionReversal`, `CommissionRestore`, `DisputeOutcome`, `DepositNotFoundError`, `NotADepositError`
   Функции: `reversal_external_id`, `restore_external_id`, `is_payment_disputed` — Платёж-источник помечен оспоренным (без блокировки)., `is_test_payment_transaction` — Провайдер пометил платёж тестовым — по тем же признакам, что передают обработчики платежей., `credit_referral_commission` — Зачисляет реферальную награду деньгами и пишет строку ledger'а одним commit., `reverse_referral_commissions` — Сторнирует денежные реферальные начисления с пополнения ``source_transaction_id``., `restore_referral_commissions` — Отменяет сторно комиссий с платежа ``source_transaction_id`` (провайдер отменил возврат)., `is_disputable_payment` — Оспорить можно внешний платёж: пополнение или прямую оплату подписки у провайдера., `mark_deposit_disputed` — Помечает внешний платёж оспоренным и сторнирует комиссии с него, одним commit.
 - `app/services/referral_contest_service.py` — Python-модуль
   Классы: `ReferralContestService` (23 методов)
@@ -2311,6 +2311,9 @@
 - `app/services/payment/payhot_fulfillment.py` — Python-модуль
   Классы: нет
   Функции: `fulfill_payhot_payment`
+- `app/services/payment/payhot_refunds.py` — Python-модуль
+  Классы: `PayHotRefundOutcome`
+  Функции: `reported_refund_kopeks` — Накопленная сумма возврата по данным HOT Pay или ``None``, если её нет., `apply_payhot_refund` — Учитывает прирост возврата по платежу HOT Pay. Без commit., `after_payhot_refund_commit` — События, уведомления и тревога — только после commit.
 - `app/services/payment/platega.py` — Python-модуль
   Классы: `PlategaPaymentMixin` (10 методов)
   Функции: `enable_platega_sbp_recurring` — Создать СБП-автопродление. Возвращает {local_id, platega_subscription_id, redirect_url, status}., `purchase_tariff_with_sbp_recurring` — Оформление подписки на тариф с оплатой через СБП-автопродление Platega., `replay_missed_platega_charges` — Доначисляет списания, чьи CONFIRMED-коллбеки потерялись., `cancel_platega_recurring_for_subscription_safe` — Точка входа для путей удаления/отзыва подписки: отменяет активную
@@ -4936,6 +4939,9 @@
 - `tests/database/test_payhot_recurrent_recovery_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_terminal_first_payment_late_success_get_only`, `test_missing_remote_id_and_old_terminal_are_not_recreated`, `test_terminal_charge_success_after_revocation_get_only`, `test_terminal_read_timeout_keeps_receipt_and_backs_off`
+- `tests/database/test_payhot_refunds_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `service`, `test_topup_full_refund_debits_and_reverses_once`, `test_topup_partial_then_full_refund_takes_the_increments`, `test_topup_partial_refund_without_amount_changes_no_money`, `test_topup_refund_after_balance_was_spent_never_goes_negative`, `test_enrollment_refund_of_a_directly_paid_period_keeps_the_balance`, `test_recurring_charge_refund` — Период продлён напрямую — баланс не трогается; подписка сменилась и деньги ушли на баланс — списываются., `test_refund_payment_of_another_charge_is_rejected`, `test_reported_refund_amount_parsing`
 - `tests/database/test_payhot_unresolved_guards_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_cancelled_mandate_does_not_release_unsettled_money_guard`, `test_cancelled_without_money_does_not_block`
@@ -5014,6 +5020,9 @@
 - `tests/database/test_refresh_rotation_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_concurrent_refresh_rotates_once`, `test_migration_0152_matches_the_models_on_postgres`
+- `tests/database/test_refund_review_fixes_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_refund_waits_for_source_before_payer_so_fk_writers_do_not_deadlock` — Начисление (комиссия, билеты, «надгробие») держит платёж FOR SHARE и пишет строку с FK, `test_partial_refund_processed_during_freeze_trims_the_award_the_freeze_inserts`, `test_commission_after_partial_refund_credits_the_rest_and_later_refunds_stack`, `test_commission_after_full_refund_is_refused_and_bonus_gate_says_why`, `test_split_rows_of_a_partial_refund_count_as_one_payment`, `test_migration_0158_backfills_only_reconstructible_full_refunds`
 - `tests/database/test_reissue_devices_postgres.py` — Python-модуль
   Классы: `Panel` (3 методов)
   Функции: `test_reissue_resets_selected_hwid_and_preserves_new_link`, `test_reissue_never_guesses_or_accepts_a_foreign_subscription`
