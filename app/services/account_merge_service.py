@@ -757,6 +757,16 @@ async def execute_merge(
     # Refresh before transferring identity: with autoflush=False a later refresh
     # discards pending login changes. Stable order prevents opposing merge locks.
     if isinstance(primary, User):
+        # The secondary's transactions are reassigned below (FOR NO KEY UPDATE). Refund
+        # paths lock the source transaction before its payer (Transaction → User), so
+        # take those rows first: locking the users first would form a cycle with a
+        # refund of a secondary's payment holding its transaction and waiting for the user.
+        await db.execute(
+            select(Transaction.id)
+            .where(Transaction.user_id == secondary.id)
+            .order_by(Transaction.id)
+            .with_for_update(key_share=True)
+        )
         for account in sorted((primary, secondary), key=lambda account: account.id):
             await lock_user_for_update(db, account)
 
