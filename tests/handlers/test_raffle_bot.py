@@ -344,29 +344,6 @@ def test_tickets_text_shows_numbers_and_pending_codes():
 # --- Решения владельца: ключ шифрования, текст согласия, админ-меню ------------------
 
 
-async def test_consent_without_encryption_key_shows_alert(profile_stubs):
-    from app.services.raffle import pii
-
-    profile_stubs.side_effect = pii.PiiKeyMissing('raffle_pii_key_missing')
-    callback = _callback('rf:ppy')
-    await handlers.accept_pd_consent(callback, db_user=_user(), db=MagicMock())
-    assert callback.answer.await_args.kwargs.get('show_alert') is True
-    assert 'нельзя сохранить' in callback.answer.await_args.args[0]
-
-
-async def test_field_input_without_encryption_key_clears_state(profile_stubs):
-    from app.services.raffle import pii
-
-    db, user, state = MagicMock(), _user(), await _state()
-    profile_stubs.side_effect = pii.PiiKeyMissing('raffle_pii_key_missing')
-    await state.set_state(RaffleProfileStates.waiting_for_value)
-    await state.update_data(raffle_field='phone')
-    message = _message('+79991234567')
-    await handlers.receive_field_value(message, db_user=user, db=db, state=state)
-    assert await state.get_state() is None
-    assert 'нельзя сохранить' in message.answer.await_args.args[0]
-
-
 async def test_consent_text_comes_from_legal_page(monkeypatch):
     from app.services.raffle import consent_page
 
@@ -392,21 +369,21 @@ def test_admin_menu_has_raffles_button_and_short_callbacks(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ('miniapp', 'cabinet', 'expected'),
+    ('cabinet', 'expected'),
     [
-        ('https://app.example.org/', '', 'https://app.example.org/admin/raffles'),
-        ('https://app.example.org/?ref=1', '', 'https://app.example.org/admin/raffles?ref=1'),
-        ('', 'https://example.org/cabinet', 'https://example.org/cabinet/admin/raffles'),
-        ('http://insecure.example.org', '', None),
-        ('', '', None),
+        ('https://example.org/cabinet', 'https://example.org/cabinet/admin/raffles'),
+        ('https://example.org/cabinet/?ref=1', 'https://example.org/cabinet/admin/raffles?ref=1'),
+        ('http://insecure.example.org', None),
+        ('', None),
+        ('https://example.com/cabinet', None),  # значение по умолчанию = не настроено
     ],
 )
-def test_cabinet_admin_url(monkeypatch, miniapp, cabinet, expected):
+def test_cabinet_admin_url_uses_only_cabinet_url(monkeypatch, cabinet, expected):
     from app.config import settings
     from app.handlers.admin import raffles as admin_raffles
 
-    monkeypatch.setattr(settings, 'MINIAPP_CUSTOM_URL', miniapp)
-    monkeypatch.setattr(settings, 'MINIAPP_PURCHASE_URL', '')
+    monkeypatch.setattr(settings, 'MINIAPP_CUSTOM_URL', 'https://miniapp.example.org')
+    monkeypatch.setattr(settings, 'MINIAPP_PURCHASE_URL', 'https://purchase.example.org')
     monkeypatch.setattr(settings, 'CABINET_URL', cabinet)
     assert admin_raffles.cabinet_admin_url('/admin/raffles') == expected
 
@@ -417,7 +394,7 @@ async def test_admin_raffles_screen_lists_counts_and_webapp(monkeypatch):
     from tests.cabinet._raffle_fixtures import TABLES, add_user, make_raffle, pay
     from tests.fixtures.sqlite_memory import memory_session
 
-    monkeypatch.setattr(settings, 'MINIAPP_CUSTOM_URL', 'https://app.example.org')
+    monkeypatch.setattr(settings, 'CABINET_URL', 'https://app.example.org')
     async with memory_session(monkeypatch, TABLES) as db:
         await add_user(db, 1)
         await add_user(db, 2)

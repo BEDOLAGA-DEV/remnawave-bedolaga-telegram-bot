@@ -16,7 +16,7 @@ from alembic.operations import Operations
 from app.database.models import Base
 
 
-TABLES = ['raffles', 'raffle_participant_profiles', 'raffle_pd_consent_pages']
+TABLES = ['raffles', 'raffle_participant_profiles', 'raffle_pd_consent_pages', 'admin_test_payments', 'raffle_pii_keys']
 BASE_TABLES = [
     'raffles',
     'raffle_thresholds',
@@ -144,6 +144,7 @@ def _pg_state(connection) -> dict:
         'pii_key_id': 'pii_key_id' in profile,
         'raffle_columns': {c['name'] for c in inspector.get_columns('raffles')},
         'consent_table': 'raffle_pd_consent_pages' in inspector.get_table_names(),
+        'new_tables': {'admin_test_payments', 'raffle_pii_keys'} & set(inspector.get_table_names()),
     }
 
 
@@ -158,7 +159,7 @@ async def test_postgres_downgrade_shrinks_and_upgrade_widens(postgres_database):
     from tests.fixtures.postgres_db import postgres_engine
 
     tables = [Base.metadata.tables[name] for name in ('users', 'transactions', 'guest_purchases', *BASE_TABLES)]
-    tables.append(Base.metadata.tables['raffle_pd_consent_pages'])
+    tables += [Base.metadata.tables[name] for name in ('raffle_pd_consent_pages', 'admin_test_payments', 'raffle_pii_keys')]
     async with postgres_engine(postgres_database, tables) as engine:
         async with engine.begin() as connection:
             down = await connection.run_sync(_pg_step, 'downgrade')
@@ -168,7 +169,8 @@ async def test_postgres_downgrade_shrinks_and_upgrade_widens(postgres_database):
     assert not down['pii_key_id'] and not down['consent_table']
     assert 'max_tickets_per_user' not in down['raffle_columns']
     assert (up['last_name'], up['phone'], up['telegram_username']) == (512, 512, 512)
-    assert up['pii_key_id'] and up['consent_table']
+    assert up['pii_key_id'] and up['consent_table'] and not down['new_tables']
+    assert up['new_tables'] == {'admin_test_payments', 'raffle_pii_keys'}
     assert {'count_recurrent_payments', 'max_tickets_per_user', 'unpublished_at', 'accrual_gaps'} <= up[
         'raffle_columns'
     ]

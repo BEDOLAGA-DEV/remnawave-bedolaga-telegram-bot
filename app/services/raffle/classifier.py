@@ -123,11 +123,12 @@ def reissued_credit_clause():
     return and_(Transaction.payment_method.in_(REISSUED_CREDIT_METHODS), Transaction.external_id.is_(None))
 
 
-def gift_is_candidate(purchase: Any) -> bool:
+def gift_is_candidate(purchase: Any, buyer_user_id: int | None = None) -> bool:
+    """``buyer_user_id`` — покупатель, найденный по контакту (иначе ``purchase.buyer_user_id``)."""
     if not getattr(purchase, 'is_gift', False):
         return False
-    if getattr(purchase, 'buyer_user_id', None) is None:
-        # Анонимный покупатель с лендинга: билетов нет (решение владельца №3).
+    if (buyer_user_id or getattr(purchase, 'buyer_user_id', None)) is None:
+        # Анонимный покупатель без аккаунта: билетов нет (решение владельца №3).
         return False
     if getattr(purchase, 'status', None) not in ELIGIBLE_GIFT_STATUSES:
         return False
@@ -150,13 +151,13 @@ def facts_from_transaction(transaction: Any) -> PaymentFacts | None:
     )
 
 
-def facts_from_guest_gift(purchase: Any) -> PaymentFacts | None:
-    if not gift_is_candidate(purchase):
+def facts_from_guest_gift(purchase: Any, buyer_user_id: int | None = None) -> PaymentFacts | None:
+    if not gift_is_candidate(purchase, buyer_user_id):
         return None
     return PaymentFacts(
         source_kind=SOURCE_GUEST_GIFT,
         source_key=guest_gift_source_key(purchase),
-        user_id=purchase.buyer_user_id,
+        user_id=buyer_user_id or purchase.buyer_user_id,
         amount_kopeks=abs(int(purchase.amount_kopeks)),
         paid_at=purchase.paid_at,
         payment_method=resolve_gift_method(purchase.payment_method),
@@ -178,52 +179,74 @@ def in_accrual_window(starts_at: datetime, ends_at: datetime, paid_at: datetime)
 
 
 # Как отличить автосписание провайдера от платежа, который пользователь сделал сам
-# (решение владельца №2). Транзакция признака не хранит — признак в данных провайдера:
-#   CisPay   — external_id ``cisrec:{charge}`` (cispay_recurrent_service);
-#   PayHot   — external_id ``payhot:charge:{attempt}`` (``payhot:first:`` — первый
-#              платёж, подтверждённый пользователем, — не автосписание);
-#   Platega  — описание «СБП-автопродление Platega» (тип subscription_payment);
-#   Lava     — описание «Автопродление Lava»;
-#   Cashera  — описание «Автопродление <имя>» (имя настраивается, поэтому префикс);
-#   YooKassa — автопополнение сохранённой картой: ``yookassa_payments.metadata_json``
-#              ``purpose = 'recurrent_topup'`` по ``transaction_id``.
-# У Platega/Lava/Cashera первое списание подписки неотличимо от следующих и тоже
-# считается автосписанием. Tribute ``recurrent_donation`` не отличить от разового доната.
+# (решение владельца №2). Транзакция признака не хранит, поэтому платёжный код пишет
+# его в описание или внешний ключ (проверено по документации провайдеров 24.12):
+#   CisPay   — external_id ``cisrec:*``; в вебхуке типа события нет (api.cispay.app/openapi.json),
+#              первый платёж подписки отличаем сами: у соглашения ещё нет учтённых списаний →
+#              описание CISPAY_FIRST_CHARGE_DESCRIPTION;
+#   HOT Pay  — ``data.origin = recurring`` (docs.pay.hot/webhooks.md) → external_id
+#              ``payhot:charge:*``; первый платёж ``payhot:first:*``;
+#   Platega  — в колбэке первое списание подписки не отличается (docs.platega.io «Колбэки»),
+#              отличаем по charges_success == 0 → PLATEGA_FIRST_CHARGE_DESCRIPTION;
+#   Lava     — то же по charges_success (документация dev.lava.ru не описывает поле);
+#   Cashera  — то же (docs.cashera.cash/subscriptions: флага в вебхуке нет);
+#   YooKassa — в объекте платежа признака нет (yookassa.ru, recurring-payments), только наши
+#              metadata ``purpose = recurrent_topup``, которые YooKassa возвращает в вебхуке:
+#              описание YOOKASSA_RECURRENT_DESCRIPTION_PREFIX и строка yookassa_payments;
+#   Tribute  — событие ``recurrent_donation`` (wiki.tribute.tg «Вебхуки») → описание
+#              TRIBUTE_RECURRENT_DESCRIPTION_PREFIX.
 PLATEGA_RECURRENT_DESCRIPTION = 'СБП-автопродление Platega'
+PLATEGA_FIRST_CHARGE_DESCRIPTION = 'СБП-подписка Platega: первый платёж'
 LAVA_RECURRENT_DESCRIPTION = 'Автопродление Lava'
+LAVA_FIRST_CHARGE_DESCRIPTION = 'Подписка Lava: первый платёж'
 CASHERA_RECURRENT_DESCRIPTION_PREFIX = 'Автопродление '
+CASHERA_FIRST_CHARGE_DESCRIPTION_PREFIX = 'Первый платёж подписки '
+CISPAY_FIRST_CHARGE_DESCRIPTION = 'CisPay: первый платёж подписки'
+YOOKASSA_RECURRENT_DESCRIPTION_PREFIX = 'Автопополнение сохранённой картой YooKassa: '
+TRIBUTE_RECURRENT_DESCRIPTION_PREFIX = 'Автоплатёж Tribute: '
 
 
 def recurrent_transaction_clause():
     """SQL-условие «транзакция — автосписание провайдера» (для ``transactions``)."""
-    from sqlalchemy import and_, exists, or_
+    from sqlalchemy import and_, exists, func, or_
 
     from app.database.models import PaymentMethod, Transaction, YooKassaPayment
 
+    # NULL в описании или ключе дал бы NULL всего условия, и «NOT условие» в сверке
+    # отбросило бы обычный платёж: сравниваем с пустой строкой вместо NULL.
+    description = func.coalesce(Transaction.description, '')
+    external_id = func.coalesce(Transaction.external_id, '')
     subscription = Transaction.type == TransactionType.SUBSCRIPTION_PAYMENT.value
     return or_(
-        Transaction.external_id.like('cisrec:%'),
-        Transaction.external_id.like('payhot:charge:%'),
+        and_(external_id.like('cisrec:%'), description != CISPAY_FIRST_CHARGE_DESCRIPTION),
+        external_id.like('payhot:charge:%'),
         and_(
             subscription,
             Transaction.payment_method == PaymentMethod.PLATEGA.value,
-            Transaction.description == PLATEGA_RECURRENT_DESCRIPTION,
+            description == PLATEGA_RECURRENT_DESCRIPTION,
         ),
         and_(
             subscription,
             Transaction.payment_method == PaymentMethod.LAVA.value,
-            Transaction.description == LAVA_RECURRENT_DESCRIPTION,
+            description == LAVA_RECURRENT_DESCRIPTION,
         ),
         and_(
             subscription,
             Transaction.payment_method == PaymentMethod.CASHERA.value,
-            Transaction.description.like(f'{CASHERA_RECURRENT_DESCRIPTION_PREFIX}%'),
+            description.like(f'{CASHERA_RECURRENT_DESCRIPTION_PREFIX}%'),
+        ),
+        and_(
+            Transaction.payment_method == PaymentMethod.TRIBUTE.value,
+            description.like(f'{TRIBUTE_RECURRENT_DESCRIPTION_PREFIX}%'),
         ),
         and_(
             Transaction.payment_method == PaymentMethod.YOOKASSA.value,
-            exists().where(
-                YooKassaPayment.transaction_id == Transaction.id,
-                YooKassaPayment.metadata_json['purpose'].as_string() == 'recurrent_topup',
+            or_(
+                description.like(f'{YOOKASSA_RECURRENT_DESCRIPTION_PREFIX}%'),
+                exists().where(
+                    YooKassaPayment.transaction_id == Transaction.id,
+                    YooKassaPayment.metadata_json['purpose'].as_string() == 'recurrent_topup',
+                ),
             ),
         ),
     )

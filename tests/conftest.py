@@ -232,17 +232,14 @@ def _isolate_shared_remnawave_sessions():
     _drop_shared_remnawave_sessions()
 
 
-# Тестовый ключ Fernet для шифрования анкет розыгрышей (не секрет: только для тестов).
-TEST_RAFFLE_PII_KEY = 'dGVzdC1yYWZmbGUtcGlpLWtleS0wMDAwMDAwMDAwMDA='
-
-
 @pytest.fixture(autouse=True)
-def _raffle_pii_key(monkeypatch):
-    """Анкеты розыгрышей без ключа не сохраняются — в тестах ключ задан по умолчанию."""
-    from app.config import settings
+def _raffle_pii_keyring():
+    """Связка ключей анкет кэшируется в памяти процесса, а база у каждого теста своя."""
+    from app.services.raffle import pii
 
-    monkeypatch.setattr(settings, 'RAFFLE_PII_ENCRYPTION_KEY', TEST_RAFFLE_PII_KEY, raising=False)
+    pii.reset_cache()
     yield
+    pii.reset_cache()
 
 
 @pytest.fixture

@@ -317,9 +317,8 @@ async def save_profile(
     if config is None:
         config = merged_field_config(await visible_profile_raffles(db))
     normalized = {field: normalize_field(field, value, config) for field, value in values.items()}
-    if not pii.encryption_ready():
-        # Открытый текст ПДн в БД не пишется (решение владельца №14).
-        raise pii.PiiKeyMissing('raffle_pii_key_missing')
+    # Ключ берётся из окружения или создаётся ботом в БД (решение владельца №14).
+    await pii.ensure_keyring(db)
 
     profile = await db.get(RaffleParticipantProfile, user.id, with_for_update=True)
     now = datetime.now(UTC)

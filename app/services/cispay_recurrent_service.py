@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.database.models import CisPaySubscription
 from app.services.cispay_recurrent import cispay_tariff_terms_match
 from app.services.cispay_service import CisPayAPIError, cispay_service
+from app.services.raffle.classifier import CISPAY_FIRST_CHARGE_DESCRIPTION
 
 
 def safe_payment_url(value):
@@ -294,6 +295,19 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
         if settings.is_multi_tariff_enabled():
             competing = competing.where(Subscription.tariff_id == snapshot['tariff_id'])
         target_matches = await db.scalar(competing.limit(1)) is None
+    # Первый платёж подписки подтверждает сам пользователь (в API CisPay — is_subscription
+    # у GET /payments/status, в вебхуке поля нет): нет ни одного учтённого списания.
+    is_first_charge = (
+        await db.scalar(
+            select(CisPaySubscriptionCharge.id)
+            .where(
+                CisPaySubscriptionCharge.agreement_id == agreement.id,
+                CisPaySubscriptionCharge.status.in_(('APPLIED', 'BALANCE')),
+            )
+            .limit(1)
+        )
+        is None
+    )
     charge = CisPaySubscriptionCharge(
         agreement_id=agreement.id,
         shop_id=shop,
@@ -347,7 +361,13 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
             user_id=user.id,
             type=kind,
             amount_kopeks=amount,
-            description='Оплата периода CisPay' if target_matches else 'CisPay: оплата по изменённой подписке',
+            description=(
+                CISPAY_FIRST_CHARGE_DESCRIPTION
+                if is_first_charge
+                else 'Оплата периода CisPay'
+                if target_matches
+                else 'CisPay: оплата по изменённой подписке'
+            ),
             payment_method=PaymentMethod.CISPAY,
             external_id=f'cisrec:{charge_id}',
             commit=False,

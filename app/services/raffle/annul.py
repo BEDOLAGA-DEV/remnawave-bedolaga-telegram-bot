@@ -358,11 +358,14 @@ async def restore_for_transaction(db: AsyncSession, transaction_id: int, *, reas
     awards = list(
         (
             await db.execute(
-                select(RafflePaymentAward).where(
+                select(RafflePaymentAward)
+                .where(
                     RafflePaymentAward.transaction_id == transaction_id,
                     RafflePaymentAward.status == AWARD_ANNULLED,
                     RafflePaymentAward.annul_reason == reason,
                 )
+                # Advisory-локи лимита берутся по возрастанию розыгрыша, как и строки розыгрышей.
+                .order_by(RafflePaymentAward.raffle_id, RafflePaymentAward.id)
             )
         )
         .scalars()

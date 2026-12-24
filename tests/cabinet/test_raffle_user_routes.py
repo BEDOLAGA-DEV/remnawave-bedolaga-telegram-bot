@@ -150,27 +150,6 @@ async def test_summary_exposes_dashboard_banner(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_profile_save_without_key_returns_503(monkeypatch):
-    from app.config import settings
-
-    async with memory_session(monkeypatch, TABLES) as db:
-        await add_user(db, 1)
-        user = await add_user(db, 2)
-        await make_raffle(db, admin_id=1, ended=False, profile_mode='before_draw')
-        monkeypatch.setattr(settings, 'RAFFLE_PII_ENCRYPTION_KEY', None)
-        view = await routes.get_profile(user=user, db=db)
-        assert view['storage_available'] is False
-        with pytest.raises(HTTPException) as error:
-            await routes.update_profile(
-                UserProfileUpdateRequest(values={'last_name': 'Иванов'}, pd_consent=True),
-                make_request('PUT'),
-                user=user,
-                db=db,
-            )
-        assert error.value.status_code == 503 and error.value.detail['code'] == 'profile_storage_unavailable'
-
-
-@pytest.mark.asyncio
 async def test_public_numbers_only_after_draw_with_toggle(monkeypatch):
     from app.database.models import Raffle, RaffleDrawEntry
 

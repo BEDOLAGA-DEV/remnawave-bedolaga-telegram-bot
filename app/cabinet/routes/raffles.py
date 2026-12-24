@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database.models import User
-from app.services.raffle import menu_cache, pii, profile as profile_service, views
+from app.services.raffle import menu_cache, profile as profile_service, views
 from app.services.raffle.errors import RaffleError
 from app.services.raffle.i18n import pick_text
 from app.services.raffle.profile import ProfileValidationError
@@ -164,12 +164,6 @@ async def update_profile(
     except ProfileValidationError as error:
         await db.rollback()
         raise _profile_error(error) from None
-    except pii.PiiKeyMissing:
-        # Ключ шифрования анкет не настроен: открытый текст ПДн не сохраняем.
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail={'code': 'profile_storage_unavailable'}
-        ) from None
     await db.commit()
     return await views.profile_view(db, user, _lang(user))
 

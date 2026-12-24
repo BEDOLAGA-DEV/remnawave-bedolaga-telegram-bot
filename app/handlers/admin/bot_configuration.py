@@ -22,6 +22,7 @@ from app.database.models import SystemSetting, User
 from app.external.telegram_stars import TelegramStarsService
 from app.localization.texts import get_texts
 from app.services.payment_service import PaymentService
+from app.services.raffle.test_payments import record_admin_test_payment
 from app.services.remnawave_service import RemnaWaveService
 from app.services.system_settings_service import (
     ReadOnlySettingError,
@@ -2213,6 +2214,11 @@ async def test_payment_provider(
             await _refresh_markup()
             return
 
+        # Тестовый платёж админа никогда не даёт билетов розыгрышей (метка до оплаты).
+        await record_admin_test_payment(
+            db, method='yookassa', user_id=db_user.id, local_payment_id=payment_result.get('local_payment_id')
+        )
+
         confirmation_url = payment_result['confirmation_url']
         message_text = texts.t('BOT_SETTINGS_UI_TEST_PAYMENT_PROVIDER_142').format(
             value1=texts.format_price(amount_kopeks), value2=payment_result['yookassa_payment_id']
@@ -2264,6 +2270,9 @@ async def test_payment_provider(
             await _refresh_markup()
             return
 
+        # Тестовый платёж админа никогда не даёт билетов розыгрышей (метка до оплаты).
+        await record_admin_test_payment(db, method='tribute', user_id=db_user.id, local_payment_id=None)
+
         message_text = texts.t('BOT_SETTINGS_UI_TEST_PAYMENT_PROVIDER_148').format(value1=texts.format_price(10 * 100))
         reply_markup = types.InlineKeyboardMarkup(
             inline_keyboard=[
@@ -2309,6 +2318,11 @@ async def test_payment_provider(
             )
             await _refresh_markup()
             return
+
+        # Тестовый платёж админа никогда не даёт билетов розыгрышей (метка до оплаты).
+        await record_admin_test_payment(
+            db, method='mulenpay', user_id=db_user.id, local_payment_id=payment_result.get('local_payment_id')
+        )
 
         payment_url = payment_result['payment_url']
         message_text = texts.t('BOT_SETTINGS_UI_TEST_PAYMENT_PROVIDER_153').format(
@@ -2361,6 +2375,11 @@ async def test_payment_provider(
             )
             await _refresh_markup()
             return
+
+        # Тестовый платёж админа никогда не даёт билетов розыгрышей (метка до оплаты).
+        await record_admin_test_payment(
+            db, method='pal24', user_id=db_user.id, local_payment_id=payment_result.get('local_payment_id')
+        )
 
         sbp_url = payment_result.get('sbp_url') or payment_result.get('transfer_url') or payment_result.get('link_url')
         card_url = payment_result.get('card_url')
@@ -2461,6 +2480,9 @@ async def test_payment_provider(
             await _refresh_markup()
             return
 
+        # Тестовый платёж админа никогда не даёт билетов розыгрышей (метка до оплаты).
+        await record_admin_test_payment(db, method='telegram_stars', user_id=db_user.id, local_payment_id=None)
+
         stars_amount = TelegramStarsService.calculate_stars_from_rubles(amount_kopeks / 100)
         message_text = texts.t('BOT_SETTINGS_UI_TEST_PAYMENT_PROVIDER_165').format(
             value1=texts.format_price(amount_kopeks), value2=stars_amount
@@ -2517,6 +2539,11 @@ async def test_payment_provider(
             )
             await _refresh_markup()
             return
+
+        # Тестовый платёж админа никогда не даёт билетов розыгрышей (метка до оплаты).
+        await record_admin_test_payment(
+            db, method='cryptobot', user_id=db_user.id, local_payment_id=payment_result.get('local_payment_id')
+        )
 
         payment_url = (
             payment_result.get('bot_invoice_url')
@@ -2582,6 +2609,11 @@ async def test_payment_provider(
             await _refresh_markup()
             return
 
+        # Тестовый платёж админа никогда не даёт билетов розыгрышей (метка до оплаты).
+        await record_admin_test_payment(
+            db, method='freekassa', user_id=db_user.id, local_payment_id=payment_result.get('local_payment_id')
+        )
+
         payment_url = payment_result['payment_url']
         message_text = texts.t('BOT_SETTINGS_UI_TEST_PAYMENT_PROVIDER_176').format(
             value1=texts.format_price(amount_kopeks), value2=payment_result['order_id']
@@ -2626,6 +2658,11 @@ async def test_payment_provider(
             )
             await _refresh_markup()
             return
+
+        # Тестовый платёж админа никогда не даёт билетов розыгрышей (метка до оплаты).
+        await record_admin_test_payment(
+            db, method='kassa_ai', user_id=db_user.id, local_payment_id=payment_result.get('local_payment_id')
+        )
 
         payment_url = payment_result['payment_url']
         display_name = settings.get_kassa_ai_display_name()
@@ -2672,6 +2709,11 @@ async def test_payment_provider(
             )
             await _refresh_markup()
             return
+
+        # Тестовый платёж админа никогда не даёт билетов розыгрышей (метка до оплаты).
+        await record_admin_test_payment(
+            db, method='riopay', user_id=db_user.id, local_payment_id=payment_result.get('local_payment_id')
+        )
 
         payment_url = payment_result['payment_url']
         display_name = settings.get_riopay_display_name()

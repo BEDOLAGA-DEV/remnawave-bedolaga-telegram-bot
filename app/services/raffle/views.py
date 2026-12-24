@@ -256,6 +256,7 @@ async def profile_view(db: AsyncSession, user: User, lang: str) -> dict[str, Any
     raffles = await profile_service.visible_profile_raffles(db)
     config = profile_service.merged_field_config(raffles)
     profile = await profile_service.get_profile(db, user.id)
+    await pii.ensure_keyring(db)
     shown = pii.view(profile)
     values = {field: getattr(shown, field) for field in config} if shown is not None else {}
     # Один текст согласия на все розыгрыши — юридическая страница (решение владельца №12).
@@ -278,7 +279,6 @@ async def profile_view(db: AsyncSession, user: User, lang: str) -> dict[str, Any
         'exists': profile is not None,
         'pd_consent_at': profile.pd_consent_at if profile is not None else None,
         'pd_consent_text': consent_text,
-        'storage_available': pii.encryption_ready(),
         'raffles_rules': rules,
     }
 

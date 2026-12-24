@@ -13,6 +13,9 @@ encrypted questionnaire, PD-consent legal page.
   then they are read as plaintext.
 * ``raffle_pd_consent_pages``: the PD consent text as a legal page per language.
   Seeded once from the newest raffle that had a per-raffle consent text.
+* ``admin_test_payments``: marks of admin test payments (never give tickets).
+* ``raffle_pii_keys``: bot-generated questionnaire keys (single row id=1) used
+  when RAFFLE_PII_ENCRYPTION_KEY is not set, plus the stable search HMAC key.
 
 Idempotent: every column, index and table is created only when missing. SQLite
 does not enforce VARCHAR length, so the type change runs on PostgreSQL only.
@@ -146,6 +149,28 @@ def upgrade() -> None:
     if inspector.has_table('raffles'):
         _seed_consent_page(bind)
 
+    if not inspector.has_table('admin_test_payments'):
+        op.create_table(
+            'admin_test_payments',
+            sa.Column('id', sa.Integer(), primary_key=True),
+            sa.Column('method', sa.String(32), nullable=False),
+            sa.Column('user_id', sa.Integer(), sa.ForeignKey('users.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('local_payment_id', sa.Integer(), nullable=True),
+            sa.Column('created_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.Column('expires_at', sa.DateTime(timezone=True), nullable=False),
+        )
+    if 'ix_admin_test_payments_user_method' not in _indexes('admin_test_payments'):
+        op.create_index('ix_admin_test_payments_user_method', 'admin_test_payments', ['user_id', 'method'])
+
+    if not inspector.has_table('raffle_pii_keys'):
+        op.create_table(
+            'raffle_pii_keys',
+            sa.Column('id', sa.Integer(), primary_key=True, autoincrement=False),
+            sa.Column('encryption_key', sa.String(64), nullable=False),
+            sa.Column('search_key', sa.String(64), nullable=False),
+            sa.Column('created_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        )
+
 
 def downgrade() -> None:
     bind = op.get_bind()
@@ -164,6 +189,11 @@ def downgrade() -> None:
                 'Delete them (or the questionnaires) before downgrading.'
             )
 
+    if inspector.has_table('raffle_pii_keys'):
+        # Ключ шифрования анкет удаляется только вместе с анкетами (проверка выше).
+        op.drop_table('raffle_pii_keys')
+    if inspector.has_table('admin_test_payments'):
+        op.drop_table('admin_test_payments')
     if inspector.has_table('raffle_pd_consent_pages'):
         op.drop_table('raffle_pd_consent_pages')
 

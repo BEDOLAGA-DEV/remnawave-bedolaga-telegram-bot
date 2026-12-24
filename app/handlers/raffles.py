@@ -409,6 +409,8 @@ async def build_profile_screen(db: AsyncSession, db_user) -> tuple[str, types.In
     raffles = await profile_service.visible_profile_raffles(db)
     config = profile_service.merged_field_config(raffles)
     profile = await profile_service.get_profile(db, db_user.id)
+    if profile is not None:
+        await pii.ensure_keyring(db)
     shown = pii.view(profile)
     parts = [texts.t('RAFFLE_PROFILE_TITLE')]
     if not raffles:
@@ -489,11 +491,7 @@ async def show_pd_consent(callback: types.CallbackQuery, db_user, db: AsyncSessi
 @error_handler
 async def accept_pd_consent(callback: types.CallbackQuery, db_user, db: AsyncSession):
     texts = get_texts(db_user.language)
-    try:
-        await profile_service.save_profile(db, db_user, {}, pd_consent=True, source=_SOURCE)
-    except pii.PiiKeyMissing:
-        await callback.answer(texts.t('RAFFLE_ERROR_PII_UNAVAILABLE'), show_alert=True)
-        return
+    await profile_service.save_profile(db, db_user, {}, pd_consent=True, source=_SOURCE)
     text, keyboard = await build_profile_screen(db, db_user)
     await _show(callback, f'{texts.t("RAFFLE_PD_CONSENT_DONE")}\n\n{text}', keyboard)
     await callback.answer()
@@ -565,10 +563,6 @@ async def receive_field_value(message: types.Message, db_user, db: AsyncSession,
     except profile_service.ProfileValidationError as error:
         await message.answer(_error_text(texts, error), reply_markup=kb.cancel_keyboard(db_user.language))
         return
-    except pii.PiiKeyMissing:
-        await state.clear()
-        await message.answer(texts.t('RAFFLE_ERROR_PII_UNAVAILABLE'))
-        return
     await state.clear()
     text, keyboard = await build_profile_screen(db, db_user)
     await message.answer(f'{texts.t("RAFFLE_FIELD_SAVED")}\n\n{text}', reply_markup=keyboard)
@@ -588,9 +582,6 @@ async def choose_contact(callback: types.CallbackQuery, db_user, db: AsyncSessio
         )
     except profile_service.ProfileValidationError as error:
         await callback.answer(_error_text(texts, error), show_alert=True)
-        return
-    except pii.PiiKeyMissing:
-        await callback.answer(texts.t('RAFFLE_ERROR_PII_UNAVAILABLE'), show_alert=True)
         return
     await state.clear()
     text, keyboard = await build_profile_screen(db, db_user)

@@ -157,7 +157,6 @@ async def test_export_csv_and_xlsx_are_sanitized(monkeypatch):
 
     async with memory_session(monkeypatch, TABLES) as db:
         raffle_id = await _seed(db)
-        db.add(RaffleParticipantProfile(user_id=3, last_name='=HYPERLINK("x")'))
         audit = _capture_audit(monkeypatch)
         content, rows = await export.export_file(db, raffle_id, 'participants', fmt='csv', lang='ru')
         assert rows == 1
@@ -167,7 +166,8 @@ async def test_export_csv_and_xlsx_are_sanitized(monkeypatch):
         data, rows = await export.export_file(db, raffle_id, 'participants', fmt='xlsx', lang='ru')
         sheet = load_workbook(io.BytesIO(data)).active
         values = [cell.value for row in sheet.iter_rows() for cell in row]
-        assert sheet.title == 'participants' and "'+79991234567" in values and 'Иванов' in values
+        # В XLSX формулой бывает только «=…»: телефон остаётся как есть, строкой.
+        assert sheet.title == 'participants' and '+79991234567' in values and 'Иванов' in values
         assert all(cell.data_type != 'f' for row in sheet.iter_rows() for cell in row)
 
         response = await routes.export_raffle(
@@ -192,10 +192,11 @@ def test_xlsx_formula_and_control_characters_are_neutralized():
 
     from openpyxl import load_workbook
 
-    data = export.to_xlsx(['a'], [['=1+1'], ['@cmd'], ['ok\x07bell'], [5]], sheet_title='t')
+    data = export.to_xlsx(['a'], [['=1+1'], ['@cmd'], ['+79991234567'], ['-5'], ['ok\x07bell'], [5]], sheet_title='t')
     sheet = load_workbook(io.BytesIO(data)).active
-    values = [row[0].value for row in sheet.iter_rows()]
-    assert values == ['a', "'=1+1", "'@cmd", 'okbell', 5]
+    cells = [row[0] for row in sheet.iter_rows()]
+    assert [c.value for c in cells] == ['a', "'=1+1", '@cmd', '+79991234567', '-5', 'okbell', 5]
+    assert [c.data_type for c in cells[:-1]] == ['s'] * 6
 
 
 @pytest.mark.asyncio

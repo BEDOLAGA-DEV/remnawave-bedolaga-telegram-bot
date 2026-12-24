@@ -335,6 +335,7 @@ async def test_encrypted_profile_fits_columns_and_recurrent_clause_runs(postgres
 
     async with postgres_sessions(postgres_database, TABLES, count=1) as (seed,):
         await _seed(seed)
+        await pii.ensure_keyring(seed)
         longest = 'Я' * 64  # 128 байт UTF-8 — самый длинный шифротекст поля ФИО
         row = RaffleParticipantProfile(user_id=1)
         pii.write_values(

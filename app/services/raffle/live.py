@@ -227,6 +227,7 @@ async def lookup_contacts(
         raise RaffleConflict('lookup_without_owner')
     user = await db.get(User, entry.user_id)
     profile = await db.get(RaffleParticipantProfile, entry.user_id)
+    await pii.ensure_keyring(db)
     await append_event(
         db,
         raffle_id,

@@ -403,7 +403,11 @@ async def test_complete_carries_to_explicit_target_otherwise_burns(monkeypatch):
         await _fix(db, raffle, 1, prize.id)
         outcome = await lifecycle.complete(db, raffle.id, actor_user_id=99, carry_over_target_id=target.id)
         await db.commit()
-        assert outcome == {'moved': 2, 'burned': 1}  # выигравший сгорает (winner_carry_over_mode=burn)
+        assert outcome == {
+            'moved': 2,
+            'burned': 1,
+            'burned_over_cap': 0,
+        }  # выигравший сгорает (winner_carry_over_mode=burn)
         moved = (await db.execute(select(RaffleTicket).where(RaffleTicket.raffle_id == target.id))).scalars().all()
         assert len(moved) == 2 and {t.origin_raffle_id for t in moved} == {raffle.id}
         # Эфирные номера прошлого розыгрыша сохраняются.
@@ -412,7 +416,7 @@ async def test_complete_carries_to_explicit_target_otherwise_burns(monkeypatch):
         other, _ = await _frozen_raffle(db, users=(4,), carry_over_mode='carry')
         outcome = await lifecycle.complete(db, other.id, actor_user_id=99)
         # Без цели переноса живые билеты сгорают (окно общее: билеты всех четырёх платежей).
-        assert outcome == {'moved': 0, 'burned': 4}
+        assert outcome == {'moved': 0, 'burned': 4, 'burned_over_cap': 0}
 
 
 # --- Очередь уведомлений ----------------------------------------------------------------

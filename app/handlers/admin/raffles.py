@@ -48,9 +48,9 @@ _STATUS_KEYS = {
 def cabinet_admin_url(path: str) -> str | None:
     """Адрес страницы админки кабинета для кнопки WebApp (только https) или ``None``.
 
-    Основа — мини-приложение (``MINIAPP_CUSTOM_URL``/``MINIAPP_PURCHASE_URL``), иначе ``CABINET_URL``.
+    Только ``CABINET_URL`` (адрес кабинета); не задан — кнопок нет.
     """
-    base = settings.get_main_menu_miniapp_url() or settings._normalized_cabinet_url()
+    base = settings._normalized_cabinet_url()
     if not base:
         return None
     parts = urlsplit(base.strip())

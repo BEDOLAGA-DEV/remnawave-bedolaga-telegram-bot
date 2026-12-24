@@ -30,6 +30,7 @@ from app.database.models import (
     AccessPolicy,
     AdminAuditLog,
     AdminRole,
+    AdminTestPayment,
     AdvertisingCampaign,
     AdvertisingCampaignRegistration,
     AnorePayment,
@@ -99,6 +100,8 @@ from app.database.models import (
     RaffleParticipantProfile,
     RaffleParticipation,
     RafflePaymentAward,
+    RafflePdConsentPage,
+    RafflePiiKey,
     RafflePrize,
     RaffleThreshold,
     RaffleTicket,
@@ -357,6 +360,11 @@ class BackupService:
             RaffleNotificationRule,
             RaffleNotificationLog,
             RaffleAnnulRequest,
+            RafflePdConsentPage,
+            # Ключи анкет нужны, чтобы восстановленные анкеты читались: бэкап с ними
+            # расшифровывает ПДн — храните бэкапы как секрет или задайте ключ в окружении.
+            RafflePiiKey,
+            AdminTestPayment,
             # --- Support ---
             TicketNotification,
             ButtonClickLog,
@@ -646,9 +654,12 @@ class BackupService:
         которые только что заменили: экран показывает восстановленную лестницу,
         а платит доресторная — до перезапуска.
         """
+        from app.services.raffle import pii
         from app.services.referral_reward_service import ReferralRewardLevelService
 
         ReferralRewardLevelService.invalidate_cache()
+        # Ключи анкет розыгрышей пришли из бэкапа: связку перечитать из БД.
+        pii.reset_cache()
 
     async def restore_backup(self, backup_file_path: str, clear_existing: bool = False) -> tuple[bool, str]:
         try:
@@ -1814,6 +1825,9 @@ class BackupService:
             # и программа платила бы по чужой конфигурации при своей истории.
             'referral_reward_levels',
             'promocode_uses',
+            'admin_test_payments',
+            'raffle_pii_keys',
+            'raffle_pd_consent_pages',
             'yookassa_payments',
             'cryptobot_payments',
             'mulenpay_payments',

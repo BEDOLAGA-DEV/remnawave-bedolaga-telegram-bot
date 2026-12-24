@@ -6280,13 +6280,45 @@ class RaffleParticipantProfile(Base):
     )
 
 
+class AdminTestPayment(Base):
+    """Метка тестового платежа админа (создаётся вместе со счётом): билетов розыгрышей нет."""
+
+    __tablename__ = 'admin_test_payments'
+    __table_args__ = (Index('ix_admin_test_payments_user_method', 'user_id', 'method'),)
+
+    id = Column(Integer, primary_key=True)
+    method = Column(String(32), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    # id строки провайдера (yookassa_payments.id и т. п.); NULL — сопоставление по окну.
+    local_payment_id = Column(Integer, nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    expires_at = Column(AwareDateTime(), nullable=False)
+
+
+class RafflePiiKey(Base):
+    """Ключи анкет, сгенерированные ботом: Fernet (если в окружении ключа нет) и ключ поиска.
+
+    Одна строка (``id = 1``): вставка ``ON CONFLICT DO NOTHING`` делает первое
+    создание безопасным при гонке. Ключи не логируются и не отдаются через API.
+    ``search_key`` не меняется при ротации ключей шифрования — хэши поиска стабильны.
+    """
+
+    __tablename__ = 'raffle_pii_keys'
+
+    id = Column(Integer, primary_key=True, autoincrement=False)
+    encryption_key = Column(String(64), nullable=False)
+    search_key = Column(String(64), nullable=False)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+
+
 class RafflePdConsentPage(Base):
     """Текст согласия на обработку ПДн для анкеты розыгрыша (юридическая страница, по языкам)."""
 
     __tablename__ = 'raffle_pd_consent_pages'
+    __table_args__ = (UniqueConstraint('language', name='uq_raffle_pd_consent_pages_language'),)
 
     id = Column(Integer, primary_key=True)
-    language = Column(String(10), nullable=False, unique=True)
+    language = Column(String(10), nullable=False)
     content = Column(Text, nullable=False)
     is_enabled = Column(Boolean, nullable=False, default=True, server_default=text('true'))
     created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())

@@ -1,10 +1,9 @@
 """Выгрузка розыгрыша в CSV или XLSX (участники, билеты, начисления, победители).
 
 Содержит ПДн — доступна только с правом ``raffle:pii``; сам факт выгрузки
-журналируется вызывающим роутом. Каждая строковая ячейка проходит
-``sanitize_csv_cell`` (защита от формул): в XLSX строка с ``=`` в начале иначе
-стала бы формулой. XLSX пишется ``openpyxl`` в write-only режиме; символы,
-запрещённые в XML, вырезаются.
+журналируется вызывающим роутом. CSV: каждая строковая ячейка проходит
+``sanitize_csv_cell`` (защита от формул). XLSX: ``openpyxl`` в write-only режиме,
+строки — явный текст, апостроф только перед ``=`` (см. ``to_xlsx``).
 """
 
 from __future__ import annotations
@@ -59,22 +58,51 @@ def _cell(value: Any) -> Any:
     return value
 
 
-def to_xlsx(header: list[str], rows: Iterable[list[Any]], *, sheet_title: str) -> bytes:
-    """Книга XLSX с одним листом. Строки — как в CSV: санитизированы, даты ISO-строкой."""
-    from openpyxl import Workbook
-    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+def _xlsx_value(value: Any) -> Any:
+    """Значение ячейки XLSX: даты — ISO, булевы — yes/no, словари — строкой; без CSV-экранирования."""
+    if value is None:
+        return ''
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, bool):
+        return 'yes' if value else 'no'
+    if isinstance(value, dict | list):
+        return str(value)
+    return value
 
-    def xlsx_cell(value: Any) -> Any:
-        value = _cell(value)
-        if isinstance(value, str):
-            return ILLEGAL_CHARACTERS_RE.sub('', value)
-        return value
+
+def to_xlsx(header: list[str], rows: Iterable[list[Any]], *, sheet_title: str) -> bytes:
+    """Книга XLSX с одним листом. Строки пишутся как текст (тип ``s``).
+
+    В XLSX формулой становится только строка с ``=`` в начале, поэтому апостроф
+    ставится лишь перед ``=``: телефон ``+7…`` остаётся как есть. Символы,
+    запрещённые в XML, вырезаются.
+    """
+    from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet(title=sheet_title[:31])
-    sheet.append([xlsx_cell(value) for value in header])
+
+    def row_cells(values: Iterable[Any]) -> list[Any]:
+        cells: list[Any] = []
+        for raw in values:
+            value = _xlsx_value(raw)
+            if isinstance(value, str):
+                value = ILLEGAL_CHARACTERS_RE.sub('', value)
+                if value.startswith('='):
+                    value = f"'{value}"
+                cell = WriteOnlyCell(sheet, value=value)
+                cell.data_type = 's'
+                cells.append(cell)
+            else:
+                cells.append(value)
+        return cells
+
+    sheet.append(row_cells(header))
     for row in rows:
-        sheet.append([xlsx_cell(value) for value in row])
+        sheet.append(row_cells(row))
     output = io.BytesIO()
     workbook.save(output)
     return output.getvalue()

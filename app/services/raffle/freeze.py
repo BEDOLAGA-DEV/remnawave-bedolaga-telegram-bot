@@ -157,6 +157,10 @@ async def freeze_raffle(
     raffle = await lock_raffle(db, raffle_id)
     if raffle.status != RAFFLE_ACTIVE:
         raise RaffleConflict('raffle_not_active')
+    if not raffle.is_published:
+        # Снятый с публикации розыгрыш не сверяется: заморозка потеряла бы платежи
+        # окна выключения без решения админа о догонке (решение №17).
+        raise RaffleConflict('raffle_unpublished')
     now = datetime.now(UTC)
     if now < freeze_allowed_at(raffle):
         raise RaffleConflict('freeze_too_early', allowed_at=freeze_allowed_at(raffle).isoformat())

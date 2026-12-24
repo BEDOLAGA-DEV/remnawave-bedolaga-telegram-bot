@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import structlog
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,6 +52,9 @@ from .errors import RaffleNotFound
 from .i18n import pick_text
 from .live import contact_links, profile_payload
 from .profile import mask_name
+
+
+logger = structlog.get_logger(__name__)
 
 
 def _page(page: int, limit: int, max_limit: int = 200) -> tuple[int, int, int]:
@@ -174,6 +178,15 @@ async def list_raffles(
     return {'items': items, 'total': total, 'page': page, 'limit': limit}
 
 
+async def _pii_ready(db: AsyncSession) -> bool:
+    try:
+        await pii.ensure_keyring(db)
+    except Exception as error:
+        logger.warning('Ключи анкет недоступны', error_type=type(error).__name__)
+        return False
+    return pii.encryption_ready()
+
+
 async def _missed_while_unpublished(db: AsyncSession, raffle: Raffle) -> int | None:
     """Сколько платежей пропущено, пока розыгрыш снят с публикации (для диалога «догонять?»)."""
     if raffle.is_published:
@@ -235,7 +248,6 @@ async def raffle_detail(db: AsyncSession, raffle: Raffle, lang: str) -> dict[str
         'title_i18n': raffle.title_i18n or {},
         'description_i18n': raffle.description_i18n or {},
         'rules_i18n': raffle.rules_i18n or {},
-        'pd_consent_text_i18n': raffle.pd_consent_text_i18n or {},
         'banner_media_path': raffle.banner_media_path,
         'banner_url': banner_url(raffle),
         'accrual_starts_at': raffle.accrual_starts_at,
@@ -258,7 +270,7 @@ async def raffle_detail(db: AsyncSession, raffle: Raffle, lang: str) -> dict[str
         'unpublished_at': raffle.unpublished_at,
         'missed_while_unpublished': await _missed_while_unpublished(db, raffle),
         'accrual_gaps': [{'starts_at': start, 'ends_at': end} for start, end in parse_gaps(raffle.accrual_gaps)],
-        'pii_encryption_ready': pii.encryption_ready(),
+        'pii_encryption_ready': await _pii_ready(db),
         'frozen_at': raffle.frozen_at,
         'frozen_by_user_id': raffle.frozen_by_user_id,
         'snapshot_hash': raffle.snapshot_hash,
@@ -324,6 +336,8 @@ async def participants(
     limit: int = 50,
 ) -> dict[str, Any]:
     await get_raffle(db, raffle_id)
+    if include_pii:
+        await pii.ensure_keyring(db)
     page, limit, offset = _page(page, limit)
     counts = [
         func.sum(case((RaffleTicket.status == ticket_status, 1), else_=0)).label(ticket_status)
@@ -559,6 +573,8 @@ async def stats(db: AsyncSession, raffle_id: int) -> dict[str, Any]:
 
 async def winners(db: AsyncSession, raffle_id: int, *, include_pii: bool, lang: str) -> dict[str, Any]:
     raffle = await get_raffle(db, raffle_id)
+    if include_pii:
+        await pii.ensure_keyring(db)
     rows = (
         (await db.execute(select(RaffleWinner).where(RaffleWinner.raffle_id == raffle_id).order_by(RaffleWinner.id)))
         .scalars()

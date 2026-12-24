@@ -33,6 +33,7 @@ class RaffleService:
         self._task: asyncio.Task | None = None
         self._last_reconcile = 0.0
         self._last_pii_pass = 0.0
+        self._unpublished_freeze_warned: set[int] = set()
 
     def set_bot(self, bot: Bot) -> None:
         self.bot = bot
@@ -140,6 +141,23 @@ class RaffleService:
             except Exception as error:
                 logger.warning('Сверка розыгрыша не удалась', raffle_id=raffle_id, error=str(error))
 
+    async def _warn_unpublished_freeze(self, raffle: Raffle) -> None:
+        """Авто-заморозка снятого с публикации розыгрыша: предупредить админов один раз за процесс."""
+        if raffle.id in self._unpublished_freeze_warned:
+            return
+        self._unpublished_freeze_warned.add(raffle.id)
+        from app.localization.texts import get_texts
+
+        from .i18n import pick_text
+        from .side_effects import escape, notify_admin_chat
+
+        texts = get_texts(settings.DEFAULT_LANGUAGE)
+        title = pick_text(raffle.title_i18n, settings.DEFAULT_LANGUAGE) or f'#{raffle.id}'
+        try:
+            await notify_admin_chat(texts.t('RAFFLE_ADMIN_AUTO_FREEZE_UNPUBLISHED').format(raffle=escape(title)))
+        except Exception as error:
+            logger.warning('Не удалось предупредить админов об авто-заморозке', error_type=type(error).__name__)
+
     async def _reencrypt_profiles(self) -> None:
         """Старые открытые анкеты (до 0156) и анкеты прежним ключом — шифруются текущим ключом."""
         from app.database.database import AsyncSessionLocal
@@ -182,6 +200,8 @@ class RaffleService:
                     await db.commit()
             except RaffleError as error:
                 logger.warning('Авто-заморозка пропущена', raffle_id=raffle.id, code=error.code)
+                if error.code == 'raffle_unpublished':
+                    await self._warn_unpublished_freeze(raffle)
             except Exception as error:
                 logger.warning('Авто-заморозка не удалась', raffle_id=raffle.id, error=str(error))
 

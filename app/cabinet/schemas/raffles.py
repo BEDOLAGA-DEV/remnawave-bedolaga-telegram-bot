@@ -160,8 +160,6 @@ class UserProfileResponse(BaseModel):
     pd_consent_at: datetime | None = None
     # HTML юридической страницы «Согласие на ПДн (розыгрыши)»; null — текст по умолчанию из локали кабинета.
     pd_consent_text: str | None = None
-    # false — ключ шифрования анкет не настроен, сохранить анкету нельзя (PUT ответит 503).
-    storage_available: bool = True
     raffles_rules: list[RaffleRulesConsent]
 
 
@@ -185,7 +183,6 @@ class RaffleWriteFields(BaseModel):
     title_i18n: dict[str, str] | None = None
     description_i18n: dict[str, str] | None = None
     rules_i18n: dict[str, str] | None = None
-    pd_consent_text_i18n: dict[str, str] | None = None
     banner_media_path: str | None = None
     accrual_starts_at: datetime | None = None
     accrual_ends_at: datetime | None = None
@@ -343,6 +340,8 @@ class CompleteResponse(BaseModel):
     status: str
     moved: int
     burned: int
+    # Из burned: сгорели при переносе, потому что не влезли в лимит билетов цели.
+    burned_over_cap: int = 0
 
 
 class AnnulResponse(BaseModel):
