@@ -1813,6 +1813,9 @@
 - `app/services/payment_method_config_service.py` — Python-модуль
   Классы: нет
   Функции: `refresh_display_name_overrides` — Reload names and saved order for synchronous Telegram keyboards., `get_display_name_override` — Sync read of a cabinet-set display name for a method, or None if not set., `get_display_sort_order`, `normalize_quick_amounts`, `get_effective_quick_amounts`, `ensure_payment_method_configs` — Initialize payment method configs if they don't exist yet., `get_all_configs` — Get supported payment method configs ordered by sort_order., `get_config_by_method_id` — Get a single config by method_id, ignoring retired backup entries., `update_config` — Update a payment method config., `update_sort_order` — Batch update sort order for all methods., `get_all_promo_groups` — Get all promo groups for the filter selector., `get_enabled_methods_for_user` — Get payment methods available for a specific user., `get_anore_checkout_policy` — Effective policy shared by checkout prompts and creation entry points., `get_payhot_checkout_policy` — Effective policy shared by checkout prompts and creation entry points., `get_cispay_checkout_policy` — Use bot settings for Telegram, cabinet configuration for cabinet/guest checkout.
+- `app/services/payment_refund_share.py` — Python-модуль
+  Классы: `RefundShare` (2 методов)
+  Функции: `record_source_refund` — Прибавляет возврат к платежу-источнику и возвращает накопленную долю. Без commit., `clear_source_refund` — Провайдер отменил возврат целиком (Apple REFUND_REVERSED): доля снова 0. Без commit., `reverse_rewards_for_refund` — Возврат ``refund_kopeks`` по платежу: доля, сторно комиссий и запрос пересчёта билетов.
 - `app/services/payment_search_service.py` — Python-модуль
   Классы: `StatusFilter`, `PeriodPreset`, `SearchParams` (2 методов), `SearchStats`
   Функции: `search_payments` — Search payments across all (or filtered) providers., `search_payments_stats` — Compute aggregated statistics for the given search filters.
@@ -2352,7 +2355,7 @@
   Функции: `reconcile_created_lookback`, `set_accruing_cache`, `any_accruing_raffle`, `load_thresholds`, `held_tickets` — Билеты участника, которые идут в лимит: активные, ждущие анкеты и выигравшие., `cap_lock_key`, `remaining_capacity` — Сколько ещё билетов можно выдать участнику (лимит розыгрыша, решение владельца №18)., `is_admin_test_transaction` — Тестовый платёж админа из настроек бота — билетов нет никогда (решение владельца)., `is_recurrent_transaction`, `accrue_facts` — Начисляет билеты за платёж в один розыгрыш. Без commit., `candidate_raffle_ids`, `accrue_transaction` — Быстрый путь для одной транзакции (своя сессия вызывающего, коммиты внутри)., `resolve_gift_buyer` — Зарегистрированный покупатель подарка (решение владельца, утро 24.12)., `accrue_guest_gift`, `notify_real_payment` — Вызывается ПОСЛЕ commit платежа. Дёшево отсекает неподходящее и ставит фоновую задачу., `notify_guest_gift` — После PAID гостевого подарка (commit уже сделан)., `count_missed_payments` — Сколько платежей окна ещё не учтено в розыгрыше (оценка для диалога «догонять?»)., `reconcile_raffle` — Догоняет пропущенные платежи периода. Возвращает число новых начислений.
 - `app/services/raffle/annul.py` — Python-модуль
   Классы: `AnnulResult`
-  Функции: `annul_awards` — Аннулирует начисления и все их билеты (где бы билеты ни были после переноса). Без commit., `annul_for_transaction` — Аннулирует билеты платежа во всех розыгрышах и ставит «надгробия». Без commit., `annul_award_by_admin`, `restore_for_transaction` — Провайдер отменил возврат. Без commit., `safe_annul_for_transaction` — Хук для платёжного кода: ставит аннулирование в очередь в том же commit, что и возврат., `safe_restore_for_transaction` — Хук для отмены возврата: ставит восстановление в очередь в том же commit., `process_annul_request` — Выполняет один запрос в сессии ``db`` и коммитит. ``True`` — запрос закрыт., `process_annul_requests` — Обрабатывает ожидающие запросы, каждый в своей сессии. Возвращает число закрытых.
+  Функции: `annul_awards` — Аннулирует начисления и все их билеты (где бы билеты ни были после переноса). Без commit., `annul_for_transaction` — Аннулирует билеты платежа во всех розыгрышах и ставит «надгробия». Без commit., `partial_refund_remainder` — Остаток платежа после частичного возврата или ``None`` — аннулировать целиком., `tickets_for_amount`, `annul_award_by_admin`, `restore_for_transaction` — Провайдер отменил возврат. Без commit., `safe_annul_for_transaction` — Хук для платёжного кода: ставит аннулирование в очередь в том же commit, что и возврат., `safe_restore_for_transaction` — Хук для отмены возврата: ставит восстановление в очередь в том же commit., `process_annul_request` — Выполняет один запрос в сессии ``db`` и коммитит. ``True`` — запрос закрыт., `process_annul_requests` — Обрабатывает ожидающие запросы, каждый в своей сессии. Возвращает число закрытых.
 - `app/services/raffle/audit.py` — Python-модуль
   Классы: нет
   Функции: `append_event` — Добавляет событие в журнал (flush, без commit). ``details`` — без ПДн., `verify_chain` — Проверяет цепочку событий одного розыгрыша, упорядоченных по id., `chain_is_valid`
@@ -3633,6 +3636,9 @@
 - `migrations/alembic/versions/0157_cashera_reversal_sign.py` — Python-модуль
   Классы: нет
   Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0158_partial_refund_shares.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
 
 ## scripts
 
@@ -4888,6 +4894,9 @@
 - `tests/database/test_paritypay_payments_schema_parity.py` — Python-модуль
   Классы: нет
   Функции: `both`, `test_columns_match`, `test_indexes_match`, `test_column_types_match` — Integer вместо Boolean в рукописном DDL иначе не заметить., `test_order_id_is_unique` — Уникальность orderId не даёт двум записям претендовать на один вебхук., `test_downgrade_removes_the_table` — Откат обязан снимать таблицу, иначе повторный upgrade упрётся в неё.
+- `tests/database/test_partial_refund_commission_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_single_partial_refund_reverses_the_same_share`, `test_partials_summing_to_full_reverse_exactly_the_whole_commission`, `test_ledger_after_one_partial_keeps_the_unreversed_part_withdrawable`, `test_duplicate_refund_notification_reverses_once`, `test_concurrent_partial_refunds_accumulate`, `test_full_refund_after_partial_reverses_the_rest`, `test_dispute_after_partial_refund_reverses_everything_and_restore_keeps_it`, `test_restore_after_partial_refund_returns_the_reversed_share`
 - `tests/database/test_payhot_checkout_acceptance_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_real_quote_to_first_paid_period`
@@ -4971,7 +4980,7 @@
   Функции: `test_concurrent_refund_notifications_debit_once`
 - `tests/database/test_provider_refund_reversals_postgres.py` — Python-модуль
   Классы: нет
-  Функции: `test_yookassa_refund_reverses_commission_and_annuls_tickets`, `test_heleket_refund_reverses_commission_and_annuls_tickets`, `test_cashera_refund_is_a_negative_refund_and_stays_idempotent`, `test_migration_0157_rewrites_old_cashera_reversals_once`
+  Функции: `test_yookassa_refund_reverses_commission_and_annuls_tickets`, `test_heleket_refund_reverses_commission_and_annuls_tickets`, `test_cashera_refund_is_a_negative_refund_and_stays_idempotent`, `test_migration_0157_rewrites_old_cashera_reversals_once`, `test_migration_0158_is_idempotent_and_matches_the_models`
 - `tests/database/test_purchase_keeps_bought_traffic_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_expired_managed_repurchase_keeps_packages_and_base`
@@ -7111,6 +7120,9 @@
 - `tests/services/raffle/test_raffle_owner_decisions_pure.py` — Python-модуль
   Классы: нет
   Функции: `test_gap_parsing_skips_garbage`, `test_landing_method_resolver_keeps_gateway`, `test_landing_sub_option_is_stored_as_provider_payment`, `test_tribute_recurrent_donation_is_flagged` — wiki.tribute.tg: автосписание — отдельное событие recurrent_donation (period monthly/quarterly/yearly)., `test_tribute_recurrent_description_matches_classifier`, `test_apple_reissued_credit_is_not_a_payment`, `test_stars_wheel_spin_never_writes_a_ticket_eligible_row` — Решение владельца: спины колеса за Stars билетов не дают — строки оплаты нет, возврат — REFUND., `test_reconcile_lookback_covers_period_and_is_bounded`, `test_yookassa_recurrent_topup_description_is_set_from_metadata`
+- `tests/services/raffle/test_raffle_partial_refund_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `no_kick`, `test_refund_above_threshold_keeps_tickets_and_below_trims_newest_first`, `test_cap_is_respected_when_the_remainder_still_earns_more`, `test_refund_before_accrual_accrues_by_the_remainder`, `test_full_refund_through_partials_annuls_everything`, `test_partial_refund_after_freeze_revokes_the_newest_winning_ticket`, `test_restore_after_partial_refund_returns_tickets_before_freeze`, `test_dispute_after_partial_refund_annuls_all_and_restore_does_not_bring_back`, `test_concurrent_partial_refunds_trim_by_the_total`
 - `tests/services/raffle/test_raffle_postgres.py` — Python-модуль
   Классы: нет
   Функции: `no_kick` — Фоновый запуск обработчика после commit ходит в боевой AsyncSessionLocal — в тесте вызываем сами., `test_concurrent_fast_path_and_reconcile_give_one_award`, `test_accrual_racing_freeze_never_leaves_active_ticket_outside_snapshot`, `test_concurrent_winner_fixing_yields_one_confirmed`, `test_dispute_racing_winner_fix_is_consistent`, `test_refund_racing_freeze_neither_deadlocks_nor_leaves_ticket_alive` — Возврат держит User FOR UPDATE; заморозка держит розыгрыш FOR UPDATE и ждёт User (FK)., `test_annul_request_upsert_and_reprocess_on_postgres`, `test_partial_unique_indexes_and_varchar_limits`, `test_concurrent_accruals_respect_ticket_cap` — Лимит на участника держится при параллельных платежах: строка участия FOR UPDATE., `test_encrypted_profile_fits_columns_and_recurrent_clause_runs`

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import structlog
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import and_, delete, exists, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import (
@@ -38,6 +38,7 @@ from .audit import append_event
 from .classifier import transaction_paid_at, transaction_source_key
 from .constants import (
     ANNUL_PAYMENT_DISPUTED,
+    ANNUL_PAYMENT_REFUND,
     AWARD_ACTIVE,
     AWARD_ANNULLED,
     EV_REDRAW_REQUIRED,
@@ -51,6 +52,7 @@ from .constants import (
     SOURCE_TRANSACTION,
     TICKET_ANNULLED,
     TICKET_BURNED,
+    TICKET_CARRIED,
     WINNER_CONFIRMED,
     WINNER_REVOKED,
 )
@@ -112,12 +114,7 @@ async def annul_awards(
         .scalars()
         .all()
     )
-    raffle_ids = {award.raffle_id for award in awards} | {ticket.raffle_id for ticket in tickets}
-    if raffles is None:
-        raffles = {}
-    missing = raffle_ids - set(raffles)
-    if missing:
-        raffles.update(await _lock_raffles(db, missing))
+    raffles = await _ensure_locked(db, raffles, {award.raffle_id for award in awards} | {t.raffle_id for t in tickets})
 
     now = datetime.now(UTC)
     for award in awards:
@@ -127,6 +124,49 @@ async def annul_awards(
             award.annul_reason = reason
             result.awards_annulled += 1
 
+    await _annul_tickets(
+        db,
+        tickets,
+        reason=reason,
+        actor_user_id=actor_user_id,
+        raffles=raffles,
+        notify_tag=f'ann:a{min(award_ids)}',
+        result=result,
+        now=now,
+    )
+    logger.info(
+        'Билеты розыгрыша аннулированы',
+        award_ids=award_ids,
+        reason=reason,
+        tickets_annulled=result.tickets_annulled,
+        winners_revoked=len(result.winners_revoked),
+    )
+    return result
+
+
+async def _ensure_locked(
+    db: AsyncSession, raffles: dict[int, Raffle] | None, raffle_ids: set[int]
+) -> dict[int, Raffle]:
+    if raffles is None:
+        raffles = {}
+    missing = raffle_ids - set(raffles)
+    if missing:
+        raffles.update(await _lock_raffles(db, missing))
+    return raffles
+
+
+async def _annul_tickets(
+    db: AsyncSession,
+    tickets: list[RaffleTicket],
+    *,
+    reason: str,
+    actor_user_id: int | None,
+    raffles: dict[int, Raffle],
+    notify_tag: str,
+    result: AnnulResult,
+    now: datetime,
+) -> None:
+    """Аннулирует билеты: номер в снимке становится «дырой», победа снимается. Без commit."""
     ticket_ids = [ticket.id for ticket in tickets if ticket.status != TICKET_ANNULLED]
     notify_users: dict[tuple[int, int], int] = {}
     for ticket in tickets:
@@ -188,16 +228,8 @@ async def annul_awards(
             )
 
     for raffle_id, user_id in notify_users.keys():
-        await enqueue(db, raffle_id, user_id, NOTIFY_TICKET_ANNULLED, f'ann:a{min(award_ids)}')
+        await enqueue(db, raffle_id, user_id, NOTIFY_TICKET_ANNULLED, notify_tag)
     await db.flush()
-    logger.info(
-        'Билеты розыгрыша аннулированы',
-        award_ids=award_ids,
-        reason=reason,
-        tickets_annulled=result.tickets_annulled,
-        winners_revoked=len(result.winners_revoked),
-    )
-    return result
 
 
 def _schedule_winner_revoked_effects(
@@ -247,7 +279,11 @@ def _schedule_winner_revoked_effects(
 async def annul_for_transaction(
     db: AsyncSession, transaction_id: int, *, reason: str, actor_user_id: int | None = None
 ) -> AnnulResult:
-    """Аннулирует билеты платежа во всех розыгрышах и ставит «надгробия». Без commit."""
+    """Аннулирует билеты платежа во всех розыгрышах и ставит «надгробия». Без commit.
+
+    Частичный возврат (``refunded_kopeks`` меньше платежа, платёж не оспорен) не
+    аннулирует всё, а пересчитывает билеты по остатку — ``_trim_for_partial_refund``.
+    """
     transaction = await db.scalar(
         select(Transaction)
         .where(Transaction.id == transaction_id)
@@ -256,6 +292,9 @@ async def annul_for_transaction(
     )
     if transaction is None:
         return AnnulResult()
+    remaining = partial_refund_remainder(transaction, reason)
+    if remaining is not None:
+        return await _trim_for_partial_refund(db, transaction, remaining, reason=reason, actor_user_id=actor_user_id)
     awards = list(
         (
             await db.execute(
@@ -329,6 +368,122 @@ async def annul_for_transaction(
     return result
 
 
+def partial_refund_remainder(transaction: Transaction, reason: str) -> int | None:
+    """Остаток платежа после частичного возврата или ``None`` — аннулировать целиком.
+
+    Целиком: оспаривание, полный возврат и запрос без учтённой доли (старые запросы
+    и пути, где провайдер возвращает только весь платёж).
+    """
+    if reason == ANNUL_PAYMENT_DISPUTED or transaction.disputed_at is not None:
+        return None
+    original = abs(int(transaction.amount_kopeks or 0))
+    refunded = int(getattr(transaction, 'refunded_kopeks', 0) or 0)
+    if refunded <= 0 or refunded >= original:
+        return None
+    return original - refunded
+
+
+def tickets_for_amount(thresholds, amount_kopeks: int) -> int:
+    from .classifier import pick_threshold
+
+    picked = pick_threshold([(int(a), int(t)) for a, t in thresholds or ()], amount_kopeks)
+    return int(picked[1]) if picked else 0
+
+
+async def _award_tickets(db: AsyncSession, award_ids: list[int]) -> dict[int, list[RaffleTicket]]:
+    tickets = (
+        (
+            await db.execute(
+                select(RaffleTicket)
+                .where(RaffleTicket.award_id.in_(award_ids))
+                .order_by(RaffleTicket.id)
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    grouped: dict[int, list[RaffleTicket]] = {award_id: [] for award_id in award_ids}
+    for ticket in tickets:
+        grouped[ticket.award_id].append(ticket)
+    return grouped
+
+
+async def _trim_for_partial_refund(
+    db: AsyncSession, transaction: Transaction, remaining: int, *, reason: str, actor_user_id: int | None
+) -> AnnulResult:
+    """Частичный возврат: у каждого начисления остаётся столько билетов, сколько даёт остаток.
+
+    Билеты считаются по порогам розыгрыша на момент начисления (снимок в начислении;
+    у старых — текущие пороги) и не больше уже выданных (лимит на участника не
+    превышается). Лишние аннулируются начиная с последних выданных (``issued_at``,
+    затем ``id`` по убыванию) — выигравший билет снимается тем же путём, что и при
+    полном возврате. Остаток ниже порога — начисление аннулируется целиком.
+    Розыгрыши без начисления «надгробие» не получают: сверка начислит по остатку.
+    Повтор с тем же остатком ничего не меняет.
+    """
+    from .accrual import load_thresholds
+
+    query = (
+        select(RafflePaymentAward)
+        .where(RafflePaymentAward.transaction_id == transaction.id, RafflePaymentAward.status != AWARD_ANNULLED)
+        .order_by(RafflePaymentAward.id)
+        .execution_options(populate_existing=True)
+    )
+    awards = list((await db.execute(query)).scalars().all())
+    result = AnnulResult()
+    if not awards:
+        return result
+    grouped = await _award_tickets(db, [award.id for award in awards])
+    raffle_ids = {award.raffle_id for award in awards} | {t.raffle_id for items in grouped.values() for t in items}
+    raffles = await _lock_raffles(db, raffle_ids)
+    # Перечитываем под блокировкой: конкурентная обработка могла успеть раньше.
+    awards = list((await db.execute(query)).scalars().all())
+    grouped = await _award_tickets(db, [award.id for award in awards])
+
+    now = datetime.now(UTC)
+    for award in awards:
+        thresholds = award.thresholds_snapshot
+        if thresholds is None:
+            thresholds = await load_thresholds(db, award.raffle_id)
+        keep = tickets_for_amount(thresholds, remaining)
+        if keep <= 0:
+            partial = await annul_awards(db, [award], reason=reason, actor_user_id=actor_user_id, raffles=raffles)
+            result.awards_annulled += partial.awards_annulled
+            result.tickets_annulled += partial.tickets_annulled
+            result.winners_revoked.extend(partial.winners_revoked)
+            continue
+        alive = [t for t in grouped.get(award.id, []) if t.status not in (TICKET_ANNULLED, TICKET_CARRIED)]
+        alive.sort(key=lambda t: (_sort_time(t.issued_at), t.id), reverse=True)
+        surplus = alive[: max(0, len(alive) - keep)]
+        if not surplus:
+            continue
+        await _annul_tickets(
+            db,
+            surplus,
+            reason=reason,
+            actor_user_id=actor_user_id,
+            raffles=raffles,
+            notify_tag=f'ann:a{award.id}:k{keep}',
+            result=result,
+            now=now,
+        )
+    logger.info(
+        'Билеты розыгрыша пересчитаны после частичного возврата',
+        transaction_id=transaction.id,
+        remaining_kopeks=remaining,
+        tickets_annulled=result.tickets_annulled,
+        winners_revoked=len(result.winners_revoked),
+    )
+    return result
+
+
+def _sort_time(value: datetime | None) -> datetime:
+    if value is None:
+        return datetime.min.replace(tzinfo=UTC)
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 async def annul_award_by_admin(
     db: AsyncSession, raffle_id: int, award_id: int, *, actor_user_id: int, reason: str
 ) -> AnnulResult | None:
@@ -349,21 +504,26 @@ async def restore_for_transaction(db: AsyncSession, transaction_id: int, *, reas
     До заморозки начисления снова действуют, а «надгробия» удаляются — сверка
     начислит заново. После заморозки билеты остаются аннулированными, «дыра» в
     номерах и снятая победа не восстанавливаются; событие пишется в журнал.
+    Билеты, снятые частичным возвратом с действующего начисления, возвращаются так же.
     """
     transaction = await db.scalar(
         select(Transaction).where(Transaction.id == transaction_id).with_for_update(key_share=True)
     )
     if transaction is None or transaction.disputed_at is not None:
         return 0
+    restorable = and_(RafflePaymentAward.status == AWARD_ANNULLED, RafflePaymentAward.annul_reason == reason)
+    if reason == ANNUL_PAYMENT_REFUND:
+        # Аннулированный билет у действующего начисления бывает только от частичного возврата.
+        trimmed = and_(
+            RafflePaymentAward.status == AWARD_ACTIVE,
+            exists().where(RaffleTicket.award_id == RafflePaymentAward.id, RaffleTicket.status == TICKET_ANNULLED),
+        )
+        restorable = or_(restorable, trimmed)
     awards = list(
         (
             await db.execute(
                 select(RafflePaymentAward)
-                .where(
-                    RafflePaymentAward.transaction_id == transaction_id,
-                    RafflePaymentAward.status == AWARD_ANNULLED,
-                    RafflePaymentAward.annul_reason == reason,
-                )
+                .where(RafflePaymentAward.transaction_id == transaction_id, restorable)
                 # Advisory-локи лимита берутся по возрастанию розыгрыша, как и строки розыгрышей.
                 .order_by(RafflePaymentAward.raffle_id, RafflePaymentAward.id)
             )
@@ -381,7 +541,7 @@ async def restore_for_transaction(db: AsyncSession, transaction_id: int, *, reas
         if raffle.status not in (RAFFLE_DRAFT, RAFFLE_ACTIVE):
             await append_event(db, raffle.id, EV_REFUND_RESTORED, details={'award_id': award.id, 'restored': False})
             continue
-        if award.tickets_count == 0:
+        if award.status == AWARD_ANNULLED and award.tickets_count == 0:
             await db.execute(delete(RafflePaymentAward).where(RafflePaymentAward.id == award.id))
             restored += 1
             continue
