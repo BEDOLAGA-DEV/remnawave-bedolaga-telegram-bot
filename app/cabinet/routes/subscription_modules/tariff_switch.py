@@ -19,16 +19,23 @@ from app.database.crud.tariff import get_tariff_by_id
 from app.database.crud.transaction import create_transaction
 from app.database.crud.user import subtract_user_balance
 from app.database.models import PaymentMethod, Subscription, TransactionType, User
+from app.localization.texts import get_texts
 from app.services.pricing_engine import TariffSwitchPricingUnavailableError, pricing_engine
 from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.remnawave_service import RemnaWaveService
 from app.services.subscription_service import SubscriptionService
 from app.services.tariff_switch_policy import (
+    apply_tariff_traffic_limit,
     lift_traffic_limit_after_switch,
     paid_to_free_switch_blocked,
     paid_to_free_switch_error,
-    remaining_days_for_switch,
     should_reset_used_traffic,
+    switch_remaining_days,
+    tariff_switch_limits,
+)
+from app.utils.subscription_utils import (
+    daily_devices_billing_version_after_switch,
+    resolve_tariff_purchase_device_limit,
 )
 
 from ...dependencies import get_cabinet_db, get_current_cabinet_user
@@ -90,9 +97,10 @@ async def preview_tariff_switch(
 
     # Use actual_status for correct status check (handles time-based expiration)
     actual_status = subscription.actual_status
-    if actual_status == 'expired' or (
-        actual_status == 'limited' and remaining_days_for_switch(subscription.end_date) == 0
-    ):
+    if actual_status == 'expired' and switch_remaining_days(subscription) > 0:
+        # Суточная подписка между списаниями или на паузе не истекла
+        actual_status = 'active'
+    if actual_status == 'expired' or (actual_status == 'limited' and switch_remaining_days(subscription) == 0):
         # For expired subscriptions, user should purchase a new tariff, not switch
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -173,7 +181,8 @@ async def preview_tariff_switch(
             detail='Tariff not available for your promo group',
         )
 
-    remaining_days = remaining_days_for_switch(subscription.end_date)
+    remaining_days = switch_remaining_days(subscription)
+    limits = await tariff_switch_limits(db, subscription, new_tariff)
 
     # Calculate switch cost (PricingEngine handles all cases: periodic<->periodic, daily->periodic, periodic->daily)
     try:
@@ -182,6 +191,7 @@ async def preview_tariff_switch(
             new_tariff,
             remaining_days,
             user=user,
+            device_limit=limits.device_limit,
         )
     except TariffSwitchPricingUnavailableError as error:
         raise HTTPException(status_code=400, detail='Tariff pricing is unavailable') from error
@@ -224,6 +234,16 @@ async def preview_tariff_switch(
         'missing_amount_kopeks': missing,
         'missing_amount_label': settings.format_price(missing, round_kopeks=False) if missing > 0 else '',
         'is_upgrade': is_upgrade,
+        # Что останется после смены: докупленный трафик живёт до своего срока, из устройств
+        # сохраняются докупленные. extra_devices_cost_kopeks уже входит в доплату; ноль при
+        # extra_devices > 0 — доп. устройства войдут в цену со следующего продления.
+        'current_traffic_limit_gb': subscription.traffic_limit_gb,
+        'current_device_limit': subscription.device_limit,
+        'extra_devices_cost_kopeks': switch_result.devices_cost,
+        'new_traffic_limit_gb': limits.traffic_limit_gb,
+        'kept_traffic_gb': limits.kept_traffic_gb,
+        'new_device_limit': limits.device_limit,
+        'extra_devices': limits.extra_devices,
     }
 
     # Add discount info if applicable
@@ -283,9 +303,10 @@ async def switch_tariff(
 
     # Use actual_status for correct status check (handles time-based expiration)
     actual_status = subscription.actual_status
-    if actual_status == 'expired' or (
-        actual_status == 'limited' and remaining_days_for_switch(subscription.end_date) == 0
-    ):
+    if actual_status == 'expired' and switch_remaining_days(subscription) > 0:
+        # Суточная подписка между списаниями или на паузе не истекла
+        actual_status = 'active'
+    if actual_status == 'expired' or (actual_status == 'limited' and switch_remaining_days(subscription) == 0):
         # For expired subscriptions, user should purchase a new tariff, not switch
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -375,7 +396,8 @@ async def switch_tariff(
     from app.services.grace_access_echo import undo_grace_overlay_echo
 
     await undo_grace_overlay_echo(db, subscription)
-    remaining_days = remaining_days_for_switch(subscription.end_date)
+    remaining_days = switch_remaining_days(subscription)
+    new_device_limit = resolve_tariff_purchase_device_limit(new_tariff, subscription)
 
     # Calculate cost (PricingEngine handles all cases: periodic<->periodic, daily->periodic, periodic->daily)
     try:
@@ -384,11 +406,24 @@ async def switch_tariff(
             new_tariff,
             remaining_days,
             user=user,
+            device_limit=new_device_limit,
         )
     except TariffSwitchPricingUnavailableError as error:
         raise HTTPException(status_code=400, detail='Tariff pricing is unavailable') from error
     upgrade_cost = switch_result.upgrade_cost
     is_upgrade = switch_result.is_upgrade
+    if (request.expected_upgrade_cost_kopeks not in (None, upgrade_cost)) or (
+        request.expected_device_limit not in (None, new_device_limit)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                'code': 'switch_terms_changed',
+                'message': get_texts(getattr(user, 'language', None)).t('CISREC_ERROR_QUOTECHANGED'),
+                'upgrade_cost_kopeks': upgrade_cost,
+                'new_device_limit': new_device_limit,
+            },
+        )
     base_upgrade_cost = switch_result.raw_cost
     discount_value = switch_result.discount_value
     period_discount_percent = switch_result.effective_discount_pct
@@ -503,8 +538,6 @@ async def switch_tariff(
     # Update subscription
     old_tariff_name = current_tariff.name if current_tariff else 'Unknown'
 
-    # Reset device limit to new tariff base (extra purchased devices are not carried over)
-    from app.database.crud.subscription import calc_device_limit_on_tariff_switch
     from app.services.cashera_recurring_cancel import cancel_cashera_recurring_for_subscription_safe
     from app.services.payment.lava import cancel_lava_recurring_for_subscription_safe
 
@@ -519,27 +552,15 @@ async def switch_tariff(
 
     # Тариф уже есть в другой подписке — эта станет его копией (ключ до записи тарифа).
     await ensure_tariff_copy_key(db, subscription, new_tariff.id)
-    subscription.daily_devices_billing_version = 0
+    subscription.daily_devices_billing_version = daily_devices_billing_version_after_switch(
+        new_tariff, new_device_limit
+    )
     subscription.tariff_id = new_tariff.id
     if accounting_panel is not None:
         subscription.tariff = new_tariff
-    subscription.traffic_limit_gb = new_tariff.traffic_limit_gb
-    subscription.device_limit = calc_device_limit_on_tariff_switch(
-        current_device_limit=subscription.device_limit,
-        old_tariff_device_limit=current_tariff.device_limit if current_tariff else None,
-        new_tariff_device_limit=new_tariff.device_limit,
-        max_device_limit=new_tariff.max_device_limit,
-    )
+    await apply_tariff_traffic_limit(db, subscription, new_tariff)
+    subscription.device_limit = new_device_limit
     subscription.connected_squads = new_tariff.allowed_squads or []
-
-    # Reset purchased traffic and delete TrafficPurchase records on tariff switch
-    from sqlalchemy import delete as sql_delete
-
-    from app.database.models import TrafficPurchase
-
-    await db.execute(sql_delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
-    subscription.purchased_traffic_gb = 0
-    subscription.traffic_reset_at = None
 
     # Счётчик трафика обнуляет только ОПЛАЧЕННОЕ переключение — иначе прыжок
     # туда-обратно по бесплатному направлению давал новую квоту каждый раз.

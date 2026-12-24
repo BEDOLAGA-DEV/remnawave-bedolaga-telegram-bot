@@ -114,6 +114,7 @@ async def test_select_tariff_wrapper_parses_id_and_delegates(monkeypatch):
 
 
 async def test_proceed_skip_selection_uses_back_to_menu(monkeypatch):
+    monkeypatch.setattr(m, '_resolve_purchase_subscription', AsyncMock(return_value=None))
     """Схлопнутый выбор: клавиатура периодов с back_callback=back_to_menu."""
     tariff = _period_tariff(42)
     periods_kb = MagicMock(name='periods_kb')
@@ -133,6 +134,7 @@ async def test_proceed_skip_selection_uses_back_to_menu(monkeypatch):
 
 
 async def test_proceed_normal_selection_uses_menu_buy_back(monkeypatch):
+    monkeypatch.setattr(m, '_resolve_purchase_subscription', AsyncMock(return_value=None))
     """Обычный выбор из списка: клавиатура периодов с back_callback=menu_buy."""
     tariff = _period_tariff(77)
     periods_kb = MagicMock(name='periods_kb')
@@ -177,6 +179,7 @@ async def test_back_target_survives_a_redraw_of_the_custom_screen(monkeypatch):
     monkeypatch.setattr(m, '_resolve_purchase_subscription', AsyncMock(return_value=None))
     # Скидки к сути теста не относятся, а на MagicMock-юзере они лезут в даты.
     monkeypatch.setattr(m, '_get_user_period_discount', MagicMock(return_value=(0, 0, 0)))
+    monkeypatch.setattr(m, '_checkout_terms', AsyncMock(return_value='shown'))
 
     state = _state()
     # Признак, который проставил пропуск списка.

@@ -15,6 +15,7 @@ import pytest
 import app.handlers.subscription.tariff_purchase as tp
 from app.database.models import Tariff
 from app.services.pricing_engine import TariffSwitchResult, pricing_engine
+from app.services.tariff_switch_policy import TariffSwitchLimits
 
 
 OLD_TARIFF = Tariff(
@@ -88,6 +89,9 @@ def flow(monkeypatch):
     async def change_tariff(db, subscription, accounting_panel, *, operation_key, reset_base):
         calls.append(('accounting', operation_key))
 
+    async def set_limit(db, subscription, tariff):
+        subscription.traffic_limit_gb = tariff.traffic_limit_gb
+
     async def commit():
         calls.append(('commit',))
 
@@ -114,6 +118,10 @@ def flow(monkeypatch):
     monkeypatch.setattr(tp, '_reject_paid_to_free_switch', AsyncMock(return_value=False))
     monkeypatch.setattr(tp, '_reject_unavailable_checkout_squads', AsyncMock(return_value=False))
     monkeypatch.setattr(tp, 'subtract_user_balance', charge)
+    monkeypatch.setattr(tp, 'apply_tariff_traffic_limit', set_limit)
+    limits = TariffSwitchLimits(traffic_limit_gb=100, kept_traffic_gb=0, device_limit=2, extra_devices=0)
+    monkeypatch.setattr(tp, 'tariff_switch_limits', AsyncMock(return_value=limits))
+    monkeypatch.setattr('app.services.tariff_switch_policy.TariffSwitchLimits.terms', lambda *_: 'shown')
     monkeypatch.setattr(tp, 'create_transaction', create_transaction)
     monkeypatch.setattr(tp, 'should_create_panel_account', AsyncMock(return_value=False))
     monkeypatch.setattr(
@@ -141,7 +149,7 @@ def flow(monkeypatch):
     monkeypatch.setattr(transaction_crud, 'emit_transaction_side_effects', emit)
 
     callback = MagicMock()
-    callback.data = f'instant_sw_confirm:{NEW_TARIFF.id}'
+    callback.data = f'instant_sw_confirm:{NEW_TARIFF.id}:shown'
     callback.answer = AsyncMock()
     callback.message.edit_text = AsyncMock()
     callback.message.answer = AsyncMock()

@@ -203,7 +203,7 @@ async def test_open_grace_rejects_admin_mutation_before_panel_read(monkeypatch):
 async def test_old_admin_confirmation_cannot_regrant_after_another_switch(monkeypatch):
     from app.database.crud import subscription as sub_crud, transaction as transaction_crud
     from app.handlers.admin import users as handlers
-    from app.services import paid_traffic_reset_service as resets, traffic_accounting_service as accounting
+    from app.services import traffic_accounting_service as accounting
 
     sub = SimpleNamespace(id=42, user_id=7, tariff_id=1, traffic_accounting_mode='managed')
     user = SimpleNamespace(id=7)
@@ -213,14 +213,18 @@ async def test_old_admin_confirmation_cannot_regrant_after_another_switch(monkey
     monkeypatch.setattr(sub_crud, 'get_subscription_by_id_for_user', AsyncMock(return_value=sub))
     monkeypatch.setattr(handlers, 'get_user_by_id', AsyncMock(return_value=user))
     monkeypatch.setattr(handlers, 'get_tariff_by_id', AsyncMock(return_value=tariff))
-    monkeypatch.setattr(resets, 'prepare_admin_tariff_accounting', AsyncMock(return_value=(sub, object())))
+    monkeypatch.setattr(
+        'app.services.traffic_purchase_service.prepare_user_tariff_switch', AsyncMock(return_value=(sub, object()))
+    )
     grant, transaction = AsyncMock(), AsyncMock()
     monkeypatch.setattr(accounting, 'change_managed_tariff_locked', grant)
     monkeypatch.setattr(transaction_crud, 'create_transaction', transaction)
     handler = handlers.confirm_admin_tariff_change
     while hasattr(handler, '__wrapped__'):
         handler = handler.__wrapped__
-    await handler(callback, SimpleNamespace(id=99), SimpleNamespace(scalar=AsyncMock(return_value=123)))
+    await handler(
+        callback, SimpleNamespace(id=99), SimpleNamespace(scalar=AsyncMock(return_value=123), commit=AsyncMock())
+    )
     assert sub.tariff_id == 1
     grant.assert_not_awaited()
     transaction.assert_not_awaited()
@@ -232,7 +236,7 @@ async def test_rejected_admin_switch_does_not_cancel_recurring(monkeypatch):
     from fastapi import HTTPException
 
     from app.cabinet.routes import admin_users as route
-    from app.services import cashera_recurring_cancel, paid_traffic_reset_service as resets
+    from app.services import cashera_recurring_cancel
     from app.services.payment import lava, platega
     from app.services.traffic_accounting import AccountingConflict
 
@@ -250,9 +254,14 @@ async def test_rejected_admin_switch_does_not_cancel_recurring(monkeypatch):
         await route.update_user_subscription(7, request, admin=SimpleNamespace(id=99), db=SimpleNamespace())
     cancelled.assert_not_awaited()
     monkeypatch.setattr(route, 'get_tariff_by_id', AsyncMock(return_value=SimpleNamespace(id=2)))
-    monkeypatch.setattr(resets, 'prepare_admin_tariff_accounting', AsyncMock(side_effect=AccountingConflict('grace')))
+    monkeypatch.setattr(
+        'app.services.traffic_purchase_service.prepare_user_tariff_switch',
+        AsyncMock(side_effect=AccountingConflict('grace')),
+    )
     with pytest.raises(AccountingConflict):
-        await route.update_user_subscription(7, request, admin=SimpleNamespace(id=99), db=SimpleNamespace())
+        await route.update_user_subscription(
+            7, request, admin=SimpleNamespace(id=99), db=SimpleNamespace(commit=AsyncMock())
+        )
     cancelled.assert_not_awaited()
 
 

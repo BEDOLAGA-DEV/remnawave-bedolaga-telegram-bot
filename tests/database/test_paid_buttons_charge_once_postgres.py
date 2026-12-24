@@ -53,10 +53,12 @@ class _Carts:
 
 
 @asynccontextmanager
-async def _shop(postgres_database, monkeypatch, *, tariff_id=1, cart=None):
+async def _shop(postgres_database, monkeypatch, *, tariff_id=1, cart=None, fixed_terms=True):
     """Клиент с тарифом и деньгами; настоящие списание и учёт трафика, поддельны только панель и Telegram."""
     for module in (telegram, traffic, auto):
         monkeypatch.setattr(module, 'SubscriptionService', lambda: AsyncMock())
+    if fixed_terms:
+        monkeypatch.setattr('app.services.tariff_switch_policy.TariffSwitchLimits.terms', lambda *_: 'shown')
     carts = _Carts(cart)
     for name in ('get_user_cart', 'delete_processed_cart', 'delete_user_cart'):
         monkeypatch.setattr(auto.user_cart_service, name, getattr(carts, name))
@@ -154,8 +156,8 @@ def _confirm(flow, end):
     end = int(end.timestamp())
     return {
         'renewal': (telegram.confirm_tariff_extend, f'tariff_ext_confirm:10:1:30:{end}'),
-        'move to a tariff': (telegram.confirm_tariff_switch, f'tariff_sw_confirm:1:30:{end}'),
-        'instant switch': (telegram.confirm_instant_switch, 'instant_sw_confirm:2'),
+        'move to a tariff': (telegram.confirm_tariff_switch, f'tariff_sw_confirm:1:30:{end}:shown'),
+        'instant switch': (telegram.confirm_instant_switch, 'instant_sw_confirm:2:shown'),
         'traffic': (traffic.add_traffic, 'add_traffic_10_100'),
     }[flow]
 
@@ -197,7 +199,9 @@ async def test_second_press_of_a_paid_button_is_not_charged(postgres_database, m
 
         start, button = await shop.state(), await paid_button()
         assert len(button.encode()) <= 64
-        without_version = button.rsplit('_' if flow == 'traffic' else ':', 1)[0]
+        # У смены тарифа за версией стоит ещё отпечаток показанных условий.
+        tail = 2 if flow == 'move to a tariff' else 1
+        without_version = button.rsplit('_' if flow == 'traffic' else ':', tail)[0]
         assert _refused(await shop.press(confirm, without_version))
         assert await shop.state() == start
 
@@ -224,12 +228,12 @@ async def test_second_press_during_the_first_is_not_charged(postgres_database, m
     }.get(flow)
     async with _shop(postgres_database, monkeypatch, cart=cart) as shop:
         handler = _saved_cart_button if cart else telegram.confirm_instant_switch
-        presses = await shop.twice(handler, cart or 'instant_sw_confirm:2', together)
+        presses = await shop.twice(handler, cart or 'instant_sw_confirm:2:shown', together)
         assert sorted(map(_refused, presses)) == [False, True]
         after = await shop.state()
         assert after.payments == 1
         assert (after.tariff, after.gb, after.devices) == {
-            'instant switch': (2, 200, 2),
+            'instant switch': (2, 200, 3),
             'saved traffic cart': (1, 110, 3),
             'saved devices cart': (1, 100, 4),
         }[flow]
@@ -245,10 +249,10 @@ async def test_switch_between_daily_tariffs_is_charged_once(postgres_database, m
             tariff.is_daily, tariff.daily_price_kopeks = True, 1000
         await shop.c.db.commit()
         paid = (await shop.state()).payments
-        presses = await shop.twice(telegram.confirm_instant_switch, 'instant_sw_confirm:2', together)
+        presses = await shop.twice(telegram.confirm_instant_switch, 'instant_sw_confirm:2:shown', together)
         assert sorted(map(_refused, presses)) == [False, True]
         after = await shop.state()
-        assert (after.tariff, after.gb, after.payments) == (2, 200, paid + 1)
+        assert (after.tariff, after.gb, after.payments) == (2, 210 if counted else 200, paid + 1)
 
 
 @pytest.mark.parametrize('mode', ['add_traffic', 'extend'])
@@ -285,9 +289,10 @@ async def test_instant_switch_gives_the_new_limit_after_bought_traffic(postgres_
             await shop.c.db.commit()
         paid = (await shop.state()).payments
         shop.used.used_traffic_bytes = shop.used.lifetime_used_traffic_bytes = 30 * 1024**3
-        await asyncio.wait_for(shop.press(telegram.confirm_instant_switch, 'instant_sw_confirm:2'), 15)
+        await asyncio.wait_for(shop.press(telegram.confirm_instant_switch, 'instant_sw_confirm:2:shown'), 15)
         after = await shop.state()
-        assert (after.tariff, after.gb, after.payments) == (2, 200, paid + 1)
+        # Пакет сохранился; 30 ГБ расхода сначала потратили его, поэтому остаток — новая база.
+        assert (after.tariff, after.gb, after.payments) == (2, 210, paid + 1)
         async with AsyncSession(shop.c.db.bind) as db:
             account, _ = await load_account(db, 10)
             assert account.remaining_bytes(datetime.now(UTC)) == 200 * 1024**3

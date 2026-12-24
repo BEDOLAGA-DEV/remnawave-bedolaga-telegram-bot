@@ -107,9 +107,11 @@ async def test_only_a_payment_made_after_the_cart_blocks_the_renewal(
         assert saved_end == (end + timedelta(days=30) if renewed else end)
 
 
+@pytest.mark.parametrize('just_ended', [False, True])
 @pytest.mark.parametrize('with_subscription', [True, False])
-async def test_two_webhooks_with_the_same_cart_renew_once(postgres_database, quiet, with_subscription):
-    end = datetime.now(UTC) + timedelta(days=5)
+async def test_webhooks_with_the_same_cart_renew_once(postgres_database, quiet, with_subscription, just_ended):
+    # Только что истёкшую подписку гасит само чтение: оно коммитит и отпускает кошелёк посреди продления.
+    end = datetime.now(UTC) + (timedelta(seconds=-5) if just_ended else timedelta(days=5))
     async with postgres_session(postgres_database, list(Base.metadata.sorted_tables)) as db:
         await _seed(db, end=end, payment_age=30)
         sessions = async_sessionmaker(db.bind, expire_on_commit=False, autoflush=False)
@@ -126,3 +128,36 @@ async def test_two_webhooks_with_the_same_cart_renew_once(postgres_database, qui
         assert sorted(results) == [False, False, False, True]
         assert await db.scalar(select(User.balance_kopeks).where(User.id == 1)) == 80000
         assert await db.scalar(select(func.count()).select_from(Transaction)) == 2
+
+
+async def test_daily_purchase_over_a_just_ended_subscription_is_charged_once(postgres_database, quiet, monkeypatch):
+    monkeypatch.setattr(SubscriptionService, 'create_remnawave_user', AsyncMock(return_value=SimpleNamespace(id=1)))
+    end = datetime.now(UTC) - timedelta(seconds=5)
+    async with postgres_session(postgres_database, list(Base.metadata.sorted_tables)) as db:
+        await _seed(db, end=end, payment_age=None)
+        db.add(
+            Tariff(
+                id=2,
+                name='Daily',
+                is_active=True,
+                is_daily=True,
+                daily_price_kopeks=1000,
+                period_prices={},
+                traffic_limit_gb=50,
+                device_limit=1,
+                allowed_squads=['squad'],
+            )
+        )
+        await db.commit()
+        sessions = async_sessionmaker(db.bind, expire_on_commit=False, autoflush=False)
+
+        async def webhook():
+            async with sessions() as session:
+                user = await session.get(User, 1)
+                await asyncio.sleep(0)
+                return await auto._auto_purchase_daily_tariff(session, user, {'tariff_id': 2})
+
+        results = await asyncio.wait_for(asyncio.gather(*(webhook() for _ in range(4))), timeout=30)
+
+        assert sorted(results) == [False, False, False, True]
+        assert await db.scalar(select(User.balance_kopeks).where(User.id == 1)) == 99000

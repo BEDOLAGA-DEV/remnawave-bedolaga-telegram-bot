@@ -67,8 +67,10 @@ async def test_admin_tariff_change_preserves_unlimited(monkeypatch, new_base, ca
     monkeypatch.setattr(m, 'get_tariff_by_id', AsyncMock(side_effect=[tariff, old]))
     monkeypatch.setattr(m, '_resolve_admin_subscription', AsyncMock(return_value=subscription))
     monkeypatch.setattr(transaction, 'create_transaction', AsyncMock())
+    monkeypatch.setattr('app.services.tariff_switch_policy.apply_tariff_traffic_limit', AsyncMock())
+    subscription.traffic_limit_gb = 100
     monkeypatch.setattr(
-        'app.services.paid_traffic_reset_service.prepare_admin_tariff_accounting',
+        'app.services.traffic_purchase_service.prepare_user_tariff_switch',
         AsyncMock(return_value=(subscription, None)),
     )
     sync = AsyncMock(return_value=True)

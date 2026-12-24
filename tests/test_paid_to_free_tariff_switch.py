@@ -67,6 +67,7 @@ def _sub(**overrides) -> SimpleNamespace:
         id=1,
         user_id=1,
         tariff_id=PAID.id,
+        tariff=PAID,
         is_trial=False,
         end_date=datetime.now(UTC) + timedelta(days=164),
         actual_status='active',
@@ -401,6 +402,9 @@ async def test_miniapp_free_tariff_purchase_refuses_without_charging(monkeypatch
     monkeypatch.setattr(Tariff, 'is_available_for_promo_group', lambda self, promo_group_id: True)
     monkeypatch.setattr(squad_validation, 'validate_checkout_squads', AsyncMock())
     monkeypatch.setattr(miniapp, 'get_subscription_by_user_id', AsyncMock(return_value=_sub()))
+    monkeypatch.setattr(
+        'app.services.traffic_purchase_service.settle_packages_before_switch', AsyncMock(return_value=False)
+    )
     charge = AsyncMock(return_value=True)
     monkeypatch.setattr(miniapp, 'subtract_user_balance', charge)
 

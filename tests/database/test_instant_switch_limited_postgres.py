@@ -144,7 +144,8 @@ async def test_switch_completes_grace_and_restores_new_tariff_on_panel(postgres_
         if flow == 'cabinet':
             await route.switch_tariff(TariffPurchaseRequest(tariff_id=3, period_days=30), user, db, 11)
         else:
-            callback = MagicMock(data='instant_sw_confirm:3')
+            monkeypatch.setattr('app.services.tariff_switch_policy.TariffSwitchLimits.terms', lambda *_: 'shown')
+            callback = MagicMock(data='instant_sw_confirm:3:shown')
             callback.answer = AsyncMock()
             callback.message.edit_text = AsyncMock()
             state = AsyncMock()
@@ -174,6 +175,7 @@ async def test_switch_entrypoints_validate_paid_term(postgres_database, monkeypa
             source.end_date = datetime.now(UTC) - timedelta(seconds=1)
         await db.commit()
         await db.refresh(user, ['subscriptions'])
+        await db.refresh(source, ['tariff'])  # авторизация загружает подписки вместе с тарифом
         monkeypatch.setattr(miniapp, '_authorize_miniapp_user', AsyncMock(return_value=user))
         monkeypatch.setattr(miniapp.SubscriptionService, 'update_remnawave_user', AsyncMock())
         if flow == 'cabinet':
@@ -211,7 +213,7 @@ async def test_telegram_stale_switch_button_cannot_charge_ineligible_subscriptio
         await db.commit()
         monkeypatch.setattr(tariff_purchase.SubscriptionService, 'create_remnawave_user', AsyncMock())
         monkeypatch.setattr(tariff_purchase.SubscriptionService, 'update_remnawave_user', AsyncMock())
-        callback = MagicMock(data='instant_sw_confirm:3')
+        callback = MagicMock(data='instant_sw_confirm:3:shown')
         callback.answer = AsyncMock()
         callback.message.edit_text = AsyncMock()
         state = AsyncMock()

@@ -114,6 +114,7 @@ async def test_single_tariff_mode_never_asks(monkeypatch):
     monkeypatch.setattr(sub_crud, 'get_live_subscriptions_by_user_and_tariff', lookup)
     monkeypatch.setattr(m, 'format_tariff_info_for_user', MagicMock(return_value='INFO'))
     monkeypatch.setattr(m, 'get_tariff_periods_keyboard', MagicMock(return_value=MagicMock()))
+    monkeypatch.setattr(m, '_resolve_purchase_subscription', AsyncMock(return_value=None))
 
     await m._proceed_with_selected_tariff(_callback(), _user(), AsyncMock(), _state(), 42)
 

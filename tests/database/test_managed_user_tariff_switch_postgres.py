@@ -32,7 +32,7 @@ async def test_managed_user_switch_postgres(postgres_database, monkeypatch, endp
     elif case == 'legacy_package':
         await checks.test_legacy_source_with_package_migrates_before_switch_charge(monkeypatch, endpoint)
     else:
-        await checks.test_managed_switch_retires_packages_using_existing_reset_policy(
+        await checks.test_managed_switch_keeps_packages_using_existing_reset_policy(
             monkeypatch,
             endpoint,
             case != 'no_reset',

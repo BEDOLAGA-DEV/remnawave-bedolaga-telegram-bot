@@ -59,6 +59,8 @@ from app.services.subscription_purchase_service import (
     PurchaseValidationError,
 )
 from app.services.subscription_service import SubscriptionService
+from app.services.tariff_switch_policy import apply_tariff_traffic_limit
+from app.services.traffic_base_grant_service import stage_paid_base_grant
 from app.services.traffic_reset_policy import (
     should_reset_traffic_on_daily_charge,
     should_reset_traffic_on_tariff_purchase,
@@ -66,7 +68,11 @@ from app.services.traffic_reset_policy import (
 from app.services.user_cart_service import cart_saved_at, user_cart_service
 from app.utils.formatters import format_days_declension
 from app.utils.pricing_utils import format_period_description
-from app.utils.subscription_utils import resolve_tariff_cart_traffic, resolve_tariff_purchase_device_limit
+from app.utils.subscription_utils import (
+    resolve_daily_devices_billing_version,
+    resolve_tariff_cart_traffic,
+    resolve_tariff_purchase_device_limit,
+)
 from app.utils.timezone import format_local_datetime
 
 
@@ -319,6 +325,10 @@ async def _prepare_auto_extend_context(
         .execution_options(populate_existing=True)
     )
     if subscription is None or user.restriction_subscription:
+        return None
+    # Поиск подписки выше мог закоммитить (гасит только что истёкшую) и отпустить кошелёк:
+    # параллельный вебхук с этой же корзиной успел бы продлить её между проверками.
+    if await _paid_since_cart_saved(db, user, cart_data, 'extend'):
         return None
 
     # Block auto-renewal of classic subscriptions when tariff mode is enabled
@@ -837,6 +847,23 @@ async def _tariff_copy_fits_limit(db: AsyncSession, user_id: int, copy_key: str 
     return True
 
 
+async def _settle_packages(db: AsyncSession, user: User, subscription) -> bool | None:
+    """Учёт пакетов перед сменой тарифа: True — начать заново, None — отказ до списания."""
+    from app.services.traffic_purchase_service import settle_packages_before_switch
+
+    user_id, subscription_id = user.id, subscription.id
+    try:
+        return await settle_packages_before_switch(db, subscription)
+    except Exception as error:
+        logger.warning(
+            'Автопокупка: учёт докупленного трафика недоступен, покупка отложена',
+            user_id=user_id,
+            subscription_id=subscription_id,
+            error=error,
+        )
+        return None
+
+
 async def _auto_purchase_tariff(
     db: AsyncSession,
     user: User,
@@ -923,6 +950,7 @@ async def _auto_purchase_tariff(
     # Resolve the source only after acquiring the wallet lock. A concurrent
     # deletion/ownership change may have invalidated an earlier ORM instance.
     user = await lock_user_for_pricing(db, user.id)
+    locked_transaction = db.get_transaction()
 
     # Покупка ещё одной копии тарифа, который у человека уже живёт: продлевать
     # нечего, живые подписки тарифа — не источник покупки.
@@ -962,6 +990,16 @@ async def _auto_purchase_tariff(
             existing_subscription = await get_subscription_by_user_and_tariff(
                 db, user.id, tariff_id, include_inactive=True
             )
+
+    if db.get_transaction() is not locked_transaction:
+        # Поиск подписки погасил только что истёкшую, закоммитил и отпустил кошелёк: ищем заново под блокировкой.
+        return await _auto_purchase_tariff(db, user, cart_data, bot=bot, checkout_identity=checkout_identity)
+    if existing_subscription is not None and existing_subscription.tariff_id != tariff_id:
+        settled = await _settle_packages(db, user, existing_subscription)
+        if settled is None:
+            return False
+        if settled:
+            return await _auto_purchase_tariff(db, user, cart_data, bot=bot, checkout_identity=checkout_identity)
 
     if copy_key and existing_subscription is not None and not existing_subscription.is_trial:
         # Источник копии — только конвертируемый триал. Живая платная подписка
@@ -1090,7 +1128,7 @@ async def _auto_purchase_tariff(
             user=user,
             **(
                 {'daily_devices_billing_version': 1}
-                if getattr(existing_subscription, 'daily_devices_billing_version', 0) == 1
+                if resolve_daily_devices_billing_version(tariff, existing_subscription, device_limit)
                 else {}
             ),
         )
@@ -1499,6 +1537,7 @@ async def _auto_purchase_daily_tariff(
     from app.database.crud.user import lock_user_for_pricing
 
     user = await lock_user_for_pricing(db, user.id)
+    locked_transaction = db.get_transaction()
 
     from app.database.crud.subscription import get_subscription_by_id_for_user, get_subscription_by_user_and_tariff
 
@@ -1523,6 +1562,9 @@ async def _auto_purchase_daily_tariff(
             )
     else:
         existing_subscription = await get_subscription_by_user_id(db, user.id)
+    if db.get_transaction() is not locked_transaction:
+        # Поиск подписки погасил только что истёкшую, закоммитил и отпустил кошелёк: ищем заново под блокировкой.
+        return await _auto_purchase_daily_tariff(db, user, cart_data, bot=bot)
     if existing_subscription is not None:
         from app.services.cispay_recurrent_guard import require_no_cispay
 
@@ -1531,6 +1573,11 @@ async def _auto_purchase_daily_tariff(
         except ValueError:
             await db.commit()
             return False
+        settled = await _settle_packages(db, user, existing_subscription)
+        if settled is None:
+            return False
+        if settled:
+            return await _auto_purchase_daily_tariff(db, user, cart_data, bot=bot)
 
     if (
         settings.is_multi_tariff_enabled()
@@ -1562,16 +1609,15 @@ async def _auto_purchase_daily_tariff(
     if not await _tariff_copy_fits_limit(db, user.id, copy_key):
         return False
     effective_device_limit = resolve_tariff_purchase_device_limit(tariff, existing_subscription)
+    devices_billing_version = resolve_daily_devices_billing_version(
+        tariff, existing_subscription, effective_device_limit
+    )
     pricing_result = await pricing_engine.calculate_tariff_purchase_price(
         tariff,
         period_days=1,
         device_limit=effective_device_limit,
         user=user,
-        **(
-            {'daily_devices_billing_version': 1}
-            if getattr(existing_subscription, 'daily_devices_billing_version', 0) == 1
-            else {}
-        ),
+        **({'daily_devices_billing_version': 1} if devices_billing_version else {}),
     )
     final_price = pricing_result.final_total
     consume_promo = pricing_result.promo_offer_discount > 0
@@ -1613,10 +1659,9 @@ async def _auto_purchase_daily_tariff(
             was_trial_conversion = bool(subscription.is_trial)
             if copy_key:
                 subscription.copy_key = copy_key
-            if subscription.tariff_id != tariff.id:
-                subscription.daily_devices_billing_version = 0
+            subscription.daily_devices_billing_version = devices_billing_version
             subscription.tariff_id = tariff.id
-            subscription.traffic_limit_gb = tariff.traffic_limit_gb
+            await apply_tariff_traffic_limit(db, subscription, tariff)
             subscription.device_limit = effective_device_limit
             subscription.connected_squads = squads
             subscription.status = 'active'
@@ -1651,6 +1696,7 @@ async def _auto_purchase_daily_tariff(
             description=description,
             commit=False,
         )
+        await stage_paid_base_grant(db, subscription, operation_key=f'daily-purchase:{transaction.id}')
         await db.commit()
     except Exception as error:
         await db.rollback()
@@ -3294,6 +3340,43 @@ async def _is_subscription_disabled(
     return _existing_sub is not None and _existing_sub.status == SubscriptionStatus.DISABLED.value
 
 
+async def _paid_since_cart_saved(db: AsyncSession, user: User, cart_data: dict, cart_mode: str) -> bool:
+    """Оплачена ли подписка после сохранения этой корзины. Вызывать под блокировкой кошелька."""
+    from app.database.crud.subscription import get_subscription_by_id_for_user
+    from app.database.crud.transaction import get_user_transactions
+
+    saved_at = cart_saved_at(cart_data)
+    subscription_id = _safe_int(cart_data.get('subscription_id'))
+    now = datetime.now(UTC)
+    if subscription_id:
+        target = await get_subscription_by_id_for_user(db, subscription_id, user.id)
+        if target is None or not target.updated_at or now - target.updated_at >= timedelta(seconds=60):
+            return False
+        limit = 10  # top-up webhook may have just inserted a deposit as the newest row
+    elif cart_mode == 'extend':
+        # Покупку тарифа без подписки от повтора защищает её собственный номер
+        # (external_id), суточную — проверка уже активного тарифа; продление — только это.
+        # Корзина без отметки времени: как раньше, только самая новая операция.
+        limit = 1 if saved_at is None else 10
+    else:
+        return False
+    for tx in await get_user_transactions(db, user.id, limit=limit):
+        if (
+            tx.type == TransactionType.SUBSCRIPTION_PAYMENT.value
+            and tx.created_at is not None
+            and now - tx.created_at < timedelta(seconds=60)
+            and (saved_at is None or tx.created_at >= saved_at)
+        ):
+            logger.info(
+                'Автопокупка: пропускаем -- подписка уже оплачена после сохранения корзины',
+                format_user_id=_format_user_id(user),
+                subscription_id=subscription_id or None,
+                payment_seconds=(now - tx.created_at).total_seconds(),
+            )
+            return True
+    return False
+
+
 async def _process_single_cart(
     db: AsyncSession,
     user: User,
@@ -3303,8 +3386,6 @@ async def _process_single_cart(
     manual: bool = False,
 ) -> bool:
     """Process a single cart entry.  Returns True if purchase succeeded."""
-    from app.database.crud.transaction import get_user_transactions
-
     cart_mode = cart_data.get('cart_mode') or cart_data.get('mode')
     cart_sub_id = _safe_int(cart_data.get('subscription_id'))
     if cart_mode == 'extend' and cart_data.get('source') == 'cabinet' and not cart_data.get('renewal_operation_id'):
@@ -3363,58 +3444,13 @@ async def _process_single_cart(
     # The wallet lock makes the check final: a parallel webhook holding the same cart
     # waits here and then sees the payment the first one committed.
     if cart_mode in ('extend', 'tariff_purchase', 'daily_tariff_purchase'):
-        saved_at = cart_saved_at(cart_data)
-
-        def paid_since_cart(tx) -> bool:
-            return (
-                tx.type == TransactionType.SUBSCRIPTION_PAYMENT.value
-                and tx.created_at is not None
-                and (datetime.now(UTC) - tx.created_at) < timedelta(seconds=60)
-                and (saved_at is None or tx.created_at >= saved_at)
-            )
-
         try:
             from app.database.crud.user import lock_user_for_pricing
 
             await lock_user_for_pricing(db, user.id)
-            if cart_sub_id:
-                from app.database.crud.subscription import get_subscription_by_id_for_user
-
-                target_sub = await get_subscription_by_id_for_user(db, cart_sub_id, user.id)
-                if (
-                    target_sub
-                    and target_sub.updated_at
-                    and (datetime.now(UTC) - target_sub.updated_at) < timedelta(seconds=60)
-                ):
-                    # Confirm a real subscription payment (not just traffic sync).
-                    # limit>1: the top-up webhook may have just inserted a deposit
-                    # as the newest row.
-                    recent_transactions = await get_user_transactions(db, user.id, limit=10)
-                    recent_payment = next((tx for tx in recent_transactions if paid_since_cart(tx)), None)
-                    if recent_payment:
-                        logger.info(
-                            'Автопокупка: пропускаем -- подписка обновлена и есть SUBSCRIPTION_PAYMENT секунд назад',
-                            format_user_id=_format_user_id(user),
-                            subscription_id=cart_sub_id,
-                            updated_at_seconds=(datetime.now(UTC) - target_sub.updated_at).total_seconds(),
-                            payment_seconds=(datetime.now(UTC) - recent_payment.created_at).total_seconds(),
-                        )
-                        await db.commit()  # отпустить кошелёк
-                        return False
-            elif cart_mode == 'extend':
-                # Покупку тарифа без подписки от повтора защищает её собственный номер
-                # (external_id), суточную — проверка уже активного тарифа; продление — только это.
-                # Корзина без отметки времени: как раньше, только самая новая операция.
-                recent_transactions = await get_user_transactions(db, user.id, limit=1 if saved_at is None else 10)
-                recent_payment = next((tx for tx in recent_transactions if paid_since_cart(tx)), None)
-                if recent_payment:
-                    logger.info(
-                        'Автопокупка: пропускаем -- подписка уже куплена секунд назад',
-                        format_user_id=_format_user_id(user),
-                        total_seconds=(datetime.now(UTC) - recent_payment.created_at).total_seconds(),
-                    )
-                    await db.commit()  # отпустить кошелёк
-                    return False
+            if await _paid_since_cart_saved(db, user, cart_data, cart_mode):
+                await db.commit()  # отпустить кошелёк
+                return False
         except Exception as check_error:
             logger.warning(
                 'Автопокупка: ошибка проверки последней транзакции',

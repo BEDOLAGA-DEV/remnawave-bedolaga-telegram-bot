@@ -93,7 +93,8 @@ async def test_trial_daily_switch_is_atomic_and_resets_usage(postgres_database, 
             )
         )
         await c.db.commit()
-        c.callback.data = 'daily_tariff_switch_confirm:2'
+        monkeypatch.setattr('app.services.tariff_switch_policy.TariffSwitchLimits.terms', lambda *_: 'shown')
+        c.callback.data = 'daily_tariff_switch_confirm:2:shown'
         panel = SimpleNamespace(update_remnawave_user=AsyncMock())
         monkeypatch.setattr(telegram, 'SubscriptionService', lambda: panel)
         monkeypatch.setattr(telegram, 'should_create_panel_account', AsyncMock(return_value=False))

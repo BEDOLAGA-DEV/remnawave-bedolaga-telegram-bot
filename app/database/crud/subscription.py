@@ -296,22 +296,27 @@ def is_recently_updated_by_webhook(subscription: Subscription) -> bool:
 
 def calc_device_limit_on_tariff_switch(
     current_device_limit: int | None,
-    old_tariff_device_limit: int | None,
+    purchased_devices: int,
     new_tariff_device_limit: int | None,
     max_device_limit: int | None = None,
 ) -> int:
-    """Calculate device_limit when switching tariffs.
+    """Лимит устройств после смены тарифа пользователем.
 
-    Resets to new tariff base device limit — previously purchased
-    extra devices are NOT carried over.  Capped at max_device_limit.
+    Переходят только докупленные устройства: включённые в прежний тариф на новом не
+    становятся платными. Докупленные занимают место в большем тарифе, а не добавляются
+    к нему (2 + 1 докупленное → тариф на 4: останется 4). Поэтому сверх нового тарифа
+    никогда не окажется больше устройств, чем человек докупил.
+
+    ``purchased_devices`` считает ``PricingEngine.extra_devices`` — то же число, за
+    которое платит продление прежнего тарифа. Ноль у нового тарифа — без ограничения.
     """
     new_base = new_tariff_device_limit if new_tariff_device_limit is not None else 1
+    if new_base == 0:
+        return 0
+    limit = max(new_base, min(current_device_limit or 0, new_base + purchased_devices))
 
     effective_max = max_device_limit or (settings.MAX_DEVICES_LIMIT if settings.MAX_DEVICES_LIMIT > 0 else None)
-    if effective_max and new_base > effective_max:
-        new_base = effective_max
-
-    return new_base
+    return min(limit, effective_max) if effective_max else limit
 
 
 def calc_device_limit_on_admin_tariff_change(
@@ -328,9 +333,8 @@ def calc_device_limit_on_admin_tariff_change(
     capped at max_device_limit. Without a known old base nothing is carried.
     A new tariff with a zero base is unlimited and stays unlimited (0).
 
-    A switch made by the user still resets to the new base
-    (calc_device_limit_on_tariff_switch): that path prices the switch, and
-    carried-over devices kept the old per-device rate (aec01ce0).
+    A switch made by the user follows another rule
+    (calc_device_limit_on_tariff_switch): purchased devices fill the new base first.
     """
     extra_devices = 0
     if old_tariff_device_limit:
@@ -1159,18 +1163,8 @@ async def replace_subscription(
     subscription.traffic_limit_gb = traffic_limit_gb
     subscription.traffic_used_gb = 0.0
 
-    # Удаляем записи TrafficPurchase перед сбросом purchased_traffic_gb.
-    # synchronize_session='fetch' — корректно инвалидирует ORM identity map
-    # на случай если ранее в сессии были загружены TrafficPurchase объекты.
-    from app.database.models import TrafficPurchase
-
-    await db.execute(
-        delete(TrafficPurchase)
-        .where(TrafficPurchase.subscription_id == subscription.id)
-        .execution_options(synchronize_session='fetch')
-    )
-    subscription.purchased_traffic_gb = 0  # Сбрасываем докупленный трафик при замене подписки
-    subscription.traffic_reset_at = None  # Сбрасываем дату сброса трафика
+    # Неистёкшие докупки оплачены отдельно и живут до своего срока, даже если сама подписка истекла.
+    await _apply_base_limit_preserving_active_purchases(db, subscription, traffic_limit_gb, now=current_time)
     subscription.device_limit = device_limit
     subscription.connected_squads = list(new_squads)
     subscription.subscription_url = None
@@ -1179,6 +1173,13 @@ async def replace_subscription(
     subscription.autopay_enabled = new_autopay_enabled
     subscription.autopay_days_before = new_autopay_days_before
     subscription.updated_at = current_time
+
+    if getattr(subscription, 'traffic_accounting_mode', None) == 'managed':
+        from uuid import uuid4
+
+        from app.services.traffic_base_grant_service import stage_paid_base_grant
+
+        await stage_paid_base_grant(db, subscription, operation_key=f'replace:{uuid4().hex}')
 
     if commit:
         await db.commit()
@@ -1524,8 +1525,9 @@ async def _apply_base_limit_preserving_active_purchases(
     у каждого свой срок жизни, и renewal/смена тарифа основной подписки не должна их
     обнулять. Без этого юзер видит «трафик слетел после продления».
 
-    Если `base_limit_gb == 0` (безлимит) — total остаётся 0, докупки не складываются с
-    безлимитом (это семантически не имеет смысла). Истёкшие пакеты всё равно подчищаем.
+    Если `base_limit_gb == 0` (безлимит) — total и `purchased_traffic_gb` равны 0: докупки
+    с безлимитом не складываются. Сами строки активных пакетов остаются до своего срока,
+    чтобы возврат на лимитный тариф вернул оплаченный трафик.
 
     Возвращает (active_purchased_gb, fresh_total_limit_gb).
     """
@@ -1534,30 +1536,10 @@ async def _apply_base_limit_preserving_active_purchases(
     # Lock subscription row — защита от lost update с конкурентным add_subscription_traffic
     await _lock_subscription_row(db, subscription)
 
-    # Безлимит — на безлимитном тарифе докупки не имеют смысла. Удаляем ВСЕ
-    # TrafficPurchase (включая активные), чтобы они не "воскресли" при возврате
-    # на лимитный тариф. Логируем для аудита: если у юзера были оплаченные
-    # активные пакеты, это видно в логе (полезно для решений о компенсации).
     if base_limit_gb == 0:
-        active_check = await db.execute(
-            select(TrafficPurchase).where(
-                TrafficPurchase.subscription_id == subscription.id,
-                TrafficPurchase.expires_at > now,
-            )
-        )
-        dropped_active = active_check.scalars().all()
-        if dropped_active:
-            logger.warning(
-                '⚠️ Переход на безлимит при активных TrafficPurchase — пакеты удаляются',
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                dropped_count=len(dropped_active),
-                dropped_total_gb=sum(p.traffic_gb for p in dropped_active),
-                dropped_ids=[p.id for p in dropped_active],
-            )
         await db.execute(
             delete(TrafficPurchase)
-            .where(TrafficPurchase.subscription_id == subscription.id)
+            .where(TrafficPurchase.subscription_id == subscription.id, TrafficPurchase.expires_at <= now)
             .execution_options(synchronize_session='fetch')
         )
         subscription.traffic_limit_gb = 0
@@ -1752,6 +1734,7 @@ async def extend_subscription(
     # Включает переход из классического режима (tariff_id=None) в тарифный
     was_trial = subscription.is_trial
     is_trial_conversion = was_trial and convert_trial and (tariff_id is not None or paid_trial_conversion)
+    previous_tariff_id = subscription.tariff_id
     is_tariff_change = tariff_id is not None and (subscription.tariff_id is None or tariff_id != subscription.tariff_id)
 
     # Флаг: была ли housekeeping-ветка вызвана. Если нет — в конце прогоним
@@ -2014,6 +1997,12 @@ async def extend_subscription(
             # Переход на суточный тариф - сбрасываем флаги
             subscription.is_daily_paused = False
             subscription.last_daily_charge_at = None  # Будет установлено при первом списании
+            if previous_tariff_id is not None:
+                from app.utils.subscription_utils import daily_devices_billing_version_after_switch
+
+                subscription.daily_devices_billing_version = daily_devices_billing_version_after_switch(
+                    new_tariff, subscription.device_limit
+                )
             logger.info('🔄 Переход на суточный тариф: сброшены daily флаги')
         elif old_was_daily:
             # Переход с суточного на обычный тариф - очищаем daily поля
