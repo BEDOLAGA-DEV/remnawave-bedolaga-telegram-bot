@@ -7272,5 +7272,13 @@
   "RAFFLE_NOTIFY_TICKET_ANNULLED": "❌ <b>{raffle_title}</b>\nبلیت‌های پرداخت بازگشتی یا مورد اعتراض باطل شد. بلیت‌های باقی‌مانده: <b>{tickets_count}</b>.",
   "RAFFLE_NOTIFY_PROFILE_MISSING": "📝 <b>{raffle_title}</b>\nبرای شرکت بلیت‌های شما ({tickets_count}) در پخش زنده، فرم شرکت‌کننده را پر کنید و قوانین را بپذیرید.",
   "RAFFLE_NOTIFY_NUMBERS_MORE": "و {count} مورد دیگر",
-  "RAFFLE_NOTIFY_OPEN_BUTTON": "🎟 باز کردن قرعه‌کشی"
+  "RAFFLE_NOTIFY_OPEN_BUTTON": "🎟 باز کردن قرعه‌کشی",
+  "PAYMENT_REVERSAL_ALERT_DEBITED": "بازپرداخت یا چارج‌بک ارائه‌دهنده: موجودی کسر شد، کمیسیون و بلیت‌ها برگشت داده شدند",
+  "PAYMENT_REVERSAL_ALERT_SHORTFALL": "بازپرداخت یا چارج‌بک ارائه‌دهنده: موجودی کافی نبود — بررسی دستی لازم است",
+  "PAYMENT_REVERSAL_ALERT_DIRECT_PURCHASE": "بازپرداخت یا چارج‌بک پرداخت مستقیم اشتراک: موجودی تغییر نکرد، کمیسیون و بلیت‌ها برگشت داده شدند",
+  "PAYMENT_REVERSAL_ALERT_BALANCE_KEPT": "چارج‌بک از دست رفت: کمیسیون و بلیت‌ها برگشت داده شدند، موجودی کسر نشد — تصمیم دستی بگیرید",
+  "PAYMENT_REVERSAL_ALERT_GUEST": "بازپرداخت یا چارج‌بک خرید مهمان: بلیت‌های قرعه‌کشی آن باطل شد، خرید را دستی بررسی کنید",
+  "PAYMENT_REVERSAL_ALERT_BEFORE_PAID": "بازپرداخت یا چارج‌بک پیش از واریز رسید: این پرداخت دیگر واریز نمی‌شود",
+  "PAYMENT_REVERSAL_ALERT_REVIEW": "اختلاف، بازپرداخت یا چارج‌بک ارائه‌دهنده: وضعیت ذخیره شد، پول و پاداش‌ها دست نخورد — بررسی دستی لازم است",
+  "PAYMENT_REVERSAL_ALERT_UNVERIFIED": "بازپرداخت یا چارج‌بک توسط API ارائه‌دهنده تأیید نشد: پول و پاداش‌ها دست نخورد، ارائه‌دهنده دوباره تلاش می‌کند"
 }

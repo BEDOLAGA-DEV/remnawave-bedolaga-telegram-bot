@@ -49,6 +49,7 @@ from .constants import (
     RAFFLE_COMPLETED,
     RAFFLE_DRAFT,
     RAFFLE_FROZEN,
+    SOURCE_GUEST_GIFT,
     SOURCE_TRANSACTION,
     TICKET_ANNULLED,
     TICKET_BURNED,
@@ -358,6 +359,79 @@ async def annul_for_transaction(
                 'transaction_id': transaction.id,
                 'payment_method': transaction.payment_method,
                 'amount_kopeks': abs(int(transaction.amount_kopeks or 0)),
+                'paid_at': paid_at,
+                'tickets_count': 0,
+                'status': AWARD_ANNULLED,
+                'annulled_at': now,
+                'annul_reason': reason,
+                'created_at': now,
+            },
+            conflict_columns=['raffle_id', 'source_key'],
+        )
+        if inserted is not None:
+            result.tombstones += 1
+    return result
+
+
+async def annul_for_guest_purchase(db: AsyncSession, guest_purchase_id: int, *, reason: str) -> AnnulResult:
+    """Возврат или чарджбэк гостевой покупки (без транзакции): все её билеты и «надгробия». Без commit.
+
+    Как полное аннулирование платежа: сначала розыгрыши окна и начислений FOR SHARE,
+    затем начисления под блокировкой; розыгрышам окна без начисления — «надгробие»,
+    чтобы сверка не выдала билеты позже. Вызывать без блокировок пользователя:
+    заморозка держит розыгрыш FOR UPDATE и пишет начисления с FK на пользователя.
+    """
+    from app.database.models import GuestPurchase
+
+    from .classifier import guest_gift_source_key, resolve_gift_method
+
+    purchase = await db.get(GuestPurchase, guest_purchase_id, populate_existing=True)
+    if purchase is None:
+        return AnnulResult()
+    query = (
+        select(RafflePaymentAward)
+        .where(RafflePaymentAward.guest_purchase_id == guest_purchase_id)
+        .order_by(RafflePaymentAward.id)
+        .execution_options(populate_existing=True)
+    )
+    awards = list((await db.execute(query)).scalars().all())
+    paid_at = getattr(purchase, 'paid_at', None)
+    window_raffle_ids: set[int] = set()
+    if paid_at is not None:
+        window_raffle_ids = set(
+            (
+                await db.execute(
+                    select(Raffle.id).where(
+                        Raffle.status.in_((RAFFLE_DRAFT, RAFFLE_ACTIVE, RAFFLE_FROZEN)),
+                        Raffle.accrual_starts_at <= paid_at,
+                        Raffle.accrual_ends_at > paid_at,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    raffles = await _lock_raffles(db, window_raffle_ids | {award.raffle_id for award in awards})
+    awards = list((await db.execute(query)).scalars().all())
+    result = await annul_awards(db, awards, reason=reason, raffles=raffles)
+
+    buyer_id = getattr(purchase, 'buyer_user_id', None)
+    if buyer_id is None or paid_at is None:
+        return result
+    covered = {award.raffle_id for award in awards}
+    now = datetime.now(UTC)
+    for raffle_id in sorted(window_raffle_ids - covered):
+        inserted = await insert_ignore(
+            db,
+            RafflePaymentAward.__table__,
+            {
+                'raffle_id': raffle_id,
+                'user_id': buyer_id,
+                'source_kind': SOURCE_GUEST_GIFT,
+                'source_key': guest_gift_source_key(purchase),
+                'guest_purchase_id': purchase.id,
+                'payment_method': resolve_gift_method(getattr(purchase, 'payment_method', None)),
+                'amount_kopeks': abs(int(purchase.amount_kopeks or 0)),
                 'paid_at': paid_at,
                 'tickets_count': 0,
                 'status': AWARD_ANNULLED,

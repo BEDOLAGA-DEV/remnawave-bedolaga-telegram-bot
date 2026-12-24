@@ -7272,5 +7272,13 @@
   "RAFFLE_NOTIFY_TICKET_ANNULLED": "❌ <b>{raffle_title}</b>\nTickets for a refunded or disputed payment were annulled. Tickets left: <b>{tickets_count}</b>.",
   "RAFFLE_NOTIFY_PROFILE_MISSING": "📝 <b>{raffle_title}</b>\nFill in the participant form and accept the rules so that your tickets ({tickets_count}) take part in the live draw.",
   "RAFFLE_NOTIFY_NUMBERS_MORE": "and {count} more",
-  "RAFFLE_NOTIFY_OPEN_BUTTON": "🎟 Open raffle"
+  "RAFFLE_NOTIFY_OPEN_BUTTON": "🎟 Open raffle",
+  "PAYMENT_REVERSAL_ALERT_DEBITED": "Provider refund or chargeback: balance debited, commission and tickets reversed",
+  "PAYMENT_REVERSAL_ALERT_SHORTFALL": "Provider refund or chargeback: the balance was short — review manually",
+  "PAYMENT_REVERSAL_ALERT_DIRECT_PURCHASE": "Refund or chargeback of a direct subscription payment: balance unchanged, commission and tickets reversed",
+  "PAYMENT_REVERSAL_ALERT_BALANCE_KEPT": "Chargeback lost: commission and tickets reversed, balance not debited — decide manually",
+  "PAYMENT_REVERSAL_ALERT_GUEST": "Refund or chargeback of a guest purchase: its raffle tickets were annulled, review the purchase manually",
+  "PAYMENT_REVERSAL_ALERT_BEFORE_PAID": "Refund or chargeback arrived before crediting: the payment will not be credited",
+  "PAYMENT_REVERSAL_ALERT_REVIEW": "Provider dispute, refund or chargeback: status saved, money and rewards untouched — review manually",
+  "PAYMENT_REVERSAL_ALERT_UNVERIFIED": "Refund or chargeback not confirmed by the provider API: money and rewards untouched, the provider will retry"
 }
