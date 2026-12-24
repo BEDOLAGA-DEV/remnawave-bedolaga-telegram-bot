@@ -14,8 +14,9 @@ encrypted questionnaire, PD-consent legal page.
 * ``raffle_pd_consent_pages``: the PD consent text as a legal page per language.
   Seeded once from the newest raffle that had a per-raffle consent text.
 * ``admin_test_payments``: marks of admin test payments (never give tickets).
-* ``raffle_pii_keys``: bot-generated questionnaire keys (single row id=1) used
-  when RAFFLE_PII_ENCRYPTION_KEY is not set, plus the stable search HMAC key.
+* ``raffle_pii_keys``: bot-generated questionnaire keys. Row id=1 encrypts and
+  holds the search key when RAFFLE_PII_ENCRYPTION_KEY is not set; other rows
+  (keys merged from restored backups) only decrypt.
 
 Idempotent: every column, index and table is created only when missing. SQLite
 does not enforce VARCHAR length, so the type change runs on PostgreSQL only.
@@ -46,6 +47,7 @@ _RAFFLE_COLUMNS = (
 )
 _PROFILE_COLUMNS = (
     ('pii_key_id', 16),
+    ('search_key_id', 16),
     ('phone_search_hash', 64),
     ('whatsapp_search_hash', 64),
     ('last_name_search_hash', 64),
@@ -169,6 +171,7 @@ def upgrade() -> None:
             sa.Column('encryption_key', sa.String(64), nullable=False),
             sa.Column('search_key', sa.String(64), nullable=False),
             sa.Column('created_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.UniqueConstraint('encryption_key', name='uq_raffle_pii_keys_encryption_key'),
         )
 
 

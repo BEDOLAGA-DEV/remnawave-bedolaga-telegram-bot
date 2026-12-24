@@ -47,10 +47,7 @@ class RaffleService:
             return
         if self.is_running():
             return
-        from .pii import encryption_ready
-
-        if not encryption_ready():
-            logger.warning('RAFFLE_PII_ENCRYPTION_KEY не задан: анкеты участников розыгрышей не сохраняются')
+        await self._load_pii_keyring()
         self._task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
@@ -140,6 +137,22 @@ class RaffleService:
                         logger.info('Сверка розыгрыша начислила билеты', raffle_id=raffle_id, awards=created)
             except Exception as error:
                 logger.warning('Сверка розыгрыша не удалась', raffle_id=raffle_id, error=str(error))
+
+    @staticmethod
+    async def _load_pii_keyring() -> None:
+        """Загрузить (или создать) ключи анкет на старте; предупреждение — только при сбое."""
+        from app.database.database import AsyncSessionLocal
+
+        from .pii import encryption_ready, ensure_keyring
+
+        try:
+            async with AsyncSessionLocal() as db:
+                await ensure_keyring(db)
+        except Exception as error:
+            logger.warning('Ключи анкет розыгрышей не загружены', error_type=type(error).__name__)
+            return
+        if not encryption_ready():
+            logger.warning('Ключи анкет розыгрышей недоступны: анкеты не сохранятся до восстановления ключа')
 
     async def _warn_unpublished_freeze(self, raffle: Raffle) -> None:
         """Авто-заморозка снятого с публикации розыгрыша: предупредить админов один раз за процесс."""

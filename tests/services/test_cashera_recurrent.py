@@ -408,3 +408,33 @@ async def test_managed_charge_persists_base_intent_even_if_panel_delivery_fails(
         assert intents[0].operation_key.startswith('cashera:payment:')
         await agent.process_cashera_webhook(db, _charge_event('managed-charge'))
         assert len(list((await db.scalars(select(TrafficBaseGrantIntent))).all())) == 1
+
+
+@pytest.mark.asyncio
+async def test_first_charge_and_auto_charges_are_labelled_for_raffles(monkeypatch, stub):
+    """Первое списание подписки — платёж пользователя, следующие — автосписания (count_recurrent_payments)."""
+    from app.services.raffle.classifier import (
+        CASHERA_FIRST_CHARGE_DESCRIPTION_PREFIX,
+        CASHERA_RECURRENT_DESCRIPTION_PREFIX,
+    )
+
+    async with memory_session(monkeypatch, TABLES) as db:
+        user_id, tariff, subscription = await _seed(db)
+        await _enable(db, stub, tariff, subscription, user_id)
+        agent = cashera_module._CasheraRecurrentAgent()
+        await agent.process_cashera_webhook(db, _charge_event('ch-1'))
+        await agent.process_cashera_webhook(db, _charge_event('ch-2'))
+        rows = dict(
+            (
+                await db.execute(
+                    select(Transaction.external_id, Transaction.description).where(
+                        Transaction.external_id.in_(('ch-1', 'ch-2'))
+                    )
+                )
+            ).all()
+        )
+    name = settings.get_cashera_display_name()
+    assert rows == {
+        'ch-1': f'{CASHERA_FIRST_CHARGE_DESCRIPTION_PREFIX}{name}',
+        'ch-2': f'{CASHERA_RECURRENT_DESCRIPTION_PREFIX}{name}',
+    }

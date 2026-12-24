@@ -302,7 +302,8 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
             select(CisPaySubscriptionCharge.id)
             .where(
                 CisPaySubscriptionCharge.agreement_id == agreement.id,
-                CisPaySubscriptionCharge.status.in_(('APPLIED', 'BALANCE')),
+                # Возвращённое списание (REFUND_REVIEW) тоже было: следующее — уже автосписание.
+                CisPaySubscriptionCharge.status.in_(('APPLIED', 'BALANCE', 'REFUND_REVIEW')),
             )
             .limit(1)
         )

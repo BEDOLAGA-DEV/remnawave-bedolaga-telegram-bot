@@ -388,37 +388,39 @@ async def accrue_transaction(db: AsyncSession, transaction_id: int) -> list[Accr
 async def resolve_gift_buyer(db: AsyncSession, purchase: GuestPurchase) -> int | None:
     """Зарегистрированный покупатель подарка (решение владельца, утро 24.12).
 
-    Вошёл в кабинет — ``buyer_user_id``. Купил с лендинга без входа — аккаунт по
-    контакту покупателя: email (без учёта регистра) или ник Telegram, ровно одно
-    совпадение, аккаунт создан не позже оплаты (регистрация после покупки
-    билетов задним числом не даёт — решение №3). Иначе ``None``.
+    Вошёл в кабинет — ``buyer_user_id``. Купил с лендинга без входа — аккаунт с
+    ПОДТВЕРЖДЁННЫМ email покупателя (без учёта регистра): ровно одно совпадение,
+    аккаунт не удалён и создан не позже оплаты (регистрация после покупки билетов
+    задним числом не даёт — решение №3). Ник Telegram не используется: это
+    свободный текст, ник могут сменить и занять. Иначе ``None``.
     """
     if purchase.buyer_user_id is not None:
         return purchase.buyer_user_id
     value = (purchase.contact_value or '').strip()
-    if not value or purchase.paid_at is None:
+    if purchase.contact_type != 'email' or not value or purchase.paid_at is None:
         return None
-    if purchase.contact_type == 'email':
-        condition = func.lower(User.email) == value.lower()
-    elif purchase.contact_type == 'telegram':
-        username = value.lstrip('@')
-        if not username:
-            return None
-        condition = func.lower(User.username) == username.lower()
-    else:
-        return None
-    ids = (
+    from app.services.rbac_bootstrap_service import has_proven_email
+
+    users = (
         (
             await db.execute(
-                select(User.id)
-                .where(condition, User.status != UserStatus.DELETED.value, User.created_at <= purchase.paid_at)
+                select(User)
+                .where(
+                    func.lower(User.email) == value.lower(),
+                    User.status != UserStatus.DELETED.value,
+                    User.created_at <= purchase.paid_at,
+                )
                 .limit(2)
             )
         )
         .scalars()
         .all()
     )
-    return ids[0] if len(ids) == 1 else None
+    # Два аккаунта на один адрес — неоднозначно; неподтверждённый ящик — как в
+    # доставке покупок (email_belongs_to_unconfirmed_account): не наш покупатель.
+    if len(users) != 1 or not has_proven_email(users[0]):
+        return None
+    return users[0].id
 
 
 async def accrue_guest_gift(db: AsyncSession, purchase_id: int) -> list[AccrualOutcome]:
@@ -534,7 +536,7 @@ def _transaction_filters(raffle: Raffle, starts_at: datetime, ends_at: datetime,
 def _gift_filters(raffle: Raffle, starts_at: datetime, ends_at: datetime, min_amount: int) -> list[Any]:
     filters = [
         GuestPurchase.is_gift.is_(True),
-        or_(GuestPurchase.buyer_user_id.is_not(None), GuestPurchase.contact_type.in_(('email', 'telegram'))),
+        or_(GuestPurchase.buyer_user_id.is_not(None), GuestPurchase.contact_type == 'email'),
         GuestPurchase.status.in_(ELIGIBLE_GIFT_STATUSES),
         GuestPurchase.paid_at >= starts_at,
         GuestPurchase.paid_at < ends_at,

@@ -577,7 +577,7 @@ class Settings(BaseSettings):
     RAFFLE_FREEZE_GRACE_MINUTES: int = 15  # Заморозка не раньше конца начисления + grace
     RAFFLE_LOOKUP_TTL_MINUTES: int = 10  # Сколько живёт поиск ведущего для фиксации победителя
     # Ключ(и) Fernet для шифрования анкет розыгрышей, через запятую (первый шифрует).
-    # Только из окружения. Без ключа анкеты не сохраняются. Потеря ключа = потеря анкет.
+    # Только из окружения. Не задан — бот создаёт ключ в БД (raffle_pii_keys). Потеря ключа = потеря анкет.
     RAFFLE_PII_ENCRYPTION_KEY: str | None = None
 
     BLACKLIST_CHECK_ENABLED: bool = False

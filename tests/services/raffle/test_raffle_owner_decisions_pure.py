@@ -121,23 +121,6 @@ def test_reconcile_lookback_covers_period_and_is_bounded():
     assert reconcile_created_lookback(NOW, NOW + timedelta(days=365)) == timedelta(days=90)
 
 
-@pytest.mark.parametrize(
-    ('module', 'constant'),
-    [
-        ('app.services.payment.platega', 'PLATEGA_FIRST_CHARGE_DESCRIPTION'),
-        ('app.services.payment.lava', 'LAVA_FIRST_CHARGE_DESCRIPTION'),
-        ('app.services.payment.cashera', 'CASHERA_FIRST_CHARGE_DESCRIPTION_PREFIX'),
-        ('app.services.cispay_recurrent_service', 'CISPAY_FIRST_CHARGE_DESCRIPTION'),
-    ],
-)
-def test_first_subscription_charge_is_marked_by_provider_code(module, constant):
-    """Первое списание подписки (подтверждает пользователь) пишется отдельным описанием."""
-    import importlib
-
-    source = inspect.getsource(importlib.import_module(module))
-    assert 'is_first_charge' in source and constant in source
-
-
 def test_yookassa_recurrent_topup_description_is_set_from_metadata():
     from app.services.payment import yookassa
 

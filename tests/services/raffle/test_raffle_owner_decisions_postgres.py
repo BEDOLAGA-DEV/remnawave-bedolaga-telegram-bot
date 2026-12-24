@@ -222,32 +222,42 @@ def _gift(purchase_id, contact_type, contact_value, paid_at, **kwargs):
     return GuestPurchase(**values)
 
 
-async def test_landing_gift_counts_for_matched_registered_buyer(postgres_database):
+async def test_landing_gift_counts_only_for_verified_unique_email_buyer(postgres_database):
     async with postgres_session(postgres_database, TABLES) as db:
         old = START - timedelta(days=30)
-        db.add(user(1, email='Buyer@Example.org', created_at=old))
-        db.add(user(2, username='gift_buyer', created_at=old))
-        db.add(user(3, email='late@example.org', created_at=NOW))  # зарегистрировался после оплаты
-        await db.commit()
-        raffle = await make_raffle(db, excluded_payment_methods=[])
-        paid = NOW - timedelta(days=2)
+        proven = {'email_verified': True, 'email_verification_source': 'cabinet', 'created_at': old}
         db.add_all(
             [
-                _gift(1, 'email', 'buyer@example.org', paid),
-                _gift(2, 'telegram', '@Gift_Buyer', paid),
-                _gift(3, 'email', 'late@example.org', paid),
-                _gift(4, 'email', 'nobody@example.org', paid),
+                user(1, email='Buyer@Example.org', **proven),
+                user(2, username='gift_buyer', created_at=old),  # ник Telegram не сопоставляется
+                user(3, email='late@example.org', **{**proven, 'created_at': NOW}),  # зарегистрировался позже
+                user(4, email='unverified@example.org', created_at=old),
+                user(5, email='Twin@Example.org', **proven),
+                user(6, email='twin@example.org', **proven),  # два аккаунта на адрес — неоднозначно
+                user(7, email='gone@example.org', status='deleted', **proven),
             ]
         )
         await db.commit()
+        raffle = await make_raffle(db, excluded_payment_methods=[])
+        paid = NOW - timedelta(days=2)
+        contacts = [
+            ('email', 'buyer@example.org'),
+            ('telegram', '@Gift_Buyer'),
+            ('email', 'late@example.org'),
+            ('email', 'unverified@example.org'),
+            ('email', 'twin@example.org'),
+            ('email', 'gone@example.org'),
+            ('email', 'nobody@example.org'),
+        ]
+        db.add_all([_gift(n, kind, value, paid) for n, (kind, value) in enumerate(contacts, start=1)])
+        await db.commit()
         assert [o.user_id for o in await accrual.accrue_guest_gift(db, 1)] == [1]
-        assert await accrual.reconcile_raffle(db, raffle) == 1
+        assert await accrual.reconcile_raffle(db, raffle) == 0
         awards = dict(
             (await db.execute(select(RafflePaymentAward.guest_purchase_id, RafflePaymentAward.user_id))).all()
         )
-        assert awards == {1: 1, 2: 2}
-        methods = set((await db.execute(select(RafflePaymentAward.payment_method))).scalars().all())
-        assert methods == {'payhot'}
+        assert awards == {1: 1}
+        assert set((await db.execute(select(RafflePaymentAward.payment_method))).scalars().all()) == {'payhot'}
 
 
 # --- №4: длинное окно сверки ------------------------------------------------------------
@@ -439,10 +449,10 @@ async def test_concurrent_first_use_creates_one_key(postgres_database, monkeypat
     monkeypatch.setattr(settings, 'RAFFLE_PII_ENCRYPTION_KEY', None)
     async with postgres_sessions(postgres_database, TABLES, count=4) as sessions:
         await asyncio.gather(*(pii.ensure_keyring(db) for db in sessions))
-        cached = pii._cache['db']
+        cached = pii._cache['rows']
         assert await sessions[0].scalar(select(func.count()).select_from(RafflePiiKey)) == 1
         row = await sessions[0].get(RafflePiiKey, 1)
-        assert cached == (row.encryption_key, row.search_key)
+        assert cached == [(1, row.encryption_key, row.search_key)]
 
 
 async def test_env_key_takes_precedence_and_db_key_still_decrypts(postgres_database, monkeypatch):
@@ -469,7 +479,12 @@ async def test_env_key_takes_precedence_and_db_key_still_decrypts(postgres_datab
         assert await pii.reencrypt_profiles(db) == 0
         row = await db.get(RaffleParticipantProfile, 1, populate_existing=True)
         assert row.pii_key_id == pii.current_key_id()
-        assert row.phone_search_hash == phone_hash  # ключ поиска не меняется при ротации
+        # С ключом окружения ключ поиска выводится из него — хэши пересчитаны, поиск работает.
+        assert row.phone_search_hash != phone_hash
+        found = await db.scalar(
+            select(RaffleParticipantProfile.user_id).where(or_(*pii.search_conditions('+79990000001')))
+        )
+        assert found == 1
 
 
 async def test_plaintext_rows_are_encrypted_and_unknown_keys_not_overwritten(postgres_database, monkeypatch):
@@ -516,3 +531,91 @@ async def test_consent_text_comes_from_legal_page(postgres_database):
         data = await views.profile_view(db, member, 'en')  # en выключен → язык по умолчанию
         assert data['pd_consent_text'] == '<p>Согласие</p>'
         assert data['raffles_rules'][0]['pd_consent_text'] == '<p>Согласие</p>'
+
+
+# --- Ключи: ключ окружения, восстановление бэкапа -------------------------------------------
+
+
+async def test_env_key_derives_search_key_and_creates_no_db_row(postgres_database, monkeypatch):
+    from cryptography.fernet import Fernet
+
+    first, second = Fernet.generate_key().decode(), Fernet.generate_key().decode()
+    monkeypatch.setattr(settings, 'RAFFLE_PII_ENCRYPTION_KEY', first)
+    async with postgres_session(postgres_database, TABLES) as db:
+        member = user(1)
+        db.add(member)
+        await db.commit()
+        await make_raffle(db, profile_mode='before_draw')
+        await profile.save_profile(
+            db, member, {'last_name': 'Петров', 'phone': '+79990000001'}, pd_consent=True, source='t'
+        )
+        await db.commit()
+        # Ключ окружения задан: в БД (и в бэкапах) нет ни ключа шифрования, ни ключа поиска.
+        assert await db.scalar(select(func.count()).select_from(RafflePiiKey)) == 0
+        row = await db.get(RaffleParticipantProfile, 1)
+        expected = pii.derive_search_key(first.encode())
+        assert pii._load_keys().search_key == expected
+        old_hash, old_search_id = row.phone_search_hash, row.search_key_id
+
+        # Ротация: новый ключ первым — фон перешифровывает и пересчитывает хэши поиска.
+        monkeypatch.setattr(settings, 'RAFFLE_PII_ENCRYPTION_KEY', f'{second},{first}')
+        assert await pii.reencrypt_profiles(db) == 1
+        row = await db.get(RaffleParticipantProfile, 1, populate_existing=True)
+        assert row.search_key_id != old_search_id and row.phone_search_hash != old_hash
+        found = await db.scalar(
+            select(RaffleParticipantProfile.user_id).where(or_(*pii.search_conditions('+79990000001')))
+        )
+        assert found == 1
+        assert await pii.reencrypt_profiles(db) == 0
+
+
+async def test_merge_restore_keeps_live_key_and_adds_backup_key(postgres_database, monkeypatch):
+    from cryptography.fernet import Fernet
+
+    from app.services.backup_service import BackupService
+
+    monkeypatch.setattr(settings, 'RAFFLE_PII_ENCRYPTION_KEY', None)
+    backup_key = Fernet.generate_key().decode()
+    backup_ciphertext = 'enc1:' + Fernet(backup_key).encrypt('Сидоров'.encode()).decode()
+    async with postgres_session(postgres_database, TABLES) as db:
+        await pii.ensure_keyring(db)
+        live = await db.get(RafflePiiKey, 1)
+        live_key = live.encryption_key
+        service = BackupService.__new__(BackupService)
+        records = [{'id': 1, 'encryption_key': backup_key, 'search_key': live.search_key}]
+        assert await service._restore_table_records(db, RafflePiiKey, 'raffle_pii_keys', records, False) == 1
+        assert await service._restore_table_records(db, RafflePiiKey, 'raffle_pii_keys', records, False) == 0
+        await db.commit()
+        rows = (await db.execute(select(RafflePiiKey).order_by(RafflePiiKey.id))).scalars().all()
+        assert [(r.id, r.encryption_key) for r in rows] == [(1, live_key), (2, backup_key)]
+        await pii.ensure_keyring(db)
+        assert pii.decrypt(backup_ciphertext) == 'Сидоров'  # ключ из бэкапа — для расшифровки
+        assert pii.encrypt('x') and pii._load_keys().key_id == pii._fingerprint(live_key.encode())
+
+
+async def test_full_replace_restore_returns_keys_created_after_backup(postgres_database, monkeypatch):
+    """Полная замена схемы (psql с очисткой) не теряет ключ, созданный после бэкапа."""
+    from cryptography.fernet import Fernet
+    from sqlalchemy import delete
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.services import backup_service
+
+    monkeypatch.setattr(settings, 'RAFFLE_PII_ENCRYPTION_KEY', None)
+    async with postgres_session(postgres_database, TABLES) as db:
+        await pii.ensure_keyring(db)
+        live = await db.get(RafflePiiKey, 1)
+        live_key, live_search = live.encryption_key, live.search_key
+        monkeypatch.setattr(backup_service, 'AsyncSessionLocal', async_sessionmaker(db.bind, expire_on_commit=False))
+        kept = await backup_service.BackupService._snapshot_raffle_pii_keys()
+        # «Восстановление»: таблица заменена строкой из бэкапа.
+        await db.execute(delete(RafflePiiKey))
+        backup_key = Fernet.generate_key().decode()
+        db.add(RafflePiiKey(id=1, encryption_key=backup_key, search_key=live_search))
+        await db.commit()
+        await backup_service.BackupService._return_raffle_pii_keys(kept)
+        rows = (await db.execute(select(RafflePiiKey).order_by(RafflePiiKey.id))).scalars().all()
+        assert [r.encryption_key for r in rows] == [backup_key, live_key]
+        await pii.ensure_keyring(db)
+        token = 'enc1:' + Fernet(live_key).encrypt(b'kept').decode()
+        assert pii.decrypt(token) == 'kept'

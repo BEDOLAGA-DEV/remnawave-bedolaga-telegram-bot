@@ -6269,6 +6269,8 @@ class RaffleParticipantProfile(Base):
     preferred_contact = Column(String(16), nullable=True)
     # Отпечаток ключа, которым зашифрована строка; NULL — старая открытая запись.
     pii_key_id = Column(String(16), nullable=True)
+    # Отпечаток ключа поиска, которым посчитаны *_search_hash.
+    search_key_id = Column(String(16), nullable=True)
     phone_search_hash = Column(String(64), nullable=True)
     whatsapp_search_hash = Column(String(64), nullable=True)
     last_name_search_hash = Column(String(64), nullable=True)
@@ -6296,14 +6298,16 @@ class AdminTestPayment(Base):
 
 
 class RafflePiiKey(Base):
-    """Ключи анкет, сгенерированные ботом: Fernet (если в окружении ключа нет) и ключ поиска.
+    """Ключи анкет, сгенерированные ботом (см. ``app/services/raffle/pii.py``).
 
-    Одна строка (``id = 1``): вставка ``ON CONFLICT DO NOTHING`` делает первое
-    создание безопасным при гонке. Ключи не логируются и не отдаются через API.
-    ``search_key`` не меняется при ротации ключей шифрования — хэши поиска стабильны.
+    Строка ``id = 1`` создаётся при первой надобности, если ключа нет в окружении
+    (``ON CONFLICT DO NOTHING`` — гонка даёт один ключ), и шифрует. Остальные
+    строки — только для расшифровки (ключи из восстановленных бэкапов).
+    Восстановление строки не перезаписывает. Ключи не логируются и не отдаются через API.
     """
 
     __tablename__ = 'raffle_pii_keys'
+    __table_args__ = (UniqueConstraint('encryption_key', name='uq_raffle_pii_keys_encryption_key'),)
 
     id = Column(Integer, primary_key=True, autoincrement=False)
     encryption_key = Column(String(64), nullable=False)

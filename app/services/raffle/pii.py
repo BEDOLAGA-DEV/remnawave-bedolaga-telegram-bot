@@ -3,27 +3,25 @@
 Формат значения в БД: ``enc1:`` + токен Fernet (AES-128-CBC + HMAC-SHA256).
 
 Связка ключей:
-* ``RAFFLE_PII_ENCRYPTION_KEY`` (только из окружения) — один или несколько ключей
-  Fernet через запятую; если задан, первый шифрует;
-* ключ, сгенерированный ботом при первой надобности и сохранённый в
-  ``raffle_pii_keys`` (строка ``id = 1``, вставка ``ON CONFLICT DO NOTHING`` —
-  гонка двух первых обращений даёт один ключ). Шифрует, если в окружении ключа
-  нет; иначе остаётся в связке только для расшифровки (ротация работает).
-* там же — ключ поиска (HMAC): он не зависит от ключей шифрования, поэтому хэши
-  поиска не меняются при ротации.
+* ``RAFFLE_PII_ENCRYPTION_KEY`` (только из окружения) — ключи Fernet через запятую.
+  Если задан, первый шифрует, а ключ поиска выводится из него (HKDF, фиксированная
+  метка): в БД (и в бэкапах) нет ничего, чем можно перебрать хэши телефонов.
+* ``raffle_pii_keys`` — ключи, сгенерированные ботом. Без ключа в окружении бот при
+  первой надобности создаёт строку ``id = 1`` (вставка ``ON CONFLICT DO NOTHING`` —
+  гонка первых обращений даёт один ключ): она шифрует и хранит ключ поиска.
+  Остальные строки (и строка 1 при ключе в окружении) — только для расшифровки:
+  например, ключи из бэкапа, добавленные при восстановлении. Восстановление
+  строки не перезаписывает и не удаляет.
 
-Ключи не логируются, в настройки и API не попадают. Таблица ``raffle_pii_keys``
-попадает в бэкапы БД вместе с анкетами — бэкап с ней расшифровывает анкеты
-(для разделения задайте ключ в окружении и храните его отдельно).
+Бэкап с ``raffle_pii_keys`` расшифровывает анкеты, если ключ не задан в окружении.
 
-``pii_key_id`` строки — отпечаток ключа, которым она зашифрована. Старые
-открытые строки (до 0156) читаются как есть и шифруются фоновым
-``reencrypt_profiles`` (идемпотентно: по ``pii_key_id``).
+У строки анкеты ``pii_key_id`` — отпечаток ключа шифрования, ``search_key_id`` —
+отпечаток ключа поиска. Фоновый ``reencrypt_profiles`` переводит строки на текущие
+ключи (идемпотентно), в том числе старые открытые строки (до 0156).
 
-Синхронные функции работают с загруженной связкой: точки входа (сохранение и
-показ анкеты, выгрузки, эфир) сначала вызывают ``await ensure_keyring(db)``.
-Поиск по ПДн в админке — только точный, по ``*_search_hash``. Значения анкеты
-никогда не логируются.
+Синхронные функции работают с загруженной связкой: точки входа сначала вызывают
+``await ensure_keyring(db)``. Поиск по ПДн — только точный, по ``*_search_hash``.
+Значения анкеты и ключи никогда не логируются.
 """
 
 from __future__ import annotations
@@ -37,7 +35,7 @@ from datetime import datetime
 from typing import Any
 
 import structlog
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import RaffleParticipantProfile, RafflePiiKey
@@ -49,10 +47,11 @@ PREFIX = 'enc1:'
 ENCRYPTED_FIELDS = ('last_name', 'first_name', 'middle_name', 'phone', 'telegram_username', 'whatsapp')
 REENCRYPT_BATCH = 200
 KEY_ROW_ID = 1
+_SEARCH_LABEL = b'bedolaga raffle pii search v1'
 
 
 class PiiKeyMissing(RuntimeError):
-    """Связка ключей анкет не загружена (не удалось прочитать или создать ключ в БД)."""
+    """Связка ключей анкет не загружена или строка зашифрована неизвестным ключом."""
 
 
 class PiiDecryptError(RuntimeError):
@@ -64,55 +63,76 @@ class _Keys:
     fernet: Any
     key_id: str
     search_key: bytes
+    search_key_id: str
 
 
-# db — (encryption_key, search_key) из raffle_pii_keys; env — строка из окружения,
-# по которой собрана текущая связка.
-_cache: dict[str, Any] = {'db': None, 'env': None, 'keys': None}
+# rows — [(id, encryption_key, search_key)] из raffle_pii_keys по возрастанию id;
+# env — строка из окружения, по которой собрана текущая связка.
+_cache: dict[str, Any] = {'rows': None, 'env': None, 'keys': None}
 
 
 def reset_cache() -> None:
-    """Сбросить загруженную связку (тесты: у каждого своя база)."""
-    _cache.update(db=None, env=None, keys=None)
+    """Сбросить загруженную связку (тесты: у каждого своя база; восстановление бэкапа)."""
+    _cache.update(rows=None, env=None, keys=None)
 
 
-def _env_keys() -> list[bytes]:
+def _env_source() -> str:
     from app.config import settings
 
-    source = (getattr(settings, 'RAFFLE_PII_ENCRYPTION_KEY', None) or '').strip()
-    return [part.strip().encode() for part in source.split(',') if part.strip()]
+    return (getattr(settings, 'RAFFLE_PII_ENCRYPTION_KEY', None) or '').strip()
+
+
+def _valid_env_keys() -> list[bytes]:
+    """Ключи окружения; битая строка — пусто (сам ключ не логируется)."""
+    from cryptography.fernet import Fernet
+
+    keys = [part.strip().encode() for part in _env_source().split(',') if part.strip()]
+    try:
+        for key in keys:
+            Fernet(key)
+    except Exception as error:
+        logger.error(
+            'RAFFLE_PII_ENCRYPTION_KEY задан неверно, используется ключ из БД', error_type=type(error).__name__
+        )
+        return []
+    return keys
+
+
+def derive_search_key(encryption_key: bytes) -> bytes:
+    """Ключ поиска из ключа окружения: HKDF-SHA256 с фиксированной меткой."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=_SEARCH_LABEL).derive(encryption_key)
+
+
+def _fingerprint(key: bytes) -> str:
+    return hashlib.sha256(key).hexdigest()[:16]
 
 
 def _load_keys() -> _Keys | None:
-    from app.config import settings
-
-    stored = _cache['db']
-    if stored is None:
+    rows = _cache['rows']
+    if rows is None:
         return None
-    source = (getattr(settings, 'RAFFLE_PII_ENCRYPTION_KEY', None) or '').strip()
+    source = _env_source()
     if _cache['keys'] is not None and _cache['env'] == source:
         return _cache['keys']
     from cryptography.fernet import Fernet, MultiFernet
 
-    db_key = stored[0].encode()
-    ring: list[Any] = []
-    primary = db_key
-    try:
-        env = _env_keys()
-        ring = [Fernet(key) for key in env]
-        if env:
-            primary = env[0]
-    except Exception as error:
-        # Битый ключ окружения не ломает анкеты: шифруем ключом из БД. Сам ключ не логируется.
-        logger.error(
-            'RAFFLE_PII_ENCRYPTION_KEY задан неверно, используется ключ из БД', error_type=type(error).__name__
-        )
-        ring, primary = [], db_key
-    ring.append(Fernet(db_key))
+    env = _valid_env_keys()
+    if not env and not rows:
+        return None
+    ring = [Fernet(key) for key in env] + [Fernet(row[1].encode()) for row in rows]
+    if env:
+        primary, search_key = env[0], derive_search_key(env[0])
+    else:
+        primary = rows[0][1].encode()
+        search_key = base64.urlsafe_b64decode(rows[0][2].encode())
     keys = _Keys(
         fernet=MultiFernet(ring),
-        key_id=hashlib.sha256(primary).hexdigest()[:16],
-        search_key=base64.urlsafe_b64decode(stored[1].encode()),
+        key_id=_fingerprint(primary),
+        search_key=search_key,
+        search_key_id=_fingerprint(search_key),
     )
     _cache['env'] = source
     _cache['keys'] = keys
@@ -120,20 +140,20 @@ def _load_keys() -> _Keys | None:
 
 
 async def ensure_keyring(db: AsyncSession) -> None:
-    """Загружает (и при первой надобности создаёт) ключи из ``raffle_pii_keys``.
+    """Загружает ключи из ``raffle_pii_keys``; без ключа в окружении создаёт строку 1.
 
     Создание — в отдельной сессии с commit: откат транзакции вызывающего не должен
     унести ключ, которым уже что-то зашифровано. Повторные вызовы — из памяти.
     """
-    if _cache['db'] is not None:
+    if _cache['rows'] is not None:
         return
     from sqlalchemy.ext.asyncio import AsyncSession as _Session
 
     from .db import insert_ignore
 
     async with _Session(bind=db.bind, expire_on_commit=False) as own:
-        row = await own.get(RafflePiiKey, KEY_ROW_ID)
-        if row is None:
+        rows = (await own.execute(select(RafflePiiKey).order_by(RafflePiiKey.id))).scalars().all()
+        if not rows and not _valid_env_keys():
             from cryptography.fernet import Fernet
 
             await insert_ignore(
@@ -148,10 +168,41 @@ async def ensure_keyring(db: AsyncSession) -> None:
                 returning=None,
             )
             await own.commit()
-            row = await own.get(RafflePiiKey, KEY_ROW_ID, populate_existing=True)
+            rows = (
+                (
+                    await own.execute(
+                        select(RafflePiiKey).order_by(RafflePiiKey.id).execution_options(populate_existing=True)
+                    )
+                )
+                .scalars()
+                .all()
+            )
             logger.info('Создан ключ шифрования анкет розыгрышей')
-        _cache['db'] = (row.encryption_key, row.search_key)
+        _cache['rows'] = [(row.id, row.encryption_key, row.search_key) for row in rows]
         _cache['keys'] = None
+
+
+async def merge_restored_keys(db: AsyncSession, records: list[dict[str, Any]]) -> int:
+    """Ключи из бэкапа: добавить те, которых нет, только для расшифровки. Без commit.
+
+    Существующие строки не трогаются — ключ, созданный после бэкапа, не теряется.
+    Новые строки получают id после текущих (строка 1 остаётся основной).
+    """
+    added = 0
+    for record in records:
+        key = (record.get('encryption_key') or '').strip()
+        search = (record.get('search_key') or '').strip()
+        if not key or not search:
+            continue
+        exists_already = await db.scalar(select(RafflePiiKey.id).where(RafflePiiKey.encryption_key == key))
+        if exists_already is not None:
+            continue
+        next_id = int(await db.scalar(select(func.coalesce(func.max(RafflePiiKey.id), 0))) or 0) + 1
+        db.add(RafflePiiKey(id=next_id, encryption_key=key, search_key=search))
+        await db.flush()
+        added += 1
+    reset_cache()
+    return added
 
 
 def encryption_ready() -> bool:
@@ -260,6 +311,7 @@ def write_values(profile: RaffleParticipantProfile, plain: dict[str, str | None]
     profile.whatsapp_search_hash = search_hash('phone', plain.get('whatsapp'))
     profile.last_name_search_hash = search_hash('last_name', normalize_last_name(plain.get('last_name')))
     profile.pii_key_id = keys.key_id
+    profile.search_key_id = keys.search_key_id
 
 
 def search_conditions(needle: str) -> list[Any]:
@@ -287,7 +339,7 @@ def search_conditions(needle: str) -> list[Any]:
 async def reencrypt_profiles(db: AsyncSession, *, batch: int = REENCRYPT_BATCH) -> int:
     """Шифрует старые открытые строки и перешифровывает строки старым ключом. С commit.
 
-    Идемпотентно: берёт только строки, у которых ``pii_key_id`` не равен текущему.
+    Идемпотентно: берёт строки, у которых ``pii_key_id`` или ``search_key_id`` не текущие.
     Строку, которую не расшифровать (ключ удалён из списка), пропускает — курсор
     по ``user_id`` не даёт ей застопорить остальные.
     """
@@ -308,6 +360,9 @@ async def reencrypt_profiles(db: AsyncSession, *, batch: int = REENCRYPT_BATCH) 
                         or_(
                             RaffleParticipantProfile.pii_key_id.is_(None),
                             RaffleParticipantProfile.pii_key_id != keys.key_id,
+                            # Сменился ключ поиска (ключ окружения) — пересчитать хэши.
+                            RaffleParticipantProfile.search_key_id.is_(None),
+                            RaffleParticipantProfile.search_key_id != keys.search_key_id,
                         ),
                     )
                     .order_by(RaffleParticipantProfile.user_id)

@@ -48,7 +48,8 @@ _PROVIDER_ROWS = {
 async def record_admin_test_payment(
     db: AsyncSession, *, method: str, user_id: int, local_payment_id: int | None = None
 ) -> None:
-    """Метка тестового платежа. Без commit (коммитит вызывающий хендлер)."""
+    """Метка тестового платежа. С commit: ссылка на оплату показывается админу после
+    этого вызова, и сбой отправки сообщения не должен откатить метку."""
     now = datetime.now(UTC)
     if method not in _PROVIDER_ROWS:
         local_payment_id = None
@@ -61,7 +62,7 @@ async def record_admin_test_payment(
             expires_at=now + TEST_PAYMENT_WINDOW,
         )
     )
-    await db.flush()
+    await db.commit()
 
 
 def admin_test_payment_clause():

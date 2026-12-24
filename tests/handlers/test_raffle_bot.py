@@ -178,6 +178,7 @@ def profile_stubs(monkeypatch):
     monkeypatch.setattr(profile_service, 'get_profile', AsyncMock(return_value=existing))
     monkeypatch.setattr(profile_service, 'visible_profile_raffles', AsyncMock(return_value=[]))
     monkeypatch.setattr(profile_service, 'get_participation', AsyncMock(return_value=None))
+    monkeypatch.setattr('app.services.raffle.pii.ensure_keyring', AsyncMock())
     save = AsyncMock(return_value=existing)
     monkeypatch.setattr(profile_service, 'save_profile', save)
     return save

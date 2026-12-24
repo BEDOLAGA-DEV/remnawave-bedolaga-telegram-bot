@@ -161,6 +161,9 @@ from app.utils.timezone import format_local_datetime
 
 logger = structlog.get_logger(__name__)
 
+# Таблицы, строки которых нельзя писать в журнал при ошибке восстановления.
+_REDACTED_RESTORE_TABLES = frozenset({'raffle_pii_keys', 'raffle_participant_profiles'})
+
 
 async def _terminate_competing_backends(conn) -> int:
     """Drop other DB sessions so a restore TRUNCATE can grab its ACCESS EXCLUSIVE lock.
@@ -669,10 +672,17 @@ class BackupService:
             if not await asyncio.to_thread(backup_path.exists):
                 return False, f'❌ Файл бекапа не найден: {backup_file_path}'
 
+            # Ключи анкет, созданные после бэкапа, не должны пропасть ни при каком режиме
+            # восстановления (полная замена схемы через psql тоже): после восстановления
+            # они возвращаются в связку только для расшифровки.
+            kept_keys = await self._snapshot_raffle_pii_keys()
+
             if self._is_archive_backup(backup_path):
                 success, message = await self._restore_from_archive(backup_path, clear_existing)
             else:
                 success, message = await self._restore_from_legacy(backup_path, clear_existing)
+
+            await self._return_raffle_pii_keys(kept_keys)
 
             if success and self.bot:
                 await self._send_backup_notification('restore_success', message)
@@ -689,6 +699,31 @@ class BackupService:
                 await self._send_backup_notification('restore_error', error_msg)
 
             return False, error_msg
+
+    @staticmethod
+    async def _snapshot_raffle_pii_keys() -> list[dict[str, Any]]:
+        try:
+            async with AsyncSessionLocal() as db:
+                rows = (await db.execute(select(RafflePiiKey).order_by(RafflePiiKey.id))).scalars().all()
+                return [{'encryption_key': row.encryption_key, 'search_key': row.search_key} for row in rows]
+        except Exception as error:
+            logger.warning('Ключи анкет розыгрышей не прочитаны перед восстановлением', error_type=type(error).__name__)
+            return []
+
+    @staticmethod
+    async def _return_raffle_pii_keys(records: list[dict[str, Any]]) -> None:
+        from app.services.raffle import pii
+
+        try:
+            if records:
+                async with AsyncSessionLocal() as db:
+                    await pii.merge_restored_keys(db, records)
+                    await db.commit()
+        except Exception as error:
+            # Значения ключей не логируются.
+            logger.error('Ключи анкет розыгрышей не возвращены после восстановления', error_type=type(error).__name__)
+        finally:
+            pii.reset_cache()
 
     async def _collect_database_overview(self) -> dict[str, Any]:
         overview: dict[str, Any] = {
@@ -1642,6 +1677,13 @@ class BackupService:
     ) -> int:
         restored_count = 0
 
+        if table_name == RafflePiiKey.__tablename__:
+            # Ключи анкет не перезаписываются: строки бэкапа, которых нет, добавляются
+            # только для расшифровки (pii.merge_restored_keys). Значения не логируются.
+            from app.services.raffle import pii
+
+            return await pii.merge_restored_keys(db, records)
+
         # Кешируем существующие tariff_id для проверки FK
         existing_tariff_ids = set()
         if table_name == 'subscriptions':
@@ -1712,7 +1754,11 @@ class BackupService:
 
             except Exception as e:
                 logger.error('Ошибка восстановления записи в таблицу', table_name=table_name, error=e)
-                logger.error('Проблемные данные', record_data=record_data)
+                # Ключи и анкеты розыгрышей в журнал не попадают (секреты и ПДн).
+                if table_name in _REDACTED_RESTORE_TABLES:
+                    logger.error('Проблемные данные скрыты', table_name=table_name)
+                else:
+                    logger.error('Проблемные данные', record_data=record_data)
                 raise
 
         return restored_count
@@ -1826,7 +1872,7 @@ class BackupService:
             'referral_reward_levels',
             'promocode_uses',
             'admin_test_payments',
-            'raffle_pii_keys',
+            # raffle_pii_keys не очищается: ключи анкет восстановление не удаляет.
             'raffle_pd_consent_pages',
             'yookassa_payments',
             'cryptobot_payments',
