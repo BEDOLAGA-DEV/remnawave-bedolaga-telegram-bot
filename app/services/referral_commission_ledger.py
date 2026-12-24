@@ -116,6 +116,10 @@ class SourcePaymentDisputedError(RuntimeError):
     """Платёж-источник оспорен: награду с него не начисляем."""
 
 
+class SourcePaymentRefundedError(RuntimeError):
+    """Платёж-источник возвращён целиком: награду с него не начисляем."""
+
+
 async def credit_referral_commission(
     db: AsyncSession,
     *,
@@ -131,8 +135,12 @@ async def credit_referral_commission(
     """Зачисляет реферальную награду деньгами и пишет строку ledger'а одним commit.
 
     Возвращает ``False``, если зачислить не удалось: тогда откатывается всё —
-    ни денег, ни строки. С оспоренного платежа-источника не начисляется (тоже
-    ``False``). События транзакции уходят после commit.
+    ни денег, ни строки. С оспоренного или целиком возвращённого платежа-источника
+    не начисляется (тоже ``False``). Если платёж уже частично возвращён
+    (``refunded_kopeks``), зачисляется только остаток награды, а возвращённая доля
+    пишется сразу сторнированной строкой: последующие частичные возвраты считают
+    долю от всей награды и не сторнируют её второй раз. События транзакции уходят
+    после commit.
     """
     from app.database.crud.referral import create_referral_earning
     from app.database.crud.transaction import create_transaction, emit_transaction_side_effects
@@ -141,17 +149,30 @@ async def credit_referral_commission(
     if amount_kopeks <= 0:
         return False
 
+    reward_kopeks = amount_kopeks
+    refunded_part = 0
     try:
         if source_transaction_id is not None:
             # FOR SHARE до блокировки получателя: тот же порядок, что у пометки
-            # «оспорено» (транзакция → пользователи), и та ждёт этого зачисления.
-            disputed_at = await db.scalar(
-                select(Transaction.disputed_at)
-                .where(Transaction.id == source_transaction_id)
-                .with_for_update(read=True)
-            )
-            if disputed_at is not None:
+            # «оспорено» и возврата (транзакция → пользователи), и те ждут этого
+            # зачисления. Доля возврата читается под той же блокировкой.
+            source = (
+                await db.execute(
+                    select(Transaction.disputed_at, Transaction.amount_kopeks, Transaction.refunded_kopeks)
+                    .where(Transaction.id == source_transaction_id)
+                    .with_for_update(read=True)
+                )
+            ).first()
+            if source is not None and source.disputed_at is not None:
                 raise SourcePaymentDisputedError(source_transaction_id)
+            if source is not None and int(source.refunded_kopeks or 0) > 0:
+                from app.services.payment_refund_share import RefundShare
+
+                share = RefundShare(int(source.refunded_kopeks), abs(int(source.amount_kopeks or 0)))
+                refunded_part = share.part_of(reward_kopeks)
+                if share.is_full or refunded_part >= reward_kopeks:
+                    raise SourcePaymentRefundedError(source_transaction_id)
+                amount_kopeks = reward_kopeks - refunded_part
         locked = await lock_user_for_update(db, recipient)
         locked.balance_kopeks += amount_kopeks
         locked.updated_at = datetime.now(UTC)
@@ -175,7 +196,41 @@ async def credit_referral_commission(
             source_transaction_id=source_transaction_id,
             commit=False,
         )
+        if refunded_part > 0:
+            # Возвращённая доля — сразу сторнированной строкой, без денег.
+            now = datetime.now(UTC)
+            db.add(
+                ReferralEarning(
+                    user_id=locked.id,
+                    referral_id=referral_id,
+                    amount_kopeks=refunded_part,
+                    reason=reason,
+                    reward_type=ReferralRewardType.MONEY.value,
+                    level=level,
+                    campaign_id=campaign_id,
+                    source_transaction_id=source_transaction_id,
+                    reversed_at=now,
+                    reversal_reason=REVERSAL_REASON_PAYMENT_REFUND,
+                    created_at=now,
+                )
+            )
+            logger.warning(
+                'Платёж-источник частично возвращён, реферальная награда начислена за остаток',
+                recipient_id=locked.id,
+                reward_kopeks=reward_kopeks,
+                credited_kopeks=amount_kopeks,
+                source_transaction_id=source_transaction_id,
+            )
         await db.commit()
+    except SourcePaymentRefundedError:
+        logger.warning(
+            'Платёж-источник возвращён, реферальная награда не начислена',
+            recipient_id=getattr(recipient, 'id', None),
+            amount_kopeks=reward_kopeks,
+            source_transaction_id=source_transaction_id,
+        )
+        await db.rollback()
+        return False
     except SourcePaymentDisputedError:
         logger.warning(
             'Платёж-источник оспорен, реферальная награда не начислена',

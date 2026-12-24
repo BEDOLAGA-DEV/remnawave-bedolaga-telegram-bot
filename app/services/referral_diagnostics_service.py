@@ -606,7 +606,8 @@ class ReferralDiagnosticsService:
         """Почему бонус за это пополнение не восстанавливается; ``None`` — восстанавливается.
 
         Те же правила, что при обычном начислении: программа выключена, платёж
-        тестовый или оспорен — наград нет.
+        тестовый, оспорен или возвращён целиком — наград нет. Частично возвращённое
+        пополнение даёт бонус пригласившему за остаток (``credit_referral_commission``).
         """
         from app.services.referral_commission_ledger import is_payment_disputed, is_test_payment_transaction
 
@@ -614,6 +615,8 @@ class ReferralDiagnosticsService:
             return 'Реферальная программа выключена'
         if await is_payment_disputed(db, first_topup.id):
             return 'Пополнение оспорено'
+        if int(getattr(first_topup, 'refunded_kopeks', 0) or 0) >= abs(int(first_topup.amount_kopeks or 0)) > 0:
+            return 'Пополнение возвращено'
         if await is_test_payment_transaction(db, first_topup.id):
             return 'Тестовый платёж'
         return None
