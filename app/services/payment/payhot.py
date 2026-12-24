@@ -219,6 +219,7 @@ class PayHotPaymentMixin:
         return True
 
     async def _accept_payhot_state(self, db, local_id, data, *, event_id=None):
+        refund_outcome = None
         try:
             payment = await db.get(PayHotPayment, local_id)
             if payment is None:
@@ -248,10 +249,22 @@ class PayHotPaymentMixin:
             now = datetime.now(UTC)
             refund_review = is_refund_review(payment) or data['status'] in ('refunded', 'partially_refunded')
             if refund_review:
-                # A verified refund is a durable fence, not permission to undo
-                # an already booked balance or to grant again on a stale success.
+                # A verified refund is a durable fence against granting again on a
+                # stale success. A credited top-up is debited like other providers'
+                # refunds (by the refunded amount HOT Pay reports, never below zero),
+                # with the same share of commission and raffle tickets reversed.
                 if data['status'] in ('refunded', 'partially_refunded') and payment.status != 'refunded':
                     payment.status = data['status']
+                if payment.is_paid and payment.transaction_id and user is not None:
+                    from app.services.payment.payhot_refunds import apply_payhot_refund
+
+                    refund_outcome = await apply_payhot_refund(
+                        db,
+                        source_transaction_id=payment.transaction_id,
+                        data=data,
+                        amount_kopeks=payment.amount_kopeks,
+                        refund_key=payment.order_id,
+                    )
                 payment.fulfillment_state = {
                     **(payment.fulfillment_state or {}),
                     'state': 'attention',
@@ -323,6 +336,10 @@ class PayHotPaymentMixin:
         except Exception:
             await db.rollback()
             raise
+        if refund_outcome is not None:
+            from app.services.payment.payhot_refunds import after_payhot_refund_commit
+
+            await after_payhot_refund_commit(db, refund_outcome, order_id=payment.order_id)
         if payment.is_paid and not refund_review:
             await self._fulfill_payhot(db, local_id)
 
