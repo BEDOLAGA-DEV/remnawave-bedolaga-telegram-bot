@@ -2294,7 +2294,7 @@
   Классы: `MulenPayPaymentMixin` (4 методов)
   Функции: нет
 - `app/services/payment/overpay.py` — Python-модуль
-  Классы: `OverpayPaymentMixin` (6 методов)
+  Классы: `OverpayPaymentMixin` (7 методов)
   Функции: `retry_overpay_reversal_checks` — Автопроверка: повторить запланированные проверки возвратов Overpay. Возвращает число проверенных.
 - `app/services/payment/pal24.py` — Python-модуль
   Классы: `Pal24PaymentMixin` (12 методов)

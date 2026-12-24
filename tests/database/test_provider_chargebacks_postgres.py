@@ -845,7 +845,11 @@ async def test_rollypay_chargeback_after_reported_refund_warns_not_to_debit_twic
         service = RollyPayPaymentMixin()
         base = {'payment_id': 'pay_1', 'order_id': 'rp-1'}
         assert await service.process_rollypay_webhook(
-            db, {**base, 'event_type': 'payment.refunded', 'status': 'refunded'}
+            db, {**base, 'event_type': 'payment.refunded', 'status': 'refunded', 'event_id': 'evt-1'}
+        )
+        # Тот же возврат другим событием: одна тревога, предупреждение на чарджбэке не ломается.
+        assert await service.process_rollypay_webhook(
+            db, {**base, 'event_type': 'refund_request.completed', 'status': 'refunded', 'event_id': 'evt-2'}
         )
         assert await service.process_rollypay_webhook(
             db, {**base, 'event_type': 'payment.chargeback', 'status': 'chargeback'}
@@ -903,15 +907,28 @@ async def test_overpay_real_refund_after_the_recheck_gave_up(postgres_database, 
         service = overpay_module.OverpayPaymentMixin()
         webhook = {'id': 'o1', 'merchantTransactionId': 'op-1', 'status': 'refunded'}
 
-        # Серия только что остановлена: новый вебхук не дёргает API (не чаще раза в час).
-        payment.metadata_json = {
-            overpay_module.REVERSAL_CHECK_KEY: {**gave_up, 'gave_up_at': datetime.now(UTC).isoformat()}
-        }
+        # Серия только что остановлена: новый вебхук не дёргает API, но и не теряется —
+        # новая серия запланирована на час после остановки.
+        gave_up_at = datetime.now(UTC) - timedelta(minutes=10)
+        payment.metadata_json = {overpay_module.REVERSAL_CHECK_KEY: {**gave_up, 'gave_up_at': gave_up_at.isoformat()}}
         await db.commit()
         assert await service.process_overpay_webhook(db, dict(webhook)) is True
+        assert await service.process_overpay_webhook(db, dict(webhook)) is True  # повтор ничего не сдвигает
         assert remote.await_count == 0
-        # Автопроверка остановленную серию не трогает.
-        assert await overpay_module.retry_overpay_reversal_checks(db, service) == 0
+        payment = await db.get(OverpayPayment, seed.payment_id, populate_existing=True)
+        check = dict(payment.metadata_json[overpay_module.REVERSAL_CHECK_KEY])
+        assert check['next_at'] == (gave_up_at + timedelta(hours=1)).isoformat() and check['attempts'] == 0
+        assert await overpay_module.retry_overpay_reversal_checks(db, service) == 0  # ещё не время
+
+        # Подошло время новой серии — автопроверка проверяет и проводит настоящий возврат.
+        check['next_at'] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+        payment.metadata_json = {overpay_module.REVERSAL_CHECK_KEY: check}
+        await db.commit()
+        assert await overpay_module.retry_overpay_reversal_checks(db, service) == 1
+        state = await _state(db, seed)
+        assert (state.payer, state.refunds, state.reversed) == (0, [-AMOUNT], COMMISSION)
+
+        # Серия, остановленная больше часа назад, перезапускается сразу (повторно не списывает).
 
         # Час прошёл: настоящий возврат проходит.
         payment = await db.get(OverpayPayment, seed.payment_id, populate_existing=True)
@@ -1221,7 +1238,7 @@ async def test_landing_refund_before_activation_records_the_share_for_the_activa
         await db.rollback()
         purchase = await db.scalar(select(GuestPurchase))
         assert purchase.refunded_kopeks == AMOUNT
-        assert alerts.error.call_args.kwargs['before_activation'] is True
+        assert alerts.error.call_args.kwargs['alert_kind'] == 'before_activation'
 
         # Активация создаёт транзакцию сразу с возвращённой долей — комиссии с неё нет.
         transaction = await create_transaction(
