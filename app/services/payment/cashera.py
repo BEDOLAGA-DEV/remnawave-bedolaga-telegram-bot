@@ -393,14 +393,17 @@ class CasheraPaymentMixin:
         shortfall = payment.amount_kopeks - debit
         old_balance = user.balance_kopeks
 
+        refund_transaction = None
         if debit > 0:
             user.balance_kopeks -= debit
             user.updated_at = datetime.now(UTC)
-            await payment_module.create_transaction(
+            # Как у остальных возвратов провайдеров (provider_refunds): REFUND со знаком «−»,
+            # чтобы сумма операций сходилась с балансом.
+            refund_transaction = await payment_module.create_transaction(
                 db,
                 user_id=user.id,
-                type=TransactionType.WITHDRAWAL,
-                amount_kopeks=debit,
+                type=TransactionType.REFUND,
+                amount_kopeks=-debit,
                 description=f'{kind} платежа {settings.get_cashera_display_name()}',
                 payment_method=PaymentMethod.CASHERA,
                 external_id=f'{payment.order_id}:reversal',
@@ -428,6 +431,20 @@ class CasheraPaymentMixin:
         metadata['reversal'] = reversal
         payment.metadata_json = metadata
         await db.commit()
+
+        if refund_transaction is not None:
+            from app.database.crud.transaction import emit_transaction_side_effects
+
+            await emit_transaction_side_effects(
+                db,
+                refund_transaction,
+                amount_kopeks=debit,
+                user_id=user.id,
+                type=TransactionType.REFUND,
+                payment_method=PaymentMethod.CASHERA,
+                external_id=refund_transaction.external_id,
+                description=refund_transaction.description or '',
+            )
 
         if payment.transaction_id:
             from app.services.referral_withdrawal_service import referral_withdrawal_service
