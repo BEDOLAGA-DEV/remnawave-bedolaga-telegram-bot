@@ -45,6 +45,7 @@ GOOGLE_ADS_ID_KEY = 'CABINET_GOOGLE_ADS_ID'  # Stores conversion ID (e.g. "AW-12
 GOOGLE_ADS_LABEL_KEY = 'CABINET_GOOGLE_ADS_LABEL'  # Stores conversion label (alphanumeric)
 LITE_MODE_ENABLED_KEY = 'CABINET_LITE_MODE_ENABLED'  # Stores "true" or "false"
 ANIMATION_CONFIG_KEY = 'CABINET_ANIMATION_CONFIG'  # Stores JSON with animation config
+SNOW_ENABLED_KEY = 'CABINET_SNOW_ENABLED'  # Stores "true" or "false"
 TELEGRAM_WIDGET_SIZE_KEY = 'TELEGRAM_WIDGET_SIZE'
 TELEGRAM_WIDGET_RADIUS_KEY = 'TELEGRAM_WIDGET_RADIUS'
 TELEGRAM_WIDGET_USERPIC_KEY = 'TELEGRAM_WIDGET_USERPIC'
@@ -141,6 +142,18 @@ class AnimationEnabledResponse(BaseModel):
 
 class AnimationEnabledUpdate(BaseModel):
     """Request to update animation setting."""
+
+    enabled: bool
+
+
+class SnowEnabledResponse(BaseModel):
+    """Snow layer enabled setting."""
+
+    enabled: bool = False
+
+
+class SnowEnabledUpdate(BaseModel):
+    """Request to update snow layer setting."""
 
     enabled: bool
 
@@ -1215,6 +1228,41 @@ async def update_animation_config(
     )
 
     return AnimationConfigResponse(**current)
+
+
+# ============ Snow Routes ============
+
+
+@router.get('/snow', response_model=SnowEnabledResponse)
+async def get_snow_enabled(
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """
+    Get snow layer enabled setting.
+    This is a public endpoint - no authentication required.
+    """
+    snow_value = await get_setting_value(db, SNOW_ENABLED_KEY)
+
+    if snow_value is not None:
+        enabled = snow_value.lower() == 'true'
+        return SnowEnabledResponse(enabled=enabled)
+
+    # Default: disabled
+    return SnowEnabledResponse(enabled=False)
+
+
+@router.patch('/snow', response_model=SnowEnabledResponse)
+async def update_snow_enabled(
+    payload: SnowEnabledUpdate,
+    admin: User = Depends(require_permission('settings:edit')),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Update snow layer enabled setting. Admin only."""
+    await set_setting_value(db, SNOW_ENABLED_KEY, str(payload.enabled).lower())
+
+    logger.info('Admin set snow enabled', telegram_id=admin.telegram_id, enabled=payload.enabled)
+
+    return SnowEnabledResponse(enabled=payload.enabled)
 
 
 # ============ Fullscreen Routes ============
