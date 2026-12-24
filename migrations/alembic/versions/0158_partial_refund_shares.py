@@ -4,6 +4,9 @@
   refunded so far (as reported by the provider, capped at the payment). The
   referral commission share, the raffle tickets kept and later commission
   credits are computed from it.
+* ``guest_purchases.refunded_kopeks``: the refunded part of a landing purchase or
+  gift. A purchase refunded before activation gets its transaction with that share,
+  and gift tickets are counted on the remainder.
 * ``raffle_payment_awards.thresholds_snapshot``: the raffle thresholds as they
   were when the award was issued. A partial refund recomputes the tickets with
   them even if the raffle thresholds changed later. NULL for older awards (the
@@ -135,10 +138,19 @@ def upgrade() -> None:
     columns = _columns('raffle_payment_awards')
     if columns is not None and 'thresholds_snapshot' not in columns:
         op.add_column('raffle_payment_awards', sa.Column('thresholds_snapshot', sa.JSON(), nullable=True))
+    columns = _columns('guest_purchases')
+    if columns is not None and 'refunded_kopeks' not in columns:
+        op.add_column(
+            'guest_purchases',
+            sa.Column('refunded_kopeks', sa.Integer(), nullable=False, server_default='0'),
+        )
     _backfill(op.get_bind())
 
 
 def downgrade() -> None:
+    columns = _columns('guest_purchases')
+    if columns is not None and 'refunded_kopeks' in columns:
+        op.drop_column('guest_purchases', 'refunded_kopeks')
     columns = _columns('raffle_payment_awards')
     if columns is not None and 'thresholds_snapshot' in columns:
         op.drop_column('raffle_payment_awards', 'thresholds_snapshot')

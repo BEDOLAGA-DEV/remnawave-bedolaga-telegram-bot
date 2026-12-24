@@ -1694,6 +1694,19 @@ class YooKassaPaymentMixin:
             logger.warning('YooKassa возврат без суммы', refund_id=refund_id)
             return False
 
+        from app.services.payment.provider_reversals import reverse_guest_refund
+
+        # Покупка на лендинге (без пополнения баланса): сторно наград её покупки, без списания.
+        if await reverse_guest_refund(
+            db,
+            payment,
+            provider='yookassa',
+            payment_method=PaymentMethod.YOOKASSA,
+            key=f'yk_refund:{refund_id}',
+            refund_kopeks=min(refund_kopeks, payment.amount_kopeks),
+        ):
+            return True
+
         # Возврат ЮKassa — всегда в валюте платежа; сумма не больше платежа.
         result = await apply_provider_refund(
             db,

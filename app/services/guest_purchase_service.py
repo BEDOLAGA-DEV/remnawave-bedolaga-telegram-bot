@@ -852,6 +852,9 @@ async def fulfill_purchase(
                     payment_method=payment_method_enum,
                     external_id=purchase.payment_id,
                     is_completed=True,
+                    # Возврат пришёл раньше активации: доля уже учтена — без комиссии и
+                    # билетов за возвращённое.
+                    refunded_kopeks=int(getattr(purchase, 'refunded_kopeks', 0) or 0),
                 )
             except Exception:
                 logger.exception('Failed to create transaction for guest purchase', purchase_id=purchase.id)
@@ -2024,6 +2027,9 @@ async def activate_purchase(
                     payment_method=payment_method_enum,
                     external_id=purchase.payment_id,
                     is_completed=True,
+                    # Возврат пришёл раньше активации: доля уже учтена — без комиссии и
+                    # билетов за возвращённое.
+                    refunded_kopeks=int(getattr(purchase, 'refunded_kopeks', 0) or 0),
                 )
             except Exception:
                 logger.exception('Failed to create transaction for activated purchase', purchase_id=purchase.id)

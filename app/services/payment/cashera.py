@@ -372,12 +372,26 @@ class CasheraPaymentMixin:
         credited = bool(metadata.get('balance_credited')) and payment.user_id is not None
         user = await payment_module.get_user_by_id(db, payment.user_id) if credited else None
         if user is None:
-            # Гостевая покупка или баланс не зачислялся — списывать нечего, только сообщаем.
+            from app.services.payment.provider_reversals import reverse_guest_refund
+
+            # Покупка на лендинге: сторно наград её покупки (Cashera возвращает весь платёж),
+            # баланс не списывается. Строка платежа перечитывается — статус ставим заново.
+            guest = await reverse_guest_refund(
+                db, payment, provider='cashera', payment_method=PaymentMethod.CASHERA, key=incoming_status
+            )
+            if guest:
+                payment.cashera_status = incoming_status
+                payment.callback_payload = callback_payload
+                payment.updated_at = datetime.now(UTC)
+                metadata = dict(getattr(payment, 'metadata_json', {}) or {})
+            # Гостевая покупка или баланс не зачислялся — списывать нечего.
             reversal['debited_kopeks'] = 0
             reversal['shortfall_kopeks'] = payment.amount_kopeks
             metadata['reversal'] = reversal
             payment.metadata_json = metadata
             await db.commit()
+            if guest:
+                return
             alert_logger.error(
                 f'Cashera: {kind.lower()} по платежу без зачисления на баланс — разобрать вручную',
                 order_id=payment.order_id,

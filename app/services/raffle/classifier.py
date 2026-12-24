@@ -158,7 +158,8 @@ def facts_from_guest_gift(purchase: Any, buyer_user_id: int | None = None) -> Pa
         source_kind=SOURCE_GUEST_GIFT,
         source_key=guest_gift_source_key(purchase),
         user_id=buyer_user_id or purchase.buyer_user_id,
-        amount_kopeks=abs(int(purchase.amount_kopeks)),
+        # Возврат подарка, пришедший раньше начисления: билеты — по остатку покупки.
+        amount_kopeks=max(abs(int(purchase.amount_kopeks)) - int(getattr(purchase, 'refunded_kopeks', 0) or 0), 0),
         paid_at=purchase.paid_at,
         payment_method=resolve_gift_method(purchase.payment_method),
         guest_purchase_id=purchase.id,

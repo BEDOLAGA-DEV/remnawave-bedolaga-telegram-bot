@@ -115,7 +115,10 @@ async def create_transaction(
     created_at: datetime | None = None,
     *,
     commit: bool = True,
+    refunded_kopeks: int = 0,
 ) -> Transaction:
+    # ``refunded_kopeks`` — уже возвращённая провайдером доля (покупка на лендинге, возвращённая
+    # до активации): комиссия и билеты сразу считаются по остатку.
     # SUBSCRIPTION_PAYMENT / GIFT_PAYMENT — always store as negative (debit from user balance)
     # Keep original for downstream consumers (events, contests)
     stored_amount = (
@@ -138,6 +141,7 @@ async def create_transaction(
         external_id=external_id,
         is_completed=is_completed,
         completed_at=datetime.now(UTC) if is_completed else None,
+        refunded_kopeks=max(0, min(int(refunded_kopeks or 0), abs(int(stored_amount)))),
         **({'created_at': created_at} if created_at else {}),
     )
 

@@ -556,7 +556,7 @@ def _gift_filters(raffle: Raffle, starts_at: datetime, ends_at: datetime, min_am
         GuestPurchase.status.in_(ELIGIBLE_GIFT_STATUSES),
         GuestPurchase.paid_at >= starts_at,
         GuestPurchase.paid_at < ends_at,
-        GuestPurchase.amount_kopeks >= min_amount,
+        GuestPurchase.amount_kopeks - GuestPurchase.refunded_kopeks >= min_amount,
         ~exists().where(
             RafflePaymentAward.raffle_id == raffle.id,
             RafflePaymentAward.guest_purchase_id == GuestPurchase.id,

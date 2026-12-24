@@ -532,6 +532,18 @@ class CloudPaymentsPaymentMixin:
             return True
 
         refund_kopeks = min(int(round(float(webhook_data.get('amount') or 0) * 100)), payment.amount_kopeks)
+        from app.services.payment.provider_reversals import reverse_guest_refund
+
+        # Покупка на лендинге: сторно наград её покупки по сумме этого возврата, без списания.
+        if await reverse_guest_refund(
+            db,
+            payment,
+            provider='cloudpayments',
+            payment_method=PaymentMethod.CLOUDPAYMENTS,
+            key=f'cp_refund:{refund_operation_id}',
+            refund_kopeks=refund_kopeks,
+        ):
+            return True
         result = await apply_provider_refund(
             db,
             user_id=payment.user_id if payment.transaction_id else None,

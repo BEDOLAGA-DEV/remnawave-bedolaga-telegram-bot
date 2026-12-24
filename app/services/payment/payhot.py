@@ -273,10 +273,27 @@ class PayHotPaymentMixin:
                 if data['status'] in ('refunded', 'partially_refunded') and payment.status != 'refunded':
                     payment.status = data['status']
                 if guest and payment.is_paid and data['status'] in ('refunded', 'partially_refunded'):
-                    # Гостевая покупка без транзакции: билеты розыгрышей за неё — аннулировать.
-                    from app.services.payment.provider_reversals import mark_review
+                    # Гостевая покупка: сумма известна (refunded_amount_minor, накопленная) —
+                    # сторно по доле, как у остальных; неизвестна — статус и тревога.
+                    from app.services.payment.payhot_refunds import reported_refund_kopeks
+                    from app.services.payment.provider_reversals import Reversal, apply_reversal, mark_review
 
-                    guest_outcome = mark_review(payment, provider='payhot', status=data['status'])
+                    reported = reported_refund_kopeks(data, payment.amount_kopeks)
+                    if reported is None:
+                        guest_outcome = mark_review(payment, provider='payhot', status=data['status'])
+                    else:
+                        guest_outcome = await apply_reversal(
+                            db,
+                            payment,
+                            Reversal(
+                                provider='payhot',
+                                payment_method=PaymentMethod.PAYHOT,
+                                status=data['status'],
+                                key=f'refunded:{reported}',
+                                cumulative_kopeks=reported,
+                            ),
+                            payment_amount_kopeks=payment.amount_kopeks,
+                        )
                 if payment.is_paid and payment.transaction_id and user is not None:
                     from app.services.payment.payhot_refunds import apply_payhot_refund
 

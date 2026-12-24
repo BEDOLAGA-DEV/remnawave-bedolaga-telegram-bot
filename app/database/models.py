@@ -5503,6 +5503,9 @@ class GuestPurchase(Base):
     tariff_id = Column(Integer, ForeignKey('tariffs.id', ondelete='SET NULL'), nullable=True)
     period_days = Column(Integer, nullable=False)
     amount_kopeks = Column(Integer, nullable=False)
+    # Сколько из покупки провайдер вернул (возврат до или после выдачи). Транзакция покупки
+    # создаётся при активации с этой долей, а билеты подарка считаются по остатку.
+    refunded_kopeks = Column(Integer, nullable=False, default=0, server_default='0')
     currency = Column(String(3), nullable=False, default='RUB')
     payment_method = Column(String(50), nullable=True)
     payment_id = Column(String(255), nullable=True)
