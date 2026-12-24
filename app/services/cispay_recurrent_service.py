@@ -223,8 +223,13 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
     )
     if charge is not None:
         if payload.get('status') == 'REFUNDED':
+            # Сумма возврата в вебхуке CisPay не приходит, а частичные возвраты бывают
+            # (api.cispay.app/openapi.json): списание на разборе, админам тревога один раз.
+            changed = charge.status != 'REFUND_REVIEW'
             charge.status = 'REFUND_REVIEW'
             await db.commit()
+            if changed:
+                _alert_refund_review(charge_id, agreement.id)
         else:
             await db.commit()
         return True
@@ -241,6 +246,7 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
             )
         )
         await db.commit()
+        _alert_refund_review(charge_id, agreement.id)
         return True
     if payload.get('status') != 'PAID':
         if payload.get('status') not in ('FAILED', 'EXPIRED', 'REFUNDED', 'PENDING'):
@@ -893,3 +899,9 @@ async def reconcile_cispay_agreements(db, *, limit: int = 25, bot=None) -> dict:
                 await db.commit()
             result['errors'] += 1
     return result
+
+
+def _alert_refund_review(charge_id, agreement_id) -> None:
+    from app.services.payment.provider_reversals import alert_review
+
+    alert_review('cispay', status='REFUNDED', provider_transaction_id=charge_id, agreement_id=agreement_id)

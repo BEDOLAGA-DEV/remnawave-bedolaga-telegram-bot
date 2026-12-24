@@ -225,6 +225,7 @@ class PayHotPaymentMixin:
 
     async def _accept_payhot_state(self, db, local_id, data, *, event_id=None):
         refund_outcome = None
+        guest_outcome = None
         try:
             payment = await db.get(PayHotPayment, local_id)
             if payment is None:
@@ -271,6 +272,11 @@ class PayHotPaymentMixin:
                 # with the same share of commission and raffle tickets reversed.
                 if data['status'] in ('refunded', 'partially_refunded') and payment.status != 'refunded':
                     payment.status = data['status']
+                if guest and payment.is_paid and data['status'] in ('refunded', 'partially_refunded'):
+                    # Гостевая покупка без транзакции: билеты розыгрышей за неё — аннулировать.
+                    from app.services.payment.provider_reversals import mark_review
+
+                    guest_outcome = mark_review(payment, provider='payhot', status=data['status'])
                 if payment.is_paid and payment.transaction_id and user is not None:
                     from app.services.payment.payhot_refunds import apply_payhot_refund
 
@@ -356,6 +362,10 @@ class PayHotPaymentMixin:
             from app.services.payment.payhot_refunds import after_payhot_refund_commit
 
             await after_payhot_refund_commit(db, refund_outcome, order_id=payment.order_id)
+        if guest_outcome is not None:
+            from app.services.payment.provider_reversals import after_reversal_commit
+
+            await after_reversal_commit(db, guest_outcome)
         if payment.is_paid and not refund_review:
             await self._fulfill_payhot(db, local_id)
 

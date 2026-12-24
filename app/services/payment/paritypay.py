@@ -293,14 +293,16 @@ class ParityPayPaymentMixin:
                     callback_payload=callback_payload,
                 )
 
-            if internal_status == 'refunded' and payment.is_paid:
-                # Деньги вернулись покупателю уже после зачисления баланса:
-                # автоматически списывать нельзя, но возврат должен быть виден.
-                logger.error(
-                    'ParityPay: возврат по оплаченному платежу, требуется ручная сверка баланса',
-                    order_id=payment.order_id,
-                    user_id=payment.user_id,
-                    amount_kopeks=payment.amount_kopeks,
+            review_outcome = None
+            if internal_status == 'refunded':
+                # REFUNDED — «по счёту выполнен возврат» (docs.paritypay.net, InvoiceStatus).
+                # Сумма возврата и частичность не документированы: в вебхуке только сумма
+                # счёта. Статус сохраняем, деньги и награды не трогаем, админам тревога один
+                # раз; возврат до оплаты не даст позднему PAID зачислить.
+                from app.services.payment.provider_reversals import mark_review
+
+                review_outcome = mark_review(
+                    payment, provider='paritypay', status='REFUNDED', order_id=payment.order_id
                 )
 
             paritypay_crud.remember_paritypay_event(payment, event_key)
@@ -312,6 +314,10 @@ class ParityPayPaymentMixin:
                 paritypay_payment_id=str(paritypay_payment_id),
                 callback_payload=callback_payload,
             )
+            if review_outcome is not None:
+                from app.services.payment.provider_reversals import after_reversal_commit
+
+                await after_reversal_commit(db, review_outcome)
             return True
 
         except Exception as e:
