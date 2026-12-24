@@ -292,9 +292,6 @@ async def annul_for_transaction(
     )
     if transaction is None:
         return AnnulResult()
-    remaining = partial_refund_remainder(transaction, reason)
-    if remaining is not None:
-        return await _trim_for_partial_refund(db, transaction, remaining, reason=reason, actor_user_id=actor_user_id)
     awards = list(
         (
             await db.execute(
@@ -337,6 +334,13 @@ async def annul_for_transaction(
         .scalars()
         .all()
     )
+    remaining = partial_refund_remainder(transaction, reason)
+    if remaining is not None:
+        # Розыгрыши окна уже взяты FOR SHARE: начисление незакоммиченной заморозки
+        # (её финальная сверка) видно здесь после её commit, а не пропускается.
+        return await _trim_for_partial_refund(
+            db, transaction, awards, remaining, raffles=raffles, reason=reason, actor_user_id=actor_user_id
+        )
     result = await annul_awards(db, awards, reason=reason, actor_user_id=actor_user_id, raffles=raffles)
 
     covered = {award.raffle_id for award in awards}
@@ -410,7 +414,14 @@ async def _award_tickets(db: AsyncSession, award_ids: list[int]) -> dict[int, li
 
 
 async def _trim_for_partial_refund(
-    db: AsyncSession, transaction: Transaction, remaining: int, *, reason: str, actor_user_id: int | None
+    db: AsyncSession,
+    transaction: Transaction,
+    awards: list[RafflePaymentAward],
+    remaining: int,
+    *,
+    raffles: dict[int, Raffle],
+    reason: str,
+    actor_user_id: int | None,
 ) -> AnnulResult:
     """Частичный возврат: у каждого начисления остаётся столько билетов, сколько даёт остаток.
 
@@ -420,25 +431,18 @@ async def _trim_for_partial_refund(
     затем ``id`` по убыванию) — выигравший билет снимается тем же путём, что и при
     полном возврате. Остаток ниже порога — начисление аннулируется целиком.
     Розыгрыши без начисления «надгробие» не получают: сверка начислит по остатку.
-    Повтор с тем же остатком ничего не меняет.
+    Повтор с тем же остатком ничего не меняет. ``awards`` прочитаны под блокировкой
+    розыгрышей окна и розыгрышей начислений (``raffles``).
     """
     from .accrual import load_thresholds
 
-    query = (
-        select(RafflePaymentAward)
-        .where(RafflePaymentAward.transaction_id == transaction.id, RafflePaymentAward.status != AWARD_ANNULLED)
-        .order_by(RafflePaymentAward.id)
-        .execution_options(populate_existing=True)
-    )
-    awards = list((await db.execute(query)).scalars().all())
+    awards = [award for award in awards if award.status != AWARD_ANNULLED]
     result = AnnulResult()
     if not awards:
         return result
     grouped = await _award_tickets(db, [award.id for award in awards])
-    raffle_ids = {award.raffle_id for award in awards} | {t.raffle_id for items in grouped.values() for t in items}
-    raffles = await _lock_raffles(db, raffle_ids)
-    # Перечитываем под блокировкой: конкурентная обработка могла успеть раньше.
-    awards = list((await db.execute(query)).scalars().all())
+    # Билеты, перенесённые в другие розыгрыши, — их розыгрыши тоже под блокировкой.
+    await _ensure_locked(db, raffles, {t.raffle_id for items in grouped.values() for t in items})
     grouped = await _award_tickets(db, [award.id for award in awards])
 
     now = datetime.now(UTC)
