@@ -502,6 +502,10 @@ async def refresh_payhot_enrollment(db, agreement_id, *, bot=None, event_type=No
         return await create_payhot_agreement(db, agreement_id, bot=bot)
     config, remote_id, payment_id = _config(agreement), payment.payhot_payment_id, payment.id
     await db.commit()
+    if event_type == 'payment.refunded':
+        # Шаг 1 — по подписанному событию, до любых запросов к API: автоплатёж остановлен
+        # и это закоммичено, даже если сумму возврата проверить не удастся.
+        await stop_refunded_enrollment(db, payment_id, agreement_id)
     remote = await payhot_service.get_payment(remote_id, config=config)
     from app.services.payment.payhot_refunds import require_refund_confirmed
 
@@ -673,6 +677,36 @@ async def process_payhot_recurring_callback(db, payload, *, bot=None):
             raise PayHotRefundNotVerified(str(error)) from error
     canonical = await recurrent_api.get_recurring_charge(charge_id, config=config)
     return await accept_recurring_charge(db, attempt_id, canonical['recurring_charge'], bot=bot)
+
+
+async def stop_refunded_enrollment(db, payment_id, agreement_id):
+    """Возврат первого платежа: остановить автоплатёж и закоммитить до шага с деньгами.
+
+    Порядок блокировок — agreement → payment, как в ``accept_enrollment_payment``.
+    """
+    try:
+        agreement = await db.scalar(
+            select(PayHotAgreement)
+            .where(PayHotAgreement.id == agreement_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        payment = await db.scalar(
+            select(PayHotPayment)
+            .where(PayHotPayment.id == payment_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if agreement is None or payment is None or agreement.first_payment_id != payment.id:
+            raise ValueError('Unknown PayHot enrollment payment')
+        await _block_refunded_reset(db, f'payhot:first:{payment.id}')
+        agreement.status, agreement.reason, agreement.next_charge_at = 'REVIEW', 'refund_review', None
+        payment.fulfillment_state = {**(payment.fulfillment_state or {}), 'state': 'review'}
+        agreement.updated_at = payment.updated_at = datetime.now(UTC)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
 
 
 class PayHotRefundNotVerified(RuntimeError):

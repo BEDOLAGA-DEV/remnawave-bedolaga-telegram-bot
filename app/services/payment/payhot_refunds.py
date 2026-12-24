@@ -45,8 +45,13 @@ def require_refund_confirmed(event_type: str | None, remote: dict[str, Any] | No
     status = (remote or {}).get('status') if isinstance(remote, dict) else None
     if status in REFUND_STATUSES:
         return
-    structlog.get_logger(__name__).warning(
-        'HOT Pay: уведомление о возврате, а платёж по API не возвращён — ждём повтора', status=status, **context
+    # Тревога админам, а не просто предупреждение: HOT Pay повторяет доставку не больше
+    # четырёх раз (docs.pay.hot/webhooks.md), после этого возврат разбирается вручную.
+    alert_logger.error(
+        'HOT Pay: уведомление о возврате, а платёж по API не возвращён — HOT Pay повторит доставку '
+        '(до четырёх попыток), иначе разобрать вручную',
+        status=status,
+        **context,
     )
     raise PayHotRefundNotConfirmed(str(status))
 
