@@ -55,7 +55,10 @@ def _statement_matches_victim(statement: Any) -> bool:
     )
     conn = sqlite3.connect(':memory:')
     try:
-        conn.execute('CREATE TABLE guest_purchases (token TEXT, is_gift BOOLEAN, status TEXT)')
+        conn.execute(
+            'CREATE TABLE guest_purchases (token TEXT, is_gift BOOLEAN, status TEXT, '
+            'amount_kopeks INTEGER DEFAULT 100, refunded_kopeks INTEGER DEFAULT 0)'
+        )
         conn.execute(
             'INSERT INTO guest_purchases (token, is_gift, status) VALUES (?, 1, ?)',
             (VICTIM_TOKEN, 'paid'),
