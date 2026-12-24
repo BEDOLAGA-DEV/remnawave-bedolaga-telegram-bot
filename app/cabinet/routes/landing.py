@@ -28,6 +28,7 @@ from app.services.gift_claim_service import (
     GiftClaimAlreadyOwnedError,
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
+    GiftClaimRefundedError,
     GiftClaimSelfActivationError,
     claim_gift_for_user,
 )
@@ -35,6 +36,7 @@ from app.services.guest_purchase_service import (
     SEPARATE_ACCOUNT_WARNING,
     GuestPurchaseError,
     GuestPurchaseLoginRequiredError,
+    GuestPurchaseRefundedError,
     TariffChoiceRequiredError,
     _find_or_create_user,
     activate_purchase as activate_guest_purchase,
@@ -723,6 +725,8 @@ async def activate_purchase(
                 ask_tariff_choice=choice.ask_tariff_choice,
             ),
         )
+    except GuestPurchaseRefundedError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.as_detail()) from exc
     except GuestPurchaseLoginRequiredError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_ACCOUNT_LOGIN_REQUIRED_DETAIL) from exc
     except TariffChoiceRequiredError as exc:
@@ -802,6 +806,8 @@ async def activate_my_purchase(
         )
     except TariffChoiceRequiredError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.as_detail()) from exc
+    except GuestPurchaseRefundedError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.as_detail()) from exc
     except GuestPurchaseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
@@ -962,6 +968,10 @@ async def claim_gift(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='This gift has already been claimed') from exc
     except GiftClaimSelfActivationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Cannot activate your own gift') from exc
+    except GiftClaimRefundedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=GuestPurchaseRefundedError().as_detail()
+        ) from exc
     except GiftClaimNotActivatableError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='This gift cannot be activated') from exc
     except GuestPurchaseError as exc:

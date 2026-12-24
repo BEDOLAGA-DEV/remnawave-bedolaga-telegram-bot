@@ -52,6 +52,8 @@ KIND_ANOMALY = 'anomaly'
 KIND_AFTER_REPORTED_REFUND = 'after_reported_refund'
 KIND_FAILED = 'failed'
 KIND_BEFORE_ACTIVATION = 'before_activation'
+KIND_BEFORE_ACTIVATION_BLOCKED = 'before_activation_blocked'
+KIND_GUEST_BLOCKED = 'guest_blocked'
 
 _ALERT_KEYS = {
     KIND_DEBITED: 'PAYMENT_REVERSAL_ALERT_DEBITED',
@@ -66,6 +68,8 @@ _ALERT_KEYS = {
     KIND_AFTER_REPORTED_REFUND: 'PAYMENT_REVERSAL_ALERT_AFTER_REPORTED_REFUND',
     KIND_FAILED: 'PAYMENT_REVERSAL_ALERT_FAILED',
     KIND_BEFORE_ACTIVATION: 'PAYMENT_REVERSAL_ALERT_BEFORE_ACTIVATION',
+    KIND_BEFORE_ACTIVATION_BLOCKED: 'PAYMENT_REVERSAL_ALERT_BEFORE_ACTIVATION_BLOCKED',
+    KIND_GUEST_BLOCKED: 'PAYMENT_REVERSAL_ALERT_GUEST_BLOCKED',
 }
 
 
@@ -264,6 +268,13 @@ async def _guest_reversal(
     amount = abs(int(purchase.amount_kopeks or 0))
     purchase.refunded_kopeks = min(amount, max(int(purchase.refunded_kopeks or 0), refunded_total))
     outcome.context['guest_purchase_id'] = purchase.id
+    from app.services.guest_purchase_service import refuse_if_refunded
+
+    # Решение владельца: возвращённая целиком невыданная покупка или подарок больше не
+    # активируется (FAILED, из очередей повтора и «ожидает активации»); выданное не трогаем.
+    # Та же блокировка строки, что у выдачи: исход гонки с активацией — ровно один.
+    if refuse_if_refunded(purchase):
+        outcome.context['activation_blocked'] = True
     if not purchase.is_gift:
         source_id = None
         method = _resolve_payment_method(purchase.payment_method)
@@ -278,7 +289,9 @@ async def _guest_reversal(
         if source_id is None:
             # Ещё не активирована: наград нет, доля записана в покупку.
             outcome.context['before_activation'] = True
-            outcome.kind = KIND_BEFORE_ACTIVATION
+            outcome.kind = (
+                KIND_BEFORE_ACTIVATION_BLOCKED if outcome.context.get('activation_blocked') else KIND_BEFORE_ACTIVATION
+            )
             return
         from app.services.payment_refund_share import lock_source_for_refund, reverse_rewards_for_refund
 
@@ -448,6 +461,8 @@ async def after_reversal_commit(db: AsyncSession, outcome: ReversalOutcome | Non
 
 
 def _alert_kind(outcome: ReversalOutcome) -> str:
+    if outcome.kind == KIND_GUEST and outcome.context.get('activation_blocked'):
+        return KIND_GUEST_BLOCKED
     if outcome.context.get('refund_reported_earlier') and outcome.kind in (
         KIND_DEBITED,
         KIND_SHORTFALL,

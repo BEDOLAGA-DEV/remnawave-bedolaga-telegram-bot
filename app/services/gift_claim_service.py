@@ -45,6 +45,10 @@ class GiftClaimNotActivatableError(GiftClaimError, ValueError):
     """Raised when a gift is in an unclaimable status (e.g. FAILED, PENDING, REFUNDED)."""
 
 
+class GiftClaimRefundedError(GiftClaimNotActivatableError):
+    """Подарок возвращён целиком (возврат или проигранный чарджбэк) до активации."""
+
+
 async def claim_gift_for_user(
     db: AsyncSession,
     claimant_user_id: int,
@@ -117,6 +121,11 @@ async def claim_gift_for_user(
     # Idempotent return if already delivered to the same user
     if purchase.status == GuestPurchaseStatus.DELIVERED.value:
         return purchase
+
+    # Под блокировкой строки: возвращённый целиком подарок закрыт (FAILED), не активируется.
+    if guest_purchase_service.refuse_if_refunded(purchase):
+        await db.commit()
+        raise GiftClaimRefundedError('Gift was refunded')
 
     # Validate activatable status
     activatable_statuses = {
@@ -235,6 +244,11 @@ async def claim_bound_gift_for_user(
     # Idempotent return if already delivered to the same user
     if purchase.status == GuestPurchaseStatus.DELIVERED.value:
         return purchase
+
+    # Под блокировкой строки: возвращённый целиком подарок закрыт (FAILED), не активируется.
+    if guest_purchase_service.refuse_if_refunded(purchase):
+        await db.commit()
+        raise GiftClaimRefundedError('Gift was refunded')
 
     # Validate activatable status
     activatable_statuses = {
