@@ -30,6 +30,13 @@ description. For those payments ``refunded_kopeks`` stays 0: a later refund of
 the same payment reverses only its own share, and the earlier refund's share of
 commission and tickets is not reversed.
 
+Not backfilled either: HOT Pay (PayHot). Before this revision a HOT Pay refund only
+marked the payment for review; the refunded amount (``refunded_amount_minor``) was
+not stored. Such payments keep ``refunded_kopeks = 0``: if HOT Pay delivers the
+refund again or the payment is re-checked after the upgrade, the reported total is
+applied then (balance debit for a top-up, never below zero, and the commission and
+ticket share).
+
 Idempotent: a column is added only when missing; the backfill touches only rows
 still at 0.
 
