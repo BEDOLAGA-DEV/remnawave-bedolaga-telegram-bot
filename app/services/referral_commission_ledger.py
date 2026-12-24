@@ -28,9 +28,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import (
@@ -43,6 +44,10 @@ from app.database.models import (
     WithdrawalRequest,
     WithdrawalRequestStatus,
 )
+
+
+if TYPE_CHECKING:
+    from app.services.payment_refund_share import RefundShare
 
 
 logger = structlog.get_logger(__name__)
@@ -218,9 +223,18 @@ class CommissionReversal:
 
 
 async def reverse_referral_commissions(
-    db: AsyncSession, source_transaction_id: int, *, reason: str
+    db: AsyncSession, source_transaction_id: int, *, reason: str, share: RefundShare | None = None
 ) -> CommissionReversal:
     """Сторнирует денежные реферальные начисления с пополнения ``source_transaction_id``.
+
+    ``share`` — накопленная доля возврата платежа (частичный возврат); ``None`` или
+    полная доля — сторно всего, как при оспаривании. При частичной доле у каждого
+    получателя сторнировано ``floor(комиссия × возвращено / платёж)`` за все возвраты
+    вместе: повтор с той же долей ничего не делает, возвраты, давшие в сумме весь
+    платёж, сторнируют ровно 100%. Сторнируемая часть начисления выделяется в
+    отдельную строку со ``reversed_at`` (начисления — с самых новых), остаток
+    исходной строки продолжает действовать — читатели ``referral_earnings`` видят
+    действующую сумму без изменений в запросах.
 
     Без commit: вызывающий фиксирует сторно вместе со своим изменением (возврат
     платежа, пометка «оспорено»), а после commit вызывает
@@ -249,6 +263,7 @@ async def reverse_referral_commissions(
     if not recipient_ids:
         return result
 
+    full = share is None or share.is_full
     now = datetime.now(UTC)
     for recipient_id in recipient_ids:
         recipient = await db.scalar(
@@ -283,10 +298,16 @@ async def reverse_referral_commissions(
         if not earnings:
             continue
 
-        total = sum(int(earning.amount_kopeks or 0) for earning in earnings)
-        for earning in earnings:
-            earning.reversed_at = now
-            earning.reversal_reason = reason
+        if full:
+            total = sum(int(earning.amount_kopeks or 0) for earning in earnings)
+            for earning in earnings:
+                earning.reversed_at = now
+                earning.reversal_reason = reason
+            reversed_count = len(earnings)
+        else:
+            total, reversed_count = await _reverse_share(db, recipient_id, earnings, share, reason=reason, now=now)
+            if total <= 0:
+                continue
 
         debit = 0
         if recipient is not None:
@@ -321,7 +342,7 @@ async def reverse_referral_commissions(
             await db.flush()
             result.reversal_transaction_ids.append(reversal_tx.id)
 
-        result.earnings_reversed += len(earnings)
+        result.earnings_reversed += reversed_count
         result.reversed_kopeks += total
         result.debited_kopeks += debit
         result.shortfall_kopeks += total - debit
@@ -341,6 +362,74 @@ async def reverse_referral_commissions(
         db, result.rejected_request_ids, source_transaction_id=source_transaction_id
     )
     return result
+
+
+async def _reverse_share(
+    db: AsyncSession,
+    recipient_id: int,
+    active: list[ReferralEarning],
+    share: RefundShare,
+    *,
+    reason: str,
+    now: datetime,
+) -> tuple[int, int]:
+    """Сторно доли комиссии получателя с одного платежа. Возвращает (сумма, строк сторно).
+
+    Действующие строки уже взяты ``FOR UPDATE``; уже сторнированные — неизменны:
+    сторно одного платежа сериализовано блокировкой его строки ``transactions``.
+    """
+    source_transaction_id = active[0].source_transaction_id
+    already = int(
+        await db.scalar(
+            select(func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0)).where(
+                ReferralEarning.user_id == recipient_id,
+                ReferralEarning.source_transaction_id == source_transaction_id,
+                ReferralEarning.reward_type == ReferralRewardType.MONEY.value,
+                ReferralEarning.amount_kopeks > 0,
+                ReferralEarning.reversed_at.is_not(None),
+            )
+        )
+        or 0
+    )
+    commission = already + sum(int(earning.amount_kopeks or 0) for earning in active)
+    delta = share.part_of(commission) - already
+    if delta <= 0:
+        return 0, 0
+
+    left = delta
+    rows = 0
+    for earning in sorted(active, key=lambda item: item.id, reverse=True):
+        if left <= 0:
+            break
+        amount = int(earning.amount_kopeks or 0)
+        if amount <= left:
+            earning.reversed_at = now
+            earning.reversal_reason = reason
+            left -= amount
+        else:
+            earning.amount_kopeks = amount - left
+            db.add(
+                ReferralEarning(
+                    user_id=earning.user_id,
+                    referral_id=earning.referral_id,
+                    amount_kopeks=left,
+                    reason=earning.reason,
+                    reward_type=earning.reward_type,
+                    level=earning.level,
+                    days_granted=0,
+                    tariff_id=earning.tariff_id,
+                    referral_transaction_id=earning.referral_transaction_id,
+                    source_transaction_id=earning.source_transaction_id,
+                    campaign_id=earning.campaign_id,
+                    reversed_at=now,
+                    reversal_reason=reason,
+                    created_at=earning.created_at,
+                )
+            )
+            left = 0
+        rows += 1
+    await db.flush()
+    return delta, rows
 
 
 @dataclass

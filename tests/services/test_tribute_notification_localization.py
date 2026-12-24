@@ -104,10 +104,10 @@ async def test_handlers_capture_recipient_language_before_commit(service, monkey
     monkeypatch.setattr(tribute_service, 'get_user_by_telegram_id', lookup)
     transaction = SimpleNamespace(id=55, user_id=7, description='Original')
     monkeypatch.setattr(tribute_service, 'get_transaction_by_external_id', AsyncMock(return_value=transaction))
-    from app.services import referral_commission_ledger
+    from app.services import payment_refund_share
 
     reverse = AsyncMock()
-    monkeypatch.setattr(referral_commission_ledger, 'reverse_referral_commissions', reverse)
+    monkeypatch.setattr(payment_refund_share, 'reverse_rewards_for_refund', reverse)
     create = AsyncMock()
     monkeypatch.setattr(tribute_service, 'create_transaction', create)
     from app.database.crud import user as user_crud
@@ -128,7 +128,7 @@ async def test_handlers_capture_recipient_language_before_commit(service, monkey
         # Транзакция возврата пишется на внутренний users.id, а не на Telegram ID из события.
         assert create.await_args.kwargs['user_id'] == 7
         # Комиссии с возвращённого пополнения сторнируются в том же commit.
-        reverse.assert_awaited_once_with(session, 55, reason=referral_commission_ledger.REVERSAL_REASON_PAYMENT_REFUND)
+        reverse.assert_awaited_once_with(session, 55, 12345)
         assert create.await_args.kwargs['commit'] is False
     lookup.assert_awaited_once_with(session, 123)
     session.commit.assert_awaited_once()

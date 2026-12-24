@@ -140,19 +140,25 @@ class ReferralLedger:
 class _Lot:
     """Партия реферального дохода (или её часть)."""
 
-    __slots__ = ('amount', 'earning_id', 'reversed', 'source_id', 'ts')
+    __slots__ = ('amount', 'earning_id', 'reversed_at', 'source_id', 'ts')
 
     def __init__(
-        self, amount: int, ts: datetime | None, earning_id: int, source_id: int | None, reversed_: bool
+        self, amount: int, ts: datetime | None, earning_id: int, source_id: int | None, reversed_at: datetime | None
     ) -> None:
         self.amount = amount
         self.ts = ts
         self.earning_id = earning_id
         self.source_id = source_id
-        self.reversed = reversed_
+        # Когда начисление сторнировано (None — действует). Частичный возврат
+        # сторнирует платёж несколько раз: каждое сторно снимает только своё.
+        self.reversed_at = reversed_at
+
+    @property
+    def reversed(self) -> bool:
+        return self.reversed_at is not None
 
     def part(self, amount: int) -> _Lot:
-        return _Lot(amount, self.ts, self.earning_id, self.source_id, self.reversed)
+        return _Lot(amount, self.ts, self.earning_id, self.source_id, self.reversed_at)
 
 
 @dataclass
@@ -298,9 +304,7 @@ def walk_referral_ledger(
             if row.note == TEST_EARNING_REASON:
                 own += amount  # тестовое начисление админа: тратить можно, выводить нельзя
             else:
-                bisect.insort(
-                    lots, _Lot(amount, row.ts, row.id, row.source_id, row.reversed_at is not None), key=_lot_key
-                )
+                bisect.insort(lots, _Lot(amount, row.ts, row.id, row.source_id, row.reversed_at), key=_lot_key)
             continue
 
         previous_purchase, last_purchase = last_purchase, None
@@ -324,8 +328,15 @@ def walk_referral_ledger(
                 if index < last_restore.get(clawback_source, -1):
                     continue  # сторно отменено последующим возвратом
                 # Сначала непотраченный остаток сторнированных партий этого платежа,
-                # затем другие реферальные партии, затем свои деньги.
-                remaining = remove_reversed(lambda lot, source=clawback_source: lot.source_id == source)
+                # затем другие реферальные партии, затем свои деньги. Только партии,
+                # сторнированные не позже этого сторно: частичный возврат сторнирует
+                # платёж несколько раз, и следующее сторно снимет свою часть.
+                clawback_at = _key(row.ts)
+                remaining = remove_reversed(
+                    lambda lot, source=clawback_source, at=clawback_at: (
+                        lot.source_id == source and _key(lot.reversed_at) <= at
+                    )
+                )
                 extra = amount - min(amount, remaining)
                 if extra:
                     debit_referral_first(extra)

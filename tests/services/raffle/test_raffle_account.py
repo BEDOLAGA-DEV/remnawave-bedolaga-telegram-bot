@@ -68,9 +68,12 @@ def test_lifecycle_hooks_are_wired():
 
 
 def test_refund_sites_annul_raffle_tickets():
-    from app.services import apple_iap, referral_commission_ledger, tribute_service
-    from app.services.payment import cashera
+    from app.services import apple_iap, payment_refund_share, referral_commission_ledger, tribute_service
+    from app.services.payment import cashera, provider_refunds
 
-    for module in (apple_iap, tribute_service, cashera, referral_commission_ledger):
+    # Возвраты идут через общий помощник доли возврата, он ставит пересчёт билетов.
+    for module in (apple_iap, tribute_service, cashera, provider_refunds):
+        assert 'reverse_rewards_for_refund' in inspect.getsource(module), module.__name__
+    for module in (payment_refund_share, referral_commission_ledger):
         assert 'safe_annul_for_transaction' in inspect.getsource(module), module.__name__
     assert 'safe_restore_for_transaction' in inspect.getsource(apple_iap)

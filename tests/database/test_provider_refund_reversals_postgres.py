@@ -335,3 +335,53 @@ async def test_migration_0157_rewrites_old_cashera_reversals_once(postgres_datab
             assert downgraded[0] == (1, 'withdrawal', 20_000)
             assert downgraded[2:4] == expected[2:4]
             assert await connection.run_sync(upgrade) == expected
+
+
+async def test_migration_0158_is_idempotent_and_matches_the_models(postgres_database):
+    path = ROOT / 'migrations' / 'alembic' / 'versions' / '0158_partial_refund_shares.py'
+    spec = importlib.util.spec_from_file_location('migration_0158', path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    async with postgres_engine(postgres_database, TABLES) as engine:
+        async with engine.begin() as connection:
+
+            def columns(sync) -> dict[tuple[str, str], dict]:
+                inspector = sa.inspect(sync)
+                found = {}
+                for table, name in (
+                    ('transactions', 'refunded_kopeks'),
+                    ('raffle_payment_awards', 'thresholds_snapshot'),
+                ):
+                    for column in inspector.get_columns(table):
+                        if column['name'] == name:
+                            found[(table, name)] = column
+                return found
+
+            def exercise(sync):
+                fresh = columns(sync)  # create_all по моделям
+                with Operations.context(MigrationContext.configure(sync)):
+                    migration.upgrade()  # колонки уже есть — ничего не делает
+                    migration.downgrade()
+                    migration.downgrade()
+                    assert columns(sync) == {}
+                    migration.upgrade()
+                    migration.upgrade()
+                return fresh, columns(sync)
+
+            fresh, migrated = await connection.run_sync(exercise)
+            assert (
+                set(fresh)
+                == set(migrated)
+                == {
+                    ('transactions', 'refunded_kopeks'),
+                    ('raffle_payment_awards', 'thresholds_snapshot'),
+                }
+            )
+            for key, column in fresh.items():
+                other = migrated[key]
+                assert str(column['type']) == str(other['type']), key
+                assert column['nullable'] == other['nullable'], key
+                assert (column['default'] is None) == (other['default'] is None), key
+            assert str(migrated[('transactions', 'refunded_kopeks')]['default']).strip("'") == '0'
+            assert migrated[('transactions', 'refunded_kopeks')]['nullable'] is False

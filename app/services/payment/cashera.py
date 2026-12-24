@@ -411,19 +411,12 @@ class CasheraPaymentMixin:
                 commit=False,
             )
 
-        # Комиссии пригласивших с этого пополнения сторнируются в том же commit.
+        # Комиссии пригласивших и билеты розыгрышей с этого пополнения — в том же commit.
+        # Cashera возвращает платёж целиком: доля — вся сумма платежа.
         if payment.transaction_id:
-            from app.services.referral_commission_ledger import (
-                REVERSAL_REASON_PAYMENT_REFUND,
-                reverse_referral_commissions,
-            )
+            from app.services.payment_refund_share import reverse_rewards_for_refund
 
-            await reverse_referral_commissions(db, payment.transaction_id, reason=REVERSAL_REASON_PAYMENT_REFUND)
-
-            # Билеты розыгрышей за возвращённый платёж — в том же commit.
-            from app.services.raffle.annul import safe_annul_for_transaction
-
-            await safe_annul_for_transaction(db, payment.transaction_id, reason='payment_refund')
+            await reverse_rewards_for_refund(db, payment.transaction_id, payment.amount_kopeks)
 
         reversal['debited_kopeks'] = debit
         reversal['shortfall_kopeks'] = shortfall

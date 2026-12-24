@@ -846,19 +846,12 @@ class AppleIAPNotificationService:
                 commit=False,
             )
 
-        # Комиссии пригласивших с возвращённой покупки сторнируются в том же commit.
+        # Комиссии пригласивших и билеты розыгрышей с возвращённой покупки — в том же commit.
+        # Apple возвращает покупку целиком: доля — вся сумма покупки, а не списанное с баланса.
         if apple_txn.transaction_id_fk:
-            from app.services.referral_commission_ledger import (
-                REVERSAL_REASON_PAYMENT_REFUND,
-                reverse_referral_commissions,
-            )
+            from app.services.payment_refund_share import reverse_rewards_for_refund
 
-            await reverse_referral_commissions(db, apple_txn.transaction_id_fk, reason=REVERSAL_REASON_PAYMENT_REFUND)
-
-            # Билеты розыгрышей за возвращённую покупку аннулируются в том же commit.
-            from app.services.raffle.annul import safe_annul_for_transaction
-
-            await safe_annul_for_transaction(db, apple_txn.transaction_id_fk, reason='payment_refund')
+            await reverse_rewards_for_refund(db, apple_txn.transaction_id_fk, apple_txn.amount_kopeks)
 
         await mark_apple_transaction_refunded(db, apple_txn.transaction_id)
         return 'refunded'
@@ -905,10 +898,13 @@ class AppleIAPNotificationService:
             return 'refund_reversal_credit_failed'
         # Возврат отменён: комиссии пригласивших с этой покупки снова действуют.
         if apple_txn.transaction_id_fk:
+            from app.services.payment_refund_share import clear_source_refund
             from app.services.referral_commission_ledger import (
                 REVERSAL_REASON_PAYMENT_REFUND,
                 restore_referral_commissions,
             )
+
+            await clear_source_refund(db, apple_txn.transaction_id_fk)
 
             await restore_referral_commissions(db, apple_txn.transaction_id_fk, reason=REVERSAL_REASON_PAYMENT_REFUND)
 
