@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from app.services import traffic_reset_strategy_change as change
 
 
@@ -176,3 +178,25 @@ async def test_settings_history_hides_the_reconcile_state_row():
     await raw(callback, SimpleNamespace(language='en'), SimpleNamespace(execute=execute), state=None)
     compiled = statements[0].compile(compile_kwargs={'literal_binds': True})
     assert f"system_settings.key != '{change.STATE_KEY}'" in str(compiled)
+
+
+async def test_managed_pass_is_repeated_after_busy_rows_or_an_error(monkeypatch):
+    now = datetime.now(UTC)
+    recompute = AsyncMock(return_value=0)
+    mismatches = AsyncMock(return_value=1)  # every matching row was locked by someone else
+    monkeypatch.setattr(change, '_recompute_managed_calendars', recompute)
+    monkeypatch.setattr(change, '_managed_mismatches', mismatches)
+    monkeypatch.setattr(change, '_managed_pending', True)
+    assert await change._managed_pass(None, 'MONTH', now, 200, force=False) == 0
+    assert change._managed_pending is True
+
+    recompute.side_effect = RuntimeError('connection lost')
+    with pytest.raises(RuntimeError):
+        await change._managed_pass(None, 'MONTH', now, 200, force=False)
+    assert change._managed_pending is True
+
+    recompute.side_effect = None
+    recompute.return_value = 1
+    mismatches.return_value = 0
+    assert await change._managed_pass(None, 'MONTH', now, 200, force=False) == 1
+    assert change._managed_pending is False

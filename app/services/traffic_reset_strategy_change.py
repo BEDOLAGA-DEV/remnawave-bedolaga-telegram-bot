@@ -340,10 +340,17 @@ async def _managed_pass(session_factory, business: str, moment: datetime, batch:
     global _managed_pending
     if not (force or _managed_pending):
         return 0
+    # Повод снимается до работы (kick во время прохода не теряется), а ошибка или
+    # занятые строки возвращают его: добрать следующим проходом.
     _managed_pending = False
-    changed = await _recompute_managed_calendars(session_factory, business, moment, batch)
-    if changed and await _managed_mismatches(session_factory, business):
-        _managed_pending = True  # часть строк была занята — добрать следующим проходом
+    try:
+        changed = await _recompute_managed_calendars(session_factory, business, moment, batch)
+        left = await _managed_mismatches(session_factory, business)
+    except BaseException:
+        _managed_pending = True
+        raise
+    if left:
+        _managed_pending = True
     return changed
 
 
