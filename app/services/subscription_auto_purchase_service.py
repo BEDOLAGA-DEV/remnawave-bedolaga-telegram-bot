@@ -63,7 +63,7 @@ from app.services.traffic_reset_policy import (
     should_reset_traffic_on_daily_charge,
     should_reset_traffic_on_tariff_purchase,
 )
-from app.services.user_cart_service import user_cart_service
+from app.services.user_cart_service import cart_saved_at, user_cart_service
 from app.utils.formatters import format_days_declension
 from app.utils.pricing_utils import format_period_description
 from app.utils.subscription_utils import resolve_tariff_cart_traffic, resolve_tariff_purchase_device_limit
@@ -653,6 +653,8 @@ async def _auto_extend_subscription(
             type=TransactionType.SUBSCRIPTION_PAYMENT,
             amount_kopeks=prepared.price_kopeks,
             description=prepared.description,
+            # Время самой оплаты, а не начала транзакции: по нему отсекают повтор этой же корзины.
+            created_at=datetime.now(UTC),
             commit=False,
         )
         await db.commit()
@@ -3356,8 +3358,25 @@ async def _process_single_cart(
     # caused false skips after top-up. Requiring a recent payment narrows the
     # condition so traffic-only bumps no longer block auto-purchase.
     # When cart_sub_id is unavailable, fall back to the legacy user-global check.
+    # A payment made BEFORE the cart was saved is not a concurrent purchase of this
+    # cart: the user paid, saved a new cart and was promised its auto-purchase.
+    # The wallet lock makes the check final: a parallel webhook holding the same cart
+    # waits here and then sees the payment the first one committed.
     if cart_mode in ('extend', 'tariff_purchase', 'daily_tariff_purchase'):
+        saved_at = cart_saved_at(cart_data)
+
+        def paid_since_cart(tx) -> bool:
+            return (
+                tx.type == TransactionType.SUBSCRIPTION_PAYMENT.value
+                and tx.created_at is not None
+                and (datetime.now(UTC) - tx.created_at) < timedelta(seconds=60)
+                and (saved_at is None or tx.created_at >= saved_at)
+            )
+
         try:
+            from app.database.crud.user import lock_user_for_pricing
+
+            await lock_user_for_pricing(db, user.id)
             if cart_sub_id:
                 from app.database.crud.subscription import get_subscription_by_id_for_user
 
@@ -3371,16 +3390,7 @@ async def _process_single_cart(
                     # limit>1: the top-up webhook may have just inserted a deposit
                     # as the newest row.
                     recent_transactions = await get_user_transactions(db, user.id, limit=10)
-                    recent_payment = next(
-                        (
-                            tx
-                            for tx in recent_transactions
-                            if tx.type == TransactionType.SUBSCRIPTION_PAYMENT.value
-                            and tx.created_at
-                            and (datetime.now(UTC) - tx.created_at) < timedelta(seconds=60)
-                        ),
-                        None,
-                    )
+                    recent_payment = next((tx for tx in recent_transactions if paid_since_cart(tx)), None)
                     if recent_payment:
                         logger.info(
                             'Автопокупка: пропускаем -- подписка обновлена и есть SUBSCRIPTION_PAYMENT секунд назад',
@@ -3389,22 +3399,22 @@ async def _process_single_cart(
                             updated_at_seconds=(datetime.now(UTC) - target_sub.updated_at).total_seconds(),
                             payment_seconds=(datetime.now(UTC) - recent_payment.created_at).total_seconds(),
                         )
+                        await db.commit()  # отпустить кошелёк
                         return False
-            else:
-                recent_transactions = await get_user_transactions(db, user.id, limit=1)
-                if recent_transactions:
-                    last_tx = recent_transactions[0]
-                    if (
-                        last_tx.type == TransactionType.SUBSCRIPTION_PAYMENT
-                        and last_tx.created_at
-                        and (datetime.now(UTC) - last_tx.created_at) < timedelta(seconds=60)
-                    ):
-                        logger.info(
-                            'Автопокупка: пропускаем -- подписка уже куплена секунд назад',
-                            format_user_id=_format_user_id(user),
-                            total_seconds=(datetime.now(UTC) - last_tx.created_at).total_seconds(),
-                        )
-                        return False
+            elif cart_mode == 'extend':
+                # Покупку тарифа без подписки от повтора защищает её собственный номер
+                # (external_id), суточную — проверка уже активного тарифа; продление — только это.
+                # Корзина без отметки времени: как раньше, только самая новая операция.
+                recent_transactions = await get_user_transactions(db, user.id, limit=1 if saved_at is None else 10)
+                recent_payment = next((tx for tx in recent_transactions if paid_since_cart(tx)), None)
+                if recent_payment:
+                    logger.info(
+                        'Автопокупка: пропускаем -- подписка уже куплена секунд назад',
+                        format_user_id=_format_user_id(user),
+                        total_seconds=(datetime.now(UTC) - recent_payment.created_at).total_seconds(),
+                    )
+                    await db.commit()  # отпустить кошелёк
+                    return False
         except Exception as check_error:
             logger.warning(
                 'Автопокупка: ошибка проверки последней транзакции',
