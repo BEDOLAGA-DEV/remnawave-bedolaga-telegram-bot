@@ -384,6 +384,68 @@ async def update_recurrent_payments_admin(
     return await _build_recurrent_payments_response(db)
 
 
+class RafflePdConsentResponse(BaseModel):
+    """Согласие на обработку ПДн для анкеты розыгрышей: только тексты по языкам, без режима показа."""
+
+    items: list[LegalDocumentItem]
+
+
+class RafflePdConsentUpdateRequest(BaseModel):
+    items: list[LegalDocumentItemUpdate] = Field(default_factory=list)
+
+
+_RAFFLE_PD_CONSENT_MAX_LENGTH = 20000
+
+
+async def _build_raffle_pd_consent_response(db: AsyncSession) -> RafflePdConsentResponse:
+    from app.services.raffle import consent_page
+
+    items: list[LegalDocumentItem] = []
+    for lang in _available_languages():
+        document = await consent_page.get_page(db, lang)
+        items.append(
+            LegalDocumentItem(
+                language=lang,
+                content=document.content if document else '',
+                is_enabled=bool(document.is_enabled) if document else False,
+                updated_at=document.updated_at.isoformat() if document and document.updated_at else None,
+            )
+        )
+    return RafflePdConsentResponse(items=items)
+
+
+@router.get('/raffle-pd-consent', response_model=RafflePdConsentResponse)
+async def get_raffle_pd_consent_admin(
+    admin: User = Depends(require_permission('info_pages:read')),
+    db: AsyncSession = Depends(get_cabinet_db),
+) -> RafflePdConsentResponse:
+    return await _build_raffle_pd_consent_response(db)
+
+
+@router.put('/raffle-pd-consent', response_model=RafflePdConsentResponse)
+async def update_raffle_pd_consent_admin(
+    request: RafflePdConsentUpdateRequest,
+    admin: User = Depends(require_permission('info_pages:edit')),
+    db: AsyncSession = Depends(get_cabinet_db),
+) -> RafflePdConsentResponse:
+    """Текст согласия на ПДн в анкете розыгрышей (один на все розыгрыши). HTML санитизируется."""
+    from app.services.raffle import consent_page
+    from app.services.raffle.i18n import sanitize_html
+
+    languages = [_require_language(item.language) for item in request.items]
+    for lang, item in zip(languages, request.items, strict=True):
+        content = sanitize_html(item.content.strip()) if item.content else ''
+        if len(content) > _RAFFLE_PD_CONSENT_MAX_LENGTH:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={'code': 'content_too_long', 'language': lang},
+            )
+        await consent_page.upsert_page(db, lang, content, is_enabled=item.is_enabled)
+    await db.commit()
+    logger.info('Admin updated raffle PD consent page via cabinet', admin_id=admin.id)
+    return await _build_raffle_pd_consent_response(db)
+
+
 @router.get('/rules', response_model=RulesResponse)
 async def get_rules_admin(
     admin: User = Depends(require_permission('info_pages:read')),

@@ -13,12 +13,14 @@ from app.config import settings
 from app.database.models import User
 from app.services.raffle import menu_cache, profile as profile_service, views
 from app.services.raffle.errors import RaffleError
+from app.services.raffle.i18n import pick_text
 from app.services.raffle.profile import ProfileValidationError
 
 from ..dependencies import get_cabinet_db, get_current_cabinet_user
 from ..ip_utils import get_client_ip
 from ..schemas.raffles import (
     AcceptRulesResponse,
+    PublicNumbersResponse,
     PublishedNumbersResponse,
     RaffleCardResponse,
     RaffleListItem,
@@ -86,7 +88,8 @@ async def raffles_summary(
         return RaffleSummaryResponse(enabled=False, has_visible=False, active_id=None)
     active_id = await views.has_visible_raffle(db)
     menu_cache.set_visible(active_id)
-    return RaffleSummaryResponse(enabled=True, has_visible=active_id is not None, active_id=active_id)
+    banner = await views.dashboard_banner(db, active_id, user, _lang(user))
+    return RaffleSummaryResponse(enabled=True, has_visible=active_id is not None, active_id=active_id, banner=banner)
 
 
 @router.get('', response_model=list[RaffleListItem])
@@ -96,6 +99,39 @@ async def list_raffles(
 ):
     _ensure_enabled()
     return await views.raffle_list(db, user, _lang(user))
+
+
+@router.get('/public/{raffle_id}/numbers', response_model=PublicNumbersResponse)
+async def get_public_numbers(
+    raffle_id: int,
+    request: Request,
+    lang: str | None = Query(default=None, max_length=8),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Публичная страница «эфирный номер → публичный код» без входа (решение владельца №13).
+
+    Только после эфира (``completed``) и если админ включил ``publish_numbers_after_draw``.
+    Без ПДн: номер, код и пометка «исключён».
+    """
+    _ensure_enabled()
+    from app.utils.cache import RateLimitCache
+
+    ip = _ip(request)
+    if ip and await RateLimitCache.is_ip_rate_limited(ip, 'raffle_public_numbers', limit=30, window=60):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail={'code': 'rate_limited'})
+    raffle = await views.public_numbers_raffle(db, raffle_id)
+    if raffle is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={'code': 'numbers_not_published'})
+    items = await views.published_numbers(db, raffle) or []
+    return PublicNumbersResponse(
+        raffle_id=raffle.id,
+        title=pick_text(raffle.title_i18n, lang or settings.DEFAULT_LANGUAGE),
+        draw_at=raffle.draw_at,
+        completed_at=raffle.completed_at,
+        snapshot_hash=raffle.snapshot_hash,
+        total=len(items),
+        items=items,
+    )
 
 
 @router.get('/profile', response_model=UserProfileResponse)

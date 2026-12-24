@@ -18,7 +18,7 @@ from app.database.models import (
     RaffleWinner,
     UserRole,
 )
-from app.services.raffle import accrual, annul, freeze, lifecycle, live, notifications, profile
+from app.services.raffle import accrual, annul, freeze, lifecycle, live, notifications, pii, profile
 from app.services.raffle.audit import chain_is_valid
 from app.services.raffle.codes import normalize_lookup_input, snapshot_hash
 from app.services.raffle.errors import RaffleConflict
@@ -133,7 +133,7 @@ async def test_profile_gating_before_draw(monkeypatch):
         await db.commit()
         assert set((await db.execute(select(RaffleTicket.status))).scalars()) == {'active'}
         stored = await profile.get_profile(db, 1)
-        assert stored.telegram_username == 'member_one'  # подставлен ник из Telegram
+        assert pii.view(stored).telegram_username == 'member_one'  # подставлен ник из Telegram (шифрован)
 
         await profile.delete_profile(db, member, source='test')
         await db.commit()
@@ -403,7 +403,11 @@ async def test_complete_carries_to_explicit_target_otherwise_burns(monkeypatch):
         await _fix(db, raffle, 1, prize.id)
         outcome = await lifecycle.complete(db, raffle.id, actor_user_id=99, carry_over_target_id=target.id)
         await db.commit()
-        assert outcome == {'moved': 2, 'burned': 1}  # выигравший сгорает (winner_carry_over_mode=burn)
+        assert outcome == {
+            'moved': 2,
+            'burned': 1,
+            'burned_over_cap': 0,
+        }  # выигравший сгорает (winner_carry_over_mode=burn)
         moved = (await db.execute(select(RaffleTicket).where(RaffleTicket.raffle_id == target.id))).scalars().all()
         assert len(moved) == 2 and {t.origin_raffle_id for t in moved} == {raffle.id}
         # Эфирные номера прошлого розыгрыша сохраняются.
@@ -412,7 +416,7 @@ async def test_complete_carries_to_explicit_target_otherwise_burns(monkeypatch):
         other, _ = await _frozen_raffle(db, users=(4,), carry_over_mode='carry')
         outcome = await lifecycle.complete(db, other.id, actor_user_id=99)
         # Без цели переноса живые билеты сгорают (окно общее: билеты всех четырёх платежей).
-        assert outcome == {'moved': 0, 'burned': 4}
+        assert outcome == {'moved': 0, 'burned': 4, 'burned_over_cap': 0}
 
 
 # --- Очередь уведомлений ----------------------------------------------------------------

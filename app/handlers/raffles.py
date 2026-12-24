@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.keyboards import raffles as kb
 from app.localization.texts import get_texts
-from app.services.raffle import menu_cache, profile as profile_service, views
+from app.services.raffle import consent_page, menu_cache, pii, profile as profile_service, views
 from app.services.raffle.constants import (
     PROFILE_FIELD_CODES,
     PROFILE_FIELDS,
@@ -409,6 +409,9 @@ async def build_profile_screen(db: AsyncSession, db_user) -> tuple[str, types.In
     raffles = await profile_service.visible_profile_raffles(db)
     config = profile_service.merged_field_config(raffles)
     profile = await profile_service.get_profile(db, db_user.id)
+    if profile is not None:
+        await pii.ensure_keyring(db)
+    shown = pii.view(profile)
     parts = [texts.t('RAFFLE_PROFILE_TITLE')]
     if not raffles:
         parts.append(texts.t('RAFFLE_PROFILE_NO_RAFFLES'))
@@ -425,7 +428,7 @@ async def build_profile_screen(db: AsyncSession, db_user) -> tuple[str, types.In
             )
             lines.append(
                 texts.t('RAFFLE_PROFILE_FIELD_LINE').format(
-                    field=label, value=_display_value(texts, field, getattr(profile, field, None))
+                    field=label, value=_display_value(texts, field, getattr(shown, field, None))
                 )
             )
         parts.append('\n'.join(lines))
@@ -467,11 +470,11 @@ async def show_raffle_profile(callback: types.CallbackQuery, db_user, db: AsyncS
 
 
 async def _consent_text(db: AsyncSession, db_user) -> str:
+    """Текст согласия — юридическая страница «Согласие на ПДн (розыгрыши)», иначе текст из локали."""
     texts = get_texts(db_user.language)
-    for raffle in await profile_service.visible_profile_raffles(db):
-        custom = pick_text(raffle.pd_consent_text_i18n, db_user.language)
-        if custom:
-            return telegram_html(custom)
+    custom = await consent_page.consent_html(db, db_user.language)
+    if custom:
+        return telegram_html(custom)
     return html.escape(texts.t('RAFFLE_PD_CONSENT_DEFAULT'))
 
 

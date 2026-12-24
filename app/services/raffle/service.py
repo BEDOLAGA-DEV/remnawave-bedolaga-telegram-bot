@@ -32,6 +32,8 @@ class RaffleService:
         self.bot: Bot | None = None
         self._task: asyncio.Task | None = None
         self._last_reconcile = 0.0
+        self._last_pii_pass = 0.0
+        self._unpublished_freeze_warned: set[int] = set()
 
     def set_bot(self, bot: Bot) -> None:
         self.bot = bot
@@ -45,6 +47,7 @@ class RaffleService:
             return
         if self.is_running():
             return
+        await self._load_pii_keyring()
         self._task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
@@ -89,6 +92,10 @@ class RaffleService:
             self._last_reconcile = _time.monotonic()
             await self._reconcile_all()
 
+        if _time.monotonic() - self._last_pii_pass >= interval:
+            self._last_pii_pass = _time.monotonic()
+            await self._reencrypt_profiles()
+
         # Повтор аннулирований по возвратам: запрос в БД, пока не выполнен.
         from .annul import process_annul_requests
 
@@ -131,6 +138,51 @@ class RaffleService:
             except Exception as error:
                 logger.warning('Сверка розыгрыша не удалась', raffle_id=raffle_id, error=str(error))
 
+    @staticmethod
+    async def _load_pii_keyring() -> None:
+        """Загрузить (или создать) ключи анкет на старте; предупреждение — только при сбое."""
+        from app.database.database import AsyncSessionLocal
+
+        from .pii import encryption_ready, ensure_keyring
+
+        try:
+            async with AsyncSessionLocal() as db:
+                await ensure_keyring(db)
+        except Exception as error:
+            logger.warning('Ключи анкет розыгрышей не загружены', error_type=type(error).__name__)
+            return
+        if not encryption_ready():
+            logger.warning('Ключи анкет розыгрышей недоступны: анкеты не сохранятся до восстановления ключа')
+
+    async def _warn_unpublished_freeze(self, raffle: Raffle) -> None:
+        """Авто-заморозка снятого с публикации розыгрыша: предупредить админов один раз за процесс."""
+        if raffle.id in self._unpublished_freeze_warned:
+            return
+        self._unpublished_freeze_warned.add(raffle.id)
+        from app.localization.texts import get_texts
+
+        from .i18n import pick_text
+        from .side_effects import escape, notify_admin_chat
+
+        texts = get_texts(settings.DEFAULT_LANGUAGE)
+        title = pick_text(raffle.title_i18n, settings.DEFAULT_LANGUAGE) or f'#{raffle.id}'
+        try:
+            await notify_admin_chat(texts.t('RAFFLE_ADMIN_AUTO_FREEZE_UNPUBLISHED').format(raffle=escape(title)))
+        except Exception as error:
+            logger.warning('Не удалось предупредить админов об авто-заморозке', error_type=type(error).__name__)
+
+    async def _reencrypt_profiles(self) -> None:
+        """Старые открытые анкеты (до 0156) и анкеты прежним ключом — шифруются текущим ключом."""
+        from app.database.database import AsyncSessionLocal
+
+        from .pii import reencrypt_profiles
+
+        try:
+            async with AsyncSessionLocal() as db:
+                await reencrypt_profiles(db)
+        except Exception as error:
+            logger.warning('Шифрование анкет розыгрышей не удалось', error_type=type(error).__name__)
+
     async def _auto_freeze(self, now: datetime) -> None:
         """Авто-заморозка за ``auto_freeze_minutes_before_draw`` до эфира (решение владельца №15)."""
         from app.database.database import AsyncSessionLocal
@@ -161,6 +213,8 @@ class RaffleService:
                     await db.commit()
             except RaffleError as error:
                 logger.warning('Авто-заморозка пропущена', raffle_id=raffle.id, code=error.code)
+                if error.code == 'raffle_unpublished':
+                    await self._warn_unpublished_freeze(raffle)
             except Exception as error:
                 logger.warning('Авто-заморозка не удалась', raffle_id=raffle.id, error=str(error))
 

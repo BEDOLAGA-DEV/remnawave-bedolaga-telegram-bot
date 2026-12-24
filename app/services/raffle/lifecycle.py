@@ -58,7 +58,7 @@ from .queue import default_rules
 
 logger = structlog.get_logger(__name__)
 
-_TEXT_FIELDS = ('title_i18n', 'description_i18n', 'rules_i18n', 'pd_consent_text_i18n')
+_TEXT_FIELDS = ('title_i18n', 'description_i18n', 'rules_i18n')
 # Что можно менять в замороженном розыгрыше: тексты, баннер, трансляция.
 _FROZEN_EDITABLE = {*_TEXT_FIELDS, 'banner_media_path', 'stream_url'}
 _EDITABLE = {
@@ -77,7 +77,10 @@ _EDITABLE = {
     'exclude_admins',
     'auto_freeze_minutes_before_draw',
     'publish_numbers_after_draw',
+    'count_recurrent_payments',
+    'max_tickets_per_user',
 }
+MAX_TICKETS_PER_USER_LIMIT = 1_000_000
 
 
 def _aware(value: datetime) -> datetime:
@@ -108,7 +111,7 @@ def _clean_value(field: str, value: Any) -> Any:
             if not cleaned:
                 raise RaffleValidation('title_required')
             return cleaned
-        if field in ('description_i18n', 'rules_i18n', 'pd_consent_text_i18n'):
+        if field in ('description_i18n', 'rules_i18n'):
             return clean_i18n(value, max_length=20000, html=True) or None
     except ValueError as error:
         raise RaffleValidation(str(error), field=field) from error
@@ -151,8 +154,14 @@ def _clean_value(field: str, value: Any) -> Any:
         if not isinstance(value, int) or not 0 <= value <= 7 * 24 * 60:
             raise RaffleValidation('invalid_auto_freeze_minutes')
         return value
-    if field in ('one_prize_per_user', 'exclude_admins', 'publish_numbers_after_draw'):
+    if field in ('one_prize_per_user', 'exclude_admins', 'publish_numbers_after_draw', 'count_recurrent_payments'):
         return bool(value)
+    if field == 'max_tickets_per_user':
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_TICKETS_PER_USER_LIMIT:
+            raise RaffleValidation('invalid_max_tickets_per_user')
+        return value
     if field == 'carry_over_target_id':
         return int(value) if value is not None else None
     raise RaffleValidation('unknown_field', field=field)
@@ -253,10 +262,58 @@ async def update_raffle(
     return raffle
 
 
-async def set_published(db: AsyncSession, raffle_id: int, published: bool) -> Raffle:
+def paused_window(raffle: Raffle, now: datetime) -> tuple[datetime, datetime] | None:
+    """Часть периода начисления, пока розыгрыш был снят с публикации (или ``None``)."""
+    if raffle.unpublished_at is None or raffle.status != RAFFLE_ACTIVE:
+        return None
+    start = max(raffle.unpublished_at, raffle.accrual_starts_at)
+    end = min(now, raffle.accrual_ends_at)
+    return (start, end) if end > start else None
+
+
+async def set_published(
+    db: AsyncSession, raffle_id: int, published: bool, *, catch_up_missed: bool | None = None
+) -> Raffle:
+    """Публикация и снятие. Обратная публикация в период начисления — с выбором догонки (№17).
+
+    Снятие запоминает ``unpublished_at``. При обратной публикации активного
+    розыгрыша платежи окна выключения: ``catch_up_missed=True`` — догонит сверка,
+    ``False`` — окно пишется в ``accrual_gaps`` и билетов за него не будет.
+    Без выбора: если пропущенных платежей нет — публикуется без догонки (окно
+    записывается), иначе 409 ``catch_up_choice_required`` с их числом.
+    """
     raffle = await lock_raffle(db, raffle_id)
     if raffle.status == RAFFLE_CANCELLED and published:
         raise RaffleConflict('raffle_cancelled')
+    now = datetime.now(UTC)
+    if published:
+        window = paused_window(raffle, now) if not raffle.is_published else None
+        if window is not None:
+            if catch_up_missed is None:
+                from .accrual import count_missed_payments
+
+                missed = await count_missed_payments(db, raffle, *window)
+                if missed:
+                    raise RaffleConflict(
+                        'catch_up_choice_required',
+                        missed_payments=missed,
+                        paused_from=window[0].isoformat(),
+                        paused_until=window[1].isoformat(),
+                    )
+                # Пропущенных нет — окно всё равно закрываем: поздний вебхук с оплатой
+                # внутри окна выключения иначе дал бы билеты без решения админа.
+                catch_up_missed = False
+            if not catch_up_missed:
+                raffle.accrual_gaps = [*(raffle.accrual_gaps or []), [window[0].isoformat(), window[1].isoformat()]]
+            logger.info(
+                'Розыгрыш снова опубликован',
+                raffle_id=raffle.id,
+                catch_up_missed=catch_up_missed,
+                gap_recorded=catch_up_missed is False,
+            )
+        raffle.unpublished_at = None
+    elif raffle.is_published:
+        raffle.unpublished_at = now
     raffle.is_published = published
     raffle.version = (raffle.version or 0) + 1
     await db.flush()
@@ -482,7 +539,11 @@ async def complete(
         raise RaffleConflict('carry_over_target_invalid')
 
     now = datetime.now(UTC)
-    moved = burned = 0
+    moved = burned = over_cap = 0
+    # Лимит цели (решение №18): переносится не больше остатка лимита участника,
+    # лишнее сгорает (в журнале — burned_over_cap). Остаток — под advisory-локом
+    # (раффл, участник) после FOR UPDATE обеих строк розыгрышей.
+    capacity: dict[int, int] = {}
     groups = (
         (LIVE_TICKET_STATUSES, raffle.carry_over_mode == CARRY_CARRY),
         ((TICKET_WON,), raffle.winner_carry_over_mode == CARRY_CARRY),
@@ -491,7 +552,9 @@ async def complete(
         tickets = (
             (
                 await db.execute(
-                    select(RaffleTicket).where(RaffleTicket.raffle_id == raffle.id, RaffleTicket.status.in_(statuses))
+                    select(RaffleTicket)
+                    .where(RaffleTicket.raffle_id == raffle.id, RaffleTicket.status.in_(statuses))
+                    .order_by(RaffleTicket.issued_at, RaffleTicket.id)
                 )
             )
             .scalars()
@@ -500,6 +563,18 @@ async def complete(
         if carry and target is not None:
             completeness: dict[int, bool] = {}
             for ticket in tickets:
+                if target.max_tickets_per_user:
+                    if ticket.user_id not in capacity:
+                        from .accrual import remaining_capacity
+
+                        capacity[ticket.user_id] = await remaining_capacity(db, target, ticket.user_id, now)
+                    if capacity[ticket.user_id] <= 0:
+                        ticket.status = TICKET_BURNED
+                        ticket.status_changed_at = now
+                        burned += 1
+                        over_cap += 1
+                        continue
+                    capacity[ticket.user_id] -= 1
                 if ticket.user_id not in completeness:
                     completeness[ticket.user_id] = await profile_service.is_complete_for(db, target, ticket.user_id)
                 ticket.raffle_id = target.id
@@ -521,9 +596,16 @@ async def complete(
         EV_COMPLETE,
         actor_user_id=actor_user_id,
         ip=ip,
-        details={'moved': moved, 'burned': burned, 'carry_over_target_id': target.id if target else None},
+        details={
+            'moved': moved,
+            'burned': burned,
+            'burned_over_cap': over_cap,
+            'carry_over_target_id': target.id if target else None,
+        },
     )
-    return {'moved': moved, 'burned': burned}
+    if over_cap:
+        logger.info('Перенос ограничен лимитом цели', raffle_id=raffle.id, burned_over_cap=over_cap)
+    return {'moved': moved, 'burned': burned, 'burned_over_cap': over_cap}
 
 
 async def cancel(db: AsyncSession, raffle_id: int, *, actor_user_id: int, ip: str | None = None) -> Raffle:

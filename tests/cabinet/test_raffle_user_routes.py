@@ -132,3 +132,57 @@ async def test_disabled_module_hides_everything(monkeypatch):
         with pytest.raises(HTTPException) as error:
             await routes.list_raffles(user=user, db=db)
         assert error.value.detail['code'] == 'raffles_disabled'
+
+
+@pytest.mark.asyncio
+async def test_summary_exposes_dashboard_banner(monkeypatch):
+    async with memory_session(monkeypatch, TABLES) as db:
+        await add_user(db, 1)
+        user = await add_user(db, 2)
+        raffle = await make_raffle(db, admin_id=1, ended=False, banner_media_path='news/banner.jpg')
+        raffle_id = raffle.id
+        await pay(db, raffle, 2, 100000)
+        summary = await routes.raffles_summary(user=user, db=db)
+        banner = summary.banner
+        assert banner is not None and banner.id == raffle_id and banner.title == 'Розыгрыш'
+        assert banner.banner_url == '/uploads/news/banner.jpg' and banner.my_tickets.total == 5
+        assert banner.status == 'active'
+
+
+@pytest.mark.asyncio
+async def test_public_numbers_only_after_draw_with_toggle(monkeypatch):
+    from app.database.models import Raffle, RaffleDrawEntry
+
+    async def not_limited(*args, **kwargs):
+        return False
+
+    monkeypatch.setattr('app.utils.cache.RateLimitCache.is_ip_rate_limited', not_limited)
+    async with memory_session(monkeypatch, TABLES) as db:
+        await add_user(db, 1)
+        await add_user(db, 2)
+        raffle = await make_raffle(db, admin_id=1, ended=False)
+        raffle_id = raffle.id
+        db.add_all(
+            [
+                RaffleDrawEntry(raffle_id=raffle_id, live_number=1, user_id=2, public_code='AAAA-1111'),
+                RaffleDrawEntry(raffle_id=raffle_id, live_number=2, user_id=2, public_code='BBBB-2222'),
+            ]
+        )
+        await db.commit()
+        request = make_request('GET', f'/cabinet/raffles/public/{raffle_id}/numbers')
+        with pytest.raises(HTTPException) as error:
+            await routes.get_public_numbers(raffle_id, request, lang=None, db=db)
+        assert error.value.detail['code'] == 'numbers_not_published'
+
+        row = await db.get(Raffle, raffle_id)
+        row.status = 'completed'
+        await db.commit()
+        with pytest.raises(HTTPException):  # переключатель выключен по умолчанию
+            await routes.get_public_numbers(raffle_id, request, lang=None, db=db)
+
+        row.publish_numbers_after_draw = True
+        await db.commit()
+        result = await routes.get_public_numbers(raffle_id, request, lang='en', db=db)
+        assert result.title == 'Raffle' and result.total == 2
+        assert [(item.live_number, item.public_code) for item in result.items] == [(1, 'AAAA-1111'), (2, 'BBBB-2222')]
+        assert 'user_id' not in result.model_dump_json()

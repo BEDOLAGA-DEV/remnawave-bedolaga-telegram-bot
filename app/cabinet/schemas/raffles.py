@@ -37,10 +37,24 @@ class ProfileFieldFlags(BaseModel):
 # --- Пользователь -------------------------------------------------------------------
 
 
+class RaffleBanner(BaseModel):
+    """Баннер розыгрыша на главной кабинета (ближайший опубликованный active/frozen)."""
+
+    id: int
+    title: str
+    status: str
+    banner_url: str | None = None
+    accrual_ends_at: datetime
+    draw_at: datetime
+    stream_url: str | None = None
+    my_tickets: TicketSummary
+
+
 class RaffleSummaryResponse(BaseModel):
     enabled: bool
     has_visible: bool
     active_id: int | None = None
+    banner: RaffleBanner | None = None
 
 
 class RaffleListItem(BaseModel):
@@ -120,6 +134,17 @@ class PublishedNumbersResponse(BaseModel):
     items: list[PublishedNumber]
 
 
+class PublicNumbersResponse(PublishedNumbersResponse):
+    """Публичная страница «эфирный номер → код» (без входа). Без ПДн и внутренних id."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    title: str
+    draw_at: datetime
+    completed_at: datetime | None = None
+    total: int
+
+
 class RaffleRulesConsent(BaseModel):
     raffle_id: int
     title: str
@@ -133,6 +158,8 @@ class UserProfileResponse(BaseModel):
     values: dict[str, str | None]
     exists: bool
     pd_consent_at: datetime | None = None
+    # HTML юридической страницы «Согласие на ПДн (розыгрыши)»; null — текст по умолчанию из локали кабинета.
+    pd_consent_text: str | None = None
     raffles_rules: list[RaffleRulesConsent]
 
 
@@ -156,7 +183,6 @@ class RaffleWriteFields(BaseModel):
     title_i18n: dict[str, str] | None = None
     description_i18n: dict[str, str] | None = None
     rules_i18n: dict[str, str] | None = None
-    pd_consent_text_i18n: dict[str, str] | None = None
     banner_media_path: str | None = None
     accrual_starts_at: datetime | None = None
     accrual_ends_at: datetime | None = None
@@ -173,6 +199,10 @@ class RaffleWriteFields(BaseModel):
     exclude_admins: bool | None = None
     auto_freeze_minutes_before_draw: int | None = None
     publish_numbers_after_draw: bool | None = None
+    # Автосписания провайдеров дают билеты (по умолчанию true). null — не менять.
+    count_recurrent_payments: bool | None = None
+    # Лимит билетов на человека; null — без лимита. Действует на новые начисления.
+    max_tickets_per_user: int | None = Field(default=None, ge=1, le=1_000_000)
 
 
 class RaffleCreateRequest(RaffleWriteFields):
@@ -184,6 +214,14 @@ class RaffleCreateRequest(RaffleWriteFields):
 
 class RafflePatchRequest(RaffleWriteFields):
     version: int
+
+
+class PublishRequest(BaseModel):
+    """Обратная публикация в период начисления: догонять ли платежи за время выключения."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    catch_up_missed: bool | None = None
 
 
 class CompleteRequest(BaseModel):
@@ -281,6 +319,12 @@ class AdminRaffleDetail(BaseModel):
     prizes: list[dict[str, Any]]
     notification_rules: list[dict[str, Any]]
     counters: dict[str, Any]
+    count_recurrent_payments: bool = True
+    max_tickets_per_user: int | None = None
+    unpublished_at: datetime | None = None
+    missed_while_unpublished: int | None = None
+    accrual_gaps: list[dict[str, datetime]] = Field(default_factory=list)
+    pii_encryption_ready: bool = True
 
 
 class FreezeResponse(BaseModel):
@@ -296,6 +340,8 @@ class CompleteResponse(BaseModel):
     status: str
     moved: int
     burned: int
+    # Из burned: сгорели при переносе, потому что не влезли в лимит билетов цели.
+    burned_over_cap: int = 0
 
 
 class AnnulResponse(BaseModel):

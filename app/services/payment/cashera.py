@@ -17,6 +17,7 @@ from app.localization.texts import get_texts
 from app.services import cashera_recurring_cancel as cashera_cancel
 from app.services.cashera_service import cashera_service, normalize_payment_url
 from app.services.payment.payer_identity import account_payer_ref, build_order_id
+from app.services.raffle.classifier import CASHERA_FIRST_CHARGE_DESCRIPTION_PREFIX
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -1019,6 +1020,9 @@ class CasheraPaymentMixin:
             charged_at = _parse_datetime(transaction.get('paid_at')) or datetime.now(UTC)
             record.last_charge_external_id = charge_id
             record.last_charge_at = charged_at
+            # Первое списание подписки подтверждает сам пользователь, следующие — автосписания;
+            # описание различает их для розыгрышей (count_recurrent_payments).
+            is_first_charge = (record.charges_success or 0) == 0
             record.charges_success += 1
             if not was_cancelled:
                 record.status = 'ACTIVE'
@@ -1029,7 +1033,11 @@ class CasheraPaymentMixin:
                 user_id=record.user_id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 amount_kopeks=record.amount_kopeks,
-                description=f'Автопродление {settings.get_cashera_display_name()}',
+                description=(
+                    f'{CASHERA_FIRST_CHARGE_DESCRIPTION_PREFIX}{settings.get_cashera_display_name()}'
+                    if is_first_charge
+                    else f'Автопродление {settings.get_cashera_display_name()}'
+                ),
                 payment_method=PaymentMethod.CASHERA,
                 external_id=charge_id,
                 commit=False,

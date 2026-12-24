@@ -7,7 +7,8 @@
 
 Блокировки: розыгрыш ``FOR SHARE`` (конфликтует только с заморозкой
 ``FOR UPDATE``). ``User`` и ``Subscription`` не блокируются, порядок
-User → Subscription не затрагивается.
+User → Subscription не затрагивается. С лимитом билетов на участника после
+розыгрыша берётся advisory-лок (розыгрыш, участник) — см. ``remaining_capacity``.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
-from sqlalchemy import exists, func, insert, select
+from sqlalchemy import and_, exists, func, insert, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import (
@@ -30,6 +31,8 @@ from app.database.models import (
     RaffleThreshold,
     RaffleTicket,
     Transaction,
+    User,
+    UserStatus,
 )
 
 from . import profile as profile_service
@@ -40,9 +43,13 @@ from .classifier import (
     PaymentFacts,
     facts_from_guest_gift,
     facts_from_transaction,
+    in_accrual_gap,
     in_accrual_window,
     method_excluded,
+    parse_gaps,
     pick_threshold,
+    recurrent_transaction_clause,
+    reissued_credit_clause,
     resolve_gift_method,
     transaction_is_candidate,
 )
@@ -50,21 +57,34 @@ from .codes import generate_public_code
 from .constants import (
     AWARD_ACTIVE,
     AWARD_LATE,
+    CAPPED_TICKET_STATUSES,
     NOTIFY_PROFILE_MISSING,
     NOTIFY_TICKETS_ACCRUED,
     RAFFLE_ACTIVE,
     RAFFLE_FROZEN,
+    TICKET_BURNED,
     TICKET_PENDING_PROFILE,
 )
 from .db import insert_ignore
 from .queue import accrual_tag, enqueue
+from .test_payments import admin_test_payment_clause
 
 
 logger = structlog.get_logger(__name__)
 
 # Окно поиска по created_at для индекса ix_transactions_type_method_created:
-# счёт создаётся раньше оплаты (YooKassa), но не на недели.
-RECONCILE_CREATED_LOOKBACK = timedelta(days=3)
+# счёт создаётся раньше оплаты (YooKassa пишет в created_at создание счёта).
+# Запас — длина периода начисления, но не меньше 3 и не больше 90 дней: счёт,
+# выставленный до старта и оплаченный в периоде, тоже находится. Выборка идёт
+# пачками по id (RECONCILE_BATCH), поэтому длинный период не грузит память.
+RECONCILE_CREATED_LOOKBACK_MIN = timedelta(days=3)
+RECONCILE_CREATED_LOOKBACK_MAX = timedelta(days=90)
+
+
+def reconcile_created_lookback(starts_at: datetime, ends_at: datetime) -> timedelta:
+    return min(RECONCILE_CREATED_LOOKBACK_MAX, max(RECONCILE_CREATED_LOOKBACK_MIN, ends_at - starts_at))
+
+
 RECONCILE_BATCH = 500
 _ACCRUING_STATUSES = (RAFFLE_ACTIVE, RAFFLE_FROZEN)
 
@@ -166,6 +186,64 @@ async def _transaction_still_payable(db: AsyncSession, transaction_id: int, *, l
     return row is not None and row.disputed_at is None
 
 
+async def _ensure_participation(db: AsyncSession, raffle_id: int, user_id: int, now: datetime) -> None:
+    await insert_ignore(
+        db,
+        RaffleParticipation.__table__,
+        {'raffle_id': raffle_id, 'user_id': user_id, 'created_at': now},
+        conflict_columns=['raffle_id', 'user_id'],
+        returning=None,
+    )
+
+
+async def held_tickets(db: AsyncSession, raffle_id: int, user_id: int) -> int:
+    """Билеты участника, которые идут в лимит: активные, ждущие анкеты и выигравшие."""
+    return int(
+        await db.scalar(
+            select(func.count(RaffleTicket.id)).where(
+                RaffleTicket.raffle_id == raffle_id,
+                RaffleTicket.user_id == user_id,
+                RaffleTicket.status.in_(CAPPED_TICKET_STATUSES),
+            )
+        )
+        or 0
+    )
+
+
+# Пространство ключей advisory-локов лимита (старший байт «R»); с двухключевыми
+# локами grace (pg_advisory_xact_lock(int, int)) PostgreSQL их не пересекает.
+_CAP_LOCK_NAMESPACE = 0x52 << 56
+
+
+def cap_lock_key(raffle_id: int, user_id: int) -> int:
+    return _CAP_LOCK_NAMESPACE | ((raffle_id & 0xFFFFFF) << 32) | (user_id & 0xFFFFFFFF)
+
+
+async def remaining_capacity(db: AsyncSession, raffle: Raffle, user_id: int, now: datetime) -> int:
+    """Сколько ещё билетов можно выдать участнику (лимит розыгрыша, решение владельца №18).
+
+    Конкурентные начисления одному участнику сериализуются транзакционным
+    advisory-локом (raffle, user), который берётся ПОСЛЕ розыгрыша ``FOR SHARE``
+    (или ``FOR UPDATE`` у заморозки) и больше никем: цикла блокировок нет.
+    Строку участия не блокируем — её держит ``accept_rules`` до розыгрыша.
+    """
+    await db.execute(text('SELECT pg_advisory_xact_lock(:key)'), {'key': cap_lock_key(raffle.id, user_id)})
+    return max(0, int(raffle.max_tickets_per_user) - await held_tickets(db, raffle.id, user_id))
+
+
+async def is_admin_test_transaction(db: AsyncSession, transaction_id: int) -> bool:
+    """Тестовый платёж админа из настроек бота — билетов нет никогда (решение владельца)."""
+    found = await db.scalar(select(Transaction.id).where(Transaction.id == transaction_id, admin_test_payment_clause()))
+    return found is not None
+
+
+async def is_recurrent_transaction(db: AsyncSession, transaction_id: int) -> bool:
+    found = await db.scalar(
+        select(Transaction.id).where(Transaction.id == transaction_id, recurrent_transaction_clause())
+    )
+    return found is not None
+
+
 async def accrue_facts(
     db: AsyncSession, raffle_id: int, facts: PaymentFacts, *, lock: bool = True
 ) -> AccrualOutcome | None:
@@ -190,8 +268,24 @@ async def accrue_facts(
     if facts.transaction_id is not None and not await _transaction_still_payable(db, facts.transaction_id, lock=lock):
         return None
 
+    if in_accrual_gap(raffle.accrual_gaps, facts.paid_at):
+        # Розыгрыш был снят с публикации без догонки (решение владельца №17).
+        return None
+    if (
+        not raffle.count_recurrent_payments
+        and facts.transaction_id is not None
+        and await is_recurrent_transaction(db, facts.transaction_id)
+    ):
+        # Автосписание провайдера, а розыгрыш их не учитывает (решение владельца №2).
+        return None
+
+    # Поздний платёж (после заморозки): билеты выпускаются сразу сгоревшими и
+    # никуда не переносятся (решение владельца №7).
     late = raffle.status == RAFFLE_FROZEN
     now = datetime.now(UTC)
+    tickets = picked[1]
+    if raffle.max_tickets_per_user:
+        tickets = min(tickets, await remaining_capacity(db, raffle, facts.user_id, now))
     award_id = await insert_ignore(
         db,
         RafflePaymentAward.__table__,
@@ -206,8 +300,7 @@ async def accrue_facts(
             'amount_kopeks': facts.amount_kopeks,
             'paid_at': facts.paid_at,
             'threshold_min_kopeks': picked[0],
-            # Поздний платёж (после заморозки) в этот розыгрыш билетов не даёт.
-            'tickets_count': 0 if late else picked[1],
+            'tickets_count': tickets,
             'status': AWARD_LATE if late else AWARD_ACTIVE,
             'created_at': now,
         },
@@ -216,19 +309,20 @@ async def accrue_facts(
     if award_id is None:
         return None
     if late:
-        logger.info('Платёж дошёл после заморозки, билеты не выданы', raffle_id=raffle.id, award_id=award_id)
-        return AccrualOutcome(raffle.id, facts.user_id, award_id, 0, None, late=True)
+        if tickets:
+            await _issue_tickets(db, raffle.id, award_id, facts.user_id, tickets, TICKET_BURNED, now)
+        logger.info(
+            'Платёж дошёл после заморозки, билеты сгорели', raffle_id=raffle.id, award_id=award_id, tickets=tickets
+        )
+        return AccrualOutcome(raffle.id, facts.user_id, award_id, tickets, TICKET_BURNED, late=True)
+    if not tickets:
+        logger.info('Лимит билетов на участника исчерпан', raffle_id=raffle.id, user_id=facts.user_id)
+        return AccrualOutcome(raffle.id, facts.user_id, award_id, 0, None, late=False)
 
     complete = await profile_service.is_complete_for(db, raffle, facts.user_id)
     status = profile_service.initial_ticket_status(raffle, complete)
-    await _issue_tickets(db, raffle.id, award_id, facts.user_id, picked[1], status, now)
-    await insert_ignore(
-        db,
-        RaffleParticipation.__table__,
-        {'raffle_id': raffle.id, 'user_id': facts.user_id, 'created_at': now},
-        conflict_columns=['raffle_id', 'user_id'],
-        returning=None,
-    )
+    await _issue_tickets(db, raffle.id, award_id, facts.user_id, tickets, status, now)
+    await _ensure_participation(db, raffle.id, facts.user_id, now)
     await enqueue(db, raffle.id, facts.user_id, NOTIFY_TICKETS_ACCRUED, accrual_tag(now))
     if status == TICKET_PENDING_PROFILE:
         await enqueue(db, raffle.id, facts.user_id, NOTIFY_PROFILE_MISSING, 'pm:first')
@@ -237,10 +331,10 @@ async def accrue_facts(
         raffle_id=raffle.id,
         user_id=facts.user_id,
         award_id=award_id,
-        tickets_count=picked[1],
+        tickets_count=tickets,
         ticket_status=status,
     )
-    return AccrualOutcome(raffle.id, facts.user_id, award_id, picked[1], status, late=False)
+    return AccrualOutcome(raffle.id, facts.user_id, award_id, tickets, status, late=False)
 
 
 async def candidate_raffle_ids(db: AsyncSession, paid_at: datetime) -> list[int]:
@@ -286,12 +380,53 @@ async def accrue_transaction(db: AsyncSession, transaction_id: int) -> list[Accr
     facts = facts_from_transaction(transaction) if transaction is not None else None
     if facts is None or await is_test_payment_transaction(db, transaction_id):
         return []
+    if await is_admin_test_transaction(db, transaction_id):
+        return []
     return await _accrue_everywhere(db, facts)
+
+
+async def resolve_gift_buyer(db: AsyncSession, purchase: GuestPurchase) -> int | None:
+    """Зарегистрированный покупатель подарка (решение владельца, утро 24.12).
+
+    Вошёл в кабинет — ``buyer_user_id``. Купил с лендинга без входа — аккаунт с
+    ПОДТВЕРЖДЁННЫМ email покупателя (без учёта регистра): ровно одно совпадение,
+    аккаунт не удалён и создан не позже оплаты (регистрация после покупки билетов
+    задним числом не даёт — решение №3). Ник Telegram не используется: это
+    свободный текст, ник могут сменить и занять. Иначе ``None``.
+    """
+    if purchase.buyer_user_id is not None:
+        return purchase.buyer_user_id
+    value = (purchase.contact_value or '').strip()
+    if purchase.contact_type != 'email' or not value or purchase.paid_at is None:
+        return None
+    from app.services.rbac_bootstrap_service import has_proven_email
+
+    users = (
+        (
+            await db.execute(
+                select(User)
+                .where(
+                    func.lower(User.email) == value.lower(),
+                    User.status != UserStatus.DELETED.value,
+                    User.created_at <= purchase.paid_at,
+                )
+                .limit(2)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    # Два аккаунта на один адрес — неоднозначно; неподтверждённый ящик — как в
+    # доставке покупок (email_belongs_to_unconfirmed_account): не наш покупатель.
+    if len(users) != 1 or not has_proven_email(users[0]):
+        return None
+    return users[0].id
 
 
 async def accrue_guest_gift(db: AsyncSession, purchase_id: int) -> list[AccrualOutcome]:
     purchase = await db.get(GuestPurchase, purchase_id, populate_existing=True)
-    facts = facts_from_guest_gift(purchase) if purchase is not None else None
+    buyer = await resolve_gift_buyer(db, purchase) if purchase is not None else None
+    facts = facts_from_guest_gift(purchase, buyer) if purchase is not None else None
     if facts is None:
         return []
     return await _accrue_everywhere(db, facts)
@@ -372,6 +507,71 @@ def _allowed_methods(raffle: Raffle) -> list[str]:
     return [method for method in REAL_PAYMENT_METHODS if method not in excluded]
 
 
+def _transaction_filters(raffle: Raffle, starts_at: datetime, ends_at: datetime, min_amount: int) -> list[Any]:
+    """Условия сверки по ``transactions``: §4.1, окно, порог, ещё не учтены в розыгрыше."""
+    paid_at = func.coalesce(Transaction.completed_at, Transaction.created_at)
+    filters = [
+        Transaction.type.in_(ELIGIBLE_TRANSACTION_TYPES),
+        Transaction.payment_method.in_(_allowed_methods(raffle)),
+        Transaction.is_completed.is_(True),
+        Transaction.created_at >= starts_at - reconcile_created_lookback(starts_at, ends_at),
+        paid_at >= starts_at,
+        paid_at < ends_at,
+        func.abs(Transaction.amount_kopeks) >= min_amount,
+        Transaction.disputed_at.is_(None),
+        ~reissued_credit_clause(),
+        ~admin_test_payment_clause(),
+        ~exists().where(
+            RafflePaymentAward.raffle_id == raffle.id,
+            RafflePaymentAward.transaction_id == Transaction.id,
+        ),
+    ]
+    for gap_start, gap_end in parse_gaps(raffle.accrual_gaps):
+        filters.append(~and_(paid_at >= gap_start, paid_at < gap_end))
+    if not raffle.count_recurrent_payments:
+        filters.append(~recurrent_transaction_clause())
+    return filters
+
+
+def _gift_filters(raffle: Raffle, starts_at: datetime, ends_at: datetime, min_amount: int) -> list[Any]:
+    filters = [
+        GuestPurchase.is_gift.is_(True),
+        or_(GuestPurchase.buyer_user_id.is_not(None), GuestPurchase.contact_type == 'email'),
+        GuestPurchase.status.in_(ELIGIBLE_GIFT_STATUSES),
+        GuestPurchase.paid_at >= starts_at,
+        GuestPurchase.paid_at < ends_at,
+        GuestPurchase.amount_kopeks >= min_amount,
+        ~exists().where(
+            RafflePaymentAward.raffle_id == raffle.id,
+            RafflePaymentAward.guest_purchase_id == GuestPurchase.id,
+        ),
+    ]
+    for gap_start, gap_end in parse_gaps(raffle.accrual_gaps):
+        filters.append(~and_(GuestPurchase.paid_at >= gap_start, GuestPurchase.paid_at < gap_end))
+    return filters
+
+
+async def count_missed_payments(db: AsyncSession, raffle: Raffle, starts_at: datetime, ends_at: datetime) -> int:
+    """Сколько платежей окна ещё не учтено в розыгрыше (оценка для диалога «догонять?»).
+
+    Порог — минимальный из порогов розыгрыша; тестовые платежи и исключённые
+    методы подарков не вычитаются, поэтому число — верхняя оценка.
+    """
+    thresholds = await load_thresholds(db, raffle.id)
+    starts_at = max(starts_at, raffle.accrual_starts_at)
+    ends_at = min(ends_at, raffle.accrual_ends_at)
+    if not thresholds or ends_at <= starts_at:
+        return 0
+    min_amount = min(amount for amount, _ in thresholds)
+    transactions = await db.scalar(
+        select(func.count(Transaction.id)).where(*_transaction_filters(raffle, starts_at, ends_at, min_amount))
+    )
+    gifts = await db.scalar(
+        select(func.count(GuestPurchase.id)).where(*_gift_filters(raffle, starts_at, ends_at, min_amount))
+    )
+    return int(transactions or 0) + int(gifts or 0)
+
+
 async def reconcile_raffle(db: AsyncSession, raffle: Raffle, *, locked: bool = False) -> int:
     """Догоняет пропущенные платежи периода. Возвращает число новых начислений.
 
@@ -385,8 +585,8 @@ async def reconcile_raffle(db: AsyncSession, raffle: Raffle, *, locked: bool = F
         return 0
     min_amount = min(amount for amount, _ in thresholds)
     starts_at, ends_at = raffle.accrual_starts_at, raffle.accrual_ends_at
-    allowed = _allowed_methods(raffle)
-    paid_at = func.coalesce(Transaction.completed_at, Transaction.created_at)
+    transaction_filters = _transaction_filters(raffle, starts_at, ends_at, min_amount)
+    gift_filters = _gift_filters(raffle, starts_at, ends_at, min_amount)
     created = 0
 
     async def _apply(facts: PaymentFacts) -> None:
@@ -412,21 +612,7 @@ async def reconcile_raffle(db: AsyncSession, raffle: Raffle, *, locked: bool = F
             (
                 await db.execute(
                     select(Transaction)
-                    .where(
-                        Transaction.id > last_id,
-                        Transaction.type.in_(ELIGIBLE_TRANSACTION_TYPES),
-                        Transaction.payment_method.in_(allowed),
-                        Transaction.is_completed.is_(True),
-                        Transaction.created_at >= starts_at - RECONCILE_CREATED_LOOKBACK,
-                        paid_at >= starts_at,
-                        paid_at < ends_at,
-                        func.abs(Transaction.amount_kopeks) >= min_amount,
-                        Transaction.disputed_at.is_(None),
-                        ~exists().where(
-                            RafflePaymentAward.raffle_id == raffle.id,
-                            RafflePaymentAward.transaction_id == Transaction.id,
-                        ),
-                    )
+                    .where(Transaction.id > last_id, *transaction_filters)
                     .order_by(Transaction.id)
                     .limit(RECONCILE_BATCH)
                 )
@@ -454,19 +640,7 @@ async def reconcile_raffle(db: AsyncSession, raffle: Raffle, *, locked: bool = F
             (
                 await db.execute(
                     select(GuestPurchase)
-                    .where(
-                        GuestPurchase.id > last_id,
-                        GuestPurchase.is_gift.is_(True),
-                        GuestPurchase.buyer_user_id.is_not(None),
-                        GuestPurchase.status.in_(ELIGIBLE_GIFT_STATUSES),
-                        GuestPurchase.paid_at >= starts_at,
-                        GuestPurchase.paid_at < ends_at,
-                        GuestPurchase.amount_kopeks >= min_amount,
-                        ~exists().where(
-                            RafflePaymentAward.raffle_id == raffle.id,
-                            RafflePaymentAward.guest_purchase_id == GuestPurchase.id,
-                        ),
-                    )
+                    .where(GuestPurchase.id > last_id, *gift_filters)
                     .order_by(GuestPurchase.id)
                     .limit(RECONCILE_BATCH)
                 )
@@ -479,7 +653,7 @@ async def reconcile_raffle(db: AsyncSession, raffle: Raffle, *, locked: bool = F
         facts_batch = []
         for purchase in purchases:
             last_id = purchase.id
-            facts = facts_from_guest_gift(purchase)
+            facts = facts_from_guest_gift(purchase, await resolve_gift_buyer(db, purchase))
             if facts is None or method_excluded(
                 raffle.excluded_payment_methods, resolve_gift_method(facts.payment_method)
             ):

@@ -26,6 +26,7 @@ from app.database.models import (
     User,
 )
 
+from . import pii
 from .audit import append_event
 from .codes import normalize_lookup_input
 from .constants import (
@@ -182,7 +183,10 @@ async def _latest_lookup_id(db: AsyncSession, raffle_id: int, actor_user_id: int
     )
 
 
-def contact_links(profile: RaffleParticipantProfile | None, fallback_username: str | None) -> dict[str, str | None]:
+def contact_links(
+    profile: RaffleParticipantProfile | pii.ProfileView | None, fallback_username: str | None
+) -> dict[str, str | None]:
+    profile = pii.view(profile)
     username = (profile.telegram_username if profile is not None else None) or fallback_username
     whatsapp = profile.whatsapp if profile is not None else None
     phone = profile.phone if profile is not None else None
@@ -193,7 +197,8 @@ def contact_links(profile: RaffleParticipantProfile | None, fallback_username: s
     }
 
 
-def profile_payload(profile: RaffleParticipantProfile | None) -> dict[str, Any] | None:
+def profile_payload(profile: RaffleParticipantProfile | pii.ProfileView | None) -> dict[str, Any] | None:
+    profile = pii.view(profile)
     if profile is None:
         return None
     return {
@@ -222,6 +227,7 @@ async def lookup_contacts(
         raise RaffleConflict('lookup_without_owner')
     user = await db.get(User, entry.user_id)
     profile = await db.get(RaffleParticipantProfile, entry.user_id)
+    await pii.ensure_keyring(db)
     await append_event(
         db,
         raffle_id,

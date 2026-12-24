@@ -1533,3 +1533,33 @@ async def test_confirmed_charge_locks_subscription_row_and_extends_fresh_end_dat
         await db.refresh(subscription)
         end = subscription.end_date if subscription.end_date.tzinfo else subscription.end_date.replace(tzinfo=UTC)
         assert end >= fresh_end + timedelta(days=29)
+
+
+async def test_first_charge_and_auto_charges_are_labelled_for_raffles(monkeypatch):
+    """Первое списание подписки — платёж пользователя, следующие — автосписания (count_recurrent_payments)."""
+    from app.services.payment.platega import PlategaPaymentMixin
+    from app.services.raffle.classifier import PLATEGA_FIRST_CHARGE_DESCRIPTION, PLATEGA_RECURRENT_DESCRIPTION
+
+    class Svc(PlategaPaymentMixin):
+        """Без атрибута bot."""
+
+    async with _memory_session(monkeypatch) as db:
+        db.add(Subscription(id=1, user_id=1, status='active', end_date=datetime.now(UTC) + timedelta(days=2)))
+        await db.commit()
+        await _create_recurring_record(db, platega_subscription_id='ps-lab')
+        svc = Svc()
+        for charge_id in ('charge-a', 'charge-b'):
+            await svc.process_platega_subscription_callback(
+                db,
+                {
+                    'Status': 'CONFIRMED',
+                    'Id': charge_id,
+                    'Amount': 199,
+                    'Currency': 'RUB',
+                    'PaymentMethod': 6,
+                    'SubscriptionId': 'ps-lab',
+                    'NextChargeAt': '2026-09-01T00:00:00Z',
+                },
+            )
+        rows = dict((await db.execute(select(Transaction.external_id, Transaction.description))).all())
+    assert rows == {'charge-a': PLATEGA_FIRST_CHARGE_DESCRIPTION, 'charge-b': PLATEGA_RECURRENT_DESCRIPTION}
