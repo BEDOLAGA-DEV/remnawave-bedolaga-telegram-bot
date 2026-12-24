@@ -756,6 +756,7 @@ async def fulfill_purchase(
                 connected_squads=squads,
                 paid_traffic_reset=False,
                 reset_used_traffic=reset_traffic,
+                paid_period=True,
             )
         elif existing_subscription is not None:
             # A different tariff keeps the existing replacement policy.
@@ -1959,6 +1960,7 @@ async def activate_purchase(
                 paid_traffic_reset=False,
                 reset_used_traffic=reset_traffic if is_tariff_renewal else None,
                 commit=False,
+                paid_period=True,
             )
         elif existing_subscription is not None:
             subscription = await replace_subscription(

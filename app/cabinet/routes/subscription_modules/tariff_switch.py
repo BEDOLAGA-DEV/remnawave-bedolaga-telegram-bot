@@ -544,6 +544,11 @@ async def switch_tariff(
     # Счётчик трафика обнуляет только ОПЛАЧЕННОЕ переключение — иначе прыжок
     # туда-обратно по бесплатному направлению давал новую квоту каждый раз.
     reset_used_traffic = should_reset_used_traffic(upgrade_cost)
+    if reset_used_traffic:
+        # Оплаченная смена тарифа начинает новый цикл MONTH_PAID_PERIOD, бесплатная — нет.
+        from app.services.traffic_paid_period import restart_paid_period
+
+        restart_paid_period(subscription, now=datetime.now(UTC))
     if reset_used_traffic and accounting_panel is None:
         subscription.traffic_used_gb = 0.0
 

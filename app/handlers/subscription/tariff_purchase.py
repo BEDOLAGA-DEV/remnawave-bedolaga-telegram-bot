@@ -3205,6 +3205,7 @@ async def confirm_tariff_extend(
                 connected_squads=checkout_squads if was_trial else None,
                 paid_traffic_reset=settings.RESET_TRAFFIC_ON_PAYMENT or was_trial,
                 commit=False,
+                paid_period=True,
             )
 
             transaction = await create_transaction(
@@ -4008,6 +4009,7 @@ async def confirm_tariff_switch(
                 connected_squads=squads,
                 paid_traffic_reset=should_reset_used_traffic(final_price),
                 commit=False,
+                paid_period=final_price > 0,
             )
 
             transaction = await create_transaction(
@@ -5408,6 +5410,11 @@ async def confirm_instant_switch(
 
         # Счётчик трафика обнуляет только ОПЛАЧЕННОЕ переключение (см. tariff_switch_policy).
         reset_used_traffic = should_reset_used_traffic(upgrade_cost)
+        if reset_used_traffic:
+            # Оплаченная смена тарифа начинает новый цикл MONTH_PAID_PERIOD, бесплатная — нет.
+            from app.services.traffic_paid_period import restart_paid_period
+
+            restart_paid_period(subscription, now=datetime.now(UTC))
         if reset_used_traffic and accounting_panel is None:
             subscription.traffic_used_gb = 0.0
 

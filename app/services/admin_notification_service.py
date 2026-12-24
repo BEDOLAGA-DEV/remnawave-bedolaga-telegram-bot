@@ -2015,6 +2015,39 @@ class AdminNotificationService:
             logger.error('Ошибка отправки уведомления о grace-доступе', error=error)
             return False
 
+    async def send_managed_quota_override_notification(
+        self, *, user: User, subscription: Subscription, fields: tuple[str, ...] | list[str]
+    ) -> bool:
+        """Лимит или стратегию управляемой подписки поменяли руками в панели.
+
+        Бот вернул свои значения (их ведёт учёт трафика), админу говорим, где
+        квоту меняют на самом деле. Частоту ограничивает вызывающий.
+        """
+        if not self._is_enabled():
+            return False
+        texts = await self._notification_texts()
+        try:
+            labels = {
+                'traffic_limit_bytes': texts.t('ADMIN_NOTIFY_QUOTA_FIELD_LIMIT'),
+                'traffic_limit_strategy': texts.t('ADMIN_NOTIFY_QUOTA_FIELD_STRATEGY'),
+            }
+            tariff = _loaded_relationship(subscription, 'tariff')
+            subscription_line = f'#{subscription.id}'
+            if tariff is not None and getattr(tariff, 'name', None):
+                subscription_line += f' «{html.escape(tariff.name)}»'
+            message = texts.t('ADMIN_NOTIFY_MANAGED_QUOTA_OVERRIDE').format(
+                v0=self._get_user_display(user),
+                v1=self._get_user_identifier_label(user),
+                v2=self._get_user_identifier_display(user),
+                v3=subscription_line,
+                v4=', '.join(labels.get(field, html.escape(field)) for field in fields),
+                v5=format_local_datetime(datetime.now(UTC), '%d.%m.%Y %H:%M:%S'),
+            )
+            return await self._send_message(message, category=NotificationCategory.INFRASTRUCTURE)
+        except Exception as error:
+            logger.warning('Managed quota override notification failed', error_type=type(error).__name__)
+            return False
+
     async def send_webhook_notification(self, text: str) -> bool:
         """Send a generic webhook/infrastructure notification to admin chat.
 

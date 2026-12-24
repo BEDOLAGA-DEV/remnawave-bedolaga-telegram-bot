@@ -45,13 +45,19 @@ async def stage_paid_base_grant(db, subscription, *, operation_key: str, reset_b
         raise AccountingConflict('Paid grant awaits completed accounting migration')
     base = max(0, (subscription.traffic_limit_gb or 0) - (subscription.purchased_traffic_gb or 0)) * 1024**3
     from app.database.models import Tariff
-    from app.services.panel_sync.traffic_strategy import get_traffic_reset_strategy
+    from app.services.panel_sync.traffic_strategy import get_business_reset_strategy
+    from app.services.traffic_accounting_service import calendar_anchors
 
     tariff = await db.get(Tariff, subscription.tariff_id) if subscription.tariff_id else None
-    strategy = get_traffic_reset_strategy(tariff).value
+    strategy = get_business_reset_strategy(tariff)
     moment = datetime.now(UTC)
+    anchor, next_anchor = calendar_anchors(strategy, state, subscription)
     expiry = next_base_refresh(
-        strategy, now=moment, anchor=_aware(state.calendar_anchor), timezone=ZoneInfo(state.calendar_timezone)
+        strategy,
+        now=moment,
+        anchor=anchor,
+        next_anchor=next_anchor,
+        timezone=ZoneInfo(state.calendar_timezone),
     )
     intent = TrafficBaseGrantIntent(
         subscription_id=subscription.id,

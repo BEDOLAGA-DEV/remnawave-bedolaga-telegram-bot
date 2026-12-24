@@ -21,7 +21,39 @@ _STRATEGY_BY_MODE = {
     'WEEK': 'WEEK',
     'MONTH': 'MONTH',
     'MONTH_ROLLING': 'MONTH_ROLLING',
+    # Панель не умеет цикл от начала оплаченного периода: счётчик держит NO_RESET,
+    # сбросы по границам периода делает бот (traffic_paid_period).
+    'MONTH_PAID_PERIOD': 'NO_RESET',
 }
+
+#: Режим, который есть только у бота.
+PAID_PERIOD_MODE = 'MONTH_PAID_PERIOD'
+
+
+def _configured_mode(tariff=None) -> str:
+    tariff_mode = getattr(tariff, 'traffic_reset_mode', None) if tariff is not None else None
+    return (tariff_mode or settings.DEFAULT_TRAFFIC_RESET_STRATEGY or 'NO_RESET').upper()
+
+
+def get_business_reset_strategy(tariff=None) -> str:
+    """Календарь, по которому бот обновляет базовую квоту.
+
+    Совпадает со стратегией панели, кроме ``MONTH_PAID_PERIOD``: её панель
+    не знает, поэтому в запрос уходит ``NO_RESET``, а календарь ведёт бот.
+    """
+    if _configured_mode(tariff) == PAID_PERIOD_MODE:
+        return PAID_PERIOD_MODE
+    return get_traffic_reset_strategy(tariff).value
+
+
+def counter_resets_periodically(tariff=None) -> bool:
+    """Обнулится ли счётчик used сам по календарю — панелью или ботом.
+
+    ``MONTH_PAID_PERIOD`` уходит в панель как ``NO_RESET``, но счётчик на границах
+    оплаченного периода обнуляет бот, поэтому для решений «подождать сброса» это
+    календарный режим, а не «без сброса».
+    """
+    return get_business_reset_strategy(tariff) != 'NO_RESET'
 
 
 def get_traffic_reset_strategy(tariff=None) -> TrafficLimitStrategy:

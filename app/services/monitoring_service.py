@@ -1779,6 +1779,7 @@ class MonitoringService:
                                 autopay_period,
                                 paid_traffic_reset=settings.RESET_TRAFFIC_ON_PAYMENT,
                                 commit=False,
+                                paid_period=True,
                             )
                             description = f'Автопродление подписки на {autopay_period} дней'
                             transaction = await create_transaction(

@@ -640,6 +640,17 @@ async def patch_managed_traffic(api, *, user_id: int, limit_bytes: int | None = 
     return await api.update_user(**kwargs)
 
 
+async def reset_panel_traffic_counter(api, *, user_id: int):
+    """Обнулить счётчик used в панели по границе цикла, который ведёт бот.
+
+    Не выдаёт квоту и не трогает лимит: управляемый учёт сразу после сброса
+    проецирует новый лимит, классический режим держит прежний. Вызывающий
+    отвечает за идемпотентность: сбрасывает, только если ``last_traffic_reset_at``
+    панели раньше границы. Транспорт сам запрос не повторяет.
+    """
+    return await api.reset_user_traffic(user_id, enrich=False)
+
+
 async def _push_managed_subscription(
     api, subscription, *, db, now, only_fields, reset_devices, user_tag, create_if_missing, recreate_on_missing
 ):

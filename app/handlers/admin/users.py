@@ -5589,8 +5589,15 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
             else:
                 subscription.start_date = current_time
 
+            previous_end = subscription.end_date
             subscription.end_date = extension_base_date + timedelta(days=period_days) + bonus_period
             subscription.pending_panel_expire_at = subscription.end_date
+            # Покупка за баланс пользователя — оплаченный период.
+            from app.services.traffic_paid_period import advance_paid_period
+
+            advance_paid_period(
+                subscription, previous_end=previous_end, now=current_time, restarted=bool(subscription.is_trial)
+            )
             subscription.status = SubscriptionStatus.ACTIVE.value
             subscription.updated_at = current_time
 
@@ -6232,6 +6239,7 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
                 paid_traffic_reset=False,
                 reset_used_traffic=reset_traffic,
                 commit=not managed_purchase,
+                paid_period=True,
             )
         else:
             # Создаем новую подписку (или ещё одну копию тарифа — по выбору админа)

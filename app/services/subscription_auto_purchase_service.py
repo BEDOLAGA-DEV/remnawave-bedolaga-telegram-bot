@@ -642,6 +642,7 @@ async def _auto_extend_subscription(
                 or (settings.RESET_TRAFFIC_ON_TARIFF_SWITCH if is_tariff_change else settings.RESET_TRAFFIC_ON_PAYMENT)
             ),
             commit=False,
+            paid_period=True,
         )
         if was_trial and subscription.is_trial:
             subscription.is_trial = False
@@ -1199,6 +1200,7 @@ async def _auto_purchase_tariff(
                 paid_traffic_reset=False,
                 reset_used_traffic=reset_used_traffic,
                 **({'commit': False} if atomic_purchase else {}),
+                paid_period=True,
             )
             if was_trial_conversion:
                 subscription.is_trial = False
@@ -2693,7 +2695,12 @@ async def _try_auto_extend_expired_after_topup(
             await db.refresh(user)
             return False
         updated_subscription = await extend_subscription(
-            db, subscription, period_days, paid_traffic_reset=settings.RESET_TRAFFIC_ON_PAYMENT, commit=False
+            db,
+            subscription,
+            period_days,
+            paid_traffic_reset=settings.RESET_TRAFFIC_ON_PAYMENT,
+            commit=False,
+            paid_period=True,
         )
         transaction = await create_transaction(
             db=db,

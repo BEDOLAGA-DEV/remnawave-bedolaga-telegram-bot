@@ -2373,7 +2373,7 @@ class Tariff(Base):
     # Видимость в разделе подарков
     show_in_gift = Column(Boolean, default=True, server_default='true', nullable=False)
 
-    # Режим сброса трафика: DAY, WEEK, MONTH, MONTH_ROLLING, NO_RESET (по умолчанию берётся из конфига)
+    # Режим сброса трафика: DAY, WEEK, MONTH, MONTH_ROLLING, MONTH_PAID_PERIOD, NO_RESET (по умолчанию берётся из конфига)
     traffic_reset_mode = Column(String(20), nullable=True, default=None)  # None = использовать глобальную настройку
 
     # Внешний сквад RemnaWave (UUID) — назначается пользователю при создании подписки
@@ -2892,6 +2892,14 @@ class Subscription(Base):
     # Last paid period (purchase or manual extension). Autopay uses it only when
     # AUTOPAY_USE_LAST_PURCHASED_PERIOD is on and autopay_period_days is NULL.
     last_purchased_period_days = Column(Integer, nullable=True)
+    # Режим сброса MONTH_PAID_PERIOD: начало текущего оплаченного периода и
+    # начало уже оплаченного следующего (досрочное продление). NULL у старых
+    # строк — якорем служит start_date.
+    traffic_cycle_anchor_at = Column(AwareDateTime(), nullable=True)
+    traffic_cycle_next_anchor_at = Column(AwareDateTime(), nullable=True)
+    # Последняя граница цикла, обработанная классическим сбросом (traffic_paid_period).
+    # NULL — режим только что включён: первая граница лишь записывается.
+    last_paid_reset_boundary_at = Column(AwareDateTime(), nullable=True)
 
     created_at = Column(AwareDateTime(), default=func.now())
     updated_at = Column(AwareDateTime(), default=func.now(), onupdate=func.now())
@@ -3129,11 +3137,20 @@ class Subscription(Base):
         return min((used / self.traffic_limit_gb) * 100, 100.0)
 
     def extend_subscription(self, days: int):
+        """Оплаченное рекуррентное продление (Lava, Platega, Cashera, CisPay).
+
+        Только оплаченные списания: якоря цикла MONTH_PAID_PERIOD двигаются здесь же.
+        """
+        now = datetime.now(UTC)
         end = _aware(self.end_date)
-        if end and end > datetime.now(UTC):
+        if end and end > now:
             self.end_date = end + timedelta(days=days)
         else:
-            self.end_date = datetime.now(UTC) + timedelta(days=days)
+            self.end_date = now + timedelta(days=days)
+        if days > 0:
+            from app.services.traffic_cycle_anchor import advance_paid_period
+
+            advance_paid_period(self, previous_end=end, now=now, restarted=False)
 
         if days > 0:
             self.pending_panel_expire_at = self.end_date
@@ -3298,6 +3315,9 @@ class TrafficAccountingState(Base):
     calendar_timezone = Column(String(64), nullable=False)
     calendar_anchor = Column(AwareDateTime(), nullable=False)
     next_refresh_at = Column(AwareDateTime(), nullable=True, index=True)
+    # Calendar base refresh committed; the panel counter must show a reset at or
+    # after this boundary. Delivery resets it once, then clears the marker.
+    counter_reset_after = Column(AwareDateTime(), nullable=True)
     migrated_at = Column(AwareDateTime(), nullable=False, default=func.now())
     updated_at = Column(AwareDateTime(), nullable=False, default=func.now(), onupdate=func.now())
 

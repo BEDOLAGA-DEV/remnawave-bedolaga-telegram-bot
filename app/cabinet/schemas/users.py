@@ -82,6 +82,11 @@ class UserSubscriptionInfo(BaseModel):
     grace_until: datetime | None = None
     purchased_traffic_gb: int = 0
     traffic_purchases: list[TrafficPurchaseItem] = []
+    # 'managed' — расход и остаток считает учёт бота (traffic_used_gb уже из него),
+    # 'legacy' — расход берётся из счётчика панели.
+    traffic_accounting_mode: str = 'legacy'
+    traffic_remaining_gb: float | None = None
+    next_traffic_refresh_at: datetime | None = None
 
     # Platega SBP auto-renewal (admin view only — populated by the async
     # builder; the sync builder leaves both at their None default).

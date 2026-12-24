@@ -325,6 +325,7 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
                     else False,
                     commit=False,
                     provider_charge=True,
+                    paid_period=True,
                 )
             else:
                 target.extend_subscription(snapshot['period_days'])

@@ -341,6 +341,8 @@ async def test_parallel_delivery_is_bounded_and_stop_closes_every_client(monkeyp
         worker = TrafficAccountingWorker(async_sessionmaker(db.bind, expire_on_commit=False), Service)
         monkeypatch.setattr('app.services.traffic_accounting_worker.deliver_account_projection', deliver)
         worker._record_result = AsyncMock()
+        # The paid-period reset scan runs as its own task with its own client.
+        worker.run_paid_period_resets = AsyncMock(return_value=0)
         await worker.start()
         try:
             await asyncio.wait_for(all_entered.wait(), 2)

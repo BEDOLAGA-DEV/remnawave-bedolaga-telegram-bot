@@ -448,6 +448,7 @@ class SubscriptionRenewalService:
                 paid_traffic_reset=settings.RESET_TRAFFIC_ON_PAYMENT or was_trial,
                 commit=False,
                 **conversion_terms,
+                paid_period=True,
             )
             # Оплата у провайдера с доплатой с баланса (продление через CryptoBot):
             # доплата пишется своей строкой с методом «баланс», строка провайдера —

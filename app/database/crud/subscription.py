@@ -670,12 +670,16 @@ async def _revive_paid_subscription(
     if connected_squads is not None and (connected_squads or was_trial):
         subscription.connected_squads = list(connected_squads)
 
+    previous_end = subscription.end_date
     base_date = subscription.end_date if was_alive else now
     if not was_alive:
         subscription.start_date = now
         subscription.traffic_used_gb = 0.0
     subscription.end_date = base_date + timedelta(days=duration_days)
     subscription.pending_panel_expire_at = subscription.end_date
+    from app.services.traffic_paid_period import advance_paid_period
+
+    advance_paid_period(subscription, previous_end=previous_end, now=now, restarted=was_trial)
     subscription.updated_at = now
 
     if commit:
@@ -825,6 +829,7 @@ async def _convert_trial_subscription_to_paid(
         reset_used_traffic=True if trial_subscription.status == SubscriptionStatus.EXPIRED.value else None,
         paid_traffic_reset=True,
         commit=commit,
+        paid_period=True,
     )
 
     logger.info(
@@ -1148,6 +1153,9 @@ async def replace_subscription(
     subscription.start_date = current_time
     subscription.end_date = current_time + timedelta(days=duration_days)
     subscription.pending_panel_expire_at = subscription.end_date
+    from app.services.traffic_paid_period import restart_paid_period
+
+    restart_paid_period(subscription, now=current_time)
     subscription.traffic_limit_gb = traffic_limit_gb
     subscription.traffic_used_gb = 0.0
 
@@ -1422,12 +1430,11 @@ async def _expired_purchase_drop_must_wait(
         return False
 
     from app.database.crud.tariff import get_tariff_by_id
-    from app.external.remnawave_api import TrafficLimitStrategy
-    from app.services.panel_sync.traffic_strategy import get_traffic_reset_strategy
+    from app.services.panel_sync.traffic_strategy import counter_resets_periodically
 
     tariff = await get_tariff_by_id(db, subscription.tariff_id) if subscription.tariff_id else None
-    if get_traffic_reset_strategy(tariff) == TrafficLimitStrategy.NO_RESET:
-        return False  # панель сама не сбросит — ждать нечего
+    if not counter_resets_periodically(tariff):
+        return False  # счётчик сам не обнулится — ждать нечего
 
     from app.services.traffic_package_usage import read_panel_used_gb
 
@@ -1657,6 +1664,7 @@ async def extend_subscription(
     commit: bool = True,
     provider_charge: bool = False,
     remember_purchase_period: bool = False,
+    paid_period: bool = False,
 ) -> Subscription:
     """Продлевает подписку на указанное количество дней.
 
@@ -1680,6 +1688,10 @@ async def extend_subscription(
             сбрасывает (или нет) счётчик в панели — иначе бот показывает расход 0,
             а панель настоящий. ``None`` — прежнее правило: при смене тарифа по
             ``RESET_TRAFFIC_ON_TARIFF_SWITCH``, при продлении всегда.
+        paid_period: дни ОПЛАЧЕНЫ (покупка, продление, оплаченная смена тарифа).
+            Только такие дни двигают якоря цикла MONTH_PAID_PERIOD. Бонусы,
+            промокоды, колесо, конкурсы и дни от админа оставляют ``False``:
+            иначе они считались бы досрочным продлением и давали лишнюю базу.
     """
     current_time = datetime.now(UTC)
 
@@ -1757,6 +1769,7 @@ async def extend_subscription(
     if is_tariff_change:
         logger.info('🔄 Обнаружена СМЕНА тарифа', tariff_id=subscription.tariff_id, tariff_id_2=tariff_id)
 
+    previous_end_date = subscription.end_date
     if days < 0:
         subscription.end_date = subscription.end_date + timedelta(days=days)
         logger.info('📅 Срок подписки уменьшен', abs=abs(days), end_date=subscription.end_date)
@@ -1804,6 +1817,26 @@ async def extend_subscription(
         # Подписка истекла - начинаем с текущей даты
         subscription.end_date = current_time + timedelta(days=days)
         logger.info('📅 Подписка истекла, устанавливаем новую дату окончания', days=days)
+
+    if days > 0 and paid_period:
+        # Якоря цикла MONTH_PAID_PERIOD ведём для любого тарифа: его могут
+        # перевести в этот режим позже. Смена тарифа перезапускает цикл, только
+        # если по тем же правилам обнуляется расход (оплаченное переключение);
+        # бесплатное переключение свежей базы не даёт.
+        from app.services.traffic_paid_period import advance_paid_period
+
+        switch_restarts = is_tariff_change and (
+            reset_used_traffic if reset_used_traffic is not None else settings.RESET_TRAFFIC_ON_TARIFF_SWITCH
+        )
+        lapsed = previous_end_date is None or previous_end_date <= current_time
+        # Живая подписка, сменившая тариф без сброса расхода, остаётся в своём цикле.
+        if not is_tariff_change or switch_restarts or is_trial_conversion or lapsed:
+            advance_paid_period(
+                subscription,
+                previous_end=previous_end_date,
+                now=current_time,
+                restarted=bool(is_trial_conversion or switch_restarts),
+            )
 
     # УДАЛЕНО: Автоматическая конвертация триала по длительности
     # Теперь триал конвертируется ТОЛЬКО после успешного коммита продления
@@ -2042,6 +2075,10 @@ async def extend_subscription(
             )
             == 'suspended'
         )
+    if days > 0 and paid_period and not account_suspended:
+        from app.services.traffic_paid_period import align_managed_paid_period_refresh
+
+        await align_managed_paid_period_refresh(db, subscription, now=current_time)
     # None means a day-only bonus, False an explicit paid extension without
     # reset, True a paid reset. Bonus days cannot re-arm a retired zero limit.
     rearm_suspended = account_suspended and days > 0 and paid_traffic_reset is not None
@@ -3457,6 +3494,9 @@ async def activate_pending_subscription(
     # Обновляем дату начала, если она не установлена или в прошлом
     if not pending_subscription.start_date or pending_subscription.start_date < current_time:
         pending_subscription.start_date = current_time
+    from app.services.traffic_paid_period import restart_paid_period
+
+    restart_paid_period(pending_subscription, now=pending_subscription.start_date)
 
     pending_subscription.pending_panel_expire_at = pending_subscription.end_date
     await db.commit()
