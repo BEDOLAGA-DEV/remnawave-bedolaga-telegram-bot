@@ -2249,7 +2249,7 @@
   Классы: `AnoreValidationError`, `AnorePaymentMixin` (5 методов)
   Функции: `anore_user_identity` — user_identity Anore: один идентификатор покупателя, который уже известен магазину.
 - `app/services/payment/antilopay.py` — Python-модуль
-  Классы: `AntilopayPaymentMixin` (4 методов)
+  Классы: `AntilopayPaymentMixin` (6 методов)
   Функции: нет
 - `app/services/payment/aurapay.py` — Python-модуль
   Классы: `AuraPayPaymentMixin` (4 методов)
@@ -2273,7 +2273,7 @@
   Классы: `DonutPaymentMixin` (5 методов)
   Функции: нет
 - `app/services/payment/etoplatezhi.py` — Python-модуль
-  Классы: `EtoplatezhiPaymentMixin` (3 методов)
+  Классы: `EtoplatezhiPaymentMixin` (4 методов)
   Функции: нет
 - `app/services/payment/freekassa.py` — Python-модуль
   Классы: `FreekassaPaymentMixin` (5 методов)
@@ -2294,7 +2294,7 @@
   Классы: `MulenPayPaymentMixin` (4 методов)
   Функции: нет
 - `app/services/payment/overpay.py` — Python-модуль
-  Классы: `OverpayPaymentMixin` (4 методов)
+  Классы: `OverpayPaymentMixin` (5 методов)
   Функции: нет
 - `app/services/payment/pal24.py` — Python-модуль
   Классы: `Pal24PaymentMixin` (12 методов)
@@ -2315,16 +2315,19 @@
   Классы: `PayHotRefundNotConfirmed`, `PayHotRefundOutcome`
   Функции: `require_refund_confirmed` — ``payment.refunded`` без возврата в каноническом платеже не подтверждается молча., `reported_refund_kopeks` — Накопленная сумма возврата по данным HOT Pay или ``None``, если её нет., `apply_payhot_refund` — Учитывает прирост возврата по платежу HOT Pay. Без commit., `after_payhot_refund_commit` — События, уведомления и тревога — только после commit.
 - `app/services/payment/platega.py` — Python-модуль
-  Классы: `PlategaPaymentMixin` (10 методов)
+  Классы: `PlategaPaymentMixin` (11 методов)
   Функции: `enable_platega_sbp_recurring` — Создать СБП-автопродление. Возвращает {local_id, platega_subscription_id, redirect_url, status}., `purchase_tariff_with_sbp_recurring` — Оформление подписки на тариф с оплатой через СБП-автопродление Platega., `replay_missed_platega_charges` — Доначисляет списания, чьи CONFIRMED-коллбеки потерялись., `cancel_platega_recurring_for_subscription_safe` — Точка входа для путей удаления/отзыва подписки: отменяет активную
 - `app/services/payment/provider_refunds.py` — Python-модуль
   Классы: `ProviderRefundResult`
   Функции: `apply_provider_refund` — Списывает возвращённую сумму с баланса без commit., `emit_provider_refund_side_effects` — События транзакции возврата и уведомления о сторно — только после commit., `alert_provider_refund` — Тревога админам о возврате (после commit). Повтор уже учтённого возврата не тревожит.
+- `app/services/payment/provider_reversals.py` — Python-модуль
+  Классы: `Reversal`, `ReversalOutcome`
+  Функции: `reversal_blocks_credit` — Возврат/чарджбэк уже учтён: поздний «оплачен» не зачисляет второй раз., `lock_payment_source` — Первая блокировка пути возврата: транзакция платежа, прочитанная из базы заново., `apply_reversal` — Учитывает операцию возврата/чарджбэка. Без commit; ``None`` — уже учтена или нечего., `mark_review` — Статус сохранён, деньги и награды не тронуты (сумма не подтверждена, спор открыт)., `alert_review` — Статус сохранён, деньги и награды не тронуты — для строк без ``metadata_json``., `alert_unverified` — Уведомление не подтверждено API шлюза: ничего не менялось, шлюз повторит., `after_reversal_commit` — После commit: события транзакции возврата, уведомления о сторно, билеты гостя, тревога.
 - `app/services/payment/riopay.py` — Python-модуль
   Классы: `RioPayPaymentMixin` (4 методов)
   Функции: нет
 - `app/services/payment/rollypay.py` — Python-модуль
-  Классы: `RollyPayPaymentMixin` (4 методов)
+  Классы: `RollyPayPaymentMixin` (5 методов)
   Функции: нет
 - `app/services/payment/severpay.py` — Python-модуль
   Классы: `SeverPayPaymentMixin` (4 методов)
@@ -2358,7 +2361,7 @@
   Функции: `reconcile_created_lookback`, `set_accruing_cache`, `any_accruing_raffle`, `load_thresholds`, `held_tickets` — Билеты участника, которые идут в лимит: активные, ждущие анкеты и выигравшие., `cap_lock_key`, `remaining_capacity` — Сколько ещё билетов можно выдать участнику (лимит розыгрыша, решение владельца №18)., `is_admin_test_transaction` — Тестовый платёж админа из настроек бота — билетов нет никогда (решение владельца)., `is_recurrent_transaction`, `accrue_facts` — Начисляет билеты за платёж в один розыгрыш. Без commit., `candidate_raffle_ids`, `accrue_transaction` — Быстрый путь для одной транзакции (своя сессия вызывающего, коммиты внутри)., `resolve_gift_buyer` — Зарегистрированный покупатель подарка (решение владельца, утро 24.12)., `accrue_guest_gift`, `notify_real_payment` — Вызывается ПОСЛЕ commit платежа. Дёшево отсекает неподходящее и ставит фоновую задачу., `notify_guest_gift` — После PAID гостевого подарка (commit уже сделан)., `count_missed_payments` — Сколько платежей окна ещё не учтено в розыгрыше (оценка для диалога «догонять?»)., `reconcile_raffle` — Догоняет пропущенные платежи периода. Возвращает число новых начислений.
 - `app/services/raffle/annul.py` — Python-модуль
   Классы: `AnnulResult`
-  Функции: `annul_awards` — Аннулирует начисления и все их билеты (где бы билеты ни были после переноса). Без commit., `annul_for_transaction` — Аннулирует билеты платежа во всех розыгрышах и ставит «надгробия». Без commit., `partial_refund_remainder` — Остаток платежа после частичного возврата или ``None`` — аннулировать целиком., `tickets_for_amount`, `annul_award_by_admin`, `restore_for_transaction` — Провайдер отменил возврат. Без commit., `safe_annul_for_transaction` — Хук для платёжного кода: ставит аннулирование в очередь в том же commit, что и возврат., `safe_restore_for_transaction` — Хук для отмены возврата: ставит восстановление в очередь в том же commit., `process_annul_request` — Выполняет один запрос в сессии ``db`` и коммитит. ``True`` — запрос закрыт., `process_annul_requests` — Обрабатывает ожидающие запросы, каждый в своей сессии. Возвращает число закрытых.
+  Функции: `annul_awards` — Аннулирует начисления и все их билеты (где бы билеты ни были после переноса). Без commit., `annul_for_transaction` — Аннулирует билеты платежа во всех розыгрышах и ставит «надгробия». Без commit., `annul_for_guest_purchase` — Возврат или чарджбэк гостевой покупки (без транзакции): все её билеты и «надгробия». Без commit., `partial_refund_remainder` — Остаток платежа после частичного возврата или ``None`` — аннулировать целиком., `tickets_for_amount`, `annul_award_by_admin`, `restore_for_transaction` — Провайдер отменил возврат. Без commit., `safe_annul_for_transaction` — Хук для платёжного кода: ставит аннулирование в очередь в том же commit, что и возврат., `safe_restore_for_transaction` — Хук для отмены возврата: ставит восстановление в очередь в том же commit., `process_annul_request` — Выполняет один запрос в сессии ``db`` и коммитит. ``True`` — запрос закрыт., `process_annul_requests` — Обрабатывает ожидающие запросы, каждый в своей сессии. Возвращает число закрытых.
 - `app/services/raffle/audit.py` — Python-модуль
   Классы: нет
   Функции: `append_event` — Добавляет событие в журнал (flush, без commit). ``details`` — без ПДн., `verify_chain` — Проверяет цепочку событий одного розыгрыша, упорядоченных по id., `chain_is_valid`
@@ -4984,6 +4987,9 @@
 - `tests/database/test_promocode_panel_failure_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_trial_provisioning_failure_releases_usage_and_allows_retry`, `test_existing_subscription_promo_survives_panel_rollback`, `test_failed_trial_cleanup_waits_for_concurrent_paid_conversion`, `test_trial_compensation_preserves_another_users_committed_activation`
+- `tests/database/test_provider_chargebacks_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `alerts`, `test_tabpay_refund_debits_reverses_and_ignores_repeats_and_late_success`, `test_tabpay_refund_with_other_amount_changes_no_money`, `test_tabpay_refund_before_success_blocks_the_late_credit`, `test_antilopay_chargeback_reverses_the_whole_payment_once`, `test_antilopay_partial_refund_callbacks_reverse_their_share`, `test_etoplatezhi_partial_refund_operations`, `test_overpay_refund_claim_not_confirmed_by_the_api_changes_nothing`, `test_overpay_refund_confirmed_by_the_api_uses_the_cumulative_amount`, `test_overpay_open_chargeback_reverses_nothing`, `test_rollypay_chargeback_reverses_refund_only_alerts`, `test_paritypay_refund_only_stores_and_alerts`, `test_platega_chargeback_keeps_balance_and_reverses_rewards`, `test_platega_partial_refunds_use_the_cumulative_refunded_amount`, `test_guest_purchase_refund_annuls_its_raffle_tickets`, `test_cispay_refund_after_credit_stores_status_and_alerts_once`
 - `tests/database/test_provider_refund_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_concurrent_refund_notifications_debit_once`
@@ -6515,7 +6521,7 @@
   Функции: `anyio_backend`, `test_create_sends_rubles_not_kopeks` — API принимает рубли: 125000 копеек должны уйти как 1250.0, а не 125000., `test_create_with_sbp_sub_method`, `test_generic_method_pins_the_only_enabled_option`, `test_create_respects_limits_and_disabled`, `test_network_failure_reuses_existing_invoice`, `test_network_failure_recreates_when_nothing_found`, `test_duplicate_order_id_422_returns_existing` — «Order id is not unique» — счёт уже есть, создавать нечего., `test_other_422_is_not_retried` — Недопустимый service — повторами не лечится., `test_validation_400_is_not_retried`, `test_callback_paid_credits_and_stores_credited` — Сумма приходит СТРОКОЙ в рублях — сверка обязана сойтись с копейками., `test_callback_amount_mismatch_does_not_credit`, `test_callback_unparseable_amount_leaves_pending`, `test_callback_idempotent_by_id_and_status`, `test_late_payment_after_expired_is_credited` — QR СБП оплатили после истечения: PAID поверх EXPIRED обязан зачислиться., `test_callback_error_status_recorded`, `test_refund_after_paid_is_recorded`, `test_unknown_order_is_acknowledged`, `test_subscription_notification_is_acknowledged` — Без 200 провайдер повторит доставку пять раз — подтверждаем и логируем., `test_subscription_charge_invoice_is_acknowledged` — Списание по подписке: order_id вида "{sub_id}_2" нашему счёту не принадлежит., `test_callback_missing_fields`, `test_is_paritypay_enabled_requires_all_three_credentials`, `test_api_check_credits_paid_invoice` — Уведомление потерялось — сверка обязана закрыть оплаченный счёт., `test_api_check_falls_back_to_order_id` — Если id процессинга не сохранился, ищем по своему order_id., `test_api_check_amount_mismatch_blocks_credit`, `test_api_check_unparseable_amount_blocks_credit`, `test_api_check_syncs_non_paid_status`, `test_api_check_handles_missing_invoice` — 404 у провайдера — счёта нет, зачислять нечего., `test_api_check_survives_api_error` — Провайдер недоступен — возвращаем текущее состояние, а не падаем., `test_api_check_skips_already_paid_and_final` — К провайдеру не ходим: платёж уже закрыт., `test_api_check_unknown_order_returns_none`
 - `tests/services/test_payment_service_platega.py` — Python-модуль
   Классы: `DummySession` (2 методов), `DummyLocalPayment` (1 методов), `StubPlategaService` (3 методов)
-  Функции: `anyio_backend`, `test_create_platega_payment_success`, `test_create_platega_payment_respects_limits_and_configuration`, `test_create_platega_payment_handles_service_errors`, `test_get_platega_active_methods_parses_and_filters`, `test_get_platega_active_methods_returns_default`, `test_platega_method_display_helpers`, `test_late_failed_webhook_preserves_is_paid_flag` — Поздний CANCELED-коллбек поверх уже зачисленного платежа не сбрасывает is_paid,, `test_repeated_confirmed_keeps_post_payment_status` — Ретрай CONFIRMED по уже зачисленному платежу не стирает спор/возврат., `test_confirmed_restoring_is_paid_by_transaction_updates_status` — Если is_paid был сброшен, а зачисление есть (transaction_id), CONFIRMED, `test_chargeback_on_paid_payment_keeps_is_paid_and_alerts_admins_once` — CHARGEBACKED по зачисленному платежу: is_paid остаётся True, админы получают, `test_status_check_chargeback_alerts_admins` — Ручная проверка статуса, увидевшая CHARGEBACKED у провайдера, тоже поднимает тревогу
+  Функции: `anyio_backend`, `test_create_platega_payment_success`, `test_create_platega_payment_respects_limits_and_configuration`, `test_create_platega_payment_handles_service_errors`, `test_get_platega_active_methods_parses_and_filters`, `test_get_platega_active_methods_returns_default`, `test_platega_method_display_helpers`, `test_late_failed_webhook_preserves_is_paid_flag` — Поздний CANCELED-коллбек поверх уже зачисленного платежа не сбрасывает is_paid,, `test_repeated_confirmed_keeps_post_payment_status` — Ретрай CONFIRMED по уже зачисленному платежу не стирает спор/возврат., `test_confirmed_restoring_is_paid_by_transaction_updates_status` — Если is_paid был сброшен, а зачисление есть (transaction_id), CONFIRMED, `test_dispute_on_paid_payment_keeps_is_paid_and_alerts_admins_once` — DISPUTED (спор открыт, не решён) по зачисленному платежу: is_paid остаётся True, админы получают, `test_status_check_dispute_alerts_admins` — Ручная проверка статуса, увидевшая DISPUTED у провайдера, тоже поднимает тревогу
 - `tests/services/test_payment_service_stars.py` — Python-модуль
   Классы: `DummyBot` (3 методов), `DummySession` (4 методов), `DummySubscription` (1 методов), `DummyUser` (1 методов), `DummyTransaction` (1 методов), `DummySubscriptionService` (2 методов)
   Функции: `anyio_backend` — Ограничиваем anyio тесты только бэкендом asyncio., `test_create_stars_invoice_calculates_stars` — Количество звёзд должно рассчитываться по курсу с округлением вниз и нижним порогом 1., `test_create_stars_invoice_enforces_minimum_star` — При слишком маленькой сумме минимум должен составлять 1 звезду., `test_create_stars_invoice_uses_explicit_stars` — Если передано значение stars_amount, функция должна использовать его напрямую., `test_create_stars_invoice_rejects_invalid_rate` — Отрицательный или нулевой курс должен приводить к исключению., `test_create_stars_invoice_requires_bot` — Без экземпляра бота и stars_service функция должна отказывать., `test_process_stars_payment_simple_subscription_success` — Оплата простой подписки через Stars активирует pending подписку и уведомляет пользователя.
@@ -7504,6 +7510,9 @@
 - `tests/webserver/test_public_health_minimal.py` — Python-модуль
   Классы: нет
   Функции: `unified_app`, `test_webapi_health_without_key_returns_status_only`, `test_webapi_health_with_key_returns_details`, `test_unified_health_without_key_returns_status_only`, `test_unified_health_with_key_reports_derived_webhook_secret`, `test_telegram_webhook_health_without_key_returns_status_only`, `test_payment_webhooks_health_without_key_returns_status_only`, `test_api_key_check_without_key_skips_database`, `test_api_key_check_treats_database_error_as_anonymous`, `test_api_key_check_accepts_bearer_token`, `test_webapi_health_serializes_through_route`, `test_apple_iap_health_without_key_returns_status_only`
+- `tests/webserver/test_refund_webhooks_require_authentication.py` — Python-модуль
+  Классы: нет
+  Функции: `test_refund_or_chargeback_without_valid_signature_never_reaches_the_handler`
 - `tests/webserver/test_remnawave_webhook.py` — Python-модуль
   Классы: нет
   Функции: `reset_remnawave_webhook_settings`, `test_remnawave_webhook_accepts_event_without_scope`, `test_remnawave_webhook_rejects_payload_without_event`, `test_intentional_panel_deletion_guard_marks_and_detects` — Verify that mark + is_intentional round-trip works correctly., `test_intentional_panel_deletion_guard_respects_hard_cap` — Verify that the guard stops accepting entries after hitting the cap.
