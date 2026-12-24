@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from starlette.requests import Request
@@ -155,3 +155,54 @@ async def test_refund_or_chargeback_without_valid_signature_never_reaches_the_ha
 
     handler.assert_not_awaited()
     assert response.status_code >= 400
+
+
+# --- Сбой обработки возврата: не-200 и тревога, без фоновой обработки после 200 ---------
+
+
+SIGNED_ROUTES: dict[str, dict[str, Any]] = {
+    'tabpay': {'verify': ('app.services.tabpay_service', 'tabpay_service', 'verify_webhook_signature')},
+    'paritypay': {'verify': ('app.services.paritypay_service', 'paritypay_service', 'verify_callback_signature')},
+    'etoplatezhi': {'verify': ('app.services.etoplatezhi_service', 'etoplatezhi_service', 'verify_callback_signature')},
+    'rollypay': {'verify': ('app.services.rollypay_service', 'rollypay_service', 'verify_webhook_signature')},
+    'antilopay': {'verify': ('app.services.antilopay_service', 'antilopay_service', 'verify_callback_signature')},
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('provider', sorted(SIGNED_ROUTES))
+@pytest.mark.parametrize('outcome', ['false', 'raises'])
+async def test_failed_reversal_is_not_acknowledged_and_alerts(monkeypatch: pytest.MonkeyPatch, provider, outcome):
+    import importlib
+
+    case = CASES[provider]
+    for key, value in case['settings'].items():
+        monkeypatch.setattr(settings, key, value, raising=False)
+    monkeypatch.setattr(type(settings), case['configured'], lambda self: True)
+    module_name, attr, method = SIGNED_ROUTES[provider]['verify']
+    service_obj = getattr(importlib.import_module(module_name), attr)
+    monkeypatch.setattr(service_obj, method, lambda *args, **kwargs: True)
+    if provider == 'paritypay':
+        monkeypatch.setattr(service_obj, 'parse_callback_body', lambda raw: json.loads(raw))
+
+    async def fake_get_db():
+        yield SimpleNamespace()
+
+    monkeypatch.setattr('app.webserver.payments.get_db', fake_get_db)
+    spawned = []
+    monkeypatch.setattr('app.webserver.payments._spawn_webhook_bg', lambda coro: spawned.append(coro))
+    alert = MagicMock()
+    monkeypatch.setattr('app.services.payment.provider_reversals.alert_logger', alert)
+    handler = AsyncMock(return_value=False) if outcome == 'false' else AsyncMock(side_effect=RuntimeError('db down'))
+    router = create_payment_router(SimpleNamespace(), SimpleNamespace(**{case['handler']: handler}))
+    path = case['settings'][next(key for key in case['settings'] if key.endswith('_WEBHOOK_PATH'))]
+    route = next(r for r in router.routes if getattr(r, 'path', '') == path and 'POST' in getattr(r, 'methods', set()))
+
+    response = await route.endpoint(
+        _request(path, json.dumps(case['payload']).encode(), {'Content-Type': 'application/json', **case['forged']})
+    )
+
+    assert response.status_code == 500  # шлюз повторит доставку
+    handler.assert_awaited_once()  # синхронно, не фоном после 200
+    assert spawned == []
+    assert [call.kwargs.get('alert_kind') for call in alert.error.call_args_list] == ['failed']

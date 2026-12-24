@@ -223,3 +223,35 @@ async def test_merge_takes_the_secondary_transactions_before_the_users(postgres_
 
         await db.rollback()
         assert await db.scalar(select(Transaction.user_id).where(Transaction.id == deposit.id)) == 2
+
+
+@pytest.mark.parametrize('failure', ['network', 'still_succeeded'])
+async def test_enrollment_refund_stops_the_agreement_before_the_amount_step(
+    postgres_database, monkeypatch, alerts, failure
+):
+    from app.services import payhot_recurrent_service as svc
+    from app.services.payment.payhot_refunds import PayHotRefundNotConfirmed
+    from tests.database.test_payhot_recurrent_acceptance_postgres import remote as enrollment_remote
+
+    monkeypatch.setattr(svc, 'terms_match', AsyncMock(return_value=True))
+    monkeypatch.setattr(svc, 'deliver_payhot_renewal', AsyncMock())
+    async with postgres_sessions(postgres_database, TABLES) as (db, _):
+        pid, aid, _ = await seed_recurring(db)
+        await svc.accept_enrollment_payment(db, pid, enrollment_remote())
+        if failure == 'network':
+            get_payment = AsyncMock(side_effect=TimeoutError('timeout'))
+            expected = TimeoutError
+        else:
+            get_payment = AsyncMock(return_value={'payment': enrollment_remote()})
+            expected = PayHotRefundNotConfirmed
+        monkeypatch.setattr(svc.payhot_service, 'get_payment', get_payment)
+
+        with pytest.raises(expected):
+            await svc.refresh_payhot_enrollment(db, aid, event_type='payment.refunded')
+
+        await db.rollback()
+        agreement = await db.get(PayHotAgreement, aid, populate_existing=True)
+        assert (agreement.status, agreement.reason, agreement.next_charge_at) == ('REVIEW', 'refund_review', None)
+        assert await db.scalar(select(User.balance_kopeks).where(User.id == 1)) == 500
+        if failure == 'still_succeeded':
+            assert alerts[0].error.call_count == 1  # не просто предупреждение — тревога админам

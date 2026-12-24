@@ -481,3 +481,408 @@ async def test_cispay_refund_after_credit_stores_status_and_alerts_once(postgres
         payment = await db.scalar(select(CisPayPayment))
         assert (payment.status, payment.is_paid) == ('refunded', True)
         assert alerts.error.call_count == 1
+
+
+# --- Две оплаты одного провайдера с одинаковой суммой: обе списываются -----------------
+
+
+def _refund_cases():
+    from app.services.payment import overpay as overpay_module
+
+    async def tabpay(db, service, order, remote_id):
+        return await service.process_tabpay_callback(
+            db, {'id': remote_id, 'orderId': order, 'status': 'REFUNDED', 'amountKopecks': AMOUNT}
+        )
+
+    async def antilopay(db, service, order, remote_id):
+        return await service.process_antilopay_callback(
+            db, {'type': 'payment', 'payment_id': remote_id, 'order_id': order, 'status': 'CHARGEBACK'}
+        )
+
+    async def etoplatezhi(db, service, order, remote_id):
+        return await service.process_etoplatezhi_callback(
+            db,
+            {
+                'payment': {'id': order, 'status': 'refunded'},
+                'operation': {
+                    'id': 1,  # одинаковый id операции у разных платежей
+                    'type': 'refund',
+                    'status': 'success',
+                    'sum_initial': {'amount': AMOUNT, 'currency': 'RUB'},
+                },
+            },
+        )
+
+    async def overpay(db, service, order, remote_id):
+        return await service.process_overpay_webhook(
+            db, {'id': remote_id, 'merchantTransactionId': order, 'status': 'refunded'}
+        )
+
+    async def rollypay(db, service, order, remote_id):
+        return await service.process_rollypay_webhook(
+            db, {'event_type': 'payment.chargeback', 'payment_id': remote_id, 'order_id': order, 'status': 'chargeback'}
+        )
+
+    from app.services.payment.antilopay import AntilopayPaymentMixin
+    from app.services.payment.etoplatezhi import EtoplatezhiPaymentMixin
+    from app.services.payment.rollypay import RollyPayPaymentMixin
+    from app.services.payment.tabpay import TabPayPaymentMixin
+
+    return {
+        'tabpay': (TabPayPayment, 'tabpay', 'tabpay_payment_id', TabPayPaymentMixin, tabpay),
+        'antilopay': (AntilopayPayment, 'antilopay', 'antilopay_payment_id', AntilopayPaymentMixin, antilopay),
+        'etoplatezhi': (EtoplatezhiPayment, 'etoplatezhi', None, EtoplatezhiPaymentMixin, etoplatezhi),
+        'overpay': (OverpayPayment, 'overpay', 'overpay_payment_id', overpay_module.OverpayPaymentMixin, overpay),
+        'rollypay': (RollyPayPayment, 'rollypay', 'rollypay_payment_id', RollyPayPaymentMixin, rollypay),
+    }
+
+
+@pytest.mark.parametrize('provider', ['tabpay', 'antilopay', 'etoplatezhi', 'overpay', 'rollypay'])
+async def test_two_payments_of_one_provider_with_the_same_amount_are_both_reversed(
+    postgres_database, monkeypatch, alerts, provider
+):
+    from app.services.payment import overpay as overpay_module
+
+    monkeypatch.setattr(
+        overpay_module.overpay_service,
+        'get_payment',
+        AsyncMock(return_value={'status': 'refunded', 'amount_refunded': f'{AMOUNT / 100:.2f}', 'currency': 'RUB'}),
+    )
+    model, method, remote_field, mixin, fire = _refund_cases()[provider]
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
+        db.add(User(id=1, telegram_id=1, first_name='Payer', balance_kopeks=2 * AMOUNT))
+        await db.flush()
+        for index in (1, 2):
+            deposit = Transaction(
+                user_id=1,
+                type=TransactionType.DEPOSIT.value,
+                amount_kopeks=AMOUNT,
+                description='deposit',
+                payment_method=method,
+                external_id=f'{method}-deposit-{index}',
+                is_completed=True,
+            )
+            db.add(deposit)
+            await db.flush()
+            fields = {'order_id': f'o-{index}', 'status': 'success'}
+            if remote_field:
+                fields[remote_field] = f'r-{index}'
+            db.add(model(user_id=1, amount_kopeks=AMOUNT, is_paid=True, transaction_id=deposit.id, **fields))
+        await db.commit()
+
+        service = mixin()
+        for index in (1, 2):
+            assert await fire(db, service, f'o-{index}', f'r-{index}') is True
+        await db.rollback()
+        refunds = (
+            (
+                await db.execute(
+                    select(Transaction.amount_kopeks).where(Transaction.type == TransactionType.REFUND.value)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert sorted(refunds) == [-AMOUNT, -AMOUNT]
+        assert await db.scalar(select(User.balance_kopeks).where(User.id == 1)) == 0
+        kinds = [call.kwargs.get('alert_kind') for call in alerts.error.call_args_list]
+        assert kinds == ['debited', 'debited']
+
+
+async def test_refund_already_recorded_without_the_payment_mark_is_an_anomaly(postgres_database, alerts):
+    """Запись возврата этой операции уже есть, а отметки в платеже нет: ничего не списано — тревога-аномалия."""
+    from app.services.payment.tabpay import TabPayPaymentMixin
+
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
+        seed = await _seed(db, TabPayPayment, 'tabpay', order_id='tp-1', status='success', tabpay_payment_id='tp')
+        db.add(
+            Transaction(
+                user_id=1,
+                type=TransactionType.REFUND.value,
+                amount_kopeks=-1,
+                description='earlier',
+                payment_method='tabpay',
+                external_id=f'tabpay_refund:{seed.payment_id}:tp:REFUNDED',
+                is_completed=True,
+            )
+        )
+        await db.commit()
+        refund = {'id': 'tp', 'orderId': 'tp-1', 'status': 'REFUNDED', 'amountKopecks': AMOUNT}
+        assert await TabPayPaymentMixin().process_tabpay_callback(db, refund)
+        await db.rollback()
+        assert await db.scalar(select(User.balance_kopeks).where(User.id == 1)) == AMOUNT
+        assert [call.kwargs.get('alert_kind') for call in alerts.error.call_args_list] == ['anomaly']
+
+
+# --- Покупка на лендинге (не подарок): своя SUBSCRIPTION_PAYMENT ------------------------
+
+
+async def test_landing_purchase_refund_reverses_rewards_of_its_subscription_payment(postgres_database, alerts):
+    from app.database.models import GuestPurchase
+    from app.services.payment.tabpay import TabPayPaymentMixin
+
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
+        db.add_all([User(id=1, telegram_id=1, balance_kopeks=0), User(id=2, telegram_id=2, balance_kopeks=COMMISSION)])
+        await db.flush()
+        purchase = GuestPurchase(
+            token='landing-token',
+            contact_type='email',
+            contact_value='buyer@example.com',
+            period_days=30,
+            amount_kopeks=AMOUNT,
+            is_gift=False,
+            status='delivered',
+            payment_method='tabpay',
+            payment_id='tp-l',
+        )
+        subscription_payment = Transaction(
+            user_id=1,
+            type=TransactionType.SUBSCRIPTION_PAYMENT.value,
+            amount_kopeks=-AMOUNT,
+            description='landing',
+            payment_method='tabpay',
+            external_id='tp-l',
+            is_completed=True,
+        )
+        db.add_all([purchase, subscription_payment])
+        await db.flush()
+        db.add(
+            ReferralEarning(
+                user_id=2,
+                referral_id=1,
+                amount_kopeks=COMMISSION,
+                reason='referral_commission_topup',
+                source_transaction_id=subscription_payment.id,
+            )
+        )
+        db.add(
+            TabPayPayment(
+                order_id='tp-l',
+                amount_kopeks=AMOUNT,
+                status='success',
+                is_paid=True,
+                tabpay_payment_id='tl',
+                metadata_json={'purpose': 'guest_purchase', 'purchase_token': 'landing-token'},
+            )
+        )
+        await db.commit()
+        subscription_payment_id = subscription_payment.id
+        refund = {'id': 'tl', 'orderId': 'tp-l', 'status': 'REFUNDED', 'amountKopecks': AMOUNT}
+        assert await TabPayPaymentMixin().process_tabpay_callback(db, refund)
+        await db.rollback()
+        assert await db.scalar(select(User.balance_kopeks).where(User.id == 2)) == 0
+        assert (await db.execute(select(RaffleAnnulRequest.transaction_id))).scalars().all() == [
+            subscription_payment_id
+        ]
+        assert [call.kwargs.get('alert_kind') for call in alerts.error.call_args_list] == ['direct_purchase']
+
+
+# --- Platega: CHARGEBACKED до CONFIRMED -------------------------------------------------
+
+
+async def test_platega_chargeback_before_confirmed_blocks_credit_and_reverses_after_a_credit(
+    postgres_database, monkeypatch
+):
+    from app.services.payment.platega import PlategaPaymentMixin
+
+    monkeypatch.setattr('app.services.payment.platega.alert_logger', MagicMock())
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
+        db.add_all([User(id=1, telegram_id=1, balance_kopeks=0), User(id=2, telegram_id=2, balance_kopeks=COMMISSION)])
+        await db.flush()
+        db.add(
+            PlategaPayment(
+                user_id=1,
+                amount_kopeks=AMOUNT,
+                correlation_id='corr-1',
+                payment_method_code=2,
+                status='PENDING',
+                platega_transaction_id='tx-1',
+            )
+        )
+        await db.commit()
+        service = PlategaPaymentMixin()
+        assert await service.process_platega_webhook(db, {'id': 'tx-1', 'status': 'CHARGEBACKED'})
+        assert await service.process_platega_webhook(db, {'id': 'tx-1', 'status': 'CONFIRMED'})
+        await db.rollback()
+        assert await db.scalar(select(func.count(Transaction.id))) == 0  # не зачислено
+
+        # Если зачисление всё же случилось раньше (старый код, ручное), повтор сторнирует награды.
+        deposit = Transaction(
+            user_id=1,
+            type=TransactionType.DEPOSIT.value,
+            amount_kopeks=AMOUNT,
+            description='deposit',
+            payment_method='platega',
+            is_completed=True,
+        )
+        db.add(deposit)
+        await db.flush()
+        db.add(
+            ReferralEarning(
+                user_id=2,
+                referral_id=1,
+                amount_kopeks=COMMISSION,
+                reason='referral_commission_topup',
+                source_transaction_id=deposit.id,
+            )
+        )
+        payment = await db.scalar(select(PlategaPayment))
+        payment.transaction_id = deposit.id
+        payment.is_paid = True
+        await db.commit()
+        assert await service.process_platega_webhook(db, {'id': 'tx-1', 'status': 'CHARGEBACKED'})
+        await db.rollback()
+        assert await db.scalar(select(User.balance_kopeks).where(User.id == 2)) == 0
+
+
+# --- Частичный возврат до оплаты; частичный возврат подарка -----------------------------
+
+
+async def test_partial_refund_before_paid_blocks_credit_and_says_so(postgres_database, alerts):
+    from app.services.payment.etoplatezhi import EtoplatezhiPaymentMixin
+
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
+        db.add(User(id=1, telegram_id=1, balance_kopeks=0))
+        await db.flush()
+        db.add(EtoplatezhiPayment(user_id=1, order_id='ep-b', amount_kopeks=AMOUNT, status='pending'))
+        await db.commit()
+        service = EtoplatezhiPaymentMixin()
+        refund = {
+            'payment': {'id': 'ep-b', 'status': 'partially refunded'},
+            'operation': {
+                'id': 9,
+                'type': 'refund',
+                'status': 'success',
+                'sum_initial': {'amount': 5_000, 'currency': 'RUB'},
+            },
+        }
+        assert await service.process_etoplatezhi_callback(db, refund)
+        call = alerts.error.call_args
+        assert call.kwargs['alert_kind'] == 'before_paid' and call.kwargs['partial'] is True
+        await service.process_etoplatezhi_callback(
+            db, {'payment': {'id': 'ep-b', 'status': 'success', 'sum': {'amount': AMOUNT}}}
+        )
+        await db.rollback()
+        assert await db.scalar(select(func.count(Transaction.id))) == 0
+
+
+async def test_partial_refund_of_a_gift_keeps_the_tickets_the_remainder_earns(postgres_database):
+    from datetime import UTC, datetime, timedelta
+
+    from app.database.models import GuestPurchase, RafflePaymentAward, RaffleTicket
+    from app.services.payment.etoplatezhi import EtoplatezhiPaymentMixin
+    from tests.services.raffle._support import make_raffle
+
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
+        db.add(User(id=1, telegram_id=1, balance_kopeks=0))
+        await db.commit()
+        raffle = await make_raffle(db, thresholds=((5_000, 1), (15_000, 3)))
+        paid_at = datetime.now(UTC) - timedelta(days=2)
+        purchase = GuestPurchase(
+            token='gift-token',
+            contact_type='email',
+            contact_value='buyer@example.com',
+            period_days=30,
+            amount_kopeks=AMOUNT,
+            is_gift=True,
+            buyer_user_id=1,
+            status='delivered',
+            paid_at=paid_at,
+            payment_method='etoplatezhi',
+        )
+        db.add(purchase)
+        await db.flush()
+        award = RafflePaymentAward(
+            raffle_id=raffle.id,
+            user_id=1,
+            source_kind='guest_gift',
+            source_key=f'gpid:{purchase.id}',
+            guest_purchase_id=purchase.id,
+            amount_kopeks=AMOUNT,
+            paid_at=paid_at,
+            thresholds_snapshot=[[5_000, 1], [15_000, 3]],
+            tickets_count=3,
+            status='active',
+        )
+        db.add(award)
+        await db.flush()
+        for code in ('GA', 'GB', 'GC'):
+            db.add(RaffleTicket(public_code=code, raffle_id=raffle.id, award_id=award.id, user_id=1, status='active'))
+        db.add(
+            EtoplatezhiPayment(
+                order_id='ep-g',
+                amount_kopeks=AMOUNT,
+                status='success',
+                is_paid=True,
+                metadata_json={'purpose': 'guest_purchase', 'purchase_token': 'gift-token'},
+            )
+        )
+        await db.commit()
+        refund = {
+            'payment': {'id': 'ep-g', 'status': 'partially refunded'},
+            'operation': {
+                'id': 5,
+                'type': 'refund',
+                'status': 'success',
+                'sum_initial': {'amount': 10_000, 'currency': 'RUB'},
+            },
+        }
+        assert await EtoplatezhiPaymentMixin().process_etoplatezhi_callback(db, refund)
+        await db.rollback()
+        statuses = (await db.execute(select(RaffleTicket.status).order_by(RaffleTicket.id))).scalars().all()
+        assert statuses == ['active', 'annulled', 'annulled']  # остаток 10 000 → 1 билет, новые — первыми
+
+
+# --- RollyPay: чарджбэк после сообщённого возврата -------------------------------------
+
+
+async def test_rollypay_chargeback_after_reported_refund_warns_not_to_debit_twice(postgres_database, alerts):
+    from app.services.payment.rollypay import RollyPayPaymentMixin
+
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
+        await _seed(db, RollyPayPayment, 'rollypay', order_id='rp-1', status='success', rollypay_payment_id='pay_1')
+        service = RollyPayPaymentMixin()
+        base = {'payment_id': 'pay_1', 'order_id': 'rp-1'}
+        assert await service.process_rollypay_webhook(
+            db, {**base, 'event_type': 'payment.refunded', 'status': 'refunded'}
+        )
+        assert await service.process_rollypay_webhook(
+            db, {**base, 'event_type': 'payment.chargeback', 'status': 'chargeback'}
+        )
+        kinds = [call.kwargs.get('alert_kind') for call in alerts.error.call_args_list]
+        assert kinds == ['review', 'after_reported_refund']
+
+
+# --- Overpay: повторы неподтверждённого возврата ограничены и перепроверяются ботом ------
+
+
+async def test_overpay_unconfirmed_refund_is_rechecked_locally_with_limited_calls_and_alerts(
+    postgres_database, monkeypatch, alerts
+):
+    from datetime import UTC, datetime, timedelta
+
+    from app.services.payment import overpay as overpay_module
+
+    remote = AsyncMock(return_value={'status': 'charged'})
+    monkeypatch.setattr(overpay_module.overpay_service, 'get_payment', remote)
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
+        seed = await _seed(db, OverpayPayment, 'overpay', order_id='op-1', status='success', overpay_payment_id='o1')
+        service = overpay_module.OverpayPaymentMixin()
+        webhook = {'id': 'o1', 'merchantTransactionId': 'op-1', 'status': 'refunded'}
+        for _ in range(3):
+            assert await service.process_overpay_webhook(db, dict(webhook)) is False
+        assert remote.await_count == 1 and alerts.error.call_count == 1  # повторы не дёргают API и админов
+
+        # Подошло время — автопроверка спрашивает API сама; теперь он подтверждает возврат.
+        payment = await db.get(OverpayPayment, seed.payment_id)
+        check = dict(payment.metadata_json[overpay_module.REVERSAL_CHECK_KEY])
+        check['next_at'] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+        payment.metadata_json = {**payment.metadata_json, overpay_module.REVERSAL_CHECK_KEY: check}
+        await db.commit()
+        remote.return_value = {'status': 'refunded', 'amount_refunded': f'{AMOUNT / 100:.2f}', 'currency': 'RUB'}
+        assert await overpay_module.retry_overpay_reversal_checks(db, service) == 1
+
+        state = await _state(db, seed)
+        assert (state.payer, state.refunds, state.reversed) == (0, [-AMOUNT], COMMISSION)
+        payment = await db.get(OverpayPayment, seed.payment_id, populate_existing=True)
+        assert overpay_module.REVERSAL_CHECK_KEY not in (payment.metadata_json or {})
