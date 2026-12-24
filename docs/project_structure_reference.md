@@ -114,7 +114,7 @@
   Функции: нет
 - `app/services/`
 - `app/states.py` — Python-модуль
-  Классы: `RegistrationStates`, `SubscriptionStates`, `GiftPurchaseStates`, `GiftActivationStates`, `BalanceStates`, `PromoCodeStates`, `AdminStates`, `SupportStates`, `TicketStates`, `AdminTicketStates`, `SupportSettingsStates`, `BotConfigStates`, `PricingStates`, `AutoPayStates`, `SquadCreateStates`, `SquadRenameStates`, `SquadMigrationStates`, `RemnaWaveSyncStates`, `ContestStates`, `AdminSubmenuStates`, `BlacklistStates`, `ReferralWithdrawalStates`
+  Классы: `RegistrationStates`, `SubscriptionStates`, `GiftPurchaseStates`, `GiftActivationStates`, `BalanceStates`, `PromoCodeStates`, `AdminStates`, `SupportStates`, `TicketStates`, `AdminTicketStates`, `SupportSettingsStates`, `BotConfigStates`, `PricingStates`, `AutoPayStates`, `SquadCreateStates`, `SquadRenameStates`, `SquadMigrationStates`, `RemnaWaveSyncStates`, `ContestStates`, `AdminSubmenuStates`, `BlacklistStates`, `ReferralWithdrawalStates`, `RaffleProfileStates`
   Функции: нет
 - `app/tools/`
 - `app/utils/`
@@ -293,6 +293,9 @@
 - `app/cabinet/routes/admin_promocodes.py` — Python-модуль
   Классы: `PromoCodeResponse`, `PromoCodeListResponse`, `PromoCodeRecentUse`, `PromoCodeDetailResponse`, `PromoCodeCreateRequest`, `PromoCodeUpdateRequest`, `PromoGroupResponse`, `PromoGroupListResponse`, `PromoGroupCreateRequest`, `PromoGroupUpdateRequest`, `PromoGroupRecalculationLast`, `PromoGroupRecalculationStatus`, `DeactivateDiscountResponse`
   Функции: `list_promocodes` — Get list of all promocodes., `get_promocode` — Get promocode details with usage statistics., `create_promocode_endpoint` — Create a new promocode., `update_promocode_endpoint` — Update an existing promocode., `delete_promocode_endpoint` — Delete a promocode., `admin_deactivate_discount_promocode` — Admin: deactivate a user's active discount (promo code or promo offer)., `list_promo_groups` — Get list of all promo groups., `start_promo_group_recalculation` — Пересчитать промогруппы всех людей по их тратам (в фоне)., `get_promo_group_recalculation_status` — Идёт ли пересчёт и чем кончился последний., `get_promo_group` — Get promo group details., `create_promo_group_endpoint` — Create a new promo group., `update_promo_group_endpoint` — Update a promo group., `delete_promo_group_endpoint` — Delete a promo group.
+- `app/cabinet/routes/admin_raffles.py` — Python-модуль
+  Классы: нет
+  Функции: `list_raffles`, `create_raffle`, `raffles_history`, `upload_banner` — Баннер розыгрыша: то же хранилище MEDIA_UPLOAD_DIR, что у новостей. Только изображения., `get_raffle`, `patch_raffle`, `publish_raffle`, `unpublish_raffle`, `activate_raffle`, `cancel_raffle`, `complete_raffle`, `put_thresholds`, `put_prizes`, `put_notifications`, `send_notification_test` — Отправить себе выбранное правило (оба канала, если у админа есть Telegram/почта)., `list_participants` — Без ``raffle:pii`` поля анкеты не приходят вовсе (только id и маска ника)., `list_accruals`, `annul_accrual` — Ручное аннулирование билетов платежа (провайдеры без автоматических возвратов)., `raffle_stats`, `export_raffle` — Выгрузка с ПДн — право ``raffle:pii``. Пока только CSV (openpyxl нет в зависимостях)., `freeze_raffle`, `unfreeze_raffle`, `live_state`, `live_lookup`, `live_contacts` — Окно ведущего. Только для последнего поиска этого админа (иначе 409 lookup_superseded)., `live_profile_link`, `live_fix_winner`, `live_revoke_winner`, `list_winners`, `patch_handover`, `draw_log`
 - `app/cabinet/routes/admin_reachability.py` — Python-модуль
   Классы: нет
   Функции: `get_status`, `get_units`, `get_hosts`, `get_nodes`, `get_subscription_configs`, `parse_input` — Поле «Конфиг или подписка»: ссылки, URL подписок, base64 → конфиги с готовыми целями., `update_pref`, `preview_job`, `create_job`, `list_jobs`, `get_job`, `cancel_job`, `geo_catalog` — Справочник GEO: округа, регионы, провайдеры; города — по фильтру или поиску., `recheck_geo_city` — Повтор одного проваленного города из отчёта GEO: «тот же IP» или «сменить IP»., `preview_batch`, `create_batch`, `list_batches`, `get_batch`, `cancel_batch`, `get_summary`
@@ -395,6 +398,9 @@
 - `app/cabinet/routes/promocode.py` — Python-модуль
   Классы: `PromocodeActivateRequest`, `PromocodeActivateResponse`, `PromocodeDeactivateResponse`
   Функции: `activate_promocode` — Activate a promo code for the current user., `deactivate_discount_promocode` — Deactivate the currently active discount promo code for the current user.
+- `app/cabinet/routes/raffles.py` — Python-модуль
+  Классы: нет
+  Функции: `raffles_summary` — Флаг навигации кабинета: есть ли опубликованный активный/замороженный розыгрыш., `list_raffles`, `get_profile`, `update_profile` — Сохранить анкету. Пересчитывает «ожидает анкеты» ↔ «активен» в незамороженных розыгрышах., `delete_profile` — Удалить анкету и отозвать согласие на ПДн (§7.4)., `get_raffle`, `get_my_tickets`, `get_published_numbers` — Список «эфирный номер → публичный код» после эфира (если админ включил публикацию)., `accept_rules`
 - `app/cabinet/routes/referral.py` — Python-модуль
   Классы: нет
   Функции: `get_referral_info` — Get referral program info for current user., `get_referral_list` — Get list of invited users., `get_referral_earnings` — Get referral earnings history., `update_reward_choice` — Сохранить, что получать и куда класть дни., `get_referral_terms` — Get referral program terms.
@@ -552,6 +558,9 @@
 - `app/cabinet/schemas/pinned_messages.py` — Python-модуль
   Классы: `PinnedMessageMedia`, `PinnedMessageCreateRequest`, `PinnedMessageUpdateRequest`, `PinnedMessageSettingsRequest`, `PinnedMessageResponse`, `PinnedMessageBroadcastResponse`, `PinnedMessageUnpinResponse`, `PinnedMessageListResponse`
   Функции: нет
+- `app/cabinet/schemas/raffles.py` — Python-модуль
+  Классы: `TicketSummary`, `ThresholdItem`, `ProfileFieldFlags`, `RaffleSummaryResponse`, `RaffleListItem`, `UserPrize`, `UserProfileBlock`, `RaffleCardResponse`, `UserTicketItem`, `UserTicketsResponse`, `PublishedNumber`, `PublishedNumbersResponse`, `RaffleRulesConsent`, `UserProfileResponse`, `UserProfileUpdateRequest`, `AcceptRulesResponse`, `RaffleWriteFields`, `RaffleCreateRequest`, `RafflePatchRequest`, `CompleteRequest`, `ThresholdsRequest`, `PrizeWrite`, `PrizesRequest`, `NotificationRuleWrite`, `NotificationRulesRequest`, `NotificationTestRequest`, `AnnulAwardRequest`, `HandoverRequest`, `RevokeWinnerRequest`, `LiveLookupRequest`, `LiveFixWinnerRequest`, `AdminListResponse`, `AdminRaffleDetail`, `FreezeResponse`, `CompleteResponse`, `AnnulResponse`, `DrawLogResponse`, `MediaUploadResponse`, `LiveRange`, `LiveSlot`, `LivePrize`, `LiveStateResponse`, `LiveCard`, `LiveLookupResponse`, `LiveWinnerResponse`, `LiveContactsResponse`, `ProfileLinkResponse`
+  Функции: нет
 - `app/cabinet/schemas/reachability.py` — Python-модуль
   Классы: `TargetIn` (1 методов), `ProbesIn`, `GeoCityIn`, `GeoScopeIn`, `GeoOptionsIn`, `GeoRecheckRequest`, `JobCreateRequest` (1 методов), `BatchCreateRequest` (1 методов), `ParseInputRequest`, `PrefUpdateRequest`, `UnitOut`, `UnitsResponse`, `ActiveJobOut`, `ReferenceOut`, `ActiveBatchOut`, `StatusResponse`, `HostTargetOut`, `HostsResponse`, `NodeTargetOut`, `NodesResponse`, `ConfigOut`, `RejectedOut`, `SubscriptionConfigsResponse`, `SourceOut`, `ParsedConfigOut`, `ParsedInputResponse`, `PrefOut`, `SkippedOut`, `TargetOut`, `GeoPreviewOut`, `PreviewResponse`, `LegOut`, `JobOut`, `JobListResponse`, `BatchPreviewResponse`, `BatchJobOut`, `BatchOut`, `BatchListResponse`, `CellOut`, `SummaryRow`, `SummaryResponse`, `GeoDistrictOut`, `GeoRegionOut`, `GeoIspOut`, `GeoCityOut`, `GeoCatalogResponse`
   Функции: нет
@@ -604,7 +613,7 @@
   Классы: нет
   Функции: `apply_legacy_aliases` — Возвращает копию контекста со старыми именами плейсхолдеров, если есть новые., `build_common_context` — Values for the type-independent placeholders., `substitute_context_vars` — Replace {var} placeholders in template text with context values., `get_template_override` — Get custom email template from the database., `get_all_overrides` — Get all custom template overrides from the database., `get_overrides_for_type` — Get all language overrides for a specific notification type., `save_template_override` — Save or update a custom email template in the database., `get_rendered_override` — Get a custom template override rendered with the base email template., `delete_template_override` — Delete a custom template override (revert to default).
 - `app/cabinet/services/email_templates.py` — Python-модуль
-  Классы: `EmailNotificationTemplates` (52 методов)
+  Классы: `EmailNotificationTemplates` (53 методов)
   Функции: нет
 - `app/cabinet/services/email_type_switch.py` — Python-модуль
   Классы: нет
@@ -671,7 +680,7 @@
   Классы: нет
   Функции: `run_alembic_upgrade` — Run ``alembic upgrade head``, handling fresh and legacy databases., `stamp_alembic_head` — Stamp the DB as being at head without running migrations (for existing DBs).
 - `app/database/models.py` — Python-модуль
-  Классы: `AwareDateTime` (2 методов), `UserStatus`, `SubscriptionStatus`, `TransactionType`, `PromoCodeType`, `PaymentMethod`, `MainMenuButtonActionType`, `MainMenuButtonVisibility`, `WheelPrizeType`, `WheelSpinPaymentType`, `YooKassaPayment` (6 методов), `SavedPaymentMethod` (1 методов), `CryptoBotPayment` (5 методов), `AppleTransaction` (2 методов), `AppleIAPAccount` (1 методов), `AppleNotification` (1 методов), `AppleIAPAbuseEvent` (1 методов), `HeleketPayment` (5 методов), `MulenPayPayment` (2 методов), `Pal24Payment` (3 методов), `WataPayment` (2 методов), `PlategaPayment` (2 методов), `PlategaSubscription` (1 методов), `LavaSubscription` (1 методов), `CasheraSubscription` (1 методов), `CisPaySubscription`, `CisPaySubscriptionCharge`, `CisPaySubscriptionEvent`, `CloudPaymentsPayment` (5 методов), `FreekassaPayment` (5 методов), `KassaAiPayment` (5 методов), `RioPayPayment` (5 методов), `SeverPayPayment` (5 методов), `RollyPayPayment` (5 методов), `OverpayPayment` (5 методов), `AuraPayPayment` (5 методов), `EtoplatezhiPayment` (5 методов), `AntilopayPayment` (5 методов), `JupiterPayment` (5 методов), `DonutPayment` (5 методов), `LavaPayment` (5 методов), `CisPayPayment` (5 методов), `CasheraPayment` (5 методов), `AnorePayment` (4 методов), `PayHotPayment` (4 методов), `PayHotAgreement`, `PayHotChargeAttempt`, `TabPayPayment` (5 методов), `ParityPayPayment` (5 методов), `PromoGroup` (3 методов), `UserPromoGroup` (1 методов), `Tariff` (21 методов), `PartnerStatus`, `User` (12 методов), `Subscription` (16 методов), `GraceAccessSessionModel`, `TrafficAccountingState`, `TrafficAllowance`, `TrafficBaseGrantIntent`, `TrafficPurchase` (1 методов), `Transaction` (1 методов), `TariffPurchaseIntent`, `PaidTrafficResetIntent`, `SubscriptionConversion` (2 методов), `PromoCode` (2 методов), `PromoCodeUse`, `CouponStatus`, `CouponBatch` (2 методов), `Coupon` (1 методов), `ReferralRewardType`, `ReferralRewardTrigger`, `ReferralRewardMode`, `ReferralRewardLevel` (1 методов), `ReferralEarning` (1 методов), `WithdrawalRequestStatus`, `WithdrawalRequest` (3 методов), `PartnerApplication`, `ReferralContest` (1 методов), `ReferralContestEvent` (1 методов), `ReferralContestVirtualParticipant` (1 методов), `ContestTemplate`, `ContestRound`, `ContestAttempt`, `Squad` (1 методов), `ServiceRule`, `PrivacyPolicy`, `PublicOffer`, `LegalConsent`, `RecurrentPayments`, `FaqSetting`, `FaqPage`, `SystemSetting`, `EmailTemplate`, `MonitoringLog`, `SentNotification`, `SubscriptionEvent`, `DiscountOffer`, `PromoOfferTemplate`, `SubscriptionTemporaryAccess`, `PromoOfferLog`, `BroadcastHistory`, `Poll`, `PollQuestion`, `PollOption`, `PollResponse`, `PollAnswer`, `ServerSquad` (3 методов), `SubscriptionServer`, `SupportAuditLog`, `UserMessage` (1 методов), `WelcomeText`, `PinnedMessage`, `AdvertisingCampaign` (4 методов), `AdvertisingCampaignRegistration` (1 методов), `TicketStatus`, `Ticket` (8 методов), `TicketMessage` (3 методов), `WebApiToken` (1 методов), `WebApiTokenTombstone`, `MainMenuButton` (3 методов), `MenuLayoutHistory` (1 методов), `ButtonClickLog` (1 методов), `Webhook` (1 методов), `WebhookDelivery` (1 методов), `CabinetRefreshToken` (4 методов), `WheelConfig` (1 методов), `WheelPrize` (1 методов), `WheelSpin` (3 методов), `TicketNotification` (1 методов), `PaymentMethodConfig` (1 методов), `RequiredChannel` (1 методов), `UserChannelSubscription` (1 методов), `AdminRole` (1 методов), `UserRole` (1 методов), `AccessPolicy` (1 методов), `AdminAuditLog` (1 методов), `LandingPage` (1 методов), `GuestPurchaseStatus`, `GuestPurchase` (1 методов), `NewsArticle` (1 методов), `NewsCategory` (1 методов), `NewsTag` (1 методов), `YandexClientIdMap`, `InfoPage`, `UserDeviceAlias`, `SystemErrorEvent`, `EmailQueueItem`, `ReachabilityBatch`, `ReachabilityJob`, `ReachabilityLeg`, `ReachabilityTargetPref`, `DpiCheckerAction`, `UserReminder` (1 методов), `UserReminderState`, `SubscriptionRenewalOperation`
+  Классы: `AwareDateTime` (2 методов), `UserStatus`, `SubscriptionStatus`, `TransactionType`, `PromoCodeType`, `PaymentMethod`, `MainMenuButtonActionType`, `MainMenuButtonVisibility`, `WheelPrizeType`, `WheelSpinPaymentType`, `YooKassaPayment` (6 методов), `SavedPaymentMethod` (1 методов), `CryptoBotPayment` (5 методов), `AppleTransaction` (2 методов), `AppleIAPAccount` (1 методов), `AppleNotification` (1 методов), `AppleIAPAbuseEvent` (1 методов), `HeleketPayment` (5 методов), `MulenPayPayment` (2 методов), `Pal24Payment` (3 методов), `WataPayment` (2 методов), `PlategaPayment` (2 методов), `PlategaSubscription` (1 методов), `LavaSubscription` (1 методов), `CasheraSubscription` (1 методов), `CisPaySubscription`, `CisPaySubscriptionCharge`, `CisPaySubscriptionEvent`, `CloudPaymentsPayment` (5 методов), `FreekassaPayment` (5 методов), `KassaAiPayment` (5 методов), `RioPayPayment` (5 методов), `SeverPayPayment` (5 методов), `RollyPayPayment` (5 методов), `OverpayPayment` (5 методов), `AuraPayPayment` (5 методов), `EtoplatezhiPayment` (5 методов), `AntilopayPayment` (5 методов), `JupiterPayment` (5 методов), `DonutPayment` (5 методов), `LavaPayment` (5 методов), `CisPayPayment` (5 методов), `CasheraPayment` (5 методов), `AnorePayment` (4 методов), `PayHotPayment` (4 методов), `PayHotAgreement`, `PayHotChargeAttempt`, `TabPayPayment` (5 методов), `ParityPayPayment` (5 методов), `PromoGroup` (3 методов), `UserPromoGroup` (1 методов), `Tariff` (21 методов), `PartnerStatus`, `User` (12 методов), `Subscription` (16 методов), `GraceAccessSessionModel`, `TrafficAccountingState`, `TrafficAllowance`, `TrafficBaseGrantIntent`, `TrafficPurchase` (1 методов), `Transaction` (1 методов), `TariffPurchaseIntent`, `PaidTrafficResetIntent`, `SubscriptionConversion` (2 методов), `PromoCode` (2 методов), `PromoCodeUse`, `CouponStatus`, `CouponBatch` (2 методов), `Coupon` (1 методов), `ReferralRewardType`, `ReferralRewardTrigger`, `ReferralRewardMode`, `ReferralRewardLevel` (1 методов), `ReferralEarning` (1 методов), `WithdrawalRequestStatus`, `WithdrawalRequest` (3 методов), `PartnerApplication`, `ReferralContest` (1 методов), `ReferralContestEvent` (1 методов), `ReferralContestVirtualParticipant` (1 методов), `ContestTemplate`, `ContestRound`, `ContestAttempt`, `Squad` (1 методов), `ServiceRule`, `PrivacyPolicy`, `PublicOffer`, `LegalConsent`, `RecurrentPayments`, `FaqSetting`, `FaqPage`, `SystemSetting`, `EmailTemplate`, `MonitoringLog`, `SentNotification`, `SubscriptionEvent`, `DiscountOffer`, `PromoOfferTemplate`, `SubscriptionTemporaryAccess`, `PromoOfferLog`, `BroadcastHistory`, `Poll`, `PollQuestion`, `PollOption`, `PollResponse`, `PollAnswer`, `ServerSquad` (3 методов), `SubscriptionServer`, `SupportAuditLog`, `UserMessage` (1 методов), `WelcomeText`, `PinnedMessage`, `AdvertisingCampaign` (4 методов), `AdvertisingCampaignRegistration` (1 методов), `TicketStatus`, `Ticket` (8 методов), `TicketMessage` (3 методов), `WebApiToken` (1 методов), `WebApiTokenTombstone`, `MainMenuButton` (3 методов), `MenuLayoutHistory` (1 методов), `ButtonClickLog` (1 методов), `Webhook` (1 методов), `WebhookDelivery` (1 методов), `CabinetRefreshToken` (4 методов), `WheelConfig` (1 методов), `WheelPrize` (1 методов), `WheelSpin` (3 методов), `TicketNotification` (1 методов), `PaymentMethodConfig` (1 методов), `RequiredChannel` (1 методов), `UserChannelSubscription` (1 методов), `AdminRole` (1 методов), `UserRole` (1 методов), `AccessPolicy` (1 методов), `AdminAuditLog` (1 методов), `LandingPage` (1 методов), `GuestPurchaseStatus`, `GuestPurchase` (1 методов), `NewsArticle` (1 методов), `NewsCategory` (1 методов), `NewsTag` (1 методов), `YandexClientIdMap`, `InfoPage`, `UserDeviceAlias`, `SystemErrorEvent`, `EmailQueueItem`, `ReachabilityBatch`, `ReachabilityJob`, `ReachabilityLeg`, `ReachabilityTargetPref`, `DpiCheckerAction`, `UserReminder` (1 методов), `UserReminderState`, `SubscriptionRenewalOperation`, `Raffle`, `RaffleThreshold`, `RafflePrize`, `RafflePaymentAward`, `RaffleTicket`, `RaffleDrawEntry`, `RaffleDrawEvent`, `RaffleWinner`, `RaffleParticipantProfile`, `RaffleParticipation`, `RaffleNotificationRule`, `RaffleNotificationLog`, `RaffleAnnulRequest`
   Функции: нет
 
 #### app/database/crud
@@ -1008,6 +1017,9 @@
 - `app/handlers/promocode.py` — Python-модуль
   Классы: нет
   Функции: `show_promocode_menu`, `activate_promocode_for_registration` — Активирует промокод для пользователя., `process_promocode`, `handle_promo_subscription_select` — Handle subscription selection for promocode with days in multi-tariff., `register_handlers`
+- `app/handlers/raffles.py` — Python-модуль
+  Классы: нет
+  Функции: `telegram_html` — HTML правил/описания (уже санитизирован nh3 на входе) → безопасный HTML Telegram., `paginate_html` — Режет текст по строкам; каждую страницу nh3 закрывает от незакрытых тегов., `format_local`, `countdown_text`, `status_label`, `banner_file` — Локальный файл баннера внутри MEDIA_UPLOAD_DIR или ``None``., `build_card_text`, `show_raffles_menu`, `show_raffle_card`, `show_raffle_rules`, `build_tickets_text`, `show_raffle_tickets`, `build_profile_screen`, `show_raffle_profile`, `show_pd_consent`, `accept_pd_consent`, `start_field_edit`, `receive_field_value`, `choose_contact`, `accept_raffle_rules`, `ask_delete_profile`, `confirm_delete_profile`, `cancel_input`, `register_handlers`
 - `app/handlers/referral.py` — Python-модуль
   Классы: нет
   Функции: `show_referral_info`, `show_referral_qr`, `show_detailed_referral_list`, `show_referral_analytics`, `create_invite_message`, `show_withdrawal_info` — Показывает информацию о выводе реферального баланса., `ask_revoke_withdrawal_request` — Подтверждение отмены своей заявки в ожидании., `revoke_withdrawal_request` — Отменяет свою заявку в ожидании: удержанная сумма возвращается на баланс., `start_withdrawal_request` — Начинает процесс оформления заявки на вывод., `process_withdrawal_amount` — Обрабатывает ввод суммы для вывода., `process_withdrawal_amount_callback` — Обрабатывает выбор суммы для вывода через кнопку., `process_payment_details` — Обрабатывает ввод реквизитов и показывает подтверждение., `confirm_withdrawal_request` — Подтверждает и создаёт заявку на вывод., `cancel_withdrawal_request` — Отменяет процесс создания заявки на вывод., `register_handlers`
@@ -1351,6 +1363,9 @@
 - `app/keyboards/inline.py` — Python-модуль
   Классы: нет
   Функции: `add_subscription_mirror_selector` — Add a context-bound selector; never expose mirrors in hidden/crypto modes., `get_main_menu_keyboard_async` — Асинхронная версия get_main_menu_keyboard с поддержкой конструктора меню., `get_rules_keyboard`, `get_privacy_policy_keyboard`, `get_channel_sub_keyboard` — Subscription keyboard for required channels., `get_post_registration_keyboard`, `get_language_selection_keyboard`, `get_main_menu_keyboard`, `get_info_menu_keyboard`, `get_happ_download_button_row`, `get_happ_cryptolink_keyboard`, `get_happ_download_platform_keyboard`, `get_happ_download_link_keyboard`, `get_back_keyboard`, `get_server_status_keyboard`, `get_insufficient_balance_keyboard`, `get_subscription_keyboard`, `get_payment_methods_keyboard_with_cart`, `get_subscription_confirm_keyboard_with_cart`, `get_insufficient_balance_keyboard_with_cart`, `get_trial_keyboard`, `get_subscription_period_keyboard` — Generate subscription period selection keyboard with personalized pricing., `get_traffic_packages_keyboard`, `get_countries_keyboard`, `get_devices_keyboard`, `get_subscription_confirm_keyboard`, `get_balance_keyboard`, `get_payment_methods_keyboard`, `get_yookassa_payment_keyboard`, `get_autopay_notification_keyboard`, `get_referral_keyboard`, `get_support_keyboard`, `get_pagination_keyboard`, `get_confirmation_keyboard`, `get_autopay_keyboard`, `get_saved_cards_keyboard`, `get_confirm_unlink_keyboard`, `get_autopay_days_keyboard`, `get_autopay_period_keyboard` — Period picker for autopay. `current_period=None` means "use default"., `get_add_traffic_keyboard`, `get_add_traffic_keyboard_from_tariff` — Клавиатура для докупки трафика из настроек тарифа., `get_change_devices_keyboard`, `get_confirm_change_devices_keyboard`, `get_reset_traffic_confirm_keyboard`, `get_manage_countries_keyboard`, `get_device_selection_keyboard`, `get_connection_guide_keyboard`, `get_app_selection_keyboard`, `get_specific_app_keyboard`, `get_extend_subscription_keyboard_with_prices`, `get_cryptobot_payment_keyboard`, `get_devices_management_keyboard`, `get_updated_subscription_settings_keyboard`, `get_device_reset_confirm_keyboard`, `get_device_management_help_keyboard`, `get_ticket_cancel_keyboard`, `get_my_tickets_keyboard`, `get_ticket_view_keyboard`, `get_ticket_reply_cancel_keyboard`, `get_admin_tickets_keyboard`, `get_admin_ticket_view_keyboard`, `get_ticket_notification_keyboard` — Клавиатура для уведомления о тикете (личный или групповой админ-чат)., `get_admin_ticket_reply_cancel_keyboard`
+- `app/keyboards/raffles.py` — Python-модуль
+  Классы: нет
+  Функции: `cb_view`, `cb_rules`, `cb_tickets`, `cb_edit_field`, `cb_contact`, `cb_accept_rules`, `field_label`, `contact_label`, `list_keyboard`, `card_keyboard`, `pager_keyboard` — Листалка правил (страницы с 0) и билетов (страницы с 1)., `profile_keyboard`, `contact_keyboard`, `cancel_keyboard`, `consent_keyboard`, `delete_confirm_keyboard`, `back_to_profile_keyboard`
 - `app/keyboards/reply.py` — Python-модуль
   Классы: нет
   Функции: `get_main_reply_keyboard`, `get_admin_reply_keyboard`, `get_cancel_keyboard`, `get_confirmation_reply_keyboard`, `get_skip_keyboard`, `remove_keyboard`, `get_contact_keyboard`, `get_location_keyboard`
@@ -1851,6 +1866,7 @@
 - `app/services/public_offer_service.py` — Python-модуль
   Классы: `PublicOfferService` (10 методов)
   Функции: нет
+- `app/services/raffle/`
 - `app/services/rbac_bootstrap_service.py` — Python-модуль
   Классы: `AdminEnvCheck` (2 методов)
   Функции: `normalize_admin_email` — Канонизация email для сравнения с ADMIN_EMAILS: NFKC + lower + strip., `is_admin_contact_email` — Адрес из ADMIN_EMAILS (после NFKC-нормализации обеих сторон)., `has_proven_email` — Владение адресом подтверждено: email отмечен и источник отметки из доверенных., `is_user_admin_by_env` — Проверяет, является ли юзер админом по ENV-конфигу (ADMIN_IDS/ADMIN_EMAILS)., `is_protected_from_blocking` — An account named in ADMIN_IDS/ADMIN_EMAILS must never end up BLOCKED., `bootstrap_superadmins` — Ensure every user from ADMIN_IDS / ADMIN_EMAILS has the Superadmin role., `ensure_superadmin_role_on_login` — Idempotent Superadmin assign for ADMIN_IDS / ADMIN_EMAILS users at login time.
@@ -2309,6 +2325,78 @@
 - `app/services/payment/yookassa.py` — Python-модуль
   Классы: `YooKassaPaymentMixin` (16 методов)
   Функции: нет
+
+#### app/services/raffle
+
+- `app/services/raffle/__init__.py` — Python-модуль
+  Классы: нет
+  Функции: нет
+- `app/services/raffle/account.py` — Python-модуль
+  Классы: нет
+  Функции: `revoke_for_deleted_user` — До ``delete(User)``: подтверждённые победы снимаются с ``account_deleted``. Без commit., `merge_accounts` — Шаг слияния аккаунтов: строки розыгрышей вторичного → основной. Без commit.
+- `app/services/raffle/accrual.py` — Python-модуль
+  Классы: `AccrualOutcome`
+  Функции: `set_accruing_cache`, `any_accruing_raffle`, `load_thresholds`, `accrue_facts` — Начисляет билеты за платёж в один розыгрыш. Без commit., `candidate_raffle_ids`, `accrue_transaction` — Быстрый путь для одной транзакции (своя сессия вызывающего, коммиты внутри)., `accrue_guest_gift`, `notify_real_payment` — Вызывается ПОСЛЕ commit платежа. Дёшево отсекает неподходящее и ставит фоновую задачу., `notify_guest_gift` — После PAID гостевого подарка (commit уже сделан)., `reconcile_raffle` — Догоняет пропущенные платежи периода. Возвращает число новых начислений.
+- `app/services/raffle/annul.py` — Python-модуль
+  Классы: `AnnulResult`
+  Функции: `annul_awards` — Аннулирует начисления и все их билеты (где бы билеты ни были после переноса). Без commit., `annul_for_transaction` — Аннулирует билеты платежа во всех розыгрышах и ставит «надгробия». Без commit., `annul_award_by_admin`, `restore_for_transaction` — Провайдер отменил возврат. Без commit., `safe_annul_for_transaction` — Хук для платёжного кода: ставит аннулирование в очередь в том же commit, что и возврат., `safe_restore_for_transaction` — Хук для отмены возврата: ставит восстановление в очередь в том же commit., `process_annul_request` — Выполняет один запрос в сессии ``db`` и коммитит. ``True`` — запрос закрыт., `process_annul_requests` — Обрабатывает ожидающие запросы, каждый в своей сессии. Возвращает число закрытых.
+- `app/services/raffle/audit.py` — Python-модуль
+  Классы: нет
+  Функции: `append_event` — Добавляет событие в журнал (flush, без commit). ``details`` — без ПДн., `verify_chain` — Проверяет цепочку событий одного розыгрыша, упорядоченных по id., `chain_is_valid`
+- `app/services/raffle/classifier.py` — Python-модуль
+  Классы: `PaymentFacts`
+  Функции: `is_real_payment_method`, `resolve_gift_method` — ``rollypay_sbp`` → ``rollypay``: та же нормализация, что у гостевых покупок., `transaction_source_key`, `guest_gift_source_key`, `transaction_paid_at` — Момент оплаты — ``completed_at``: YooKassa пишет в ``created_at`` создание счёта., `transaction_is_candidate` — Подходит ли транзакция под правило §4.1 без учёта конкретного розыгрыша., `gift_is_candidate`, `facts_from_transaction`, `facts_from_guest_gift`, `pick_threshold` — Наибольший достигнутый порог ``(min_amount_kopeks, tickets)`` или ``None``., `in_accrual_window` — Полуинтервал ``[start, end)``: платёж ровно в ``end`` не считается., `method_excluded`
+- `app/services/raffle/codes.py` — Python-модуль
+  Классы: нет
+  Функции: `generate_public_code` — Код билета вида ``K7QM-2XAB``: 8 символов Crockford base32 (40 бит)., `snapshot_hash` — sha256 от строк ``{live_number}:{public_code}``, соединённых ``\n``, по возрастанию номера., `canonical_json` — JSON с сортировкой ключей и без пробелов — основа цепочки хэшей журнала., `chain_hash` — ``sha256(prev_hash ‖ canonical_json(row))``., `normalize_lookup_input` — Число, введённое ведущим: пробелы и разделители тысяч убираются, ведущие нули допустимы.
+- `app/services/raffle/constants.py` — Python-модуль
+  Классы: нет
+  Функции: `rules_consent_document` — Ключ согласия с правилами розыгрыша в legal_consents (String(32)).
+- `app/services/raffle/db.py` — Python-модуль
+  Классы: нет
+  Функции: `dialect_insert` — ``insert`` диалекта сессии (PostgreSQL или SQLite) с ``on_conflict_*``., `insert_ignore` — ``INSERT … ON CONFLICT (cols) DO NOTHING [RETURNING col]``.
+- `app/services/raffle/errors.py` — Python-модуль
+  Классы: `RaffleError` (1 методов), `RaffleNotFound`, `RaffleConflict`, `RaffleValidation`
+  Функции: нет
+- `app/services/raffle/export.py` — Python-модуль
+  Классы: нет
+  Функции: `to_csv`, `export_rows`, `export_csv` — CSV-текст и число строк. ``fmt='xlsx'`` без openpyxl → ``xlsx_unavailable``.
+- `app/services/raffle/freeze.py` — Python-модуль
+  Классы: `FreezeResult`
+  Функции: `lock_raffle`, `freeze_allowed_at`, `excluded_participant_ids` — Кто не участвует в эфире: заблокированные и (по настройке) админы (решение владельца №6)., `promote_pending_tickets` — Вне режима ``before_draw`` анкета не нужна для участия: ``pending_profile`` → ``active``. Без commit., `freeze_raffle` — Заморозка. Без commit (кабинет коммитит явно, цикл сервиса — сам)., `unfreeze_raffle` — Разморозка: только если после заморозки не было ни одного поиска и победы. Без commit.
+- `app/services/raffle/i18n.py` — Python-модуль
+  Классы: нет
+  Функции: `pick_text` — Текст на языке ``lang``, иначе на языке по умолчанию, иначе первый непустой., `clean_i18n` — Нормализует словарь ``{lang: text}`` из запроса админа. HTML санитизируется., `sanitize_html` — Правила и описание розыгрыша — HTML от админа, санитизируется на входе (nh3).
+- `app/services/raffle/lifecycle.py` — Python-модуль
+  Классы: нет
+  Функции: `validate_timezone`, `create_raffle`, `get_raffle`, `update_raffle` — PATCH с оптимистичной блокировкой по ``version``. Ограничения по статусу — §5.1., `set_published`, `activate`, `replace_thresholds`, `replace_prizes` — Заменяет набор призов. Призы с ``id`` обновляются, без ``id`` — создаются, остальные удаляются., `replace_notification_rules` — Правила уведомлений (§3.10). Ключ правила — (event_key, offset_days)., `event_reminder_d0_too_late` — Для D-0 время отправки не позже ``draw_at - 1 ч`` (в TZ розыгрыша)., `complete` — Завершение: перенос или сгорание билетов (решение владельца №8)., `cancel` — Отмена: из draft/active/frozen и только без подтверждённых побед. Живые билеты сгорают.
+- `app/services/raffle/live.py` — Python-модуль
+  Классы: нет
+  Функции: `get_raffle`, `lookup` — «Найти билет». Журналирует каждый ввод. Без commit., `contact_links`, `profile_payload`, `lookup_contacts` — Окно ведущего: контакты владельца номера. Только для ПОСЛЕДНЕГО поиска этого админа., `lookup_profile_link`, `fix_winner` — Фиксация победителя. Сериализуется ``FOR UPDATE`` розыгрыша. Без commit., `revoke_winner` — Снятие ошибочной победы ведущим: слот получает ``needs_redraw``, билет снова ``active``., `update_handover`, `live_state`, `is_closed`
+- `app/services/raffle/menu_cache.py` — Python-модуль
+  Классы: нет
+  Функции: `set_visible`, `visible_raffle_id`, `is_visible` — Кнопка «Розыгрыш» в главном меню: модуль включён и есть что показать., `refresh`
+- `app/services/raffle/notifications.py` — Python-модуль
+  Классы: нет
+  Функции: `reminder_send_at` — ``local(draw_at).date - offset_days`` в ``send_time`` по TZ розыгрыша, в UTC (DST учтён)., `render`, `rule_template` — Текст админа (язык пользователя → язык по умолчанию), иначе ключ локали., `build_context`, `deliver`, `requeue_failed` — Один повтор неудачных отправок, не раньше чем через 10 минут., `requeue_stale_claims` — Строки, «застолблённые» больше 10 минут назад (процесс упал до отправки), снова в очередь., `has_backlog`, `dispatch_pending` — Отправляет очередь пачками по ``limit``, пока она не опустеет или не выйдет ``time_budget`` секунд., `reminder_due`, `schedule_reminders` — Ставит в очередь напоминания 5/3/1/0 дней, у которых наступило время (окно 6 ч)., `send_test_notification` — «Отправить тест себе»: рендер правила для админа по обоим каналам, без очереди и дедупа.
+- `app/services/raffle/profile.py` — Python-модуль
+  Классы: `ProfileValidationError` (1 методов), `ProfileStatus`
+  Функции: `field_config` — Конфиг полей розыгрыша ``{field: {enabled, required}}`` с дефолтами для пропущенных., `merged_field_config` — Объединение по розыгрышам с анкетой: поле включено/обязательно, если так хоть в одном., `validate_profile_fields_config` — Проверка конфига полей из админки. Неизвестные поля — ошибка., `normalize_phone` — E.164: ``+`` и 10–15 цифр. 11 цифр с ведущей ``8`` без ``+`` читаются как ``+7``., `normalize_username`, `normalize_name`, `normalize_field` — Нормализованное значение поля или ``None`` (очистка). Ошибка → ``ProfileValidationError``., `allowed_contact_channels`, `profile_status` — «Анкета полна для R»: обязательные поля R, согласие на ПДн и согласие с правилами R., `get_profile`, `get_participation`, `is_complete_for`, `initial_ticket_status`, `recompute_user_tickets` — Переводит билеты пользователя ``pending_profile`` ↔ ``active`` в незамороженных розыгрышах., `visible_profile_raffles` — Опубликованные розыгрыши с анкетой, для которых её ещё можно заполнить., `save_profile` — Создаёт или меняет анкету и пересчитывает статусы билетов. Без commit., `accept_rules` — Согласие с правилами розыгрыша: participation + запись в legal_consents. Без commit., `delete_profile` — Физически удаляет анкету и отзывает согласие на ПДн. Без commit., `mask_phone` — ``+79991234567`` → ``+7 *** ***-45-67`` для показа без раскрытия номера., `mask_name`
+- `app/services/raffle/queries.py` — Python-модуль
+  Классы: нет
+  Функции: `get_raffle`, `ticket_status_counts`, `participant_counts`, `late_award_counts`, `redraw_counts`, `raffle_brief`, `list_raffles`, `raffle_detail` — Полная карточка для админки: все поля, пороги, призы, правила уведомлений., `participants`, `award_payload`, `accruals`, `stats` — §9.4: все реальные поступления периода (включая ниже порога и подарки) и то, что дало билеты., `winners`, `history`, `event_payload`, `draw_log`, `now_utc`
+- `app/services/raffle/queue.py` — Python-модуль
+  Классы: нет
+  Функции: `default_rules` — Набор правил нового розыгрыша (§8.1). Победителю — выключено (решение №9)., `get_rule`, `dedupe_key`, `enqueue` — Ставит уведомление в очередь по включённым каналам правила. Возвращает число новых строк., `accrual_tag` — Склейка начислений: один ключ на пользователя в минутном окне.
+- `app/services/raffle/service.py` — Python-модуль
+  Классы: `RaffleService` (9 методов)
+  Функции: нет
+- `app/services/raffle/side_effects.py` — Python-модуль
+  Классы: нет
+  Функции: `run_detached`, `on_commit` — Выполнить ``effect`` после ближайшего успешного commit сессии ``db``., `ws_to_admins` — Событие эфирной панели. Только номера и id призов, без ПДн., `notify_admin_chat` — Служебное сообщение в админ-чат, категория RAFFLES., `escape`
+- `app/services/raffle/views.py` — Python-модуль
+  Классы: нет
+  Функции: `banner_url`, `visible_filter`, `list_visible_raffles`, `get_visible_raffle`, `has_visible_raffle` — id первого активного/замороженного опубликованного розыгрыша (для меню и флага)., `ticket_counts`, `summary_from_counts`, `thresholds_of`, `prizes_of`, `profile_block`, `list_item`, `raffle_list`, `raffle_card`, `user_tickets`, `profile_view`, `published_numbers` — Список «номер → публичный код» после эфира (решение №13: по переключателю, без ПДн)., `cabinet_url`
 
 #### app/services/reachability
 
@@ -3443,6 +3531,9 @@
 - `migrations/alembic/versions/0152_session_token_lifecycle.py` — Python-модуль
   Классы: нет
   Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0153_raffles.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
 
 ## scripts
 
@@ -3668,6 +3759,9 @@
 - `tests/cabinet/__init__.py` — Python-модуль
   Классы: нет
   Функции: нет
+- `tests/cabinet/_raffle_fixtures.py` — Python-модуль
+  Классы: нет
+  Функции: `make_request`, `required_permissions`, `add_user`, `make_raffle`, `pay`
 - `tests/cabinet/test_abac_policy_hierarchy.py` — Python-модуль
   Классы: нет
   Функции: `rbac`, `test_admin_cannot_disable_policy_on_own_role`, `test_admin_cannot_delete_policy_on_own_role`, `test_admin_cannot_create_global_policy`, `test_admin_cannot_target_superadmin_role`, `test_admin_cannot_move_lower_policy_onto_own_role`, `test_admin_manages_lower_role_policies`, `test_env_admin_manages_global_policies`, `test_unknown_condition_keys_are_rejected`, `test_allow_policy_with_ip_condition_restricts_access`, `test_stored_unknown_condition_does_not_widen_access`, `test_weekday_condition_is_evaluated`, `test_no_matching_policy_keeps_rbac_grant`
@@ -4097,6 +4191,15 @@
 - `tests/cabinet/test_purchase_tariff_traffic_reset_policy.py` — Python-модуль
   Классы: нет
   Функции: `test_reset_follows_the_settings`, `test_free_tariff_change_does_not_hand_out_a_new_quota` — Общее правило переключений: бесплатный прыжок между тарифами счётчик не обнуляет., `test_route_does_not_hardcode_the_panel_reset`, `test_bot_counter_is_kept_when_the_panel_counter_is_kept` — Иначе бот показывает расход 0, а панель — настоящий, до следующей синхронизации., `test_bot_counter_is_reset_together_with_the_panel`, `test_callers_that_do_not_decide_keep_the_previous_behaviour` — Бот при покупке тарифа сбрасывает панель всегда — и счётчик в базе обнуляется, как раньше.
+- `tests/cabinet/test_raffle_admin_routes.py` — Python-модуль
+  Классы: нет
+  Функции: `test_endpoint_requires_permission`, `test_every_admin_route_is_covered_by_the_permission_table`, `test_registry_and_presets`, `test_participants_hide_profile_without_pii`, `test_participants_with_pii_are_logged`, `test_export_csv_is_sanitized_and_xlsx_is_rejected`, `test_patch_version_conflict_and_thresholds_validation`, `test_naive_dates_are_read_in_raffle_timezone`
+- `tests/cabinet/test_raffle_live_contract.py` — Python-модуль
+  Классы: нет
+  Функции: `test_live_response_schemas_have_no_pii_fields`, `test_live_payloads_never_carry_pii`
+- `tests/cabinet/test_raffle_user_routes.py` — Python-модуль
+  Классы: нет
+  Функции: `test_list_card_and_paginated_tickets`, `test_profile_gating_before_draw`, `test_disabled_module_hides_everything`
 - `tests/cabinet/test_recurrent_flags_in_purchase_options.py` — Python-модуль
   Классы: нет
   Функции: `stub_purchase_service` — Классическая ветка строит ответ сервисом — подменяем его целиком., `test_classic_mode_reports_recurrent_flags`
@@ -5437,6 +5540,9 @@
 - `tests/handlers/test_quick_amounts_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_quick_amount_modes_and_callback_contract`, `test_edit_prompt_uses_account_language`, `test_invalid_amount_preserves_limits_and_localizes_error`
+- `tests/handlers/test_raffle_bot.py` — Python-модуль
+  Классы: нет
+  Функции: `test_callback_data_fits_telegram_limit`, `test_raffles_registered_before_common_catch_all`, `test_raffle_locale_lookups_have_no_fallback` — Ключи из locales/*.json вызываются как texts.t('KEY') без запасного текста (#3389)., `test_dynamic_locale_keys_exist_in_all_languages`, `test_main_menu_shows_raffle_button_only_when_visible`, `test_menu_layout_condition_follows_cache`, `test_menu_layout_registers_raffle_builtin`, `profile_stubs`, `test_profile_field_input_happy_path`, `test_profile_field_validation_error_keeps_state`, `test_clearing_field_with_dash_sends_none`, `test_field_edit_requires_consent_first`, `test_consent_creates_profile_with_pd_consent`, `test_contact_choice_saves_preferred_contact`, `test_telegram_html_keeps_only_supported_tags`, `test_paginate_html_closes_tags_and_respects_limit`, `test_card_text_renders_in_every_language`, `test_tickets_text_shows_numbers_and_pending_codes`
 - `tests/handlers/test_referral_info_first_topup_line.py` — Python-модуль
   Классы: нет
   Функции: `screen`, `test_bonus_and_commission_use_combined_key`, `test_zero_bonus_does_not_show_zero_amount`, `test_zero_commission_does_not_show_zero_percent`, `test_no_bonus_and_no_commission_shows_no_first_topup_line`, `test_distinct_first_payment_rate_without_bonus`, `test_locale_placeholders` — ``REFERRAL_REWARD_INVITER`` остаётся с одним ``{bonus}``: старые копии локалей не ломаются.
@@ -5665,6 +5771,9 @@
 - `tests/migrations/test_0152_session_token_lifecycle.py` — Python-модуль
   Классы: нет
   Функции: `test_0152_sqlite_upgrade_is_idempotent_and_reversible`, `test_0152_chains_after_0151`
+- `tests/migrations/test_0153_raffles.py` — Python-модуль
+  Классы: нет
+  Функции: `both`, `test_schema_matches_models`, `test_partial_winner_indexes_have_where_clause`, `test_downgrade_and_reupgrade`, `test_revision_chain`
 
 ### tests/services
 
@@ -5673,6 +5782,7 @@
   Функции: нет
 - `tests/services/dpichecker/`
 - `tests/services/panel_sync/`
+- `tests/services/raffle/`
 - `tests/services/reachability/`
 - `tests/services/test_account_merge_service.py` — Python-модуль
   Классы: `TestComputeAuthMethods` (6 методов), `TestBuildSubscriptionPreview` (3 методов), `TestBuildUserPreview` (2 методов), `TestGetMergePreview` (4 методов), `TestExecuteMergeValidation` (6 методов), `TestExecuteMergeOAuthTransfer` (2 методов), `TestExecuteMergeTelegramTransfer` (2 методов), `TestExecuteMergeEmailTransfer` (2 методов), `TestExecuteMergeKeepsWhatThePagePromises` (12 методов), `TestExecuteMergeBalance` (3 методов), `TestExecuteMergePartnerStatus` (4 методов), `TestExecuteMergeReferralCommission` (2 методов), `TestExecuteMergeSecondaryDeleted` (3 методов), `TestExecuteMergeSubscription` (7 методов), `TestExecuteMergeSubscriptionMultiTariff` (2 методов), `TestExecuteMergeBulkUpdates` (1 методов), `TestExecuteMergeSelfReferralPrevention` (6 методов), `TestRemnawaveDeleteMode` (4 методов)
@@ -6830,6 +6940,30 @@
 - `tests/services/panel_sync/test_writer.py` — Python-модуль
   Классы: нет
   Функции: `test_known_account_is_updated_not_created`, `test_unknown_account_is_created`, `test_panel_says_user_is_gone_so_it_is_recreated` — Протухший id в базе не должен ронять синхронизацию., `test_transient_panel_error_is_not_a_reason_to_create_a_duplicate`, `test_expired_subscription_extinguishes_a_future_date_known_in_advance` — Дата панели уже на руках — гасим тем же запросом, без второго., `test_expired_subscription_extinguishes_a_future_date_learned_from_the_answer` — Дату панели узнали только из ответа — гасим вторым запросом., `test_live_subscription_is_written_once`, `test_identity_is_written_onto_the_subscription`, `test_panel_id_taken_by_a_sibling_row_is_not_written` — Колонка частично уникальна: IntegrityError откатил бы уже сделанный PATCH., `test_single_tariff_records_the_account_on_the_user_too`, `test_only_fields_narrows_the_patch` — Узкая правка описания не должна тащить в панель дату и сквады., `test_recreated_account_replaces_the_stale_link` — Иначе следующий проход снова не найдёт аккаунт и заведёт ещё один дубль., `test_dead_id_is_relinked_to_the_account_that_already_exists` — Прошлая попытка завела аккаунт, но связь не записала: имя занято, и создание, `test_recreated_account_clears_the_dead_id_from_the_user_in_multi_tariff`, `test_extinguish_learned_from_the_answer_retries_with_a_bigger_margin` — Второй PATCH отвергнут как «прошлое» — повтор с большим запасом, а не ошибка прохода., `test_extinguish_known_in_advance_falls_back_to_status_first` — Дата уехала одним PATCH с остальными полями, и панель отвергла всё: поля важнее — шлём без даты, дату гасим отдельно., `test_a_second_rejection_is_a_real_error` — Если и большой запас панель считает прошлым, это не разъезд часов — ошибку не глотаем., `test_other_validation_errors_are_not_mistaken_for_clock_skew`, `test_paid_subscription_without_a_tag_clears_the_trial_tag_left_in_the_panel` — Жалоба 17.09: общий триальный тег задан, платный — нет, у тарифа тега нет., `test_patch_panel_account_clears_the_tag_only_when_told_to` — Карточка аккаунта: без ``tag`` в вызове поле не трогается, ``tag=None`` — снимает.
+
+#### tests/services/raffle
+
+- `tests/services/raffle/__init__.py` — Python-модуль
+  Классы: нет
+  Функции: нет
+- `tests/services/raffle/_support.py` — Python-модуль
+  Классы: нет
+  Функции: `raffle_db`, `user`, `make_raffle`, `make_tx`
+- `tests/services/raffle/test_raffle_account.py` — Python-модуль
+  Классы: нет
+  Функции: `test_merge_moves_rows_and_dedupes_participation`, `test_account_deletion_revokes_confirmed_win`, `test_lifecycle_hooks_are_wired`, `test_refund_sites_annul_raffle_tickets`
+- `tests/services/raffle/test_raffle_accrual.py` — Python-модуль
+  Классы: нет
+  Функции: `test_classifier_table`, `test_amount_is_absolute_value_of_stored_row`, `test_source_keys`, `test_highest_reached_threshold`, `test_two_payments_of_500_sum_to_four_one_of_1000_gives_five`, `test_window_is_half_open`, `test_accrual_is_idempotent_per_raffle_and_source`, `test_below_threshold_and_excluded_method_give_nothing`, `test_completed_at_decides_the_period`, `test_overlapping_raffles_each_use_own_thresholds`, `test_unpublished_raffle_is_caught_up_after_publish`, `test_mixed_cryptobot_renewal_counts_only_provider_row` — finalize пишет две строки: провайдерская часть и доплата с баланса., `test_disputed_payment_gives_no_tickets`, `test_gift_gives_tickets_to_buyer_only`, `test_payment_after_freeze_is_late_without_tickets`, `test_fast_path_hook_never_raises_and_skips_non_candidates`, `test_fast_path_skips_when_cache_says_no_raffle`, `test_transaction_crud_calls_raffle_hook` — create_transaction(commit=True) и emit_transaction_side_effects зовут быстрый путь.
+- `tests/services/raffle/test_raffle_draw.py` — Python-модуль
+  Классы: нет
+  Функции: `test_snapshot_hash_reference_vector`, `test_lookup_input_normalization`, `test_phone_normalization`, `test_profile_field_validation`, `test_reminder_send_time_respects_dst`, `test_render_keeps_unknown_placeholders`, `test_profile_gating_before_draw`, `test_at_handover_mode_tickets_are_active_immediately`, `test_freeze_numbers_are_continuous_and_hash_matches`, `test_freeze_excludes_admins_and_blocked`, `test_freeze_empty_raffle_and_too_early`, `test_lookup_results_and_pii_free_payload`, `test_one_prize_per_user_enforced_at_lookup_and_fix`, `test_slot_taken_ticket_won_and_revoke_sets_redraw`, `test_contacts_only_for_latest_lookup`, `test_fix_requires_fresh_own_lookup`, `test_annul_before_freeze_writes_tombstones`, `test_annul_after_freeze_excludes_number_and_revokes_win`, `test_refund_reversed_restores_before_freeze_only`, `test_complete_carries_to_explicit_target_otherwise_burns`, `test_enqueue_dedupes_and_coalesces_accruals`, `test_dispatch_sends_both_channels_once`, `test_reminders_scheduled_once_in_window`, `test_winner_unique_indexes_exist`
+- `tests/services/raffle/test_raffle_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `no_kick` — Фоновый запуск обработчика после commit ходит в боевой AsyncSessionLocal — в тесте вызываем сами., `test_concurrent_fast_path_and_reconcile_give_one_award`, `test_accrual_racing_freeze_never_leaves_active_ticket_outside_snapshot`, `test_concurrent_winner_fixing_yields_one_confirmed`, `test_dispute_racing_winner_fix_is_consistent`, `test_refund_racing_freeze_neither_deadlocks_nor_leaves_ticket_alive` — Возврат держит User FOR UPDATE; заморозка держит розыгрыш FOR UPDATE и ждёт User (FK)., `test_annul_request_upsert_and_reprocess_on_postgres`, `test_partial_unique_indexes_and_varchar_limits`
+- `tests/services/raffle/test_raffle_review_fixes.py` — Python-модуль
+  Классы: нет
+  Функции: `test_refund_hook_queues_request_without_touching_raffle_rows`, `test_refund_then_reversal_before_processing_leaves_tickets`, `test_failed_annulment_stays_queued_and_retries`, `test_request_hook_flushes_caller_state_before_savepoint` — Ошибка в чужих изменениях всплывает к вызывающему, а не глотается SAVEPOINT., `test_effects_from_rolled_back_savepoint_are_dropped`, `test_profile_mode_change_promotes_pending_tickets`, `test_freeze_promotes_pending_tickets_outside_before_draw`, `test_dispatcher_drains_more_than_one_batch_per_call`, `test_dispatcher_stops_at_time_budget`, `test_stale_claims_are_requeued`, `test_participant_search_escapes_like_wildcards`
 
 #### tests/services/reachability
 
