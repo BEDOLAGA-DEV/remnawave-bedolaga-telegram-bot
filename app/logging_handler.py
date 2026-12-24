@@ -126,6 +126,86 @@ IGNORED_LOGGER_PREFIXES: Final[tuple[str, ...]] = (
 )
 
 
+# Логгеры денежных тревог (возврат, спор, неучтённая оплата): app.cashera_alert, app.payment_refund_alert и т. п.
+ALERT_LOGGER_SUFFIX: Final[str] = '_alert'
+
+# Поля тревоги, которые можно показать в чате. Список закрытый: у события могут быть email, имя или ключ,
+# и новое поле не должно попасть в чат само.
+_ALERT_FIELD_LABELS: Final[dict[str, str]] = {
+    'provider': 'Провайдер',
+    'order_id': 'Номер заказа',
+    'payment_id': 'Номер платежа',
+    'invoice_id': 'Номер счёта',
+    'refund_id': 'Номер возврата',
+    'refund_key': 'Номер возврата',
+    'transaction_id': 'Транзакция',
+    'source_transaction_id': 'Исходная транзакция',
+    'refund_transaction_id': 'Транзакция возврата',
+    'attempt_id': 'Попытка списания',
+    'subscription_id': 'Подписка',
+    'user_id': 'Пользователь',
+    'telegram_id': 'Telegram ID',
+    'telegram_user_id': 'Telegram ID',
+    'user_telegram_id': 'Telegram ID',
+    'trb_user_id': 'Пользователь Tribute',
+    'amount_kopeks': 'Сумма платежа',
+    'refund_kopeks': 'Сумма возврата',
+    'refunded_total_kopeks': 'Возвращено всего',
+    'debited_kopeks': 'Списано с баланса',
+    'shortfall_kopeks': 'Не хватило',
+    'commission_reversed_kopeks': 'Отозвано комиссии',
+    'balance_before': 'Баланс до',
+    'balance_after': 'Баланс после',
+    'amount': 'Сумма',
+    'amount_minor': 'Сумма в минорных единицах валюты',
+    'currency': 'Валюта',
+    'previous_status': 'Статус до',
+    'new_status': 'Статус после',
+    'status': 'Статус',
+    'reason': 'Причина',
+    'source': 'Источник',
+    'event_name': 'Событие',
+    'created_at': 'Время события',
+    'error_type': 'Ошибка',
+}
+_ALERT_BALANCE_FIELDS: Final[frozenset[str]] = frozenset({'balance_before', 'balance_after'})
+_ALERT_VALUE_MAX_LENGTH: Final[int] = 200
+
+
+def is_alert_event(event_dict: dict[str, Any]) -> bool:
+    return str(event_dict.get('logger') or '').endswith(ALERT_LOGGER_SUFFIX)
+
+
+def alert_details(event_dict: dict[str, Any]) -> list[str]:
+    """Поля денежной тревоги строками «Подпись: значение» в постоянном порядке."""
+    from app.services.admin_notification_service import _redact_telegram_secrets
+
+    def render(key: str, value: Any) -> str:
+        if (key.endswith('_kopeks') or key in _ALERT_BALANCE_FIELDS) and isinstance(value, int):
+            return f'{value / 100:.2f} ₽'
+        return _redact_telegram_secrets(redact_text(str(value)))[:_ALERT_VALUE_MAX_LENGTH]
+
+    event = safe_event(event_dict)
+    known = [key for key in _ALERT_FIELD_LABELS if key in event]
+    # Номера у провайдера называются по-разному (platega_transaction_id), суммы — тоже.
+    other = sorted(
+        key
+        for key in event
+        if key not in _ALERT_FIELD_LABELS
+        and (key.endswith('_payment_id') or key.endswith(('_transaction_id', '_kopeks')))
+    )
+    lines = [
+        f'{_ALERT_FIELD_LABELS.get(key, key)}: {render(key, event[key])}'
+        for key in (*known, *other)
+        if event[key] is not None and not isinstance(event[key], (dict, list))
+    ]
+    # Только тип: текст исключения может нести данные запроса. Полный traceback — в журнале ошибок.
+    error = _event_exception(event_dict)
+    if error is not None and 'error_type' not in event:
+        lines.append(f'{_ALERT_FIELD_LABELS["error_type"]}: {type(error).__name__}')
+    return lines
+
+
 def _event_exception(event_dict: dict[str, Any]) -> BaseException | None:
     """Исключение записи лога: из exc_info, из kwargs error/exc/exception или из
     позиционных аргументов stdlib-записи.
@@ -331,6 +411,9 @@ class TelegramNotifierProcessor:
             exc_type = exc_info[0].__name__
 
         raw = f'{logger_name}:{event_msg}:{exc_type}'
+        if is_alert_event(event_dict):
+            # Два возврата подряд — два события: текст у них один, а платежи разные.
+            raw = '\n'.join((raw, *alert_details(event_dict)))
         return hashlib.md5(raw.encode('utf-8', errors='replace')).hexdigest()
 
     def _evict_stale(self, now: float) -> None:
@@ -380,13 +463,19 @@ class TelegramNotifierProcessor:
         """Send the log event to the admin chat via existing infrastructure."""
         try:
             # Lazy import to avoid circular dependencies at startup
-            from app.middlewares.global_error import send_error_to_admin_chat
+            from app.middlewares.global_error import send_alert_to_admin_chat, send_error_to_admin_chat
 
             # Defense-in-depth: на случай, если когда-то aiogram/httpx
             # начнёт включать URL `https://api.telegram.org/bot<TOKEN>/...`
             # в str(exc) (сейчас 3.x не включает), redact на финальной точке
             # перед отправкой в админ-чат.
             from app.services.admin_notification_service import _redact_telegram_secrets
+
+            if is_alert_event(event_dict):
+                title = _redact_telegram_secrets(redact_text(str(event_dict.get('event', ''))))
+                outcome = await send_alert_to_admin_chat(bot, title, alert_details(event_dict))
+                _mark_error_event(event_uid, _OUTCOME_TO_STATUS.get(outcome, STATUS_FAILED))
+                return
 
             # Build a pseudo-Exception from the event_dict
             error = _make_event_dict_error(event_dict)

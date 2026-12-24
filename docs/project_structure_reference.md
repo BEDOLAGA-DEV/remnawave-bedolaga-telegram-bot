@@ -105,7 +105,7 @@
   Функции: `setup_logging` — Configure structlog and return formatters + notifier.
 - `app/logging_handler.py` — Python-модуль
   Классы: `TelegramNotifierProcessor` (8 методов)
-  Функции: нет
+  Функции: `is_alert_event`, `alert_details` — Поля денежной тревоги строками «Подпись: значение» в постоянном порядке.
 - `app/logging_safety.py` — Python-модуль
   Классы: нет
   Функции: `redact_link_tokens` — Аргумент /start или callback data без токенов; префикс остаётся, чтобы лог был понятен., `incoming_message_fields` — Что из входящего сообщения можно записать в лог., `redact_text`, `safe_exception_summary`, `safe_value` — Copy containers so nested exceptions cannot fall back to credential-bearing repr., `safe_event`, `safe_traceback` — Keep frames, causes and exception groups, without HTTP request metadata., `sanitize_log_event`, `render_safe_exception`
@@ -1501,7 +1501,7 @@
   Функции: нет
 - `app/middlewares/global_error.py` — Python-модуль
   Классы: `GlobalErrorMiddleware` (10 методов), `ErrorStatisticsMiddleware` (5 методов)
-  Функции: `send_error_to_admin_chat` — Отправляет уведомление об ошибке в админский чат с троттлингом.
+  Функции: `send_alert_to_admin_chat` — Денежная тревога: заголовок и поля прямо в сообщении, без отчёта о сбое., `send_error_to_admin_chat` — Отправляет уведомление об ошибке в админский чат с троттлингом.
 - `app/middlewares/logging.py` — Python-модуль
   Классы: `LoggingMiddleware` (1 методов)
   Функции: нет
@@ -5861,6 +5861,9 @@
 - `tests/middlewares/__init__.py` — Python-модуль
   Классы: нет
   Функции: нет
+- `tests/middlewares/test_admin_money_alert.py` — Python-модуль
+  Классы: нет
+  Функции: `chat`, `test_refund_alert_shows_money_user_and_payment` — Идёт сразу, даже когда отчёты об ошибках придержаны троттлингом., `test_refund_alert_hides_personal_data_and_secrets`, `test_two_refunds_of_different_payments_are_not_duplicates`, `test_ordinary_error_still_goes_through_the_error_report`
 - `tests/middlewares/test_admin_report_stdlib_logger.py` — Python-модуль
   Классы: нет
   Функции: `stdlib_logger` — Stdlib-логгер с консольным formatter'ом бота и подключённым процессором., `test_stdlib_error_report_keeps_type_message_logger_and_traceback`
