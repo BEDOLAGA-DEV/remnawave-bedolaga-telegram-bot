@@ -339,3 +339,112 @@ def test_tickets_text_shows_numbers_and_pending_codes():
     text = handlers.build_tickets_text(get_texts('ru'), raffle, data, 'ru')
     assert '#17' in text and 'ZZ99-YY88' in text and 'Ожидает анкеты' in text
     assert 'f' * 64 in text
+
+
+# --- Решения владельца: ключ шифрования, текст согласия, админ-меню ------------------
+
+
+async def test_consent_without_encryption_key_shows_alert(profile_stubs):
+    from app.services.raffle import pii
+
+    profile_stubs.side_effect = pii.PiiKeyMissing('raffle_pii_key_missing')
+    callback = _callback('rf:ppy')
+    await handlers.accept_pd_consent(callback, db_user=_user(), db=MagicMock())
+    assert callback.answer.await_args.kwargs.get('show_alert') is True
+    assert 'нельзя сохранить' in callback.answer.await_args.args[0]
+
+
+async def test_field_input_without_encryption_key_clears_state(profile_stubs):
+    from app.services.raffle import pii
+
+    db, user, state = MagicMock(), _user(), await _state()
+    profile_stubs.side_effect = pii.PiiKeyMissing('raffle_pii_key_missing')
+    await state.set_state(RaffleProfileStates.waiting_for_value)
+    await state.update_data(raffle_field='phone')
+    message = _message('+79991234567')
+    await handlers.receive_field_value(message, db_user=user, db=db, state=state)
+    assert await state.get_state() is None
+    assert 'нельзя сохранить' in message.answer.await_args.args[0]
+
+
+async def test_consent_text_comes_from_legal_page(monkeypatch):
+    from app.services.raffle import consent_page
+
+    monkeypatch.setattr(consent_page, 'consent_html', AsyncMock(return_value='<p>Текст <b>согласия</b></p>'))
+    callback = _callback('rf:pp')
+    await handlers.show_pd_consent(callback, db_user=_user(), db=MagicMock())
+    text = callback.message.edit_text.await_args.args[0]
+    assert 'Текст <b>согласия</b>' in text and '<p>' not in text
+
+
+def test_admin_menu_has_raffles_button_and_short_callbacks(monkeypatch):
+    from app.config import settings
+    from app.handlers.admin import raffles as admin_raffles
+    from app.keyboards.admin import get_admin_main_keyboard
+
+    monkeypatch.setattr(settings, 'RAFFLES_ENABLED', True)
+    buttons = [b for row in get_admin_main_keyboard('ru').inline_keyboard for b in row]
+    assert any(b.callback_data == admin_raffles.CB_ADMIN_RAFFLES for b in buttons)
+    assert len(admin_raffles.CB_ADMIN_RAFFLES.encode()) <= 64
+    monkeypatch.setattr(settings, 'RAFFLES_ENABLED', False)
+    buttons = [b for row in get_admin_main_keyboard('ru').inline_keyboard for b in row]
+    assert not any(b.callback_data == admin_raffles.CB_ADMIN_RAFFLES for b in buttons)
+
+
+@pytest.mark.parametrize(
+    ('miniapp', 'cabinet', 'expected'),
+    [
+        ('https://app.example.org/', '', 'https://app.example.org/admin/raffles'),
+        ('https://app.example.org/?ref=1', '', 'https://app.example.org/admin/raffles?ref=1'),
+        ('', 'https://example.org/cabinet', 'https://example.org/cabinet/admin/raffles'),
+        ('http://insecure.example.org', '', None),
+        ('', '', None),
+    ],
+)
+def test_cabinet_admin_url(monkeypatch, miniapp, cabinet, expected):
+    from app.config import settings
+    from app.handlers.admin import raffles as admin_raffles
+
+    monkeypatch.setattr(settings, 'MINIAPP_CUSTOM_URL', miniapp)
+    monkeypatch.setattr(settings, 'MINIAPP_PURCHASE_URL', '')
+    monkeypatch.setattr(settings, 'CABINET_URL', cabinet)
+    assert admin_raffles.cabinet_admin_url('/admin/raffles') == expected
+
+
+async def test_admin_raffles_screen_lists_counts_and_webapp(monkeypatch):
+    from app.config import settings
+    from app.handlers.admin import raffles as admin_raffles
+    from tests.cabinet._raffle_fixtures import TABLES, add_user, make_raffle, pay
+    from tests.fixtures.sqlite_memory import memory_session
+
+    monkeypatch.setattr(settings, 'MINIAPP_CUSTOM_URL', 'https://app.example.org')
+    async with memory_session(monkeypatch, TABLES) as db:
+        await add_user(db, 1)
+        await add_user(db, 2)
+        raffle = await make_raffle(db, admin_id=1, ended=False)
+        raffle_id = raffle.id
+        await pay(db, raffle, 2, 100000)
+        text, keyboard = await admin_raffles.build_raffles_screen(db, 'ru')
+        assert 'Розыгрыш' in text and 'Билетов: 5' in text and 'Участников: 1' in text
+        urls = [b.web_app.url for row in keyboard.inline_keyboard for b in row if b.web_app]
+        assert urls == ['https://app.example.org/admin/raffles', f'https://app.example.org/admin/raffles/{raffle_id}']
+        callbacks = [b.callback_data for row in keyboard.inline_keyboard for b in row if b.callback_data]
+        assert all(len(c.encode()) <= 64 for c in callbacks)
+
+
+async def test_admin_raffles_requires_raffle_read(monkeypatch):
+    from app.handlers.admin import raffles as admin_raffles
+    from app.services.permission_service import PermissionService
+
+    async def deny(db, user, permission, **kw):
+        assert permission == 'raffle:read'
+        return False, 'no'
+
+    monkeypatch.setattr(PermissionService, 'check_permission', staticmethod(deny))
+    from app.config import Settings
+
+    monkeypatch.setattr(Settings, 'is_admin', lambda self, telegram_id: True)
+    callback = _callback('admin_raffles')
+    await admin_raffles.show_admin_raffles(callback, db_user=_user(), db=MagicMock())
+    assert callback.answer.await_args.kwargs.get('show_alert') is True
+    callback.message.edit_text.assert_not_awaited()
