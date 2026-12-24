@@ -689,6 +689,7 @@ async def _complete_email_proof(
             await db.rollback()
             await db.refresh(user)
         except Exception:
+            # Соединение уже потеряно: бонус не критичен для входа.
             pass
     return bonus
 

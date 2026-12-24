@@ -250,6 +250,7 @@ async def read_body_limited(request: Request, max_bytes: int) -> bytes | None:
             if int(declared) > max_bytes:
                 return None
         except ValueError:
+            # Неверный Content-Length: размер ограничит чтение тела ниже.
             pass
 
     body = bytearray()

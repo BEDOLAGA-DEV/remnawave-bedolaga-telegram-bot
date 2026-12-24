@@ -335,6 +335,7 @@ class AutoPaymentVerificationService:
             try:
                 await reversal_task
             except asyncio.CancelledError:
+                # Задачу отменили мы сами.
                 pass
         self._reversal_task = None
         if self._task and not self._task.done():
