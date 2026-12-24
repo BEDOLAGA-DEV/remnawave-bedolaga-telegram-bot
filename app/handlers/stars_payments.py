@@ -14,6 +14,7 @@ from app.localization.texts import Texts, get_texts
 from app.logging_safety import redact_link_tokens
 from app.services.payment_service import PaymentService
 from app.states import BalanceStates
+from app.utils.formatters import format_days_declension
 
 
 logger = structlog.get_logger(__name__)
@@ -361,6 +362,7 @@ async def _handle_trial_payment(
             texts.t('STARS_TRIAL_ACTIVATED').format(
                 stars=stars_amount,
                 days=settings.TRIAL_DURATION_DAYS,
+                days_text=format_days_declension(settings.TRIAL_DURATION_DAYS, texts.language),
                 devices=Texts.format_device_limit(subscription.device_limit),
             ),
             parse_mode='HTML',

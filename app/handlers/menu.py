@@ -36,6 +36,7 @@ from app.services.subscription_checkout_service import (
 from app.services.support_settings_service import SupportSettingsService
 from app.services.user_cart_service import user_cart_service
 from app.utils.display_mode import is_visible_in_bot
+from app.utils.formatters import format_days_declension
 from app.utils.photo_message import edit_or_answer_photo
 from app.utils.pricing_utils import format_period_description
 from app.utils.promo_offer import (
@@ -1497,7 +1498,11 @@ async def handle_activate_button(callback: types.CallbackQuery, db_user: User, d
             await callback.answer(
                 texts.t(
                     'SUBSCRIPTION_QUICK_RENEWED',
-                ).format(days=best_period, amount=pricing.final_total // 100),
+                ).format(
+                    days=best_period,
+                    days_text=format_days_declension(best_period, texts.language),
+                    amount=pricing.final_total // 100,
+                ),
                 show_alert=True,
             )
         else:
@@ -1541,7 +1546,11 @@ async def handle_activate_button(callback: types.CallbackQuery, db_user: User, d
             )
 
             await callback.answer(
-                texts.t('SUBSCRIPTION_QUICK_ACTIVATED').format(days=best_period, amount=best_price // 100),
+                texts.t('SUBSCRIPTION_QUICK_ACTIVATED').format(
+                    days=best_period,
+                    days_text=format_days_declension(best_period, texts.language),
+                    amount=best_price // 100,
+                ),
                 show_alert=True,
             )
 

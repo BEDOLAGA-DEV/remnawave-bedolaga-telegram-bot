@@ -48,7 +48,7 @@ from app.services.subscription_service import SubscriptionService
 from app.services.user_service import UserService
 from app.states import AdminStates
 from app.utils.decorators import admin_required, error_handler
-from app.utils.formatters import format_datetime, format_time_ago
+from app.utils.formatters import format_datetime, format_days_declension, format_time_ago
 from app.utils.formatting import user_html_link
 from app.utils.photo_message import safe_edit_or_resend
 from app.utils.subscription_time import format_time_left, local_days_until
@@ -5721,6 +5721,7 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
                     chat_id=target_user.telegram_id,
                     text=recipient_texts.t('ADMIN_USERS_PURCHASE_114').format(
                         value1=period_days,
+                        days_text=format_days_declension(period_days, recipient_texts.language),
                         value2=settings.format_price(price_kopeks),
                         value3=format_datetime(subscription.end_date),
                         value4=tariff_line,
@@ -6338,6 +6339,7 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
                         ),
                         value3=Texts.format_device_limit(subscription.device_limit),
                         value4=period,
+                        days_text=format_days_declension(period, recipient_texts.language),
                         value5=settings.format_price(price_kopeks),
                         value6=format_datetime(subscription.end_date),
                     ),

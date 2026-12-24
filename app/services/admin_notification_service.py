@@ -39,7 +39,7 @@ from app.database.models import (
 )
 from app.keyboards.group_callbacks import strip_group_unsafe_buttons
 from app.localization.texts import Texts, get_texts
-from app.utils.formatters import format_username_link
+from app.utils.formatters import format_days_declension, format_username_link
 from app.utils.message_patch import caption_exceeds_telegram_limit
 from app.utils.rich_admin import classic_admin_html_to_rich, try_send_rich_admin_message
 from app.utils.ticket_media import (
@@ -402,7 +402,9 @@ class AdminNotificationService:
             )
             discount_lines.append(texts.t('ADMIN_NOTIFY_046').format(v0=formatted_periods))
 
-        if promo_group.apply_discounts_to_addons:
+        # Флаг включён по умолчанию, но при нулевых процентах скидки на услуги нет.
+        has_addon_discount = any((percent or 0) > 0 for _, percent in discount_map.values())
+        if promo_group.apply_discounts_to_addons and has_addon_discount:
             discount_lines.append(texts.t('ADMIN_NOTIFY_047'))
         else:
             discount_lines.append(texts.t('ADMIN_NOTIFY_048'))
@@ -473,7 +475,12 @@ class AdminNotificationService:
             name = tariff_name or f'ID {campaign.tariff_id}'
             details = [texts.t('ADMIN_NOTIFY_053').format(v0=name)]
             if campaign.tariff_duration_days:
-                details.append(texts.t('ADMIN_NOTIFY_115').format(v0=campaign.tariff_duration_days))
+                details.append(
+                    texts.t('ADMIN_NOTIFY_115').format(
+                        v0=campaign.tariff_duration_days,
+                        days_text=format_days_declension(campaign.tariff_duration_days, texts.language),
+                    )
+                )
             return details
 
         if campaign.is_none_bonus:
@@ -572,6 +579,8 @@ class AdminNotificationService:
                     1, round((subscription.end_date - subscription.start_date).total_seconds() / 86400)
                 )
 
+            from app.handlers.subscription.devices import get_servers_display_names
+
             trial_traffic_gb = (
                 subscription.traffic_limit_gb
                 if subscription.traffic_limit_gb is not None
@@ -581,11 +590,13 @@ class AdminNotificationService:
             message_lines.extend(
                 [
                     texts.t('ADMIN_NOTIFY_119'),
-                    texts.t('ADMIN_NOTIFY_115').format(v0=trial_duration_days),
+                    texts.t('ADMIN_NOTIFY_115').format(
+                        v0=trial_duration_days, days_text=format_days_declension(trial_duration_days, texts.language)
+                    ),
                     texts.t('ADMIN_NOTIFY_120').format(v0=self._format_traffic(trial_traffic_gb, texts=texts)),
                     texts.t('ADMIN_NOTIFY_121').format(v0=trial_device_limit),
                     texts.t('ADMIN_NOTIFY_122').format(
-                        v0=subscription.connected_squads[0]
+                        v0=await get_servers_display_names(subscription.connected_squads, language=texts.language)
                         if subscription.connected_squads
                         else texts.t('ADMIN_NOTIFY_205')
                     ),

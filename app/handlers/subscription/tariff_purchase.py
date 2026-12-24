@@ -45,6 +45,7 @@ from app.services.tariff_switch_policy import (
 from app.services.traffic_base_grant_service import stage_paid_base_grant
 from app.services.user_cart_service import user_cart_service
 from app.utils.decorators import error_handler
+from app.utils.formatters import format_days_declension
 from app.utils.formatting import format_period, format_price_kopeks, format_traffic
 from app.utils.fsm_selection import mutate_fsm_if_current
 from app.utils.legacy_subscription import is_legacy_subscription as _legacy_subscription
@@ -3898,7 +3899,9 @@ async def select_tariff_switch_period(
             current_tariff_name = html.escape(current_tariff.name)
 
     # При смене тарифа устанавливается ровно оплаченный период
-    time_info = texts.t('TARIFF_SWITCH_WILL_SET_LINE').format(days=period)
+    time_info = texts.t('TARIFF_SWITCH_WILL_SET_LINE').format(
+        days=period, days_text=format_days_declension(period, texts.language)
+    )
 
     if user_balance >= final_price:
         discount_text = ''
@@ -4237,7 +4240,9 @@ async def confirm_tariff_switch(
         traffic, _ = _limits_text(limits, texts)
 
         # При смене тарифа устанавливается оплаченный период
-        time_info = texts.t('TARIFF_SWITCH_PERIOD_LINE').format(days=days_for_new_tariff)
+        time_info = texts.t('TARIFF_SWITCH_PERIOD_LINE').format(
+            days=days_for_new_tariff, days_text=format_days_declension(days_for_new_tariff, texts.language)
+        )
 
         await callback.message.edit_text(
             texts.t('TARIFF_SWITCH_SUCCESS').format(

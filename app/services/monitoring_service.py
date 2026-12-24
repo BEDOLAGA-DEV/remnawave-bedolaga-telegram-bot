@@ -78,7 +78,7 @@ from app.services.panel_sync import (
 from app.services.promo_offer_service import promo_offer_service
 from app.services.subscription_service import SubscriptionService
 from app.utils.cache import cache
-from app.utils.formatters import format_username_link
+from app.utils.formatters import format_days_declension, format_username_link
 from app.utils.message_patch import caption_exceeds_telegram_limit
 from app.utils.miniapp_buttons import build_miniapp_or_callback_button, build_subscription_extend_button
 from app.utils.promo_offer import get_user_active_promo_discount_percent
@@ -1996,8 +1996,6 @@ class MonitoringService:
         self, user: User, subscription: Subscription, days: int, *, has_saved_card: bool = False
     ) -> bool:
         try:
-            from app.utils.formatters import format_days_declension
-
             texts = get_texts(user.language)
             days_text = format_days_declension(days, user.language)
 
@@ -2395,7 +2393,9 @@ class MonitoringService:
                 and subscription.tariff
             ):
                 tariff_label = f' «{html.escape(subscription.tariff.name)}»'
-            message = texts.AUTOPAY_SUCCESS.format(days=days, amount=settings.format_price(amount))
+            message = texts.AUTOPAY_SUCCESS.format(
+                days=days, days_text=format_days_declension(days, texts.language), amount=settings.format_price(amount)
+            )
             if tariff_label:
                 message += texts.t('MONITOR_TARIFF_LINE').format(tariff_label=tariff_label)
             await self._send_message_with_logo(

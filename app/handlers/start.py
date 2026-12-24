@@ -91,6 +91,7 @@ from app.services.web_auth_service import (
     link_web_auth_token,
 )
 from app.states import RegistrationStates
+from app.utils.formatters import format_days_declension
 from app.utils.gift_links import InvalidGiftTokenError, parse_gift_claim_input
 from app.utils.long_messages import answer_long_text, edit_long_text, send_long_text
 from app.utils.rich_menu import try_answer_rich_main_menu, try_send_rich_main_menu
@@ -1001,6 +1002,7 @@ async def _apply_campaign_bonus_if_needed(
         return texts.t('CAMPAIGN_BONUS_TARIFF').format(
             tariff_name=result.tariff_name or 'Подарочный',
             days=result.tariff_duration_days,
+            days_text=format_days_declension(result.tariff_duration_days, texts.language),
             traffic=traffic_text,
             devices=result.subscription_device_limit,
         )
