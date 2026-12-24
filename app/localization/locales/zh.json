@@ -7272,5 +7272,17 @@
   "RAFFLE_NOTIFY_TICKET_ANNULLED": "❌ <b>{raffle_title}</b>\n退款或争议付款对应的抽奖券已作废。剩余抽奖券：<b>{tickets_count}</b>。",
   "RAFFLE_NOTIFY_PROFILE_MISSING": "📝 <b>{raffle_title}</b>\n请填写参与者信息并接受规则，您的抽奖券（{tickets_count}）才能参加直播抽奖。",
   "RAFFLE_NOTIFY_NUMBERS_MORE": "以及另外 {count} 个",
-  "RAFFLE_NOTIFY_OPEN_BUTTON": "🎟 打开抽奖"
+  "RAFFLE_NOTIFY_OPEN_BUTTON": "🎟 打开抽奖",
+  "PAYMENT_REVERSAL_ALERT_DEBITED": "支付服务商退款或拒付：已扣除余额，佣金和抽奖券已撤销",
+  "PAYMENT_REVERSAL_ALERT_SHORTFALL": "支付服务商退款或拒付：余额不足 — 请人工处理",
+  "PAYMENT_REVERSAL_ALERT_DIRECT_PURCHASE": "直接订阅付款的退款或拒付：余额未变，佣金和抽奖券已撤销",
+  "PAYMENT_REVERSAL_ALERT_BALANCE_KEPT": "拒付败诉：佣金和抽奖券已撤销，余额未扣除 — 请人工决定",
+  "PAYMENT_REVERSAL_ALERT_GUEST": "访客购买的退款或拒付：其抽奖券已作废，请人工检查该购买",
+  "PAYMENT_REVERSAL_ALERT_BEFORE_PAID": "退款或拒付先于入账到达：该付款将不再自动入账，即使是部分退款 — 如有需要请手动入账余额",
+  "PAYMENT_REVERSAL_ALERT_REVIEW": "支付服务商争议、退款或拒付：状态已保存，资金和奖励未变动 — 请人工处理",
+  "PAYMENT_REVERSAL_ALERT_UNVERIFIED": "退款或拒付未经支付服务商 API 确认：资金和奖励未变动，将再次检查 — 若仍未确认，请人工处理",
+  "PAYMENT_REVERSAL_ALERT_ANOMALY": "支付服务商退款或拒付未执行：该操作已记录或找不到充值 — 资金和奖励未变动，请人工处理",
+  "PAYMENT_REVERSAL_ALERT_AFTER_REPORTED_REFUND": "在已通知的退款之后发生拒付：已扣除付款余额，佣金和抽奖券已撤销 — 机器人不知道该退款金额，请勿再次手动扣除",
+  "PAYMENT_REVERSAL_ALERT_FAILED": "退款或拒付因错误未处理：资金和奖励未变动，将重试处理 — 若错误持续，请人工处理",
+  "PAYMENT_REVERSAL_ALERT_BEFORE_ACTIVATION": "落地页购买在激活前退款：尚未发放任何奖励，退款份额已记录在该购买上。买家仍可激活该购买 — 请人工检查"
 }

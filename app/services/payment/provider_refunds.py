@@ -9,7 +9,11 @@
 id возврата у провайдера, а уникальный индекс (external_id, payment_method)
 делает обработку идемпотентной: повтор уведомления второй раз не списывает.
 
-Вызывающий коммитит сам (списание, транзакция и статус платежа — один commit),
+Вместе со списанием в том же commit сторнируется доля реферальных комиссий с
+возвращённого пополнения и ставится в очередь пересчёт билетов розыгрышей —
+пропорционально сумме возврата у провайдера (app.services.payment_refund_share).
+
+Вызывающий коммитит сам (списание, транзакция, сторно и статус платежа — один commit),
 а после commit вызывает ``emit_provider_refund_side_effects`` и ``alert_provider_refund``.
 """
 
@@ -42,6 +46,7 @@ class ProviderRefundResult:
     user_id: int | None
     balance_before: int | None
     transaction: Transaction | None
+    source_transaction_id: int | None = None
 
 
 async def apply_provider_refund(
@@ -52,16 +57,23 @@ async def apply_provider_refund(
     refund_external_id: str,
     refund_kopeks: int,
     description: str,
+    source_transaction_id: int | None,
 ) -> ProviderRefundResult:
     """Списывает возвращённую сумму с баланса без commit.
 
     ``user_id`` — None, если пополнение не зачислялось на баланс (гостевая покупка):
     тогда списывать нечего, вся сумма — недостача для разбора.
+    ``source_transaction_id`` — DEPOSIT возвращённого пополнения: с него сторнируется
+    доля комиссий пригласивших и пересчитываются билеты розыгрышей (в том же commit),
+    пропорционально возвращённому (app.services.payment_refund_share).
     """
     from app.database.crud.transaction import create_transaction, get_transaction_by_external_id
     from app.database.crud.user import get_user_by_id, lock_user_for_update
+    from app.services.payment_refund_share import lock_source_for_refund
 
     refund_kopeks = max(int(refund_kopeks), 0)
+    # Платёж-источник — раньше плательщика (порядок Transaction → User).
+    await lock_source_for_refund(db, source_transaction_id)
 
     existing = await get_transaction_by_external_id(db, refund_external_id, payment_method)
     if existing is not None:
@@ -92,15 +104,42 @@ async def apply_provider_refund(
         is_completed=True,
         commit=False,
     )
-    return ProviderRefundResult(True, refund_kopeks, debit, refund_kopeks - debit, user.id, balance_before, transaction)
+    await _reverse_source_rewards(db, source_transaction_id, refund_kopeks)
+    return ProviderRefundResult(
+        True,
+        refund_kopeks,
+        debit,
+        refund_kopeks - debit,
+        user.id,
+        balance_before,
+        transaction,
+        source_transaction_id,
+    )
+
+
+async def _reverse_source_rewards(db: AsyncSession, source_transaction_id: int | None, refund_kopeks: int) -> None:
+    """Сторно доли комиссий и пересчёт билетов с возвращённого пополнения, без commit.
+
+    Доля — по сумме возврата у провайдера (``refund_kopeks``), а не по списанному
+    с баланса. Порядок блокировок: плательщик уже взят, дальше строка платежа и
+    получатели комиссий по возрастанию id. Повтор того же возврата сюда не доходит
+    (applied=False).
+    """
+    from app.services.payment_refund_share import reverse_rewards_for_refund
+
+    await reverse_rewards_for_refund(db, source_transaction_id, refund_kopeks)
 
 
 async def emit_provider_refund_side_effects(
     db: AsyncSession, result: ProviderRefundResult, payment_method: PaymentMethod
 ) -> None:
-    """События транзакции возврата — только после commit."""
+    """События транзакции возврата и уведомления о сторно — только после commit."""
     if not result.applied or result.transaction is None or result.user_id is None:
         return
+    if result.source_transaction_id is not None:
+        from app.services.referral_withdrawal_service import referral_withdrawal_service
+
+        await referral_withdrawal_service.notify_remembered_auto_rejections(db)
     from app.database.crud.transaction import emit_transaction_side_effects
 
     await emit_transaction_side_effects(

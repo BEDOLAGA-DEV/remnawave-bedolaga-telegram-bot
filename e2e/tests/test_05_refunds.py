@@ -25,20 +25,7 @@ def _refunds(stand: Stand, user_id: int) -> list[dict[str, Any]]:
     return [t for t in stand.db.transactions(user_id) if t['type'] in {'refund', 'withdrawal'}]
 
 
-@pytest.mark.parametrize(
-    'provider',
-    [
-        'yookassa',
-        'heleket',
-        pytest.param(
-            'cashera',
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason='BUG-1: возврат Cashera пишет WITHDRAWAL с положительной суммой вместо REFUND со знаком «−»',
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize('provider', ['yookassa', 'heleket', 'cashera'])
 def test_provider_refund_debits_balance_once(stand: Stand, cabinet_user: Cabinet, provider: str) -> None:
     user_id = cabinet_user.user.id
     payment = pay(stand, cabinet_user, provider, AMOUNT)

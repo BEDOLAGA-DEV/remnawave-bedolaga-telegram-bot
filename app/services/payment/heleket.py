@@ -179,6 +179,13 @@ class HeleketPaymentMixin:
             apply_provider_refund,
             emit_provider_refund_side_effects,
         )
+        from app.services.payment.provider_reversals import reverse_guest_refund
+
+        # Покупка на лендинге: Heleket возвращает счёт целиком — сторно наград её покупки.
+        if await reverse_guest_refund(
+            db, payment, provider='heleket', payment_method=PaymentMethod.HELEKET, key=f'heleket_refund:{payment.uuid}'
+        ):
+            return
 
         result = await apply_provider_refund(
             db,
@@ -187,6 +194,7 @@ class HeleketPaymentMixin:
             refund_external_id=f'heleket_refund:{payment.uuid}',
             refund_kopeks=payment.amount_kopeks,
             description=f'Возврат платежа Heleket {payment.order_id}',
+            source_transaction_id=payment.transaction_id,
         )
         await db.commit()
 

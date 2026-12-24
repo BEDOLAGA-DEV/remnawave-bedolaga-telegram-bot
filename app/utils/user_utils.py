@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import settings
-from app.database.crud.referral import not_referee_directed
+from app.database.crud.referral import earning_payment_count, not_referee_directed
 from app.database.models import ReferralEarning, Subscription, SubscriptionStatus, Transaction, TransactionType, User
 from app.utils.formatters import format_username_link
 from app.utils.timezone import local_day_start
@@ -181,7 +181,7 @@ async def get_user_referral_summary(db: AsyncSession, user_id: int) -> dict:
         earnings_by_type_result = await db.execute(
             select(
                 ReferralEarning.reason,
-                func.count(ReferralEarning.id).label('count'),
+                earning_payment_count().label('count'),
                 func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0).label('total_amount'),
                 func.coalesce(func.sum(ReferralEarning.days_granted), 0).label('total_days'),
             )
@@ -359,7 +359,7 @@ async def get_referral_analytics(db: AsyncSession, user_id: int) -> dict:
                 ReferralEarning.referral_id,
                 func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0).label('total_earned'),
                 func.coalesce(func.sum(ReferralEarning.days_granted), 0).label('total_days'),
-                func.count(ReferralEarning.id).label('earnings_count'),
+                earning_payment_count().label('earnings_count'),
             )
             .where(ReferralEarning.user_id == user_id, not_referee_directed())
             .group_by(ReferralEarning.referral_id)

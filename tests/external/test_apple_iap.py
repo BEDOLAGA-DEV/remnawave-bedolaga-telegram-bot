@@ -1074,6 +1074,9 @@ class TestNotificationService:
         monkeypatch.setattr('app.database.crud.user.get_user_by_id', AsyncMock(return_value=SimpleNamespace(id=1)))
         monkeypatch.setattr('app.database.crud.user.add_user_balance', AsyncMock(return_value=True))
         monkeypatch.setattr('app.services.referral_commission_ledger.restore_referral_commissions', restore)
+        clear = AsyncMock()
+        monkeypatch.setattr('app.services.payment_refund_share.clear_source_refund', clear)
+        monkeypatch.setattr('app.services.payment_refund_share.lock_source_for_refund', AsyncMock())
 
         reason = await AppleIAPNotificationService()._handle_refund_reversed(
             _FakeDB(),
@@ -1091,6 +1094,9 @@ class TestNotificationService:
         restore.assert_awaited_once()
         assert restore.await_args.args[1] == 77
         assert restore.await_args.kwargs['reason'] == 'payment_refund'
+        # Возврат отменён: доля возврата платежа снова 0.
+        clear.assert_awaited_once()
+        assert clear.await_args.args[1] == 77
 
 
 class TestAppleIAPRouting:

@@ -347,8 +347,13 @@ async def test_refund_tombstone_blocks_stale_success_and_fulfillment(
         assert payment.fulfillment_state['state'] == 'attention'
         assert payment.fulfillment_state['reason'] == 'refund_review'
         assert payment.is_paid == previously_paid
-        assert (await db.get(User, 1, populate_existing=True)).balance_kopeks == (10500 if previously_paid else 500)
-        assert len((await db.scalars(select(Transaction))).all()) == int(previously_paid)
+        # A credited top-up is debited like other providers' refunds; `refunded` without an
+        # amount is the whole payment, `partially_refunded` without one changes no money.
+        debited = previously_paid and refund_status == 'refunded'
+        assert (await db.get(User, 1, populate_existing=True)).balance_kopeks == (
+            500 if debited or not previously_paid else 10500
+        )
+        assert len((await db.scalars(select(Transaction))).all()) == int(previously_paid) + int(debited)
         service._fulfill_payhot.assert_not_awaited()
 
 

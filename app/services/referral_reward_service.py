@@ -294,7 +294,10 @@ async def count_level_payments(db: AsyncSession, referrer_id: int, referral_id: 
     админ его задал: он ставит «не больше 5 выплат на реферала» и не получает ни
     одной. Считается то, что заплатил этот уровень, а не вся история пары.
     """
-    query = select(func.count(ReferralEarning.id)).where(
+    from app.database.crud.referral import earning_payment_count
+
+    # Выплаты, а не строки: сторно частичного возврата выделяет строку той же выплаты.
+    query = select(earning_payment_count()).where(
         ReferralEarning.user_id == referrer_id,
         ReferralEarning.referral_id == referral_id,
         ReferralEarning.level == level,
@@ -1188,16 +1191,36 @@ async def _grant_one(
                 level=component.level,
             )
         else:
-            credited = await add_user_balance(
-                db,
-                recipient,
-                component.money_kopeks,
-                description,
-                transaction_type=TransactionType.REFERRAL_REWARD,
-                bot=bot,
+            from app.services.referral_commission_ledger import (
+                REFUSED_REFUNDED,
+                CommissionCredit,
+                is_payment_fully_refunded,
             )
+
+            if await is_payment_fully_refunded(db, source_transaction_id):
+                # Платёж уже возвращён целиком: бонуса приглашённому за него нет.
+                credited = CommissionCredit(refused=REFUSED_REFUNDED)
+            else:
+                credited = await add_user_balance(
+                    db,
+                    recipient,
+                    component.money_kopeks,
+                    description,
+                    transaction_type=TransactionType.REFERRAL_REWARD,
+                    bot=bot,
+                )
         if credited:
-            outcome.money_credited = component.money_kopeks
+            # Пригласившему после частичного возврата зачислен только остаток.
+            outcome.money_credited = getattr(credited, 'credited_kopeks', component.money_kopeks)
+        elif getattr(credited, 'refused', None):
+            outcome.failure = outcome.failure or f'source_{credited.refused}'
+            logger.info(
+                'Реферальные деньги не начислены: платёж-источник оспорен или возвращён',
+                recipient_id=recipient.id,
+                level=component.level,
+                amount_kopeks=component.money_kopeks,
+                refused=credited.refused,
+            )
         else:
             outcome.failure = outcome.failure or 'balance_failed'
             logger.error(

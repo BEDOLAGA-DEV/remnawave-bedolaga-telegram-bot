@@ -42,6 +42,10 @@ def _followup():
     return importlib.import_module('migrations.alembic.versions.0156_raffle_owner_decisions')
 
 
+def _partial_refunds():
+    return importlib.import_module('migrations.alembic.versions.0158_partial_refund_shares')
+
+
 def _referenced(conn) -> None:
     for name in ('users', 'transactions', 'guest_purchases'):
         conn.execute(sa.text(f'CREATE TABLE {name} (id INTEGER PRIMARY KEY)'))
@@ -63,6 +67,7 @@ def _upgraded(path, times=1):
             for _ in range(times):
                 _migration().upgrade()
                 _followup().upgrade()
+                _partial_refunds().upgrade()
     return engine
 
 
@@ -114,6 +119,7 @@ def test_partial_winner_indexes_have_where_clause(both):
 def test_downgrade_and_reupgrade(tmp_path):
     engine = _upgraded(tmp_path / 'db.db')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        _partial_refunds().downgrade()
         _followup().downgrade()
         _migration().downgrade()
         assert not set(TABLES) & set(sa.inspect(conn).get_table_names())

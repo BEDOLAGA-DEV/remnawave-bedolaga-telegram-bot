@@ -298,7 +298,7 @@ async def test_commission_from_disputed_payment_is_not_credited(monkeypatch) -> 
             source_transaction_id=source_id,
         )
 
-        assert credited is False
+        assert not credited and credited.refused == 'disputed'
         assert await _balance(db) == 0
         assert await db.scalar(select(func.count(ReferralEarning.id))) == 0
         # Пополнение приглашённого с оспоренного платежа наград не даёт вовсе.

@@ -168,8 +168,11 @@ async def _issue_tickets(
     )
 
 
-async def _transaction_still_payable(db: AsyncSession, transaction_id: int, *, lock: bool) -> bool:
+async def _transaction_payable_amount(db: AsyncSession, transaction_id: int, *, lock: bool) -> int | None:
     """Перепроверка платежа под блокировкой: он не удалён и не оспорен.
+
+    Возвращает сумму, за которую положены билеты: платёж минус уже возвращённое
+    провайдером (частичный возврат), или ``None``, если билетов не положено.
 
     ``FOR SHARE`` ждёт возврат или оспаривание, которые держат строку
     ``FOR NO KEY UPDATE``. Они сами пишут «надгробное» аннулированное начисление,
@@ -179,11 +182,15 @@ async def _transaction_still_payable(db: AsyncSession, transaction_id: int, *, l
     блокировка транзакции дала бы взаимоблокировку. Возврат, пришедший после
     commit заморозки, сам аннулирует начисленное.
     """
-    query = select(Transaction.disputed_at, Transaction.id).where(Transaction.id == transaction_id)
+    query = select(Transaction.disputed_at, Transaction.amount_kopeks, Transaction.refunded_kopeks).where(
+        Transaction.id == transaction_id
+    )
     if lock:
         query = query.with_for_update(read=True)
     row = (await db.execute(query)).first()
-    return row is not None and row.disputed_at is None
+    if row is None or row.disputed_at is not None:
+        return None
+    return max(0, abs(int(row.amount_kopeks or 0)) - int(row.refunded_kopeks or 0))
 
 
 async def _ensure_participation(db: AsyncSession, raffle_id: int, user_id: int, now: datetime) -> None:
@@ -262,11 +269,35 @@ async def accrue_facts(
         return None
     if method_excluded(raffle.excluded_payment_methods, facts.payment_method):
         return None
-    picked = pick_threshold(await load_thresholds(db, raffle.id), facts.amount_kopeks)
+    thresholds = await load_thresholds(db, raffle.id)
+    picked = pick_threshold(thresholds, facts.amount_kopeks)
     if picked is None:
         return None
-    if facts.transaction_id is not None and not await _transaction_still_payable(db, facts.transaction_id, lock=lock):
-        return None
+    if facts.transaction_id is not None:
+        payable = await _transaction_payable_amount(db, facts.transaction_id, lock=lock)
+        if payable is None:
+            return None
+        if payable < facts.amount_kopeks:
+            # Частичный возврат до начисления: билеты — по остатку платежа.
+            picked = pick_threshold(thresholds, payable)
+            if picked is None:
+                return None
+    elif facts.guest_purchase_id is not None:
+        # Подарок: остаток перечитывается под блокировкой строки покупки — той же, что берёт
+        # возврат (FOR UPDATE): возврат либо уже учтён здесь, либо пересчитает начисление.
+        query = select(GuestPurchase.amount_kopeks, GuestPurchase.refunded_kopeks).where(
+            GuestPurchase.id == facts.guest_purchase_id
+        )
+        if lock:
+            query = query.with_for_update(read=True)
+        row = (await db.execute(query)).first()
+        if row is None:
+            return None
+        payable = max(0, abs(int(row.amount_kopeks or 0)) - int(row.refunded_kopeks or 0))
+        if payable < facts.amount_kopeks:
+            picked = pick_threshold(thresholds, payable)
+            if picked is None:
+                return None
 
     if in_accrual_gap(raffle.accrual_gaps, facts.paid_at):
         # Розыгрыш был снят с публикации без догонки (решение владельца №17).
@@ -300,6 +331,7 @@ async def accrue_facts(
             'amount_kopeks': facts.amount_kopeks,
             'paid_at': facts.paid_at,
             'threshold_min_kopeks': picked[0],
+            'thresholds_snapshot': [[amount, count] for amount, count in sorted(thresholds)],
             'tickets_count': tickets,
             'status': AWARD_LATE if late else AWARD_ACTIVE,
             'created_at': now,
@@ -517,7 +549,7 @@ def _transaction_filters(raffle: Raffle, starts_at: datetime, ends_at: datetime,
         Transaction.created_at >= starts_at - reconcile_created_lookback(starts_at, ends_at),
         paid_at >= starts_at,
         paid_at < ends_at,
-        func.abs(Transaction.amount_kopeks) >= min_amount,
+        func.abs(Transaction.amount_kopeks) - Transaction.refunded_kopeks >= min_amount,
         Transaction.disputed_at.is_(None),
         ~reissued_credit_clause(),
         ~admin_test_payment_clause(),
@@ -540,7 +572,7 @@ def _gift_filters(raffle: Raffle, starts_at: datetime, ends_at: datetime, min_am
         GuestPurchase.status.in_(ELIGIBLE_GIFT_STATUSES),
         GuestPurchase.paid_at >= starts_at,
         GuestPurchase.paid_at < ends_at,
-        GuestPurchase.amount_kopeks >= min_amount,
+        GuestPurchase.amount_kopeks - GuestPurchase.refunded_kopeks >= min_amount,
         ~exists().where(
             RafflePaymentAward.raffle_id == raffle.id,
             RafflePaymentAward.guest_purchase_id == GuestPurchase.id,

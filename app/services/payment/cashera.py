@@ -372,12 +372,26 @@ class CasheraPaymentMixin:
         credited = bool(metadata.get('balance_credited')) and payment.user_id is not None
         user = await payment_module.get_user_by_id(db, payment.user_id) if credited else None
         if user is None:
-            # Гостевая покупка или баланс не зачислялся — списывать нечего, только сообщаем.
+            from app.services.payment.provider_reversals import reverse_guest_refund
+
+            # Покупка на лендинге: сторно наград её покупки (Cashera возвращает весь платёж),
+            # баланс не списывается. Строка платежа перечитывается — статус ставим заново.
+            guest = await reverse_guest_refund(
+                db, payment, provider='cashera', payment_method=PaymentMethod.CASHERA, key=incoming_status
+            )
+            if guest:
+                payment.cashera_status = incoming_status
+                payment.callback_payload = callback_payload
+                payment.updated_at = datetime.now(UTC)
+                metadata = dict(getattr(payment, 'metadata_json', {}) or {})
+            # Гостевая покупка или баланс не зачислялся — списывать нечего.
             reversal['debited_kopeks'] = 0
             reversal['shortfall_kopeks'] = payment.amount_kopeks
             metadata['reversal'] = reversal
             payment.metadata_json = metadata
             await db.commit()
+            if guest:
+                return
             alert_logger.error(
                 f'Cashera: {kind.lower()} по платежу без зачисления на баланс — разобрать вручную',
                 order_id=payment.order_id,
@@ -387,20 +401,26 @@ class CasheraPaymentMixin:
             return
 
         from app.database.crud.user import lock_user_for_update
+        from app.services.payment_refund_share import lock_source_for_refund
 
+        # Платёж-источник — раньше плательщика (порядок Transaction → User).
+        await lock_source_for_refund(db, payment.transaction_id)
         user = await lock_user_for_update(db, user)
         debit = min(max(user.balance_kopeks, 0), payment.amount_kopeks)
         shortfall = payment.amount_kopeks - debit
         old_balance = user.balance_kopeks
 
+        refund_transaction = None
         if debit > 0:
             user.balance_kopeks -= debit
             user.updated_at = datetime.now(UTC)
-            await payment_module.create_transaction(
+            # Как у остальных возвратов провайдеров (provider_refunds): REFUND со знаком «−»,
+            # чтобы сумма операций сходилась с балансом.
+            refund_transaction = await payment_module.create_transaction(
                 db,
                 user_id=user.id,
-                type=TransactionType.WITHDRAWAL,
-                amount_kopeks=debit,
+                type=TransactionType.REFUND,
+                amount_kopeks=-debit,
                 description=f'{kind} платежа {settings.get_cashera_display_name()}',
                 payment_method=PaymentMethod.CASHERA,
                 external_id=f'{payment.order_id}:reversal',
@@ -408,19 +428,12 @@ class CasheraPaymentMixin:
                 commit=False,
             )
 
-        # Комиссии пригласивших с этого пополнения сторнируются в том же commit.
+        # Комиссии пригласивших и билеты розыгрышей с этого пополнения — в том же commit.
+        # Cashera возвращает платёж целиком: доля — вся сумма платежа.
         if payment.transaction_id:
-            from app.services.referral_commission_ledger import (
-                REVERSAL_REASON_PAYMENT_REFUND,
-                reverse_referral_commissions,
-            )
+            from app.services.payment_refund_share import reverse_rewards_for_refund
 
-            await reverse_referral_commissions(db, payment.transaction_id, reason=REVERSAL_REASON_PAYMENT_REFUND)
-
-            # Билеты розыгрышей за возвращённый платёж — в том же commit.
-            from app.services.raffle.annul import safe_annul_for_transaction
-
-            await safe_annul_for_transaction(db, payment.transaction_id, reason='payment_refund')
+            await reverse_rewards_for_refund(db, payment.transaction_id, payment.amount_kopeks)
 
         reversal['debited_kopeks'] = debit
         reversal['shortfall_kopeks'] = shortfall
@@ -428,6 +441,20 @@ class CasheraPaymentMixin:
         metadata['reversal'] = reversal
         payment.metadata_json = metadata
         await db.commit()
+
+        if refund_transaction is not None:
+            from app.database.crud.transaction import emit_transaction_side_effects
+
+            await emit_transaction_side_effects(
+                db,
+                refund_transaction,
+                amount_kopeks=debit,
+                user_id=user.id,
+                type=TransactionType.REFUND,
+                payment_method=PaymentMethod.CASHERA,
+                external_id=refund_transaction.external_id,
+                description=refund_transaction.description or '',
+            )
 
         if payment.transaction_id:
             from app.services.referral_withdrawal_service import referral_withdrawal_service

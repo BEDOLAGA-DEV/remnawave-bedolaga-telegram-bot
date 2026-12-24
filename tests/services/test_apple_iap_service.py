@@ -228,7 +228,8 @@ async def test_refund_success_debits_balance_and_marks_transaction_refunded(
     subtract_balance = AsyncMock()
     mark_refunded = AsyncMock()
     reverse = AsyncMock()
-    monkeypatch.setattr('app.services.referral_commission_ledger.reverse_referral_commissions', reverse)
+    monkeypatch.setattr('app.services.payment_refund_share.reverse_rewards_for_refund', reverse)
+    monkeypatch.setattr('app.services.payment_refund_share.lock_source_for_refund', AsyncMock())
     monkeypatch.setattr(
         'app.services.apple_iap.get_apple_transaction_by_transaction_id_for_update', AsyncMock(return_value=apple_txn)
     )
@@ -243,8 +244,8 @@ async def test_refund_success_debits_balance_and_marks_transaction_refunded(
     assert subtract_balance.await_args.kwargs['amount_kopeks'] == 10_000
     assert subtract_balance.await_args.kwargs['commit'] is False
     mark_refunded.assert_awaited_once_with(db, '2000000123456789')
-    # Комиссии с возвращённой покупки сторнируются без отдельного commit.
-    reverse.assert_awaited_once_with(db, 42, reason='payment_refund')
+    # Комиссии и билеты с возвращённой покупки — без отдельного commit; доля — вся покупка.
+    reverse.assert_awaited_once_with(db, 42, apple_txn.amount_kopeks)
 
 
 @pytest.mark.anyio('asyncio')

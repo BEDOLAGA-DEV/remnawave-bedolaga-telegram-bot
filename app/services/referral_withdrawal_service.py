@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.database.crud.referral import earning_payment_count
 from app.database.crud.transaction import released_hold_transaction_ids
 from app.database.models import (
     ReferralEarning,
@@ -526,7 +527,7 @@ class ReferralWithdrawalService:
         earnings = await db.execute(
             select(
                 ReferralEarning.reason,
-                func.count().label('count'),
+                earning_payment_count().label('count'),
                 func.sum(ReferralEarning.amount_kopeks).label('total'),
             )
             .where(ReferralEarning.user_id == user_id)
@@ -538,7 +539,7 @@ class ReferralWithdrawalService:
         # 5. Проверка: много начислений за последнюю неделю
         week_ago = datetime.now(UTC) - timedelta(days=7)
         recent_earnings = await db.execute(
-            select(func.count(), func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0)).where(
+            select(earning_payment_count(), func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0)).where(
                 ReferralEarning.user_id == user_id, ReferralEarning.created_at >= week_ago
             )
         )

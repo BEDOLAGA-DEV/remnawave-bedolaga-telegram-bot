@@ -31,7 +31,13 @@ ETOPLATEZHI_STATUS_MAP: dict[str, tuple[str, bool]] = {
     'refunded': ('refunded', False),
     'partially refunded': ('partially_refunded', False),
     'reversed': ('reversed', False),
+    'partially reversed': ('partially_reversed', False),
 }
+
+# Итоговые статусы платежа после возврата/отмены (developers.etoplatezhi.ru, модель
+# одностадийного платежа: все — «Final status»). Сумма и id — в объекте ``operation``.
+ETOPLATEZHI_REVERSAL_STATUSES = frozenset({'refunded', 'partially refunded', 'reversed', 'partially reversed'})
+ETOPLATEZHI_REVERSAL_OPERATIONS = frozenset({'refund', 'reversal'})
 
 
 class EtoplatezhiPaymentMixin:
@@ -220,6 +226,9 @@ class EtoplatezhiPaymentMixin:
                 )
                 return False
 
+            if etoplatezhi_status in ETOPLATEZHI_REVERSAL_STATUSES:
+                return await self._apply_etoplatezhi_reversal(db, payment, payload)
+
             # Lock payment row immediately to prevent concurrent webhook processing (TOCTOU race)
             locked = await etoplatezhi_crud.get_etoplatezhi_payment_by_id_for_update(db, payment.id)
             if not locked:
@@ -230,6 +239,11 @@ class EtoplatezhiPaymentMixin:
             # Проверка дублирования (re-check from locked row)
             if payment.is_paid:
                 logger.info('Etoplatezhi callback: платеж уже обработан', order_id=payment.order_id)
+                return True
+            from app.services.payment.provider_reversals import reversal_blocks_credit
+
+            if reversal_blocks_credit(payment):
+                logger.warning('Etoplatezhi callback: платёж уже возвращён, не зачисляем', order_id=payment.order_id)
                 return True
 
             # Маппинг статуса
@@ -300,6 +314,75 @@ class EtoplatezhiPaymentMixin:
         except Exception as e:
             logger.exception('Etoplatezhi callback: ошибка обработки', error=e)
             return False
+
+    async def _apply_etoplatezhi_reversal(self, db: AsyncSession, payment: Any, payload: dict[str, Any]) -> bool:
+        """Возврат/отмена: callback по завершении операции (en_gate_refund.html).
+
+        ``operation.type`` — refund|reversal, ``operation.status`` — success (иначе деньги
+        не двигались), ``operation.sum_initial.amount`` — сумма ЭТОЙ операции в минорных
+        единицах, ``operation.id`` — ключ идемпотентности. Подпись ``signature`` в теле
+        (HMAC-SHA512 по всем параметрам) проверена в webserver.
+        """
+        from app.database.models import EtoplatezhiPayment, PaymentMethod
+        from app.services.payment.provider_reversals import (
+            Reversal,
+            after_reversal_commit,
+            apply_reversal,
+            lock_payment_source,
+        )
+
+        etoplatezhi_crud = import_module('app.database.crud.etoplatezhi')
+        payment_status = payload.get('payment', {}).get('status')
+        operation = payload.get('operation') if isinstance(payload.get('operation'), dict) else {}
+        operation_id = operation.get('id')
+        sum_initial = operation.get('sum_initial') if isinstance(operation.get('sum_initial'), dict) else {}
+        if (
+            operation.get('type') not in ETOPLATEZHI_REVERSAL_OPERATIONS
+            or operation.get('status') != 'success'
+            or operation_id in (None, '')
+        ):
+            logger.info(
+                'Etoplatezhi: операция возврата не завершена, деньги не двигались',
+                order_id=payment.order_id,
+                operation_type=operation.get('type'),
+                operation_status=operation.get('status'),
+            )
+            return True
+        try:
+            amount_kopeks = int(sum_initial.get('amount'))
+        except (TypeError, ValueError):
+            logger.warning('Etoplatezhi: сумма операции возврата не разобрана', order_id=payment.order_id)
+            return False
+        currency = str(sum_initial.get('currency') or '').upper()
+        if amount_kopeks <= 0 or currency != (payment.currency or 'RUB').upper():
+            logger.warning('Etoplatezhi: сумма или валюта возврата не сходятся', order_id=payment.order_id)
+            return False
+        try:
+            await lock_payment_source(db, EtoplatezhiPayment, payment.id)
+            locked = await etoplatezhi_crud.get_etoplatezhi_payment_by_id_for_update(db, payment.id)
+            if not locked:
+                await db.rollback()
+                return False
+            outcome = await apply_reversal(
+                db,
+                locked,
+                Reversal(
+                    provider='etoplatezhi',
+                    payment_method=PaymentMethod.ETOPLATEZHI,
+                    status=payment_status,
+                    key=f'op:{operation_id}',
+                    amount_kopeks=amount_kopeks,
+                ),
+                payment_amount_kopeks=locked.amount_kopeks,
+            )
+            locked.status = ETOPLATEZHI_STATUS_MAP[payment_status][0]
+            locked.updated_at = datetime.now(UTC)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
+        await after_reversal_commit(db, outcome)
+        return True
 
     async def _finalize_etoplatezhi_payment(
         self,

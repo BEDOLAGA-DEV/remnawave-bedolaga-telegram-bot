@@ -852,6 +852,9 @@ async def fulfill_purchase(
                     payment_method=payment_method_enum,
                     external_id=purchase.payment_id,
                     is_completed=True,
+                    # Возврат пришёл раньше активации: доля уже учтена — без комиссии и
+                    # билетов за возвращённое.
+                    refunded_kopeks=await _locked_refunded_kopeks(db, purchase),
                 )
             except Exception:
                 logger.exception('Failed to create transaction for guest purchase', purchase_id=purchase.id)
@@ -985,6 +988,21 @@ def _resolve_base_payment_method(method_str: str | None) -> str:
     if candidates:
         return max(candidates, key=len)
     return method_str
+
+
+async def _locked_refunded_kopeks(db: AsyncSession, purchase: GuestPurchase) -> int:
+    """Доля возврата покупки — из базы под блокировкой строки, прямо перед транзакцией выдачи.
+
+    Возврат берёт ту же строку FOR UPDATE: либо он закоммичен раньше и его доля видна
+    здесь, либо он ждёт выдачи и затем найдёт её транзакцию и сторнирует долю.
+    """
+    value = await db.scalar(
+        select(GuestPurchase.refunded_kopeks)
+        .where(GuestPurchase.id == purchase.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return int(value or 0)
 
 
 def _resolve_payment_method(method_str: str | None) -> PaymentMethod | None:
@@ -2024,6 +2042,9 @@ async def activate_purchase(
                     payment_method=payment_method_enum,
                     external_id=purchase.payment_id,
                     is_completed=True,
+                    # Возврат пришёл раньше активации: доля уже учтена — без комиссии и
+                    # билетов за возвращённое.
+                    refunded_kopeks=await _locked_refunded_kopeks(db, purchase),
                 )
             except Exception:
                 logger.exception('Failed to create transaction for activated purchase', purchase_id=purchase.id)

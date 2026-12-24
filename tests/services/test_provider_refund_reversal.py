@@ -19,12 +19,15 @@ from app.database.models import (
     HeleketPayment,
     PaymentMethod,
     PromoGroup,
+    RaffleAnnulRequest,
+    ReferralEarning,
     Subscription,
     Tariff,
     Transaction,
     TransactionType,
     User,
     UserPromoGroup,
+    WithdrawalRequest,
     YooKassaPayment,
     tariff_promo_groups,
 )
@@ -45,6 +48,9 @@ TABLES = (
     PromoGroup.__table__,
     UserPromoGroup.__table__,
     tariff_promo_groups,
+    ReferralEarning.__table__,
+    WithdrawalRequest.__table__,
+    RaffleAnnulRequest.__table__,
 )
 
 

@@ -248,6 +248,12 @@ class TabPayPaymentMixin:
                 logger.info('TabPay callback: событие уже обработано', order_id=our_order_id, event_key=event_key)
                 return True
 
+            if tabpay_status == 'REFUNDED':
+                from app.database.models import TabPayPayment
+                from app.services.payment.provider_reversals import lock_payment_source
+
+                # Возврат: транзакция платежа — раньше плательщика и строки платежа.
+                await lock_payment_source(db, TabPayPayment, payment.id)
             locked = await tabpay_crud.get_tabpay_payment_by_id_for_update(db, payment.id)
             if not locked:
                 logger.error('TabPay: не удалось заблокировать платёж', payment_id=payment.id)
@@ -322,15 +328,31 @@ class TabPayPaymentMixin:
                     callback_payload=callback_payload,
                 )
 
-            if internal_status == 'refunded' and payment.is_paid:
-                # Деньги вернулись покупателю уже после зачисления баланса:
-                # автоматически списывать нельзя, но возврат должен быть виден.
-                logger.error(
-                    'TabPay: возврат по оплаченному платежу, требуется ручная сверка баланса',
-                    order_id=payment.order_id,
-                    user_id=payment.user_id,
-                    amount_kopeks=payment.amount_kopeks,
-                )
+            reversal_outcome = None
+            if internal_status == 'refunded':
+                # REFUNDED — окончательный и только полный возврат после SUCCESS
+                # (tabpay.org/docs/statuses: «Возврат только полный»). Подпись X-Signature
+                # покрывает тело целиком, сумма сверяется с платежом.
+                from app.database.models import PaymentMethod
+                from app.services.payment.provider_reversals import Reversal, apply_reversal, mark_review
+
+                received_kopeks = _extract_amount_kopecks(payload)
+                if received_kopeks is not None and received_kopeks != payment.amount_kopeks:
+                    reversal_outcome = mark_review(
+                        payment, provider='tabpay', status=tabpay_status, reason='amount_mismatch'
+                    )
+                else:
+                    reversal_outcome = await apply_reversal(
+                        db,
+                        payment,
+                        Reversal(
+                            provider='tabpay',
+                            payment_method=PaymentMethod.TABPAY,
+                            status=tabpay_status,
+                            key=event_key,
+                        ),
+                        payment_amount_kopeks=payment.amount_kopeks,
+                    )
 
             tabpay_crud.remember_tabpay_event(payment, event_key)
             await tabpay_crud.update_tabpay_payment_status(
@@ -341,6 +363,10 @@ class TabPayPaymentMixin:
                 tabpay_payment_id=str(tabpay_payment_id),
                 callback_payload=callback_payload,
             )
+            if reversal_outcome is not None:
+                from app.services.payment.provider_reversals import after_reversal_commit
+
+                await after_reversal_commit(db, reversal_outcome)
             return True
 
         except Exception as e:

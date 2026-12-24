@@ -27,6 +27,15 @@ from app.utils.timezone import local_date, local_day_bounds
 logger = structlog.get_logger(__name__)
 
 
+def _not_credited_reason(credit) -> str:
+    refused = getattr(credit, 'refused', None)
+    if refused == 'refunded':
+        return 'Пополнение возвращено: бонус не начислен'
+    if refused == 'disputed':
+        return 'Пополнение оспорено: бонус не начислен'
+    return 'Не удалось начислить бонус пригласившему'
+
+
 @dataclass
 class ReferralClick:
     """Информация о переходе по реф-ссылке."""
@@ -606,7 +615,8 @@ class ReferralDiagnosticsService:
         """Почему бонус за это пополнение не восстанавливается; ``None`` — восстанавливается.
 
         Те же правила, что при обычном начислении: программа выключена, платёж
-        тестовый или оспорен — наград нет.
+        тестовый, оспорен или возвращён целиком — наград нет. Частично возвращённое
+        пополнение даёт бонус пригласившему за остаток (``credit_referral_commission``).
         """
         from app.services.referral_commission_ledger import is_payment_disputed, is_test_payment_transaction
 
@@ -614,13 +624,15 @@ class ReferralDiagnosticsService:
             return 'Реферальная программа выключена'
         if await is_payment_disputed(db, first_topup.id):
             return 'Пополнение оспорено'
+        if int(getattr(first_topup, 'refunded_kopeks', 0) or 0) >= abs(int(first_topup.amount_kopeks or 0)) > 0:
+            return 'Пополнение возвращено'
         if await is_test_payment_transaction(db, first_topup.id):
             return 'Тестовый платёж'
         return None
 
     async def _credit_restored_inviter_bonus(
         self, db: AsyncSession, *, referrer: User, referral: User, amount_kopeks: int, first_topup
-    ) -> bool:
+    ):
         """Бонус пригласившему: деньги, транзакция и строка начисления — одним commit.
 
         Начисление ссылается на первое пополнение: при его возврате или оспаривании
@@ -864,17 +876,26 @@ class ReferralDiagnosticsService:
                             detail.bonus_to_referrer_kopeks = inviter_bonus
                             report.bonuses_to_referrers += inviter_bonus
 
-                            if apply and not await self._credit_restored_inviter_bonus(
-                                db,
-                                referrer=referrer,
-                                referral=user,
-                                amount_kopeks=inviter_bonus,
-                                first_topup=first_topup,
-                            ):
+                            credit = (
+                                await self._credit_restored_inviter_bonus(
+                                    db,
+                                    referrer=referrer,
+                                    referral=user,
+                                    amount_kopeks=inviter_bonus,
+                                    first_topup=first_topup,
+                                )
+                                if apply
+                                else None
+                            )
+                            if apply and not credit:
                                 detail.bonus_to_referrer_kopeks = 0
                                 report.bonuses_to_referrers -= inviter_bonus
-                                detail.error = 'Не удалось начислить бонус пригласившему'
+                                detail.error = _not_credited_reason(credit)
                             elif apply:
+                                # После частичного возврата зачислен остаток.
+                                credited = int(getattr(credit, 'credited_kopeks', inviter_bonus))
+                                report.bonuses_to_referrers += credited - inviter_bonus
+                                inviter_bonus = detail.bonus_to_referrer_kopeks = credited
                                 logger.info(
                                     '💰 Начислен бонус рефереру ₽',
                                     telegram_id=referrer.telegram_id or referrer.id,
@@ -1120,21 +1141,30 @@ class ReferralDiagnosticsService:
                     detail.bonus_to_referrer_kopeks = missing.referrer_bonus_amount
                     report.bonuses_to_referrers += missing.referrer_bonus_amount
 
-                    if apply and not await self._credit_restored_inviter_bonus(
-                        db,
-                        referrer=referrer,
-                        referral=referral,
-                        amount_kopeks=missing.referrer_bonus_amount,
-                        first_topup=first_topup,
-                    ):
+                    credit = (
+                        await self._credit_restored_inviter_bonus(
+                            db,
+                            referrer=referrer,
+                            referral=referral,
+                            amount_kopeks=missing.referrer_bonus_amount,
+                            first_topup=first_topup,
+                        )
+                        if apply
+                        else None
+                    )
+                    if apply and not credit:
                         detail.bonus_to_referrer_kopeks = 0
                         report.bonuses_to_referrers -= missing.referrer_bonus_amount
-                        detail.error = 'Не удалось начислить бонус пригласившему'
+                        detail.error = _not_credited_reason(credit)
                     elif apply:
+                        # После частичного возврата зачислен остаток.
+                        credited = int(getattr(credit, 'credited_kopeks', missing.referrer_bonus_amount))
+                        report.bonuses_to_referrers += credited - missing.referrer_bonus_amount
+                        detail.bonus_to_referrer_kopeks = credited
                         logger.info(
                             '💰 Начислен бонус рефереру ₽',
                             telegram_id=referrer.telegram_id,
-                            referrer_bonus_amount=missing.referrer_bonus_amount / 100,
+                            referrer_bonus_amount=credited / 100,
                         )
 
                         # Добавляем в активные конкурсы рефералов

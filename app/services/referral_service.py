@@ -22,7 +22,7 @@ from app.services.notification_delivery_service import (
     NotificationType,
     notification_delivery_service,
 )
-from app.services.referral_commission_ledger import credit_referral_commission
+from app.services.referral_commission_ledger import credit_referral_commission, is_payment_fully_refunded
 from app.utils.redis_client import create_redis
 from app.utils.user_utils import get_effective_referral_commission_percent
 
@@ -146,9 +146,34 @@ async def get_paid_referrals_count(db: AsyncSession, referrer_id: int) -> int:
     return int(result.scalar() or 0)
 
 
+def _credited(credit, requested_kopeks: int) -> int:
+    """Сколько реально зачислено (после частичного возврата — остаток)."""
+    return int(getattr(credit, 'credited_kopeks', requested_kopeks))
+
+
+def _log_commission_not_credited(credit, referrer_id: int, amount_kopeks: int) -> None:
+    """Ожидаемый отказ (платёж оспорен или возвращён) — не ошибка; иначе — ошибка."""
+    if getattr(credit, 'refused', None):
+        logger.info(
+            'Комиссия не начислена: платёж-источник оспорен или возвращён',
+            referrer_id=referrer_id,
+            commission_amount=amount_kopeks,
+            refused=credit.refused,
+        )
+        return
+    logger.error(
+        'Не удалось начислить комиссию на баланс, ReferralEarning не создан',
+        referrer_id=referrer_id,
+        commission_amount=amount_kopeks,
+    )
+
+
 async def get_referral_reward_payment_count(db: AsyncSession, referrer_id: int, referral_id: int) -> int:
+    from app.database.crud.referral import earning_payment_count
+
+    # Выплаты, а не строки: сторно частичного возврата выделяет строку той же выплаты.
     result = await db.execute(
-        select(func.count(ReferralEarning.id)).where(
+        select(earning_payment_count()).where(
             ReferralEarning.user_id == referrer_id,
             ReferralEarning.referral_id == referral_id,
             ReferralEarning.reason.in_(['referral_first_topup', 'referral_commission_topup']),
@@ -1135,6 +1160,8 @@ async def process_referral_topup(
             return True
 
         referrer = await get_user_by_id(db, user.referred_by_id)
+        # Отказ в зачислении откатывает сессию и истекает объекты: id — заранее.
+        referrer_pk = referrer.id if referrer else None
         if not referrer:
             logger.error(
                 'Реферер не найден, комиссия не начислена', referred_by_id=user.referred_by_id, user_id=user_id
@@ -1196,6 +1223,8 @@ async def process_referral_topup(
                     )
 
                     if balance_ok:
+                        # После частичного возврата зачислен только остаток — о нём и сообщаем.
+                        commission_amount = _credited(balance_ok, commission_amount)
                         logger.info(
                             '💰 Комиссия с пополнения: получил ₽ (до первого бонуса)',
                             telegram_id=referrer.telegram_id,
@@ -1218,11 +1247,7 @@ async def process_referral_topup(
                                 referral_name=user.full_name,
                             )
                     else:
-                        logger.error(
-                            'Не удалось начислить комиссию на баланс, ReferralEarning не создан',
-                            referrer_id=referrer.id,
-                            commission_amount=commission_amount,
-                        )
+                        _log_commission_not_credited(balance_ok, referrer_pk, commission_amount)
 
                 return True
 
@@ -1245,6 +1270,11 @@ async def process_referral_topup(
             # Over the per-referrer daily cap the first top-up still counts as
             # first (has_made_first_topup), but only the commission is paid.
             pay_first_topup_bonus = not await _is_daily_first_topup_bonus_cap_reached(db, referrer.id)
+
+        if pay_first_topup_bonus and await is_payment_fully_refunded(db, source_transaction_id):
+            # Пополнение уже возвращено целиком: бонуса приглашённому за него нет.
+            logger.info('Первое пополнение возвращено, бонус приглашённому не начислен', user_id=user.id)
+            pay_first_topup_bonus = False
 
         if pay_first_topup_bonus:
             if settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS > 0:
@@ -1297,6 +1327,10 @@ async def process_referral_topup(
                 )
 
                 if balance_ok:
+                    # После частичного возврата зачислен остаток: разбивка «бонус + комиссия»
+                    # к нему не подходит, сообщаем зачисленную сумму.
+                    reduced = _credited(balance_ok, inviter_bonus) != inviter_bonus
+                    inviter_bonus = _credited(balance_ok, inviter_bonus)
                     referrer_id = referrer.telegram_id or referrer.email or f'user#{referrer.id}'
                     logger.info(
                         '💰 Реферер получил бонус ₽', referrer_id=referrer_id, inviter_bonus=inviter_bonus / 100
@@ -1304,13 +1338,15 @@ async def process_referral_topup(
 
                     if bot:
                         bonus_parts = []
-                        if settings.REFERRAL_INVITER_BONUS_KOPEKS > 0:
+                        if reduced:
+                            bonus_parts.append(settings.format_price(inviter_bonus))
+                        elif settings.REFERRAL_INVITER_BONUS_KOPEKS > 0:
                             bonus_parts.append(
                                 texts.t('REFERRAL_GIFT_UI_028').format(
                                     value1=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS)
                                 )
                             )
-                        if commission_amount > 0:
+                        if commission_amount > 0 and not reduced:
                             bonus_parts.append(
                                 texts.t('REFERRAL_GIFT_UI_029').format(
                                     value1=commission_percent, value2=settings.format_price(commission_amount)
@@ -1341,11 +1377,7 @@ async def process_referral_topup(
                             referral_name=user.full_name,
                         )
                 else:
-                    logger.error(
-                        'Не удалось начислить бонус на баланс, ReferralEarning не создан',
-                        referrer_id=referrer.id,
-                        inviter_bonus=inviter_bonus,
-                    )
+                    _log_commission_not_credited(balance_ok, referrer_pk, inviter_bonus)
 
         elif commission_amount > 0:
             if await _is_commission_limit_reached(db, referrer.id, user.id):
@@ -1363,6 +1395,7 @@ async def process_referral_topup(
             )
 
             if balance_ok:
+                commission_amount = _credited(balance_ok, commission_amount)
                 referrer_id = referrer.telegram_id or referrer.email or f'user#{referrer.id}'
                 logger.info(
                     '💰 Комиссия с пополнения: получил ₽',
@@ -1386,11 +1419,7 @@ async def process_referral_topup(
                         referral_name=user.full_name,
                     )
             else:
-                logger.error(
-                    'Не удалось начислить комиссию на баланс, ReferralEarning не создан',
-                    referrer_id=referrer.id,
-                    commission_amount=commission_amount,
-                )
+                _log_commission_not_credited(balance_ok, referrer_pk, commission_amount)
 
         return True
 

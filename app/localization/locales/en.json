@@ -7272,5 +7272,17 @@
   "RAFFLE_NOTIFY_TICKET_ANNULLED": "❌ <b>{raffle_title}</b>\nTickets for a refunded or disputed payment were annulled. Tickets left: <b>{tickets_count}</b>.",
   "RAFFLE_NOTIFY_PROFILE_MISSING": "📝 <b>{raffle_title}</b>\nFill in the participant form and accept the rules so that your tickets ({tickets_count}) take part in the live draw.",
   "RAFFLE_NOTIFY_NUMBERS_MORE": "and {count} more",
-  "RAFFLE_NOTIFY_OPEN_BUTTON": "🎟 Open raffle"
+  "RAFFLE_NOTIFY_OPEN_BUTTON": "🎟 Open raffle",
+  "PAYMENT_REVERSAL_ALERT_DEBITED": "Provider refund or chargeback: balance debited, commission and tickets reversed",
+  "PAYMENT_REVERSAL_ALERT_SHORTFALL": "Provider refund or chargeback: the balance was short — review manually",
+  "PAYMENT_REVERSAL_ALERT_DIRECT_PURCHASE": "Refund or chargeback of a direct subscription payment: balance unchanged, commission and tickets reversed",
+  "PAYMENT_REVERSAL_ALERT_BALANCE_KEPT": "Chargeback lost: commission and tickets reversed, balance not debited — decide manually",
+  "PAYMENT_REVERSAL_ALERT_GUEST": "Refund or chargeback of a guest purchase: its raffle tickets were annulled, review the purchase manually",
+  "PAYMENT_REVERSAL_ALERT_BEFORE_PAID": "Refund or chargeback arrived before crediting: the payment will no longer be credited automatically, even after a partial refund — credit the remainder manually if needed",
+  "PAYMENT_REVERSAL_ALERT_REVIEW": "Provider dispute, refund or chargeback: status saved, money and rewards untouched — review manually",
+  "PAYMENT_REVERSAL_ALERT_UNVERIFIED": "Refund or chargeback not confirmed by the provider API: money and rewards untouched, the check will be repeated — review manually if it stays unconfirmed",
+  "PAYMENT_REVERSAL_ALERT_ANOMALY": "Provider refund or chargeback not applied: the operation is already recorded or the top-up is missing — money and rewards untouched, review manually",
+  "PAYMENT_REVERSAL_ALERT_AFTER_REPORTED_REFUND": "Chargeback after an already reported refund: the rest of the payment was debited, commission and tickets reversed — the bot does not know that refund amount, do not debit it again manually",
+  "PAYMENT_REVERSAL_ALERT_FAILED": "Refund or chargeback was not processed because of an error: money and rewards untouched, processing will be retried — review manually if the error persists",
+  "PAYMENT_REVERSAL_ALERT_BEFORE_ACTIVATION": "Landing purchase refunded before activation: nothing has been awarded for it yet, the refunded share is recorded on the purchase. The buyer can still activate the purchase — review it manually"
 }

@@ -119,13 +119,7 @@ def test_raffle_happy_path_with_refund(stand: Stand, catalog: dict[str, Any]) ->
     assert done['burned'] == 4, done
 
 
-BUG_2 = pytest.mark.xfail(
-    strict=True,
-    reason='BUG-2: возврат через provider_refunds (YooKassa, Heleket) не аннулирует билеты розыгрыша',
-)
-
-
-@pytest.mark.parametrize('provider', [pytest.param('yookassa', marks=BUG_2), pytest.param('heleket', marks=BUG_2)])
+@pytest.mark.parametrize('provider', ['yookassa', 'heleket'])
 def test_raffle_tickets_annulled_by_provider_refund(stand: Stand, catalog: dict[str, Any], provider: str) -> None:
     raffle, _ = _create_raffle(stand, accrual_seconds=600)
     raffle_id = raffle['id']

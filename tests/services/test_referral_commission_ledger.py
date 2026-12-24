@@ -132,7 +132,7 @@ async def test_credit_writes_money_transaction_and_linked_earning(monkeypatch) -
             source_transaction_id=source_id,
         )
 
-        assert ok is True
+        assert ok and ok.credited_kopeks == 2500
         assert await _balance(db, PARTNER) == 3_000
         reward = (
             await db.execute(select(Transaction).where(Transaction.type == TransactionType.REFERRAL_REWARD.value))
@@ -161,7 +161,7 @@ async def test_credit_failure_leaves_neither_money_nor_earning(monkeypatch) -> N
             source_transaction_id=None,
         )
 
-        assert ok is False
+        assert not ok and ok.refused is None  # сбой, а не ожидаемый отказ
         assert await _balance(db, PARTNER) == 500
         assert (await db.execute(select(Transaction))).scalars().all() == []
         transaction_crud.emit_transaction_side_effects.assert_not_awaited()

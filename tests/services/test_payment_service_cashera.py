@@ -253,10 +253,12 @@ async def test_refund_after_credit_debits_balance_once(monkeypatch):
         payment = (await db.execute(select(CasheraPayment))).scalar_one()
         assert payment.cashera_status == 'chargeback'
         assert payment.metadata_json['reversal']['debited_kopeks'] == 49900
+        refunds = (await db.execute(select(Transaction.amount_kopeks).where(Transaction.type == 'refund'))).all()
+        assert refunds == [(-49900,)]
         withdrawals = (
             await db.execute(select(func.count()).select_from(Transaction).where(Transaction.type == 'withdrawal'))
         ).scalar_one()
-        assert withdrawals == 1
+        assert withdrawals == 0
 
 
 @pytest.mark.asyncio

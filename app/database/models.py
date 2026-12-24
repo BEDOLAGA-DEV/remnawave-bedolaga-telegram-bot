@@ -3438,6 +3438,10 @@ class Transaction(Base):
     # необходимости корректирует отдельно. Кто пометил — в журнале действий админов.
     disputed_at = Column(AwareDateTime(), nullable=True)
     dispute_reason = Column(Text, nullable=True)
+    # Сколько из платежа провайдер вернул (сумма возвратов по его данным, не больше
+    # платежа). По этой доле сторнируются комиссии пригласивших и пересчитываются
+    # билеты розыгрышей при частичном возврате (app.services.payment_refund_share).
+    refunded_kopeks = Column(Integer, nullable=False, default=0, server_default='0')
 
     user = relationship('User', back_populates='transactions')
 
@@ -5499,6 +5503,9 @@ class GuestPurchase(Base):
     tariff_id = Column(Integer, ForeignKey('tariffs.id', ondelete='SET NULL'), nullable=True)
     period_days = Column(Integer, nullable=False)
     amount_kopeks = Column(Integer, nullable=False)
+    # Сколько из покупки провайдер вернул (возврат до или после выдачи). Транзакция покупки
+    # создаётся при активации с этой долей, а билеты подарка считаются по остатку.
+    refunded_kopeks = Column(Integer, nullable=False, default=0, server_default='0')
     currency = Column(String(3), nullable=False, default='RUB')
     payment_method = Column(String(50), nullable=True)
     payment_id = Column(String(255), nullable=True)
@@ -6105,6 +6112,10 @@ class RafflePaymentAward(Base):
     amount_kopeks = Column(Integer, nullable=False)
     paid_at = Column(AwareDateTime(), nullable=False)
     threshold_min_kopeks = Column(Integer, nullable=True)
+    # Пороги розыгрыша на момент начисления: [[min_amount_kopeks, tickets], ...].
+    # По ним частичный возврат пересчитывает, сколько билетов оставить, даже если
+    # пороги потом поменяли. NULL — начисление до появления колонки (берутся текущие).
+    thresholds_snapshot = Column(JSON, nullable=True)
     tickets_count = Column(Integer, nullable=False, default=0, server_default='0')
     status = Column(String(16), nullable=False, default='active', server_default='active')
     annulled_at = Column(AwareDateTime(), nullable=True)

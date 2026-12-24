@@ -347,6 +347,7 @@ class CisPayPaymentMixin:
 
     async def _accept_cispay_state(self, db: AsyncSession, data: dict, *, require_store: bool) -> bool:
         followup = None
+        review_outcome = None
         try:
             payment = await db.scalar(select(CisPayPayment).where(CisPayPayment.order_id == data.get('order_id')))
             if payment is None:
@@ -453,11 +454,34 @@ class CisPayPaymentMixin:
                 payment.paid_at = now
             elif not payment.is_paid:
                 payment.status = CISPAY_STATUS_MAP[data['status']][0]
+            elif data['status'] == 'REFUNDED':
+                # Возврат после оплаты. Частичные возвраты у CisPay есть (/payments/refund с
+                # amount), а вебхук суммы возврата не несёт (api.cispay.app/openapi.json) —
+                # сколько вернули, не знаем: статус сохраняем, деньги и награды не трогаем,
+                # админам тревога один раз.
+                from app.services.payment.provider_reversals import mark_review
+
+                payment.status = 'refunded'
+                from app.services.payment.provider_reversals import event_key_from
+
+                # id операции возврата в вебхуке не документирован; если придёт — тревога
+                # по каждому возврату, иначе одна на статус.
+                review_outcome = mark_review(
+                    payment,
+                    provider='cispay',
+                    status='REFUNDED',
+                    event_key=event_key_from(data, 'refund_id', 'refund_transaction_id'),
+                    order_id=payment.order_id,
+                )
             payment.updated_at = datetime.now(UTC)
             await db.commit()
         except Exception:
             await db.rollback()
             raise
+        if review_outcome is not None:
+            from app.services.payment.provider_reversals import after_reversal_commit
+
+            await after_reversal_commit(db, review_outcome)
         if followup:
             try:
                 await self._after_cispay_payment(db, *followup)
