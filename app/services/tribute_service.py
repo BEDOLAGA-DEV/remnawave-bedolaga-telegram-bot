@@ -367,6 +367,11 @@ class TributeService:
 
                     await reverse_referral_commissions(session, deposit.id, reason=REVERSAL_REASON_PAYMENT_REFUND)
 
+                    # Билеты розыгрышей за возвращённое пополнение — в том же commit.
+                    from app.services.raffle.annul import safe_annul_for_transaction
+
+                    await safe_annul_for_transaction(session, deposit.id, reason='payment_refund')
+
                 language = getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
                 await session.commit()
 

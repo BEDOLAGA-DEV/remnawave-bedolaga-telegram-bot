@@ -771,6 +771,13 @@ class MenuLayoutService:
             if not settings.CONTESTS_BUTTON_VISIBLE:
                 return False
 
+        # raffles_visible — есть опубликованный активный/замороженный розыгрыш (кэш без БД)
+        if conditions.get('raffles_visible') is True:
+            from app.services.raffle.menu_cache import is_visible as raffles_menu_visible
+
+            if not raffles_menu_visible():
+                return False
+
         # support_enabled
         if conditions.get('support_enabled') is True:
             try:

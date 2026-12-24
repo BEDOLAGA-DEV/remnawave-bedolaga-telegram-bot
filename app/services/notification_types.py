@@ -55,6 +55,9 @@ class NotificationType(Enum):
     WITHDRAWAL_APPROVED = 'withdrawal_approved'
     WITHDRAWAL_REJECTED = 'withdrawal_rejected'
 
+    # Raffle notifications (text comes from the raffle rule or locale)
+    RAFFLE_NOTIFICATION = 'raffle_notification'
+
     # Auth emails
     EMAIL_VERIFICATION = 'email_verification'
     PASSWORD_RESET = 'password_reset'

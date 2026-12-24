@@ -119,6 +119,7 @@ class NotificationCategory(StrEnum):
     PROMO = 'promo'  # Промокоды, кампании, промогруппы, персональные скидки
     PARTNERS = 'partners'  # Партнёрки, выводы, админ-действия
     TICKETS = 'tickets'  # Тикеты (уже существует)
+    RAFFLES = 'raffles'  # Розыгрыши: заморозка, переразыгрыш, ошибки начисления
 
 
 logger = structlog.get_logger(__name__)
@@ -187,6 +188,7 @@ class AdminNotificationService:
             NotificationCategory.ERRORS: getattr(settings, 'ADMIN_NOTIFICATIONS_ERRORS_TOPIC_ID', None),
             NotificationCategory.PROMO: getattr(settings, 'ADMIN_NOTIFICATIONS_PROMO_TOPIC_ID', None),
             NotificationCategory.PARTNERS: getattr(settings, 'ADMIN_NOTIFICATIONS_PARTNERS_TOPIC_ID', None),
+            NotificationCategory.RAFFLES: getattr(settings, 'ADMIN_NOTIFICATIONS_RAFFLES_TOPIC_ID', None),
             NotificationCategory.TICKETS: self.ticket_topic_id,
         }
 

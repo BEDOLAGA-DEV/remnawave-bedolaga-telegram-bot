@@ -855,6 +855,11 @@ class AppleIAPNotificationService:
 
             await reverse_referral_commissions(db, apple_txn.transaction_id_fk, reason=REVERSAL_REASON_PAYMENT_REFUND)
 
+            # Билеты розыгрышей за возвращённую покупку аннулируются в том же commit.
+            from app.services.raffle.annul import safe_annul_for_transaction
+
+            await safe_annul_for_transaction(db, apple_txn.transaction_id_fk, reason='payment_refund')
+
         await mark_apple_transaction_refunded(db, apple_txn.transaction_id)
         return 'refunded'
 
@@ -906,6 +911,10 @@ class AppleIAPNotificationService:
             )
 
             await restore_referral_commissions(db, apple_txn.transaction_id_fk, reason=REVERSAL_REASON_PAYMENT_REFUND)
+
+            from app.services.raffle.annul import safe_restore_for_transaction
+
+            await safe_restore_for_transaction(db, apple_txn.transaction_id_fk, reason='payment_refund')
         apple_txn.status = 'credited'
         apple_txn.refunded_at = None
         apple_txn.refund_reversed_at = datetime.now(UTC)

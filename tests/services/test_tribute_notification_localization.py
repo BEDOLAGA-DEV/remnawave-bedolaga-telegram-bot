@@ -94,7 +94,7 @@ async def test_handlers_capture_recipient_language_before_commit(service, monkey
         nonlocal committed
         committed = True
 
-    session = SimpleNamespace(commit=AsyncMock(side_effect=commit), info={})
+    session = SimpleNamespace(commit=AsyncMock(side_effect=commit), flush=AsyncMock(), info={})
 
     async def get_db():
         yield session

@@ -81,6 +81,7 @@ PERMISSION_REGISTRY: dict[str, list[str]] = {
     'reachability': ['read', 'run'],
     'dpichecker': ['read', 'run'],
     'wheel': ['read', 'edit'],
+    'raffle': ['read', 'edit', 'draw', 'pii'],
     'apps': ['read', 'edit'],
     'email_templates': ['read', 'edit'],
     'pinned_messages': ['read', 'create', 'edit', 'delete'],

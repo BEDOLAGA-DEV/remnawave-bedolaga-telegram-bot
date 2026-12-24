@@ -515,6 +515,12 @@ async def mark_deposit_disputed(
     if not already_disputed:
         transaction.disputed_at = datetime.now(UTC)
         transaction.dispute_reason = reason
+    # Билеты розыгрышей за оспоренный платёж аннулируются в том же commit
+    # (SAVEPOINT: сбой модуля розыгрышей не мешает пометке). Порядок блокировок:
+    # строка транзакции уже взята выше, дальше розыгрыши FOR SHARE.
+    from app.services.raffle.annul import safe_annul_for_transaction
+
+    await safe_annul_for_transaction(db, transaction_id, reason='payment_disputed')
     await db.commit()
     await referral_withdrawal_service.notify_remembered_auto_rejections(db)
     if already_disputed:

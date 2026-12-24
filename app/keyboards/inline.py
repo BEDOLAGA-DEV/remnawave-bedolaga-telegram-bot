@@ -806,6 +806,12 @@ def get_main_menu_keyboard(
     if settings.CONTESTS_ENABLED and settings.CONTESTS_BUTTON_VISIBLE:
         paired_buttons.append(InlineKeyboardButton(text=texts.t('CONTESTS_BUTTON'), callback_data='contests_menu'))
 
+    # Кнопка розыгрыша: модуль включён и есть опубликованный активный/замороженный розыгрыш
+    from app.services.raffle.menu_cache import is_visible as raffles_menu_visible
+
+    if raffles_menu_visible():
+        paired_buttons.append(InlineKeyboardButton(text=texts.t('RAFFLE_MENU_BUTTON'), callback_data='rf:m'))
+
     try:
         from app.services.support_settings_service import SupportSettingsService
 
