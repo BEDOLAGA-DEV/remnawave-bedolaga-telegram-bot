@@ -207,6 +207,8 @@ async def get_claimable_gift(
             token_filter,
             GuestPurchase.is_gift.is_(True),
             GuestPurchase.status.in_(CLAIMABLE_GIFT_STATUSES),
+            # Возвращённый целиком подарок не активируется.
+            GuestPurchase.refunded_kopeks < GuestPurchase.amount_kopeks,
         )
     )
     if for_update:
@@ -222,6 +224,46 @@ class GuestPurchaseError(Exception):
         self.message = message
         self.status_code = status_code
         super().__init__(message)
+
+
+PURCHASE_REFUNDED_CODE = 'purchase_refunded'
+
+
+class GuestPurchaseRefundedError(GuestPurchaseError):
+    """Покупка возвращена целиком (возврат или проигранный чарджбэк) до выдачи: не активируется."""
+
+    code = PURCHASE_REFUNDED_CODE
+
+    def __init__(self):
+        super().__init__('This purchase was refunded and can no longer be activated', status_code=409)
+
+    def as_detail(self) -> dict:
+        return {'code': self.code, 'message': self.message}
+
+
+def is_fully_refunded(purchase: GuestPurchase) -> bool:
+    """Возвращена вся сумма покупки (решение владельца: частичный возврат не блокирует)."""
+    amount = abs(int(getattr(purchase, 'amount_kopeks', 0) or 0))
+    return amount > 0 and int(getattr(purchase, 'refunded_kopeks', 0) or 0) >= amount
+
+
+def refuse_if_refunded(purchase: GuestPurchase) -> bool:
+    """Под блокировкой строки покупки: возвращённая целиком невыданная покупка закрывается.
+
+    Статус FAILED выводит её из повторов доставки и списка «ожидает активации»; уже
+    выданная подписка не трогается (решает админ). ``True`` — покупка закрыта, выдавать
+    нельзя. Без commit.
+    """
+    if purchase.status == GuestPurchaseStatus.DELIVERED.value or not is_fully_refunded(purchase):
+        return False
+    if purchase.status != GuestPurchaseStatus.FAILED.value:
+        logger.warning(
+            'Покупка возвращена до выдачи, активация закрыта',
+            purchase_id=purchase.id,
+            previous_status=purchase.status,
+        )
+        purchase.status = GuestPurchaseStatus.FAILED.value
+    return True
 
 
 class TariffChoiceRequiredError(GuestPurchaseError):
@@ -552,6 +594,11 @@ async def fulfill_purchase(
     if purchase is None:
         logger.warning('Fulfill called for unknown purchase', token_length=len(purchase_token))
         return None
+
+    if refuse_if_refunded(purchase):
+        # Возвращена целиком до выдачи — доставка (в том числе повторы и восстановление) не выдаёт.
+        await db.commit()
+        return purchase
 
     if purchase.status != GuestPurchaseStatus.PAID.value:
         logger.warning(
@@ -1885,6 +1932,10 @@ async def activate_purchase(
     if purchase.status == GuestPurchaseStatus.DELIVERED.value:
         return purchase
 
+    if refuse_if_refunded(purchase):
+        await db.commit()
+        raise GuestPurchaseRefundedError
+
     if purchase.status != GuestPurchaseStatus.PENDING_ACTIVATION.value:
         raise GuestPurchaseError('Purchase is not pending activation', status_code=400)
 
@@ -2214,6 +2265,9 @@ async def retry_stuck_pending_activation(
                 await activate_purchase(retry_db, token)
                 retried += 1
                 logger.info('Retried stuck pending_activation successfully', token_length=len(token))
+        except GuestPurchaseRefundedError:
+            # Возвращена целиком: покупка закрыта (FAILED) и из очереди вышла — это не сбой.
+            logger.info('Pending activation refunded, closed', token_length=len(token))
         except Exception:
             logger.exception('Failed to retry stuck pending_activation', token_length=len(token))
 

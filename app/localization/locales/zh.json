@@ -7288,5 +7288,8 @@
   "PAYMENT_REVERSAL_ALERT_ANOMALY": "支付服务商退款或拒付未执行：该操作已记录或找不到充值 — 资金和奖励未变动，请人工处理",
   "PAYMENT_REVERSAL_ALERT_AFTER_REPORTED_REFUND": "在已通知的退款之后发生拒付：已扣除付款余额，佣金和抽奖券已撤销 — 机器人不知道该退款金额，请勿再次手动扣除",
   "PAYMENT_REVERSAL_ALERT_FAILED": "退款或拒付因错误未处理：资金和奖励未变动，将重试处理 — 若错误持续，请人工处理",
-  "PAYMENT_REVERSAL_ALERT_BEFORE_ACTIVATION": "落地页购买在激活前退款：尚未发放任何奖励，退款份额已记录在该购买上。买家仍可激活该购买 — 请人工检查"
+  "PAYMENT_REVERSAL_ALERT_BEFORE_ACTIVATION": "落地页购买在激活前部分退款：尚未发放任何奖励，退款份额已记录在该购买上。买家仍可激活该购买 — 请人工检查",
+  "PAYMENT_REVERSAL_ALERT_BEFORE_ACTIVATION_BLOCKED": "落地页购买在激活前已全额退款：未发放奖励，已无法再激活（状态“失败”）",
+  "PAYMENT_REVERSAL_ALERT_GUEST_BLOCKED": "礼物在激活前已全额退款：其抽奖券已作废，该礼物已无法再领取（状态“失败”）",
+  "GIFT_ACTIVATION_REFUNDED_ERROR": "❌ 此礼物已无法激活：其付款已退款。"
 }
