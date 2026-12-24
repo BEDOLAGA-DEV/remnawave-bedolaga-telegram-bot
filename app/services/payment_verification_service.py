@@ -334,6 +334,16 @@ class AutoPaymentVerificationService:
             return
 
         async with AsyncSessionLocal() as session:
+            if PaymentMethod.OVERPAY in methods:
+                # Overpay повторы вебхука не документирует: неподтверждённые API уведомления
+                # о возврате бот перепроверяет сам, по расписанию в платеже.
+                try:
+                    from app.services.payment.overpay import retry_overpay_reversal_checks
+
+                    await retry_overpay_reversal_checks(session, self._payment_service)
+                except Exception as error:
+                    await session.rollback()
+                    logger.warning('Перепроверка возвратов Overpay не удалась', error=str(error))
             try:
                 pending = await list_recent_pending_payments(session)
                 candidates = [record for record in pending if record.method in methods and not record.is_paid]
