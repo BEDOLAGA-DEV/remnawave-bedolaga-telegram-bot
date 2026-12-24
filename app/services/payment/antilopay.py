@@ -30,6 +30,12 @@ ANTILOPAY_STATUS_MAP: dict[str, tuple[str, bool]] = {
 }
 
 
+# Окончательный возврат денег плательщику по оплаченному платежу (AntilopayAPI.pdf §5.2):
+# CHARGEBACK — «возвращен Покупателю через претензию в Банк-эмитент»,
+# REVERSED — «отменен Мерчантом в день оплаты». Оба — весь платёж.
+ANTILOPAY_REVERSAL_STATUSES = frozenset({'CHARGEBACK', 'REVERSED'})
+
+
 class AntilopayPaymentMixin:
     """Mixin для работы с платежами Antilopay."""
 
@@ -222,6 +228,8 @@ class AntilopayPaymentMixin:
             if not isinstance(payload, dict):
                 return False
             callback_type = payload.get('type')
+            if callback_type == 'refund':
+                return await self._process_antilopay_refund_callback(db, payload)
             if callback_type != 'payment':
                 logger.info('Antilopay callback: неизвестный тип', callback_type=callback_type)
                 return True  # Не наш тип — не ошибка
@@ -253,6 +261,18 @@ class AntilopayPaymentMixin:
                 )
                 return False
 
+            if antilopay_status in ANTILOPAY_REVERSAL_STATUSES:
+                if payment.antilopay_payment_id and payment.antilopay_payment_id != antilopay_payment_id:
+                    logger.warning('Antilopay callback: payment_id не совпадает', order_id=payment.order_id)
+                    return False
+                return await self._apply_antilopay_reversal(
+                    db,
+                    payment,
+                    status=antilopay_status,
+                    key=f'{antilopay_status}:{antilopay_payment_id}',
+                    amount_kopeks=None,
+                )
+
             # Keep the same lock order as account operations: User -> Payment.
             if payment.user_id is not None:
                 await db.execute(select(User.id).where(User.id == payment.user_id).with_for_update())
@@ -266,6 +286,12 @@ class AntilopayPaymentMixin:
             # Проверка дублирования (re-check from locked row)
             if payment.is_paid:
                 logger.info('Antilopay callback: платеж уже обработан', order_id=payment.order_id)
+                return True
+            from app.services.payment.provider_reversals import reversal_blocks_credit
+
+            if reversal_blocks_credit(payment):
+                # Возврат или чарджбэк пришёл раньше «оплачен»: деньги уже у плательщика.
+                logger.warning('Antilopay callback: платёж уже возвращён, не зачисляем', order_id=payment.order_id)
                 return True
 
             metadata = dict(payment.metadata_json or {})
@@ -340,6 +366,80 @@ class AntilopayPaymentMixin:
             await db.rollback()
             logger.exception('Antilopay callback: ошибка обработки', error=e)
             return False
+
+    async def _process_antilopay_refund_callback(self, db: AsyncSession, payload: dict[str, Any]) -> bool:
+        """Callback возврата (``type = refund``, AntilopayAPI.pdf §10.8): ``COMPLETE`` — деньги вернулись.
+
+        ``amount`` — сумма этого возврата в рублях, ``refund_id`` — ключ идемпотентности.
+        Подпись X-Apay-Callback (RSA по телу) проверена в webserver.
+        """
+        antilopay_crud = import_module('app.database.crud.antilopay')
+        status = str(payload.get('status') or '').upper()
+        refund_id = payload.get('refund_id')
+        payment_id = payload.get('payment_id')
+        if not refund_id or not isinstance(payment_id, str) or not payment_id:
+            logger.warning('Antilopay refund callback: invalid required fields')
+            return False
+        if status != 'COMPLETE':
+            logger.info('Antilopay refund callback: возврат не выполнен', status=status, refund_id=refund_id)
+            return True
+        try:
+            amount_kopeks = validate_amount(payload.get('amount'))
+        except ValueError:
+            logger.warning('Antilopay refund callback: invalid amount', refund_id=refund_id)
+            return False
+        payment = await antilopay_crud.get_antilopay_payment_by_invoice_id(db, payment_id)
+        if payment is None:
+            logger.warning('Antilopay refund callback: платеж не найден', payment_id=payment_id)
+            return True
+        return await self._apply_antilopay_reversal(
+            db, payment, status='REFUND', key=f'refund:{refund_id}', amount_kopeks=amount_kopeks
+        )
+
+    async def _apply_antilopay_reversal(
+        self, db: AsyncSession, payment: Any, *, status: str, key: str, amount_kopeks: int | None
+    ) -> bool:
+        """CHARGEBACK (возврат через претензию банка), REVERSED (отмена в день оплаты) — весь
+        платёж; REFUND — сумма возврата. Порядок блокировок: транзакция → плательщик → платёж.
+        """
+        from app.database.models import AntilopayPayment
+        from app.services.payment.provider_reversals import (
+            Reversal,
+            after_reversal_commit,
+            apply_reversal,
+            lock_payment_source,
+        )
+
+        antilopay_crud = import_module('app.database.crud.antilopay')
+        try:
+            await lock_payment_source(db, AntilopayPayment, payment.id)
+            if payment.user_id is not None:
+                await db.execute(select(User.id).where(User.id == payment.user_id).with_for_update())
+            locked = await antilopay_crud.get_antilopay_payment_by_id_for_update(db, payment.id)
+            if not locked:
+                await db.rollback()
+                return False
+            outcome = await apply_reversal(
+                db,
+                locked,
+                Reversal(
+                    provider='antilopay',
+                    payment_method=PaymentMethod.ANTILOPAY,
+                    status=status,
+                    key=key,
+                    amount_kopeks=amount_kopeks,
+                ),
+                payment_amount_kopeks=locked.amount_kopeks,
+            )
+            if status in ANTILOPAY_REVERSAL_STATUSES:
+                locked.status = ANTILOPAY_STATUS_MAP[status][0]
+            locked.updated_at = datetime.now(UTC)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
+        await after_reversal_commit(db, outcome)
+        return True
 
     async def _finalize_antilopay_payment(
         self,

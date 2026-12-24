@@ -25,7 +25,15 @@ ROLLYPAY_STATUS_MAP: dict[str, tuple[str, bool]] = {
     'expired': ('expired', False),
     'canceled': ('canceled', False),
     'chargeback': ('chargeback', False),
+    'refunded': ('refunded', False),
 }
+
+# docs.rollypay.io/api/callbacks: chargeback — «Отмена после успешной оплаты» (весь
+# платёж, событие payment.chargeback); refunded — «Возврат средств по оплаченному платежу
+# успешно завершён» (payment.refunded, перед ним refund_request.completed). Сумма возврата
+# и частичные возвраты не документированы: по refunded — только статус и тревога.
+ROLLYPAY_CHARGEBACK_EVENTS = frozenset({'payment.chargeback'})
+ROLLYPAY_REFUND_EVENTS = frozenset({'payment.refunded', 'refund_request.completed'})
 
 
 class RollyPayPaymentMixin:
@@ -213,6 +221,17 @@ class RollyPayPaymentMixin:
                 )
                 return False
 
+            if event_type in ROLLYPAY_CHARGEBACK_EVENTS | ROLLYPAY_REFUND_EVENTS or rollypay_status in (
+                'chargeback',
+                'refunded',
+            ):
+                if payment.rollypay_payment_id and payment.rollypay_payment_id != rollypay_payment_id:
+                    logger.warning('RollyPay webhook: payment_id не совпадает', order_id=payment.order_id)
+                    return False
+                return await self._apply_rollypay_reversal(
+                    db, payment, chargeback=event_type in ROLLYPAY_CHARGEBACK_EVENTS or rollypay_status == 'chargeback'
+                )
+
             # Lock payment row immediately to prevent concurrent webhook processing (TOCTOU race)
             locked = await rollypay_crud.get_rollypay_payment_by_id_for_update(db, payment.id)
             if not locked:
@@ -223,6 +242,11 @@ class RollyPayPaymentMixin:
             # Проверка дублирования (re-check from locked row)
             if payment.is_paid:
                 logger.info('RollyPay webhook: платеж уже обработан', order_id=payment.order_id)
+                return True
+            from app.services.payment.provider_reversals import reversal_blocks_credit
+
+            if reversal_blocks_credit(payment):
+                logger.warning('RollyPay webhook: платёж уже возвращён, не зачисляем', order_id=payment.order_id)
                 return True
 
             # Маппинг статуса
@@ -294,6 +318,48 @@ class RollyPayPaymentMixin:
         except Exception as e:
             logger.exception('RollyPay webhook: ошибка обработки', error=e)
             return False
+
+    async def _apply_rollypay_reversal(self, db: AsyncSession, payment: Any, *, chargeback: bool) -> bool:
+        """Чарджбэк — весь платёж; возврат — статус и тревога (сумма не документирована).
+
+        Подпись X-Signature (HMAC по ``timestamp.body``) проверена в webserver.
+        """
+        from app.database.models import PaymentMethod, RollyPayPayment
+        from app.services.payment.provider_reversals import (
+            Reversal,
+            after_reversal_commit,
+            apply_reversal,
+            lock_payment_source,
+            mark_review,
+        )
+
+        rollypay_crud = import_module('app.database.crud.rollypay')
+        status = 'chargeback' if chargeback else 'refunded'
+        try:
+            await lock_payment_source(db, RollyPayPayment, payment.id)
+            locked = await rollypay_crud.get_rollypay_payment_by_id_for_update(db, payment.id)
+            if not locked:
+                await db.rollback()
+                return False
+            if chargeback:
+                outcome = await apply_reversal(
+                    db,
+                    locked,
+                    Reversal(
+                        provider='rollypay', payment_method=PaymentMethod.ROLLYPAY, status=status, key='chargeback'
+                    ),
+                    payment_amount_kopeks=locked.amount_kopeks,
+                )
+            else:
+                outcome = mark_review(locked, provider='rollypay', status=status, order_id=locked.order_id)
+            locked.status = status
+            locked.updated_at = datetime.now(UTC)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
+        await after_reversal_commit(db, outcome)
+        return True
 
     async def _finalize_rollypay_payment(
         self,
