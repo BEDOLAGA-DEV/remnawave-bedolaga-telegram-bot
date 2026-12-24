@@ -3149,7 +3149,7 @@
   Функции: `test_provider_refund_debits_balance_once`, `test_refund_after_balance_was_spent_never_goes_negative`, `test_platega_chargeback_keeps_balance_and_alerts_admins`
 - `e2e/tests/test_06_promo_referral.py` — Python-модуль
   Классы: нет
-  Функции: `test_balance_promocode_is_single_use`, `test_days_promocode_extends_subscription_in_panel`, `test_referral_commission_for_cabinet_topups`, `test_referral_via_bot_start_link_and_tribute_payment`, `test_provider_refund_reverses_referral_commission`
+  Функции: `test_balance_promocode_is_single_use`, `test_days_promocode_extends_subscription_in_panel`, `test_referral_commission_for_cabinet_topups`, `test_referral_via_bot_start_link_and_tribute_payment`, `test_provider_refund_reverses_referral_commission`, `test_partial_refunds_reverse_the_commission_by_share`
 - `e2e/tests/test_07_raffles.py` — Python-модуль
   Классы: нет
   Функции: `test_raffle_happy_path_with_refund`, `test_raffle_tickets_annulled_by_provider_refund`

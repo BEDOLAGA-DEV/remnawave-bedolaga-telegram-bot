@@ -143,19 +143,7 @@ def test_referral_via_bot_start_link_and_tribute_payment(stand: Stand, catalog: 
     assert stand.tg.calls(chat_id=chat.user.id, method='sendMessage')
 
 
-@pytest.mark.parametrize(
-    'provider',
-    [
-        'cashera',
-        pytest.param(
-            'yookassa',
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason='BUG-2: возврат YooKassa (provider_refunds) не сторнирует реферальную комиссию',
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize('provider', ['cashera', 'yookassa'])
 def test_provider_refund_reverses_referral_commission(stand: Stand, catalog: dict[str, Any], provider: str) -> None:
     referrer = stand.cabinet()
     referrer.register_email()
@@ -171,3 +159,27 @@ def test_provider_refund_reverses_referral_commission(stand: Stand, catalog: dic
         timeout=30,
         what=f'{provider}: комиссия пригласившего сторнирована после возврата',
     )
+
+
+def test_partial_refunds_reverse_the_commission_by_share(stand: Stand, catalog: dict[str, Any]) -> None:
+    referrer = stand.cabinet()
+    referrer.register_email()
+    referee = stand.cabinet()
+    referee.register_email(referral_code=referrer.user.referral_code)
+    payment = pay(stand, referee, 'yookassa', 20_000)
+    earned = 20_000 * COMMISSION_PERCENT // 100 + INVITER_BONUS
+    wait_until(lambda: stand.db.balance(referrer.user.id) == earned, what='комиссия начислена')
+    before = stand.db.balance(referee.user.id)
+
+    def refund_half() -> None:
+        refund_id = stand.providers.yookassa_refund(payment.row['yookassa_payment_id'], '100.00')
+        for _ in range(2):  # повтор уведомления о том же возврате
+            expect(stand.providers.yookassa_webhook('refund.succeeded', refund_id), 200)
+
+    refund_half()
+    wait_until(lambda: stand.db.balance(referee.user.id) == before - 10_000, what='списана половина')
+    wait_until(lambda: stand.db.balance(referrer.user.id) == earned // 2, what='снята половина комиссии')
+
+    refund_half()
+    wait_until(lambda: stand.db.balance(referrer.user.id) == 0, what='после двух половин комиссия снята целиком')
+    assert_ledger_matches_balance(stand, referee.user.id)
