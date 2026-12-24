@@ -7,6 +7,13 @@ name: CodeQL config
 # в ревью и приучают пролистывать вкладку безопасности не глядя.
 paths-ignore:
   - migrations/alembic/versions
+  # Стенд E2E (e2e/): одноразовая обвязка для прогона перед релизом, в образ не
+  # попадает (.dockerignore). Секреты стенда генерируются на каждый прогон и
+  # пишутся в e2e/.run/ с правами 0600 для docker compose, а подписи фейковых
+  # вебхуков повторяют протоколы провайдеров (Heleket — MD5), так что
+  # py/clear-text-storage-sensitive-data и py/weak-sensitive-data-hashing здесь
+  # ложные срабатывания.
+  - e2e
 
 query-filters:
   # PEP 562: app/webserver и app/webapi объявляют публичные имена в __all__, а

@@ -623,7 +623,6 @@ def cmd_run(args: argparse.Namespace) -> int:
         raise KeyboardInterrupt(f'signal {signum}')
 
     signal.signal(signal.SIGTERM, _terminate)
-    code = 1
     tested = False
     if STAND_FILE.exists():
         log('найден незавершённый стенд — убираю его перед прогоном')
