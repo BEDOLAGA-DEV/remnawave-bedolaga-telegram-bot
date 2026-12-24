@@ -140,4 +140,5 @@ async def rotate_subscription_links(db: AsyncSession, user_id: int) -> None:
         try:
             await db.rollback()
         except Exception:
+            # Соединение уже потеряно: исходная ошибка записана выше.
             pass

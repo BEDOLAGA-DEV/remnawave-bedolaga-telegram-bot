@@ -90,6 +90,7 @@ async def wait_for_kick(timeout: float) -> None:
         async with asyncio.timeout(timeout):
             await _kick.wait()
     except TimeoutError:
+        # Никто не будил — обычный проход по расписанию.
         pass
     _kick.clear()
 

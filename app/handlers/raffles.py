@@ -155,6 +155,7 @@ async def _show(callback: types.CallbackQuery, text: str, keyboard: types.Inline
         try:
             await message.delete()
         except TelegramBadRequest:
+            # Сообщение уже удалено или старше 48 часов — новое отправляется в любом случае.
             pass
         await message.answer(text, reply_markup=keyboard, disable_web_page_preview=True)
 
@@ -242,6 +243,7 @@ async def _render_card(callback: types.CallbackQuery, db: AsyncSession, db_user,
     try:
         await callback.message.delete()
     except TelegramBadRequest:
+        # Сообщение уже удалено или старше 48 часов — новое отправляется в любом случае.
         pass
     photo = FSInputFile(str(banner))
     if len(text) <= CAPTION_LIMIT:
