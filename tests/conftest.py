@@ -232,6 +232,17 @@ def _isolate_shared_remnawave_sessions():
     _drop_shared_remnawave_sessions()
 
 
+@pytest.fixture(autouse=True)
+def _isolate_default_strategy_reconcile():
+    """Ворота и флаги сверки общей стратегии сброса — состояние процесса, не теста."""
+    from app.services import traffic_reset_strategy_change as change
+
+    saved = (change._settled, change._managed_pending, change._kick)
+    change._settled, change._managed_pending, change._kick = False, True, None
+    yield
+    change._settled, change._managed_pending, change._kick = saved
+
+
 @pytest.fixture
 def fixed_datetime() -> datetime:
     """Возвращает фиксированную отметку времени для воспроизводимых проверок."""

@@ -14,12 +14,18 @@
   (``inherited_paid_period_ready``): ворота закрываются ДО того, как новое
   значение попадает в память, иначе проход успел бы сбросить счётчики по
   устаревшим отметкам;
-* классический учёт, сменилась стратегия панели — живые подписки по пачкам
-  уходят в очередь ``remnawave_retry_queue`` (обычный push через panel_sync),
-  чтобы панель не сбрасывала по старому календарю до следующей синхронизации;
+* классический учёт, сменилась стратегия панели — живые подписки небольшими
+  пачками отправляются в панель обычным ``update_remnawave_user`` (panel_sync),
+  чтобы панель не сбрасывала по старому календарю до следующей синхронизации.
+  Курсор в записи двигается только за подтверждённой доставкой; не доставленные
+  (сбой панели, открытый грейс — его ветка шлёт только карточку) остаются в
+  списке повтора записи, пока не уйдут или не перестанут быть кандидатами. Если
+  не прошёл ни один запрос, запись не меняется: панель недоступна целиком;
 * управляемый учёт — ``business_strategy`` и ``next_refresh_at`` в
   ``traffic_accounting_states`` без выдачи базы и без запросов к панели. Выбор
-  без состояния: всё, что по общей стратегии и с другой ``business_strategy``.
+  без состояния: всё, что по общей стратегии и с другой ``business_strategy``;
+  запрос не индексируется, поэтому идёт только после старта, после смены
+  значения и после ``kick`` — пока не останется расхождений.
 
 ``counter_reset_after`` не трогаем: это уже закоммиченное обновление базы, сброс
 счётчика панели по нему обязан дойти. Якоря цикла ведутся для любого режима.
@@ -46,11 +52,14 @@ logger = structlog.get_logger(__name__)
 SETTING_KEY = 'DEFAULT_TRAFFIC_RESET_STRATEGY'
 STATE_KEY = 'TRAFFIC_DEFAULT_RESET_STRATEGY_STATE'
 BATCH = 200
-#: Сколько классических подписок за проход ставить в очередь панели и при какой её длине ждать.
-RESYNC_PER_PASS = 50
-RESYNC_QUEUE_CEILING = 100
+#: Сколько классических подписок за проход отправлять в панель и сколько одновременно.
+RESYNC_PER_PASS = 20
+RESYNC_CONCURRENCY = 4
+RESYNC_TIMEOUT_SECONDS = 20
 
 _settled = False
+#: Пересчитать календари управляемого учёта (старт, kick, смена значения).
+_managed_pending = True
 _kick: asyncio.Event | None = None
 
 
@@ -67,6 +76,8 @@ def mark_unsettled() -> None:
 
 def kick() -> None:
     """Разбудить сверку (вызывается после сохранения настройки)."""
+    global _managed_pending
+    _managed_pending = True
     if _kick is not None:
         _kick.set()
 
@@ -84,9 +95,9 @@ async def wait_for_kick(timeout: float) -> None:
 
 
 def _effective() -> tuple[str, str]:
-    from app.services.panel_sync.traffic_strategy import get_business_reset_strategy, get_traffic_reset_strategy
+    from app.services.panel_sync.traffic_strategy import default_reset_strategies
 
-    return get_business_reset_strategy(None), get_traffic_reset_strategy(None).value
+    return default_reset_strategies()
 
 
 def _inherits_default():
@@ -213,7 +224,7 @@ async def _recompute_managed_calendars(session_factory, strategy: str, now: date
                 )
             ).all()
             if not rows:
-                return changed
+                break
             for state, subscription in rows:
                 # Готовый, приостановленный и ещё мигрирующий (prepared — его
                 # бутстрап считает календарь от business_strategy) получают срок
@@ -224,41 +235,116 @@ async def _recompute_managed_calendars(session_factory, strategy: str, now: date
             cursor = rows[-1][0].subscription_id
             changed += len(rows)
             await db.commit()
+    return changed
 
 
-async def _resync_legacy_panel_strategy(session_factory, record: dict, now: datetime, queue, limit: int) -> int:
-    """Поставить в очередь панели следующую пачку живых классических подписок."""
+async def _managed_mismatches(session_factory, strategy: str) -> int:
+    from sqlalchemy import func, select
+
+    from app.database.models import Subscription, TrafficAccountingState
+
+    async with session_factory() as db:
+        return await db.scalar(
+            select(func.count())
+            .select_from(TrafficAccountingState)
+            .join(Subscription, Subscription.id == TrafficAccountingState.subscription_id)
+            .where(_inherits_default(), TrafficAccountingState.business_strategy != strategy)
+        )
+
+
+async def push_through_panel_sync(session_factory, subscription_id: int) -> str:
+    """Отправить подписку в панель обычным путём; 'done', 'failed' или 'deferred' (грейс)."""
+    from app.database.crud.subscription import get_subscription_by_id
+    from app.services.subscription_service import SubscriptionService
+
+    service = SubscriptionService()
+    if not service.is_configured:
+        return 'failed'
+    async with session_factory() as db:
+        subscription = await get_subscription_by_id(db, subscription_id)
+        if subscription is None:
+            return 'done'
+        if subscription.grace_session_open:
+            return 'deferred'
+        async with asyncio.timeout(RESYNC_TIMEOUT_SECONDS):
+            result = await service.update_remnawave_user(db, subscription)
+        if result is None:
+            return 'failed'
+        # Грейс открылся между чтением и записью: ушла только карточка аккаунта.
+        return 'deferred' if subscription.grace_session_open else 'done'
+
+
+async def _resync_candidates(session_factory, ids: list[int] | None, after: int | None, now: datetime, limit: int):
     from sqlalchemy import or_, select
 
     from app.database.models import Subscription, User
 
-    if record.get('resync_cursor') is None:
-        return 0
-    if queue.pending_count >= RESYNC_QUEUE_CEILING:
-        return 0  # очередь ещё разбирает прошлую пачку
+    query = (
+        select(Subscription.id)
+        .join(User, User.id == Subscription.user_id)
+        .where(
+            _inherits_default(),
+            Subscription.traffic_accounting_mode == 'legacy',
+            Subscription.status.in_(('active', 'trial', 'limited')),
+            Subscription.end_date > now,
+            User.status == 'active',
+            or_(Subscription.remnawave_id.is_not(None), User.remnawave_id.is_not(None)),
+        )
+        .order_by(Subscription.id)
+    )
+    if ids is not None:
+        query = query.where(Subscription.id.in_(ids))
+    else:
+        query = query.where(Subscription.id > after).limit(limit)
     async with session_factory() as db:
-        rows = (
-            await db.execute(
-                select(Subscription.id, Subscription.user_id)
-                .join(User, User.id == Subscription.user_id)
-                .where(
-                    _inherits_default(),
-                    Subscription.id > record['resync_cursor'],
-                    Subscription.traffic_accounting_mode == 'legacy',
-                    Subscription.status.in_(('active', 'trial', 'limited')),
-                    Subscription.end_date > now,
-                    User.status == 'active',
-                    or_(Subscription.remnawave_id.is_not(None), User.remnawave_id.is_not(None)),
+        return list(await db.scalars(query))
+
+
+async def _resync_legacy_panel_strategy(session_factory, record: dict, now: datetime, push, limit: int) -> int:
+    """Одна пачка пересылки в панель; курсор и список повтора — только по факту доставки."""
+    retry = [int(item) for item in record.get('resync_retry') or []]
+    cursor = record.get('resync_cursor')
+    if cursor is None and not retry:
+        return 0
+    # Повтор — только тех, кто всё ещё кандидат (не истёк, не ушёл в управляемый учёт).
+    retry = await _resync_candidates(session_factory, retry, None, now, limit) if retry else []
+    batch = await _resync_candidates(session_factory, None, cursor, now, limit) if cursor is not None else []
+    targets = retry + [item for item in batch if item not in retry]
+    semaphore = asyncio.Semaphore(RESYNC_CONCURRENCY)
+
+    async def deliver(subscription_id):
+        async with semaphore:
+            try:
+                return await push(session_factory, subscription_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.warning(
+                    'Panel strategy resync failed', subscription_id=subscription_id, error_type=type(error).__name__
                 )
-                .order_by(Subscription.id)
-                .limit(limit)
-            )
-        ).all()
-    for subscription_id, user_id in rows:
-        queue.enqueue(subscription_id, user_id, action='update')
-    record['resync_cursor'] = rows[-1].id if len(rows) == limit else None
+                return 'failed'
+
+    outcomes = dict(zip(targets, await asyncio.gather(*(deliver(item) for item in targets)), strict=True))
+    failed = [item for item, outcome in outcomes.items() if outcome == 'failed']
+    if targets and len(failed) == len(targets):
+        return 0  # панель недоступна: ничего не сдвигаем, повторим этим же составом
+    record['resync_retry'] = [item for item, outcome in outcomes.items() if outcome != 'done']
+    if cursor is not None:
+        record['resync_cursor'] = batch[-1] if len(batch) == limit else None
     await _save_record(session_factory, record)
-    return len(rows)
+    return sum(1 for outcome in outcomes.values() if outcome == 'done')
+
+
+async def _managed_pass(session_factory, business: str, moment: datetime, batch: int, *, force: bool) -> int:
+    """Календари управляемого учёта — только когда есть повод, пока расхождения не кончатся."""
+    global _managed_pending
+    if not (force or _managed_pending):
+        return 0
+    _managed_pending = False
+    changed = await _recompute_managed_calendars(session_factory, business, moment, batch)
+    if changed and await _managed_mismatches(session_factory, business):
+        _managed_pending = True  # часть строк была занята — добрать следующим проходом
+    return changed
 
 
 async def reconcile_default_reset_strategy(
@@ -267,18 +353,16 @@ async def reconcile_default_reset_strategy(
     now: datetime | None = None,
     batch: int = BATCH,
     resync_limit: int = RESYNC_PER_PASS,
-    queue=None,
+    push=None,
 ) -> dict[str, int | bool]:
     """Один идемпотентный проход сверки; повторять можно сколько угодно."""
-    global _settled
+    global _settled, _managed_pending
     from app.services.panel_sync.traffic_strategy import PAID_PERIOD_MODE
 
     if session_factory is None:
         from app.database.database import AsyncSessionLocal
 
         session_factory = AsyncSessionLocal
-    if queue is None:
-        from app.services.remnawave_retry_queue import remnawave_retry_queue as queue
     moment = now or datetime.now(UTC)
     business, panel = _effective()
     result: dict[str, int | bool] = {'managed_calendars': 0, 'resynced': 0, 'settled': False}
@@ -286,12 +370,14 @@ async def reconcile_default_reset_strategy(
     record = await _load_record(session_factory)
     if record is None:
         # Первый запуск: прежнее значение неизвестно — считаем, что всё уже ему соответствует.
-        record = {'strategy': business, 'panel': panel, 'resync_cursor': None}
+        record = {'strategy': business, 'panel': panel, 'resync_cursor': None, 'resync_retry': []}
         await _save_record(session_factory, record)
-    if record['strategy'] != business:
+    changed = record['strategy'] != business
+    if changed:
         if business == PAID_PERIOD_MODE and not await _clear_paid_period_markers(session_factory, batch):
             # Часть строк была занята — ворота остаются закрытыми до следующего прохода.
-            result['managed_calendars'] = await _recompute_managed_calendars(session_factory, business, moment, batch)
+            result['managed_calendars'] = await _managed_pass(session_factory, business, moment, batch, force=True)
+            _managed_pending = True
             return result
         previous = record['strategy']
         record['strategy'] = business
@@ -303,6 +389,8 @@ async def reconcile_default_reset_strategy(
     # Значение могли поменять во время прохода — тогда ворота откроет следующий.
     _settled = _effective()[0] == record['strategy']
     result['settled'] = _settled
-    result['managed_calendars'] = await _recompute_managed_calendars(session_factory, business, moment, batch)
-    result['resynced'] = await _resync_legacy_panel_strategy(session_factory, record, moment, queue, resync_limit)
+    result['managed_calendars'] = await _managed_pass(session_factory, business, moment, batch, force=changed)
+    result['resynced'] = await _resync_legacy_panel_strategy(
+        session_factory, record, moment, push or push_through_panel_sync, resync_limit
+    )
     return result

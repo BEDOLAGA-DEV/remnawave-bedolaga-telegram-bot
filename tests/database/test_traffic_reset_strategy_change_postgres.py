@@ -35,16 +35,16 @@ FIRST_OF_MONTH = datetime(2027, 2, 1, 0, 20, tzinfo=UTC)
 GB = 1024**3
 
 
-class Queue:
-    def __init__(self):
-        self.items = []
+class Panel:
+    """Fake panel_sync push: outcome per subscription id, everything else delivered."""
 
-    @property
-    def pending_count(self):
-        return 0
+    def __init__(self, outcomes=None):
+        self.outcomes = dict(outcomes or {})
+        self.pushed = []
 
-    def enqueue(self, subscription_id, user_id, action='create', **_):
-        self.items.append((subscription_id, action))
+    async def __call__(self, _factory, subscription_id):
+        self.pushed.append(subscription_id)
+        return self.outcomes.get(subscription_id, 'done')
 
 
 @asynccontextmanager
@@ -53,7 +53,6 @@ async def strategy_db(postgres_database, monkeypatch, *, default='MONTH', applie
     from app.config import settings
 
     monkeypatch.setattr(settings, 'DEFAULT_TRAFFIC_RESET_STRATEGY', default)
-    monkeypatch.setattr(change, '_settled', False)
     async with postgres_engine(postgres_database, list(Base.metadata.sorted_tables)) as engine:
         factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
         async with factory() as db:
@@ -130,7 +129,7 @@ async def _record(factory):
 async def test_enabling_paid_period_clears_inherited_markers_then_opens_the_gate(postgres_database, monkeypatch):
     async with strategy_db(postgres_database, monkeypatch, default='MONTH_PAID_PERIOD') as factory:
         assert not change.inherited_paid_period_ready()
-        result = await change.reconcile_default_reset_strategy(factory, now=NOW, batch=1, queue=Queue())
+        result = await change.reconcile_default_reset_strategy(factory, now=NOW, batch=1, push=Panel())
         assert result['settled'] is True
         assert change.inherited_paid_period_ready()
         assert await _markers(factory) == {1: None, 2: None, 3: OLD_MARKER}
@@ -144,14 +143,14 @@ async def test_env_change_across_restart_is_migrated_and_a_rerun_changes_nothing
     """No set_value call at all: the stored record still says MONTH, the process starts with PAID."""
     async with strategy_db(postgres_database, monkeypatch, default='MONTH_PAID_PERIOD') as factory:
         await _state(factory, 1, strategy='MONTH', next_refresh_at=FIRST_OF_MONTH)
-        first = await change.reconcile_default_reset_strategy(factory, now=NOW, queue=Queue())
+        first = await change.reconcile_default_reset_strategy(factory, now=NOW, push=Panel())
         assert first['managed_calendars'] == 1
         async with factory() as db:
             await db.execute(
                 sa.update(Subscription).where(Subscription.id == 1).values(last_paid_reset_boundary_at=PAID)
             )
             await db.commit()
-        again = await change.reconcile_default_reset_strategy(factory, now=NOW, queue=Queue())
+        again = await change.reconcile_default_reset_strategy(factory, now=NOW, push=Panel())
         assert again['managed_calendars'] == 0
         # The scan's own marker, written after the gate opened, is not cleared again.
         assert (await _markers(factory))[1] == PAID
@@ -159,7 +158,7 @@ async def test_env_change_across_restart_is_migrated_and_a_rerun_changes_nothing
 
 async def test_first_run_without_a_record_assumes_the_current_value(postgres_database, monkeypatch):
     async with strategy_db(postgres_database, monkeypatch, default='MONTH_PAID_PERIOD', applied=None) as factory:
-        result = await change.reconcile_default_reset_strategy(factory, now=NOW, queue=Queue())
+        result = await change.reconcile_default_reset_strategy(factory, now=NOW, push=Panel())
         assert result['settled'] is True
         assert (await _markers(factory))[1] == OLD_MARKER
         assert (await _record(factory))['strategy'] == 'MONTH_PAID_PERIOD'
@@ -171,12 +170,12 @@ async def test_a_locked_row_keeps_the_gate_closed_until_the_next_pass(postgres_d
             # A purchase holds user 2 and subscription 2: the reconcile never waits for them.
             await blocker.execute(sa.select(User.id).where(User.id == 2).with_for_update())
             await blocker.execute(sa.select(Subscription.id).where(Subscription.id == 2).with_for_update())
-            result = await change.reconcile_default_reset_strategy(factory, now=NOW, queue=Queue())
+            result = await change.reconcile_default_reset_strategy(factory, now=NOW, push=Panel())
             assert result['settled'] is False
             assert not change.inherited_paid_period_ready()
             await blocker.rollback()
         assert (await _markers(factory))[1] is None
-        result = await change.reconcile_default_reset_strategy(factory, now=NOW, queue=Queue())
+        result = await change.reconcile_default_reset_strategy(factory, now=NOW, push=Panel())
         assert result['settled'] is True
         assert await _markers(factory) == {1: None, 2: None, 3: OLD_MARKER}
 
@@ -186,7 +185,7 @@ async def test_managed_calendars_follow_the_new_default_and_only_move_earlier(po
         await _state(factory, 1, strategy='MONTH', next_refresh_at=FIRST_OF_MONTH)
         await _state(factory, 2, strategy='MONTH', next_refresh_at=FIRST_OF_MONTH, phase='prepared')
         await _state(factory, 3, strategy='MONTH', next_refresh_at=FIRST_OF_MONTH)
-        result = await change.reconcile_default_reset_strategy(factory, now=NOW, batch=1, queue=Queue())
+        result = await change.reconcile_default_reset_strategy(factory, now=NOW, batch=1, push=Panel())
         assert result['managed_calendars'] == 2
         states = await _states(factory)
         # Paid on 5 Jan: the 5 Feb boundary is later than 1 Feb, where the current base expires.
@@ -198,7 +197,7 @@ async def test_managed_calendars_follow_the_new_default_and_only_move_earlier(po
 async def test_managed_calendar_from_no_reset_gets_the_next_boundary(postgres_database, monkeypatch):
     async with strategy_db(postgres_database, monkeypatch, default='MONTH_PAID_PERIOD', applied='NO_RESET') as factory:
         await _state(factory, 1, strategy='NO_RESET', next_refresh_at=None)
-        await change.reconcile_default_reset_strategy(factory, now=NOW, queue=Queue())
+        await change.reconcile_default_reset_strategy(factory, now=NOW, push=Panel())
         assert (await _states(factory))[1] == ('MONTH_PAID_PERIOD', datetime(2027, 2, 5, 9, 0, tzinfo=UTC))
 
 
@@ -231,7 +230,7 @@ async def test_switch_to_no_reset_ends_with_one_non_expiring_base(postgres_datab
             )
             state.phase = 'ready'
             await db.commit()
-        await change.reconcile_default_reset_strategy(factory, now=NOW, queue=Queue())
+        await change.reconcile_default_reset_strategy(factory, now=NOW, push=Panel())
         assert (await _states(factory))[1] == ('NO_RESET', FIRST_OF_MONTH)
 
         for attempt in range(2):  # a retry after the first commit is a no-op, not a conflict
@@ -281,35 +280,128 @@ async def test_grant_staged_before_the_switch_follows_the_new_strategy(postgres_
         assert stored.business_strategy == 'NO_RESET'
 
 
-async def test_legacy_panel_strategy_is_resynced_in_throttled_batches(postgres_database, monkeypatch):
-    async with strategy_db(postgres_database, monkeypatch, default='DAY', count=5) as factory:
+async def _exclude_non_candidates(factory):
+    async with factory() as db:
+        # Expired and managed subscriptions are not pushed.
+        await db.execute(sa.update(Subscription).where(Subscription.id == 4).values(end_date=NOW - timedelta(days=1)))
+        await db.execute(sa.update(Subscription).where(Subscription.id == 5).values(traffic_accounting_mode='managed'))
+        await db.commit()
+
+
+async def test_grant_staged_before_a_switch_to_paid_period_gets_a_fresh_base(postgres_database, monkeypatch):
+    """MONTH at payment, MONTH_PAID_PERIOD at delivery: the restarted paid cycle needs a fresh base."""
+    from app.config import settings
+    from app.services import traffic_base_grant_service as grants
+
+    real_now = datetime.now(UTC)
+    async with strategy_db(postgres_database, monkeypatch, default='MONTH') as factory:
         async with factory() as db:
-            # Expired and managed subscriptions are not pushed.
             await db.execute(
-                sa.update(Subscription).where(Subscription.id == 4).values(end_date=NOW - timedelta(days=1))
-            )
-            await db.execute(
-                sa.update(Subscription).where(Subscription.id == 5).values(traffic_accounting_mode='managed')
+                sa.update(Subscription)
+                .where(Subscription.id == 1)
+                .values(traffic_accounting_mode='managed', traffic_cycle_anchor_at=real_now - timedelta(days=2))
             )
             await db.commit()
-        queue = Queue()
-        await change.reconcile_default_reset_strategy(factory, now=NOW, resync_limit=1, queue=queue)
-        await change.reconcile_default_reset_strategy(factory, now=NOW, resync_limit=1, queue=queue)
-        await change.reconcile_default_reset_strategy(factory, now=NOW, resync_limit=1, queue=queue)
-        assert queue.items == [(1, 'update'), (2, 'update')]
-        assert (await _record(factory))['resync_cursor'] is None
-        await change.reconcile_default_reset_strategy(factory, now=NOW, resync_limit=1, queue=queue)
-        assert len(queue.items) == 2
+        await _state(factory, 1, strategy='MONTH', next_refresh_at=real_now + timedelta(days=10))
+        async with factory() as db:
+            await db.execute(
+                sa.update(TrafficAccountingState).values(last_base_operation_at=real_now - timedelta(days=20))
+            )
+            await db.commit()
+        async with factory() as db:
+            sub = await db.get(Subscription, 1)
+            intent = await grants.stage_paid_base_grant(db, sub, operation_key='pay:2', reset_base=False)
+            assert intent.reset_base is False  # MONTH: the running calendar month continues
+            await db.commit()
+        monkeypatch.setattr(settings, 'DEFAULT_TRAFFIC_RESET_STRATEGY', 'MONTH_PAID_PERIOD')
+        async with factory() as db:
+            sub = await db.get(Subscription, 1)
+            _, state = await load_account(db, 1)
+            stored = await db.scalar(sa.select(TrafficBaseGrantIntent))
+            await grants._follow_current_calendar(db, sub, state, stored)
+            assert stored.business_strategy == 'MONTH_PAID_PERIOD'
+            assert stored.reset_base is True
 
 
-async def test_resync_waits_while_the_panel_queue_is_busy(postgres_database, monkeypatch):
-    class Busy(Queue):
-        @property
-        def pending_count(self):
-            return change.RESYNC_QUEUE_CEILING
+async def test_legacy_panel_strategy_is_resynced_in_small_batches(postgres_database, monkeypatch):
+    async with strategy_db(postgres_database, monkeypatch, default='DAY', count=6) as factory:
+        await _exclude_non_candidates(factory)
+        panel = Panel()
+        for _ in range(4):
+            await change.reconcile_default_reset_strategy(factory, now=NOW, resync_limit=1, push=panel)
+        assert panel.pushed == [1, 2, 6]
+        record = await _record(factory)
+        assert record['resync_cursor'] is None and record['resync_retry'] == []
+        await change.reconcile_default_reset_strategy(factory, now=NOW, resync_limit=1, push=panel)
+        assert panel.pushed == [1, 2, 6]
 
+
+async def test_panel_outage_does_not_move_the_cursor(postgres_database, monkeypatch):
     async with strategy_db(postgres_database, monkeypatch, default='DAY') as factory:
-        queue = Busy()
-        await change.reconcile_default_reset_strategy(factory, now=NOW, queue=queue)
-        assert queue.items == []
+        down = Panel({1: 'failed', 2: 'failed'})
+        for _ in range(3):
+            await change.reconcile_default_reset_strategy(factory, now=NOW, resync_limit=2, push=down)
         assert (await _record(factory))['resync_cursor'] == 0
+        up = Panel()
+        await change.reconcile_default_reset_strategy(factory, now=NOW, resync_limit=2, push=up)
+        await change.reconcile_default_reset_strategy(factory, now=NOW, resync_limit=2, push=up)
+        assert up.pushed == [1, 2]
+        assert (await _record(factory))['resync_cursor'] is None
+
+
+async def test_a_failed_or_grace_item_is_retried_not_skipped(postgres_database, monkeypatch):
+    async with strategy_db(postgres_database, monkeypatch, default='DAY') as factory:
+        await change.reconcile_default_reset_strategy(
+            factory, now=NOW, resync_limit=5, push=Panel({1: 'failed', 2: 'deferred'})
+        )
+        record = await _record(factory)
+        assert record['resync_cursor'] is None
+        assert sorted(record['resync_retry']) == [1, 2]
+        later = Panel({2: 'deferred'})
+        await change.reconcile_default_reset_strategy(factory, now=NOW, push=later)
+        assert sorted(later.pushed) == [1, 2]
+        assert (await _record(factory))['resync_retry'] == [2]
+        # The grace subscription expires: it is no longer a candidate and drops out.
+        async with factory() as db:
+            await db.execute(
+                sa.update(Subscription).where(Subscription.id == 2).values(end_date=NOW - timedelta(days=1))
+            )
+            await db.commit()
+        await change.reconcile_default_reset_strategy(factory, now=NOW, push=later)
+        assert (await _record(factory))['resync_retry'] == []
+
+
+async def test_grace_subscription_is_deferred_by_the_real_push(postgres_database, monkeypatch):
+    from app.services import subscription_service as module
+
+    class Service:
+        is_configured = True
+        update_remnawave_user = None
+
+    calls = []
+
+    async def update(_self, db, subscription):
+        calls.append(subscription.id)
+        return object()
+
+    Service.update_remnawave_user = update
+    monkeypatch.setattr(module, 'SubscriptionService', Service)
+    async with strategy_db(postgres_database, monkeypatch, default='DAY') as factory:
+        async with factory() as db:
+            await db.execute(sa.update(Subscription).where(Subscription.id == 1).values(grace_session_open=True))
+            await db.commit()
+        assert await change.push_through_panel_sync(factory, 1) == 'deferred'
+        assert await change.push_through_panel_sync(factory, 2) == 'done'
+        assert calls == [2]
+
+
+async def test_managed_pass_runs_only_when_there_is_a_reason(postgres_database, monkeypatch):
+    async with strategy_db(postgres_database, monkeypatch, default='MONTH') as factory:
+        first = await change.reconcile_default_reset_strategy(factory, now=NOW, push=Panel())
+        assert first['managed_calendars'] == 0  # startup pass: nothing to move
+        await _state(factory, 1, strategy='DAY', next_refresh_at=FIRST_OF_MONTH)
+        idle = await change.reconcile_default_reset_strategy(factory, now=NOW, push=Panel())
+        assert idle['managed_calendars'] == 0  # no kick, no change: the scan is not repeated
+        change.kick()
+        kicked = await change.reconcile_default_reset_strategy(factory, now=NOW, push=Panel())
+        assert kicked['managed_calendars'] == 1

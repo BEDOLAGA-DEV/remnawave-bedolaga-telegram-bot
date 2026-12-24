@@ -1004,7 +1004,12 @@ async def show_settings_history(
     state: FSMContext,
 ):
     texts = get_texts(db_user.language)
-    result = await db.execute(select(SystemSetting).order_by(SystemSetting.updated_at.desc()).limit(10))
+    from app.services.traffic_reset_strategy_change import STATE_KEY
+
+    # Служебная строка сверки стратегии сброса — не настройка администратора.
+    result = await db.execute(
+        select(SystemSetting).where(SystemSetting.key != STATE_KEY).order_by(SystemSetting.updated_at.desc()).limit(10)
+    )
     rows = result.scalars().all()
 
     lines = [texts.t('BOT_SETTINGS_UI_SHOW_SETTINGS_HISTORY_065'), '']

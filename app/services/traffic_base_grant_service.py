@@ -129,6 +129,17 @@ async def _follow_current_calendar(db, subscription, state, intent) -> None:
     )
     intent.business_strategy = strategy
     intent.expires_at = expiry or datetime.max.replace(tzinfo=UTC)
+    if not intent.reset_base and strategy == PAID_PERIOD_STRATEGY:
+        from app.services.traffic_paid_period import unissued_cycle_start
+
+        # Same rule as at staging: a paid period that started a new cycle gets a
+        # fresh base, not the previous cycle's remainder.
+        intent.reset_base = (
+            unissued_cycle_start(
+                state, subscription, now=_aware(intent.requested_at), timezone=ZoneInfo(state.calendar_timezone)
+            )
+            is not None
+        )
 
 
 async def apply_pending_base_grants_locked(db, subscription, panel, *, now=None):

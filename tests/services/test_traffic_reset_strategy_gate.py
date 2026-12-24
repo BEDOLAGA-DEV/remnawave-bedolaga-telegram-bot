@@ -94,3 +94,85 @@ async def test_kick_wakes_the_reconcile_loop(monkeypatch):
     await asyncio.sleep(0)
     change.kick()
     await asyncio.wait_for(waiter, 1)
+
+
+async def _one_loop(monkeypatch, reconcile):
+    from app.services.traffic_accounting_worker import TrafficAccountingWorker
+
+    order = []
+
+    async def scan(self, *, now=None):
+        order.append(('scan', change.inherited_paid_period_ready()))
+        return 0
+
+    async def stop(_timeout):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(change, 'reconcile_default_reset_strategy', reconcile(order))
+    monkeypatch.setattr(change, 'wait_for_kick', stop)
+    monkeypatch.setattr(TrafficAccountingWorker, 'run_paid_period_resets', scan)
+    worker = TrafficAccountingWorker(session_factory=object(), service_factory=lambda: SimpleNamespace())
+    try:
+        await worker._run_paid_period_resets()
+    except asyncio.CancelledError:
+        pass
+    return order
+
+
+async def test_worker_reconciles_before_the_first_scan(monkeypatch):
+    def reconcile(order):
+        async def run(_factory):
+            order.append('reconcile')
+            change._settled = True
+
+        return run
+
+    assert await _one_loop(monkeypatch, reconcile) == ['reconcile', ('scan', True)]
+
+
+async def test_failed_reconcile_leaves_the_gate_closed_for_the_scan(monkeypatch):
+    def reconcile(order):
+        async def run(_factory):
+            order.append('reconcile')
+            raise RuntimeError('database is down')
+
+        return run
+
+    assert await _one_loop(monkeypatch, reconcile) == ['reconcile', ('scan', False)]
+
+
+def test_default_strategies_resolve_without_the_logging_resolver(monkeypatch):
+    from app.config import settings
+    from app.services.panel_sync import traffic_strategy
+
+    def loud(*_args, **_kwargs):
+        raise AssertionError('the per-call info log resolver must not run every poll')
+
+    monkeypatch.setattr(traffic_strategy, 'get_traffic_reset_strategy', loud)
+    for mode, expected in (
+        ('MONTH_PAID_PERIOD', ('MONTH_PAID_PERIOD', 'NO_RESET')),
+        ('month_rolling', ('MONTH_ROLLING', 'MONTH_ROLLING')),
+        ('NEVER', ('NO_RESET', 'NO_RESET')),
+    ):
+        monkeypatch.setattr(settings, 'DEFAULT_TRAFFIC_RESET_STRATEGY', mode)
+        assert change._effective() == expected
+
+
+async def test_settings_history_hides_the_reconcile_state_row():
+    from unittest.mock import MagicMock
+
+    from app.handlers.admin.bot_configuration import show_settings_history
+
+    statements = []
+
+    async def execute(statement):
+        statements.append(statement)
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = []
+        return result
+
+    callback = SimpleNamespace(message=SimpleNamespace(edit_text=AsyncMock()), answer=AsyncMock())
+    raw = show_settings_history.__wrapped__.__wrapped__
+    await raw(callback, SimpleNamespace(language='en'), SimpleNamespace(execute=execute), state=None)
+    compiled = statements[0].compile(compile_kwargs={'literal_binds': True})
+    assert f"system_settings.key != '{change.STATE_KEY}'" in str(compiled)
