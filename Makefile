@@ -64,6 +64,29 @@ test-postgres: ## Только тесты, которым нужен насто�
 test-all: ## Весь прогон вместе с тестами на PostgreSQL
 	TEST_DATABASE_URL=$(PG_TEST_URL) REQUIRE_POSTGRES_TESTS=1 uv run pytest -q
 
+# --- Сквозные тесты (E2E) -------------------------------------------------
+# Стенд: e2e/docker-compose.e2e.yml (бот, кабинет, одноразовая панель Remnawave,
+# фейки Telegram и провайдеров). Подробности — e2e/README.md.
+E2E_PY ?= uv run python
+CABINET_DIR ?=
+E2E_ENV = $(if $(CABINET_DIR),E2E_CABINET_DIR=$(CABINET_DIR))
+
+.PHONY: e2e
+e2e: ## Сквозные тесты перед релизом: стенд → pytest + Playwright → снос
+	$(E2E_ENV) $(E2E_PY) e2e/stand.py run $(E2E_ARGS)
+
+.PHONY: e2e-up
+e2e-up: ## Поднять стенд E2E для отладки (держит блокировку PostgreSQL до e2e-down)
+	$(E2E_ENV) $(E2E_PY) e2e/stand.py up $(E2E_ARGS)
+
+.PHONY: e2e-test
+e2e-test: ## Прогнать сценарии против поднятого стенда (E2E_ARGS="--suite bot")
+	$(E2E_ENV) $(E2E_PY) e2e/stand.py test $(E2E_ARGS)
+
+.PHONY: e2e-down
+e2e-down: ## Снести стенд E2E: контейнеры, тома, сети, собранные образы, блокировка
+	$(E2E_PY) e2e/stand.py down $(E2E_ARGS)
+
 .PHONY: lint
 lint: ## Проверить код (ruff check)
 	uv run ruff check .
