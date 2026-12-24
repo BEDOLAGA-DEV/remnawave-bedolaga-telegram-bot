@@ -175,5 +175,10 @@ class HeleketService:
         is_valid = hmac.compare_digest(expected, str(signature))
 
         if not is_valid:
-            logger.error('Неверная подпись Heleket webhook', expected=expected, signature=signature)
+            # Ни ожидаемую подпись, ни присланную в лог не пишем: `expected` — верная
+            # подпись именно этого тела, по ней тело можно переиграть. Уровень warning:
+            # мусорный запрос не повод для админ-чата и журнала ошибок.
+            logger.warning(
+                'Неверная подпись Heleket webhook', uuid=payload.get('uuid'), order_id=payload.get('order_id')
+            )
         return is_valid

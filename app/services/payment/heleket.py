@@ -169,6 +169,30 @@ class HeleketPaymentMixin:
             'discount_percent': discount_percent,
         }
 
+    async def _reverse_heleket_refund(self, db: AsyncSession, payment: HeleketPayment) -> None:
+        """refund_paid по зачисленному счёту: возвращённая сумма списывается с баланса.
+
+        Heleket возвращает счёт целиком. FOR UPDATE по платежу уже взят вызывающим.
+        """
+        from app.services.payment.provider_refunds import (
+            alert_provider_refund,
+            apply_provider_refund,
+            emit_provider_refund_side_effects,
+        )
+
+        result = await apply_provider_refund(
+            db,
+            user_id=payment.user_id if payment.transaction_id else None,
+            payment_method=PaymentMethod.HELEKET,
+            refund_external_id=f'heleket_refund:{payment.uuid}',
+            refund_kopeks=payment.amount_kopeks,
+            description=f'Возврат платежа Heleket {payment.order_id}',
+        )
+        await db.commit()
+
+        await emit_provider_refund_side_effects(db, result, PaymentMethod.HELEKET)
+        alert_provider_refund('heleket', result, uuid=payment.uuid, order_id=payment.order_id)
+
     async def _process_heleket_payload(
         self,
         db: AsyncSession,
@@ -289,6 +313,10 @@ class HeleketPaymentMixin:
             return None
         updated_payment = locked
 
+        if status_normalized == 'refund_paid':
+            await self._reverse_heleket_refund(db, updated_payment)
+            return updated_payment
+
         if updated_payment.transaction_id:
             logger.info(
                 'Heleket платеж уже связан с транзакцией',
@@ -389,6 +417,7 @@ class HeleketPaymentMixin:
                 user.id,
                 amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:  # pragma: no cover - defensive
             logger.error('Ошибка реферального начисления Heleket', error=error)

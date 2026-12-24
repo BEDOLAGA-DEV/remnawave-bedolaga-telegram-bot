@@ -7,6 +7,7 @@ from app.localization.texts import get_texts
 from app.services.payment_method_config_service import (
     _get_method_defaults,
     get_config_by_method_id,
+    get_display_sort_order,
     get_effective_quick_amounts,
 )
 
@@ -53,6 +54,12 @@ def resolve_config_method_id(method: str) -> str:
     if method.startswith('cashera_m_'):
         return 'cashera'
     return METHOD_CONFIG_IDS.get(method, method)
+
+
+def payment_method_display_order(method: str) -> tuple[bool, int]:
+    """Sort key from the cabinet's saved order; sub-methods follow their provider's position."""
+    order = get_display_sort_order(resolve_config_method_id(method))
+    return order is None, order if order is not None else 0
 
 
 def format_quick_amount(amount_kopeks: int) -> str:

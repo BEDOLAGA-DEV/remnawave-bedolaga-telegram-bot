@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import and_, case, delete, func, select, update
+from sqlalchemy import and_, case, delete, func, inspect as sa_inspect, select, update
 from sqlalchemy.exc import IntegrityError, InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -420,6 +420,40 @@ def apply_trial_conversion_defaults(subscription: Subscription) -> None:
     subscription.autopay_enabled = settings.is_autopay_enabled_by_default()
 
 
+async def _mark_trial_used(db: AsyncSession, user_id: int) -> None:
+    """Записывает человеку факт получения триала — в том же коммите, что и подписку.
+
+    Отметка живёт отдельно от строк подписок: удаление подписки право на
+    триал не возвращает (см. User.is_trial_already_used).
+    """
+    user = await db.get(User, user_id)
+    if user is not None:
+        user.trial_used_at = datetime.now(UTC)
+
+
+async def _lock_and_mark_paid_trial(db: AsyncSession, user_id: int, subscription_id: int) -> None:
+    """Отмечает триал, оплаченный внешним платежом, под блокировкой пользователя.
+
+    Порядок блокировок User → Subscription: строка пользователя берётся до
+    смены статуса подписки, так что параллельная активация триала (бот, кабинет,
+    Mini App, второй платёж) видит эту отметку после коммита. Деньги к этому
+    моменту уже получены провайдером, поэтому повторный триал не отклоняется, а
+    только пишется в лог: отказ оставил бы оплату без подписки.
+    """
+    from app.database.crud.user import lock_user_for_pricing
+
+    # populate_existing внутри блокировки перезаписал бы несохранённые правки.
+    await db.flush()
+    user = await lock_user_for_pricing(db, user_id)
+    if user.is_trial_already_used():
+        logger.warning(
+            'Оплаченный триал активируется повторно: триал уже был получен',
+            user_id=user_id,
+            subscription_id=subscription_id,
+        )
+    user.trial_used_at = datetime.now(UTC)
+
+
 async def create_trial_subscription(
     db: AsyncSession,
     user_id: int,
@@ -483,6 +517,7 @@ async def create_trial_subscription(
         existing = await get_subscription_by_user_id(db, user_id)
 
     if existing and existing.is_trial and existing.status == SubscriptionStatus.PENDING.value:
+        await _mark_trial_used(db, user_id)
         existing.status = SubscriptionStatus.ACTIVE.value
         existing.start_date = start_date
         existing.end_date = end_date
@@ -537,6 +572,7 @@ async def create_trial_subscription(
         remnawave_short_id=short_id,
     )
 
+    await _mark_trial_used(db, user_id)
     db.add(subscription)
     try:
         await db.commit()
@@ -1182,9 +1218,32 @@ async def replace_subscription(
     return subscription
 
 
-async def _lock_subscription_row(db: AsyncSession, subscription: Subscription) -> None:
-    """Берёт `SELECT ... FOR UPDATE` lock на строку Subscription и обновляет
-    атрибуты, чувствительные к гонке с `add_subscription_traffic`.
+class SubscriptionChangedUnderLock(RuntimeError):
+    """Пока ждали lock, подписку изменили так, что решение вызывающего устарело.
+
+    Например, её отключили (DISABLED), а продление подняло бы её обратно в
+    ACTIVE, или сменили тариф, а вызывающий считал условия по прежнему. Вызывающий
+    откатывает транзакцию и сообщает о неудаче; повтор увидит свежее состояние.
+    """
+
+    def __init__(self, subscription_id: int, fields: Iterable[str]) -> None:
+        self.subscription_id = subscription_id
+        self.fields = tuple(sorted(fields))
+        super().__init__(f'subscription {subscription_id} changed while waiting for its lock: {", ".join(self.fields)}')
+
+
+# Поля, которые перечитываются под lock'ом. Трафик меняет параллельный
+# add_subscription_traffic, срок/статус/тариф — параллельные продления, смена
+# тарифа, отключение.
+_LOCK_TRAFFIC_FIELDS = ('traffic_limit_gb', 'purchased_traffic_gb', 'traffic_reset_at', 'traffic_accounting_mode')
+# panel_disabled_at: продление не должно поднять подписку, которую панель отключила, пока ждали lock.
+_LOCK_STATE_FIELDS = ('end_date', 'status', 'is_trial', 'tariff_id', 'panel_disabled_at')
+_NOT_LOADED = object()
+
+
+async def _lock_subscription_row(db: AsyncSession, subscription: Subscription) -> frozenset[str]:
+    """Берёт `SELECT ... FOR UPDATE` lock на строку Subscription и перечитывает
+    атрибуты, которые могли поменяться, пока ждали lock.
 
     Без refresh()'а после lock'а мы продолжили бы читать stale значения из
     ORM identity map (они были загружены ДО lock'а): TOCTOU был бы закрыт
@@ -1193,12 +1252,39 @@ async def _lock_subscription_row(db: AsyncSession, subscription: Subscription) -
 
     Идемпотентно: повторный lock в той же транзакции — noop (Postgres держит
     лок до конца транзакции).
+
+    Значения, которые вызывающий уже поменял в этой транзакции (обнулил срок
+    триала, вернул лимит из оверлея грейса), не трогаем — refresh их бы стёр.
+    Если вызывающий поменял лимит трафика, а докупки под lock'ом изменились,
+    сохраняем его базу: лимит сдвигается на разницу докупок.
+
+    Возвращает имена перечитанных полей, значение которых под lock'ом оказалось
+    другим, чем видел вызывающий. При смене тарифа загруженная связь ``tariff``
+    перечитывается вместе с ``tariff_id``.
     """
     await db.execute(select(Subscription.id).where(Subscription.id == subscription.id).with_for_update())
-    # Подтягиваем поля, которые могут быть обновлены конкурентным add_subscription_traffic
-    await db.refresh(
-        subscription, ['traffic_limit_gb', 'purchased_traffic_gb', 'traffic_reset_at', 'traffic_accounting_mode']
+    state = sa_inspect(subscription, raiseerr=False)
+    if state is None:
+        await db.refresh(subscription, list(_LOCK_TRAFFIC_FIELDS))
+        return frozenset()
+
+    names = (*_LOCK_TRAFFIC_FIELDS, *_LOCK_STATE_FIELDS)
+    pending = {name for name in names if state.attrs[name].history.has_changes()}
+    fresh = [name for name in names if name not in pending]
+    before = {name: state.dict.get(name, _NOT_LOADED) for name in fresh}
+    if fresh:
+        # Пустой список refresh() понял бы как «все атрибуты» и стёр бы изменения вызывающего.
+        await db.refresh(subscription, fresh)
+
+    changed = frozenset(
+        name for name in fresh if before[name] is not _NOT_LOADED and state.dict.get(name) != before[name]
     )
+    if 'traffic_limit_gb' in pending and 'purchased_traffic_gb' in changed and subscription.traffic_limit_gb:
+        delta = (subscription.purchased_traffic_gb or 0) - (before['purchased_traffic_gb'] or 0)
+        subscription.traffic_limit_gb = max(subscription.traffic_limit_gb + delta, 0)
+    if 'tariff_id' in changed and 'tariff' in state.dict:
+        await db.refresh(subscription, ['tariff'])
+    return changed
 
 
 async def _housekeep_expired_purchases(
@@ -1601,11 +1687,27 @@ async def extend_subscription(
     # Защищает от гонки с параллельным add_subscription_traffic (тот тоже берёт lock).
     # Повторный lock в той же транзакции — noop (SubscriptionRenewalService уже мог
     # взять lock через with_for_update).
-    await _lock_subscription_row(db, subscription)
-    # Вызывающий фиксирует списание до продления, поэтому параллельная оплата могла уже
-    # продлить строку: дни прибавляем к её результату, а не к дате, прочитанной до lock'а.
-    await db.flush()
-    await db.refresh(subscription, ['end_date', 'status', 'is_trial', 'tariff_id', 'panel_disabled_at'])
+    changed_under_lock = await _lock_subscription_row(db, subscription)
+    if (
+        days > 0
+        and 'status' in changed_under_lock
+        and subscription.status == SubscriptionStatus.DISABLED.value
+        and getattr(subscription, 'panel_disabled_at', None) is None
+    ):
+        # Вызывающий видел подписку живой, а её отключили, пока он ждал lock.
+        # Продление подняло бы её в ACTIVE и отменило чужое решение. Тот, кто
+        # продлевает отключённую подписку намеренно, видит DISABLED до lock'а.
+        # Отключение из панели — не отказ: оплаченные дни добавляются, а подписка
+        # остаётся отключённой (ниже), как при любом продлении такой подписки.
+        raise SubscriptionChangedUnderLock(subscription.id, ['status'])
+    if 'tariff_id' in changed_under_lock and (
+        tariff_id is not None
+        or traffic_limit_gb is not None
+        or device_limit is not None
+        or connected_squads is not None
+    ):
+        # Условия (и цену) вызывающий считал по тарифу, которого у подписки уже нет.
+        raise SubscriptionChangedUnderLock(subscription.id, ['tariff_id'])
     if not provider_charge:
         from app.services.cispay_recurrent_guard import has_live_cispay
         from app.services.payhot_recurrent_guard import CONFLICT_MESSAGE, has_live_payhot
@@ -1973,7 +2075,14 @@ async def extend_subscription(
     # refund guard would otherwise roll back (a no-op for the committed extension) and
     # refund a subscription that was actually delivered.
     try:
-        await clear_notifications(db, subscription.id, commit=commit)
+        if commit:
+            await clear_notifications(db, subscription.id, commit=True)
+        else:
+            # Транзакция вызывающего ещё открыта: ошибка запроса прервала бы её
+            # целиком (PostgreSQL), и его commit молча стал бы откатом. SAVEPOINT
+            # откатывает только эту уборку.
+            async with db.begin_nested():
+                await clear_notifications(db, subscription.id, commit=False)
     except Exception as clear_err:
         logger.warning('Failed to clear notifications on extend', error=clear_err)
         if commit:
@@ -2003,9 +2112,15 @@ async def extend_subscription(
     # Kill other trial subscriptions if this extension converts trial to paid
     if not subscription.is_trial and days > 0:
         try:
-            killed = await deactivate_user_trial_subscriptions(
-                db, subscription.user_id, exclude_subscription_id=subscription.id
-            )
+            if commit:
+                killed = await deactivate_user_trial_subscriptions(
+                    db, subscription.user_id, exclude_subscription_id=subscription.id
+                )
+            else:
+                async with db.begin_nested():
+                    killed = await deactivate_user_trial_subscriptions(
+                        db, subscription.user_id, exclude_subscription_id=subscription.id
+                    )
             if killed:
                 logger.info(
                     'Deactivated trial subscriptions on extend',
@@ -2706,6 +2821,10 @@ async def wipe_trial_subscriptions(db: AsyncSession, subscriptions) -> int:
 
     await db.execute(delete(Subscription).where(Subscription.id.in_(subscription_ids)))
 
+    # Это сброс триала: отметку «триал получен» снимаем вместе со строкой, иначе
+    # кнопка «Сбросить триалы» перестала бы открывать триал заново.
+    await db.execute(update(User).where(User.id.in_(list(set(subscription_users.values())))).values(trial_used_at=None))
+
     # single-tariff: панель-юзер на уровне пользователя — чистим устаревшую панельную
     # идентичность, чтобы синк по ней ничего не восстанавливал. Историческую колонку
     # remnawave_uuid обнуляем заодно: панель-юзера больше нет, и её единственный
@@ -3320,6 +3439,9 @@ async def activate_pending_subscription(
         status=pending_subscription.status,
     )
 
+    if pending_subscription.is_trial:
+        await _lock_and_mark_paid_trial(db, user_id, pending_subscription.id)
+
     # Обновляем статус подписки на ACTIVE
     current_time = datetime.now(UTC)
     pending_subscription.status = SubscriptionStatus.ACTIVE.value
@@ -3383,6 +3505,14 @@ async def activate_pending_trial_subscription(
         pending_subscription_id=pending_subscription.id,
         status=pending_subscription.status,
     )
+
+    await _lock_and_mark_paid_trial(db, user_id, pending_subscription.id)
+    if pending_subscription.status != SubscriptionStatus.PENDING.value:
+        # Пока ждали блокировку, ту же подписку активировал параллельный вебхук.
+        logger.warning(
+            'Триальная подписка уже активирована параллельно', subscription_id=subscription_id, user_id=user_id
+        )
+        return None
 
     # Обновляем статус подписки на ACTIVE
     current_time = datetime.now(UTC)

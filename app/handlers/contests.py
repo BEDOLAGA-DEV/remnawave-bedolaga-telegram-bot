@@ -1,5 +1,6 @@
 """Contest handlers for daily games."""
 
+import html
 from datetime import UTC, datetime
 
 import structlog
@@ -335,11 +336,11 @@ async def handle_pick(callback: types.CallbackQuery, db_user, db: AsyncSession):
             return
 
         # Process attempt using service
-        result = await _attempt_service.process_button_attempt(
+        result = await _attempt_service.submit_answer(
             db=db2,
-            round_obj=round_obj,
+            round_id=round_obj.id,
             user_id=db_user.id,
-            pick=pick,
+            answer=pick,
             language=db_user.language,
         )
 
@@ -358,34 +359,40 @@ async def handle_text_answer(message: types.Message, state: FSMContext, db_user,
         await state.clear()
         return
 
+    if message.text is None:
+        # A photo, sticker or voice message is not an answer: the attempt stays open.
+        await message.answer(texts.t('CONTEST_SEND_TEXT_ANSWER'))
+        return
+
     async with AsyncSessionLocal() as db2:
         active_rounds = await get_active_rounds(db2)
         round_obj = next((r for r in active_rounds if r.id == round_id), None)
 
         if not round_obj:
+            await state.clear()
             await message.answer(
                 texts.t('CONTEST_ROUND_FINISHED'),
                 reply_markup=get_back_keyboard(db_user.language),
             )
-            await state.clear()
             return
 
         # Process attempt using service
-        text_answer = (message.text or '').strip()
         result = await _attempt_service.process_text_attempt(
             db=db2,
             round_obj=round_obj,
             user_id=db_user.id,
-            text_answer=text_answer,
+            text_answer=message.text.strip(),
             language=db_user.language,
         )
 
-        await message.answer(
-            result.message,
-            reply_markup=get_back_keyboard(db_user.language),
-        )
-
-    await state.clear()
+    if not result.retryable:
+        # The answer is saved: leave the state first, so a failed send cannot keep the user waiting.
+        await state.clear()
+    # The text can carry admin-entered values (custom prize, tariff name) and goes out as HTML.
+    await message.answer(
+        html.escape(result.message),
+        reply_markup=get_back_keyboard(db_user.language),
+    )
 
 
 def register_handlers(dp: Dispatcher):

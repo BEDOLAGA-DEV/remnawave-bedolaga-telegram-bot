@@ -16,9 +16,13 @@ from app.database.crud.referral import (
 )
 from app.database.crud.user import get_user_by_id, get_user_by_telegram_id
 from app.database.models import ReferralEarning, User, WithdrawalRequest, WithdrawalRequestStatus
-from app.keyboards.withdrawal import get_withdrawal_request_keyboard
+from app.keyboards.withdrawal import RISK_APPROVE_CALLBACK_PREFIX, get_withdrawal_request_keyboard
 from app.localization.texts import get_texts
-from app.services.referral_withdrawal_service import localize_withdrawal_detail, referral_withdrawal_service
+from app.services.referral_withdrawal_service import (
+    RISK_CONFIRMATION_REQUIRED,
+    localize_withdrawal_detail,
+    referral_withdrawal_service,
+)
 from app.states import AdminStates
 from app.utils.chat_scope import callback_from_group
 from app.utils.decorators import admin_required, error_handler
@@ -683,6 +687,8 @@ async def view_withdrawal_request(callback: types.CallbackQuery, db_user: User, 
             v7=referral_withdrawal_service.format_analysis_for_admin(analysis, language=db_user.language),
         )
     )
+    if request.status == WithdrawalRequestStatus.PENDING.value and request.is_amount_held:
+        text += '\n' + get_texts(db_user.language).t('ADMIN_WITHDRAWAL_HOLD_NOTICE')
 
     # В группе (уведомление в админ-чате) — только действия: профиль и список
     # открыли бы админку в общем чате. В личке — полная карточка.
@@ -703,19 +709,48 @@ async def view_withdrawal_request(callback: types.CallbackQuery, db_user: User, 
 @admin_required
 @error_handler
 async def approve_withdrawal_request(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    """Одобряет заявку на вывод."""
+    """Одобряет заявку на вывод.
+
+    Заявку с риском не ниже порога первая кнопка не одобряет: вместо неё на карточке
+    появляется «Одобрить несмотря на риск» (тот же префикс callback, поэтому кнопка
+    работает и в групповом админ-чате).
+    """
+    confirm_risk = callback.data.startswith(RISK_APPROVE_CALLBACK_PREFIX)
     request_id = int(callback.data.split('_')[-1])
 
-    result = await db.execute(select(WithdrawalRequest).where(WithdrawalRequest.id == request_id))
-    request = result.scalar_one_or_none()
+    # Заявку заранее не читаем: сервис берёт её под блокировкой со свежим статусом.
+    # Прочитанный здесь объект осел бы в identity map, и повторное одобрение
+    # конкурентным админом проверялось бы по устаревшему статусу.
+    success, error = await referral_withdrawal_service.approve_request(
+        db, request_id, db_user.id, confirm_risk=confirm_risk
+    )
 
-    if not request:
-        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_076'), show_alert=True)
+    if not success and error == RISK_CONFIRMATION_REQUIRED:
+        request = await db.get(WithdrawalRequest, request_id)
+        await callback.answer(
+            get_texts(db_user.language)
+            .t('ADMIN_WITHDRAWAL_RISK_CONFIRM_ALERT')
+            .format(score=int(request.risk_score or 0), threshold=referral_withdrawal_service.risk_confirm_threshold()),
+            show_alert=True,
+        )
+        role = 'group' if callback_from_group(callback) else 'admin'
+        keyboard = get_withdrawal_request_keyboard(
+            request.id,
+            request.status,
+            user_db_id=request.user_id,
+            role=role,
+            navigation=(role == 'admin'),
+            language=db_user.language,
+            confirm_risk=True,
+        )
+        try:
+            await callback.message.edit_reply_markup(reply_markup=keyboard)
+        except Exception as e:
+            logger.warning('Не удалось показать кнопку подтверждения риска', request_id=request_id, error=e)
         return
 
-    success, error = await referral_withdrawal_service.approve_request(db, request_id, db_user.id)
-
     if success:
+        request = await db.get(WithdrawalRequest, request_id)
         # Уведомляем пользователя (только если есть telegram_id)
         user = await get_user_by_id(db, request.user_id)
         if user and user.telegram_id:
@@ -741,32 +776,29 @@ async def approve_withdrawal_request(callback: types.CallbackQuery, db_user: Use
 @admin_required
 @error_handler
 async def reject_withdrawal_request(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    """Отклоняет заявку на вывод."""
+    """Отклоняет заявку на вывод; удержанная сумма возвращается на баланс."""
     request_id = int(callback.data.split('_')[-1])
 
-    result = await db.execute(select(WithdrawalRequest).where(WithdrawalRequest.id == request_id))
-    request = result.scalar_one_or_none()
-
-    if not request:
-        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_076'), show_alert=True)
-        return
-
-    success, _error = await referral_withdrawal_service.reject_request(
+    # Без предварительного чтения заявки — см. approve_withdrawal_request.
+    success, error = await referral_withdrawal_service.reject_request(
         db, request_id, db_user.id, 'Отклонено администратором'
     )
 
     if success:
+        request = await db.get(WithdrawalRequest, request_id)
         # Уведомляем пользователя (только если есть telegram_id)
         user = await get_user_by_id(db, request.user_id)
         if user and user.telegram_id:
             try:
                 texts = get_texts(user.language)
-                await callback.bot.send_message(
-                    user.telegram_id,
-                    texts.t('REFERRAL_WITHDRAWAL_REJECTED').format(
-                        id=request.id, amount=texts.format_price(request.amount_kopeks)
-                    ),
+                message = texts.t('REFERRAL_WITHDRAWAL_REJECTED').format(
+                    id=request.id, amount=texts.format_price(request.amount_kopeks)
                 )
+                if request.is_hold_released:
+                    message += '\n\n' + texts.t('REFERRAL_WITHDRAWAL_HOLD_RELEASED').format(
+                        amount=texts.format_price(request.amount_kopeks)
+                    )
+                await callback.bot.send_message(user.telegram_id, message)
             except Exception as e:
                 logger.error('Ошибка отправки уведомления пользователю', error=e)
 
@@ -774,6 +806,8 @@ async def reject_withdrawal_request(callback: types.CallbackQuery, db_user: User
 
         # Обновляем отображение
         await view_withdrawal_request(callback, db_user, db)
+    elif error in ('Заявка не найдена', 'Заявка уже обработана'):
+        await callback.answer(f'❌ {localize_withdrawal_detail(error, db_user.language)}', show_alert=True)
     else:
         await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_084'), show_alert=True)
 
@@ -784,16 +818,11 @@ async def complete_withdrawal_request(callback: types.CallbackQuery, db_user: Us
     """Отмечает заявку как выполненную (деньги переведены)."""
     request_id = int(callback.data.split('_')[-1])
 
-    result = await db.execute(select(WithdrawalRequest).where(WithdrawalRequest.id == request_id))
-    request = result.scalar_one_or_none()
-
-    if not request:
-        await callback.answer(get_texts(db_user.language).t('ADMIN_REFERRALS_UI_076'), show_alert=True)
-        return
-
+    # Без предварительного чтения заявки — см. approve_withdrawal_request.
     success, _error = await referral_withdrawal_service.complete_request(db, request_id, db_user.id, 'Перевод выполнен')
 
     if success:
+        request = await db.get(WithdrawalRequest, request_id)
         # Уведомляем пользователя (только если есть telegram_id)
         user = await get_user_by_id(db, request.user_id)
         if user and user.telegram_id:

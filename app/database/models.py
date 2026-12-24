@@ -2584,6 +2584,10 @@ class User(Base):
     # перекрывает её ровно до того момента, пока у человека снова не появится
     # подписка: взял новый триал — и он снова закрыт обычным правилом.
     trial_reset_at = Column(AwareDateTime(), nullable=True)
+    # Когда человек последний раз получил триал. Живёт отдельно от строк подписок:
+    # удалённая подписка не должна возвращать право на триал. Админский сброс
+    # (`trial_reset_at` позже этой даты) открывает триал заново.
+    trial_used_at = Column(AwareDateTime(), nullable=True)
     referred_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
     referral_code = Column(String(20), unique=True, nullable=True)
     created_at = Column(AwareDateTime(), default=func.now())
@@ -2598,11 +2602,11 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=True, index=True)
     email_verified = Column(Boolean, default=False, nullable=False)
     email_verified_at = Column(AwareDateTime(), nullable=True)
-    # Источник верификации email — используется как trust signal для admin escalation.
-    # 'cabinet'/'oauth_google'/'oauth_discord' доверяем (real ownership proof);
-    # 'oauth_vk'/'oauth_yandex' — email используется, но НЕ trusted для ADMIN_EMAILS match.
-    # NULL для legacy строк до миграции 0079 (трактуется так же, как 'cabinet' для
-    # bootstrap-compat — см. is_user_admin_by_env).
+    # Источник отметки email — признак того, что владение ящиком подтверждено
+    # (has_proven_email). 'cabinet'/'oauth_google'/'oauth_discord'/'admin_override' —
+    # подтверждено; 'oauth_vk'/'oauth_yandex'/'guest_purchase' и NULL — адрес отмечен
+    # без проверки: входить по нему можно, но ни подписку из панели, ни права из
+    # ADMIN_EMAILS он не даёт.
     email_verification_source = Column(String(32), nullable=True)
     password_hash = Column(String(255), nullable=True)
     email_verification_token = Column(String(255), nullable=True)
@@ -2610,6 +2614,11 @@ class User(Base):
     password_reset_token = Column(String(255), nullable=True)
     password_reset_expires = Column(AwareDateTime(), nullable=True)
     cabinet_last_login = Column(AwareDateTime(), nullable=True)
+    # Версия входов в кабинет. Каждый токен кабинета (access, refresh, автовход,
+    # состояние привязки соцсети) несёт версию, с которой выдан, и годен, пока она
+    # совпадает с этой. Сброс пароля и переход аккаунта к владельцу ящика увеличивают
+    # её — все выданные раньше токены перестают действовать.
+    cabinet_auth_version = Column(Integer, nullable=False, default=0, server_default='0')
     # Campaign slug saved at registration, consumed at email verification
     pending_campaign_slug = Column(String(64), nullable=True)
     # Email change fields
@@ -2656,11 +2665,18 @@ class User(Base):
         оплаты того же триала). Проверяются ВСЕ подписки (multi-tariff-safe). Требует
         загруженного `subscriptions`.
 
+        Факт получения триала хранится и отдельно от подписок (`trial_used_at`):
+        удаление строки подписки право на триал не возвращает.
+
         Исключение — админский сброс (`trial_reset_at`): он открывает триал заново
-        тому, кто когда-то платил, и «сгорает» сам, как только у человека снова
-        появляется подписка.
+        тому, кто когда-то платил или уже брал триал, и «сгорает» сам, как только
+        у человека снова появляется подписка или новый триал.
         """
-        if self.has_had_paid_subscription and self.trial_reset_at is None:
+        reset_at = _aware(self.trial_reset_at)
+        used_at = _aware(self.trial_used_at)
+        if used_at is not None and (reset_at is None or used_at > reset_at):
+            return True
+        if self.has_had_paid_subscription and reset_at is None:
             return True
         return any(not sub.is_pending_trial for sub in (self.subscriptions or []))
 
@@ -3396,6 +3412,13 @@ class Transaction(Base):
     created_at = Column(AwareDateTime(), default=func.now())
     completed_at = Column(AwareDateTime(), nullable=True)
 
+    # Пополнение, оспоренное админом (платёж отозван или не подтверждён провайдером).
+    # Комиссии пригласившему с такого пополнения сторнируются, повторная пометка
+    # ничего не меняет. Баланс плательщика пометка не трогает: его админ при
+    # необходимости корректирует отдельно. Кто пометил — в журнале действий админов.
+    disputed_at = Column(AwareDateTime(), nullable=True)
+    dispute_reason = Column(Text, nullable=True)
+
     user = relationship('User', back_populates='transactions')
 
     @property
@@ -3734,15 +3757,39 @@ class ReferralEarning(Base):
     tariff_id = Column(Integer, ForeignKey('tariffs.id', ondelete='SET NULL'), nullable=True)
 
     referral_transaction_id = Column(Integer, ForeignKey('transactions.id'), nullable=True)
+    # Внешний платёж приглашённого (DEPOSIT или SUBSCRIPTION_PAYMENT прямой покупки),
+    # с которого начислена награда. По нему комиссия сторнируется при возврате или
+    # оспаривании платежа.
+    source_transaction_id = Column(
+        Integer, ForeignKey('transactions.id', ondelete='SET NULL'), nullable=True, index=True
+    )
     campaign_id = Column(
         Integer, ForeignKey('advertising_campaigns.id', ondelete='SET NULL'), nullable=True, index=True
     )
 
+    # Сторнированное начисление не входит ни в «заработано», ни в доступное к выводу.
+    reversed_at = Column(AwareDateTime(), nullable=True)
+    reversal_reason = Column(String(50), nullable=True)
+
     created_at = Column(AwareDateTime(), default=func.now())
+
+    __table_args__ = (
+        # Реферальная регистрация засчитывается один раз на пару (миграция 0085):
+        # вторая строка-маркер той же пары — IntegrityError, а не второе начисление.
+        Index(
+            'uq_referral_earnings_registration_pending',
+            'user_id',
+            'referral_id',
+            unique=True,
+            postgresql_where=text("reason = 'referral_registration_pending'"),
+            sqlite_where=text("reason = 'referral_registration_pending'"),
+        ),
+    )
 
     user = relationship('User', foreign_keys=[user_id], back_populates='referral_earnings')
     referral = relationship('User', foreign_keys=[referral_id])
-    referral_transaction = relationship('Transaction')
+    referral_transaction = relationship('Transaction', foreign_keys=[referral_transaction_id])
+    source_transaction = relationship('Transaction', foreign_keys=[source_transaction_id])
     campaign = relationship('AdvertisingCampaign')
 
     @property
@@ -3764,12 +3811,44 @@ class WithdrawalRequest(Base):
     """Заявка на вывод реферального баланса."""
 
     __tablename__ = 'withdrawal_requests'
+    __table_args__ = (
+        # Не больше одной заявки на рассмотрении у пользователя — на уровне БД,
+        # а не только проверкой «последней заявки» в сервисе.
+        Index(
+            'uq_withdrawal_requests_user_pending',
+            'user_id',
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
 
     amount_kopeks = Column(Integer, nullable=False)  # Сумма к выводу
     status = Column(String(50), default=WithdrawalRequestStatus.PENDING.value, nullable=False, index=True)
+
+    # Удержание суммы под заявку: списание с баланса при создании (WITHDRAWAL)
+    # и возврат при отказе или отмене (REFUND). Удержанная сумма хранится явно в
+    # held_amount_kopeks: ссылки на транзакции — только ссылки (при удалении
+    # транзакций они обнуляются). У заявок, созданных до удержания,
+    # held_amount_kopeks = 0 — их одобрение списывает сумму, как раньше.
+    held_amount_kopeks = Column(Integer, nullable=False, default=0, server_default='0')
+    hold_transaction_id = Column(Integer, ForeignKey('transactions.id', ondelete='SET NULL'), nullable=True)
+    release_transaction_id = Column(Integer, ForeignKey('transactions.id', ondelete='SET NULL'), nullable=True)
+
+    @property
+    def is_amount_held(self) -> bool:
+        return int(self.held_amount_kopeks or 0) > 0
+
+    @property
+    def is_hold_released(self) -> bool:
+        """Удержание вернулось на баланс: заявка с удержанием отклонена или отменена."""
+        return self.is_amount_held and self.status in (
+            WithdrawalRequestStatus.REJECTED.value,
+            WithdrawalRequestStatus.CANCELLED.value,
+        )
 
     # Данные для вывода (заполняет пользователь)
     payment_details = Column(Text, nullable=True)  # Реквизиты для перевода
@@ -4728,6 +4807,16 @@ class WebApiToken(Base):
         return f"<WebApiToken id={self.id} name='{self.name}' status={status}>"
 
 
+class WebApiTokenTombstone(Base):
+    """Hash of a deleted Web API token: the bootstrap token from env is never re-created."""
+
+    __tablename__ = 'web_api_token_tombstones'
+
+    id = Column(Integer, primary_key=True)
+    token_hash = Column(String(128), nullable=False, unique=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+
+
 class MainMenuButton(Base):
     __tablename__ = 'main_menu_buttons'
 
@@ -4879,6 +4968,10 @@ class CabinetRefreshToken(Base):
     expires_at = Column(AwareDateTime(), nullable=False)
     created_at = Column(AwareDateTime(), default=func.now())
     revoked_at = Column(AwareDateTime(), nullable=True)
+    # Rotation: /refresh swaps token_hash for the new token and keeps the replaced
+    # one here, so a replaced token presented again is recognised as reuse.
+    previous_token_hash = Column(String(255), nullable=True, index=True)
+    rotated_at = Column(AwareDateTime(), nullable=True)
 
     user = relationship('User', backref='cabinet_tokens')
 

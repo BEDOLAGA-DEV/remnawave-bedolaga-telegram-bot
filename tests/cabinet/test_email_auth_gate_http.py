@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cabinet.auth import email_auth_gate as gate
+from app.cabinet.auth.password_utils import hash_password
 from app.cabinet.dependencies import get_cabinet_db, get_current_cabinet_user
 from app.cabinet.routes.auth import router as auth_router
 from app.database.models import SystemSetting, User
@@ -118,7 +119,7 @@ async def test_db_disabled_blocks_all_email_routes_without_mutations_or_tokens(m
         await _set_flag(db, 'false')
         user = User(
             email=LOGIN_BODY['email'],
-            password_hash=auth.hash_password(LOGIN_BODY['password']),
+            password_hash=hash_password(LOGIN_BODY['password']),
             email_verified=False,
             email_verification_token='masked-1',
             email_verification_expires=datetime.now(UTC) + timedelta(hours=1),

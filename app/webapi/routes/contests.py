@@ -39,6 +39,14 @@ from app.database.models import (
     User,
 )
 from app.services.contest_rotation_service import contest_rotation_service
+from app.services.contests.attempt_service import (
+    MAX_CUSTOM_PRIZE_LENGTH,
+    MAX_PRIZE_DAYS,
+    MAX_PRIZE_KOPEKS,
+    is_valid_prize_type,
+    parse_prize_value,
+)
+from app.services.contests.enums import PrizeType
 from app.webapi.dependencies import get_db_session, require_api_token
 from app.webapi.schemas.contests import (
     ContestAttemptListResponse,
@@ -74,6 +82,28 @@ def _to_utc_naive(dt: datetime, tz_name: str | None = None) -> datetime:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=tz)
     return dt.astimezone(UTC)
+
+
+def _prize_value_rule(prize_type: str) -> str:
+    if prize_type == PrizeType.BALANCE.value:
+        return (
+            f'balance is an amount in kopeks, a whole number from 1 to {MAX_PRIZE_KOPEKS} '
+            f'(50000 = {settings.format_price(50000, round_kopeks=False)})'
+        )
+    if prize_type == PrizeType.CUSTOM.value:
+        return f'custom is a non-empty text up to {MAX_CUSTOM_PRIZE_LENGTH} characters'
+    return f'days is a whole number of days from 1 to {MAX_PRIZE_DAYS}'
+
+
+def _check_prize(prize_type: str | None, prize_value: str | None) -> None:
+    """Reject a prize the contest could not pay out; the same rules as the bot editor."""
+    if not is_valid_prize_type(prize_type):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'prize_type must be one of: days, balance, custom')
+    if parse_prize_value(prize_type, prize_value) is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f'prize_value does not fit prize_type {prize_type}: {_prize_value_rule(prize_type)}',
+        )
 
 
 def _serialize_template(tpl: ContestTemplate) -> ContestTemplateResponse:
@@ -268,6 +298,26 @@ async def update_daily_template(
     update_fields = payload.model_dump(exclude_none=True)
     if not update_fields:
         return _serialize_template(tpl)
+
+    if 'prize_type' in update_fields or 'prize_value' in update_fields:
+        for field in ('prize_type', 'prize_value'):
+            if field in update_fields:
+                update_fields[field] = update_fields[field].strip()
+        # A new type changes the units of the stored value (days vs kopeks), and many
+        # numbers are valid in both: the value has to come with the type.
+        new_type = update_fields.get('prize_type', tpl.prize_type)
+        if new_type != tpl.prize_type and 'prize_value' not in update_fields:
+            if not is_valid_prize_type(new_type):
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, 'prize_type must be one of: days, balance, custom')
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f'send prize_value together with a new prize_type: {_prize_value_rule(update_fields["prize_type"])}',
+            )
+        # Check the pair that will be stored, also when only one of the two changes.
+        _check_prize(
+            update_fields.get('prize_type', tpl.prize_type),
+            update_fields.get('prize_value', tpl.prize_value),
+        )
 
     tpl = await update_template_fields(db, tpl, **update_fields)
     return _serialize_template(tpl)

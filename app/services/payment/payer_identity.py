@@ -176,6 +176,11 @@ def guest_payer_id(purchase_token: str) -> str:
     return 'guest-' + hashlib.sha256(purchase_token.encode()).hexdigest()[:16]
 
 
+def guest_email_payer_id(contact_value: str) -> str:
+    """Идентификатор гостя по оставленной почте: стабилен между покупками, саму почту не раскрывает."""
+    return 'guest-' + hashlib.sha256(('email:' + contact_value).encode(errors='replace')).hexdigest()[:32]
+
+
 def payer_from_guest(purchase_token: str, *, contact_type: str | None, contact_value: str | None) -> PayerIdentity:
     """Гость лендинга: аккаунта нет, есть контакт, который он оставил (почта или Telegram)."""
     user_id = guest_payer_id(purchase_token)
@@ -183,7 +188,7 @@ def payer_from_guest(purchase_token: str, *, contact_type: str | None, contact_v
     platega_email = None
     if contact_type == 'email' and contact_value:
         platega_email = contact_value
-        user_id = 'guest-' + hashlib.sha256(('email:' + contact_value).encode(errors='replace')).hexdigest()[:32]
+        user_id = guest_email_payer_id(contact_value)
     # Гостевой username не подтверждает постоянный Telegram ID: его можно
     # сменить/передать. Для Platega требуется email либо аккаунт покупателя.
     return PayerIdentity(

@@ -68,6 +68,7 @@ from app.database.models import (
     WelcomeText,
     WheelSpin,
     WithdrawalRequest,
+    WithdrawalRequestStatus,
     YooKassaPayment,
 )
 from app.external.remnawave_api import RemnaWaveAPI
@@ -111,6 +112,56 @@ async def _count_referrals(db: AsyncSession, user_id: int) -> int:
     result = await db.execute(select(func.count()).select_from(User).where(User.referred_by_id == user_id))
     value = result.scalar()
     return int(value) if isinstance(value, int) else 0
+
+
+async def _cancel_newer_pending_withdrawal(db: AsyncSession, primary: User, secondary: User) -> list[int]:
+    """Заявки на вывод в ожидании у обоих аккаунтов: после объединения допустима одна.
+
+    Остаётся более ранняя (без даты — считается поздней), более новая отменяется, и её
+    удержание возвращается на баланс своего аккаунта — до переноса баланса, так что
+    деньги приходят к основному аккаунту вместе с остальным балансом. Пользователи уже
+    заблокированы: порядок блокировок «пользователь → заявка» соблюдён.
+    """
+    from app.services.referral_withdrawal_service import AUTO_CANCEL_MERGE_COMMENT, referral_withdrawal_service
+
+    pending = (
+        (
+            await db.execute(
+                select(WithdrawalRequest)
+                .where(
+                    WithdrawalRequest.user_id.in_((primary.id, secondary.id)),
+                    WithdrawalRequest.status == WithdrawalRequestStatus.PENDING.value,
+                )
+                .order_by(WithdrawalRequest.created_at.asc().nulls_last(), WithdrawalRequest.id.asc())
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if len({request.user_id for request in pending}) < 2:
+        return []
+
+    cancelled: list[int] = []
+    for request in pending[1:]:
+        owner = primary if request.user_id == primary.id else secondary
+        if await referral_withdrawal_service.close_pending_request(
+            db,
+            request,
+            owner,
+            to_status=WithdrawalRequestStatus.CANCELLED.value,
+            comment=AUTO_CANCEL_MERGE_COMMENT,
+        ):
+            cancelled.append(request.id)
+    logger.warning(
+        'Объединение аккаунтов: более новая заявка на вывод отменена',
+        primary_id=primary.id,
+        secondary_id=secondary.id,
+        kept_request_id=pending[0].id,
+        cancelled_request_ids=cancelled,
+    )
+    return cancelled
 
 
 async def _promo_group_priority(db: AsyncSession, group_id: int | None) -> int:
@@ -797,13 +848,15 @@ async def execute_merge(
         primary.email_verified_at = transferred_verified_at
         primary.email_verification_source = transferred_source
         primary.password_hash = transferred_password_hash
-        if replaced_email:
-            # Хвосты, привязанные к вытесненному адресу: смена email и сброс пароля.
-            primary.email_change_new = None
-            primary.email_change_code = None
-            primary.email_change_expires = None
-            primary.password_reset_token = None
-            primary.password_reset_expires = None
+        # Хвосты, выданные на прежний адрес primary (или без адреса): ссылка
+        # подтверждения, смена email и сброс пароля к перенесённому адресу не относятся.
+        primary.email_verification_token = None
+        primary.email_verification_expires = None
+        primary.email_change_new = None
+        primary.email_change_code = None
+        primary.email_change_expires = None
+        primary.password_reset_token = None
+        primary.password_reset_expires = None
         logger.info(
             'Перенесены email и пароль',
             primary_id=primary.id,
@@ -814,6 +867,12 @@ async def execute_merge(
     # Рефералов считаем ДО переназначения цепочки (§9): после него они все у primary.
     absorbed_referrals = await _count_referrals(db, secondary.id) if secondary.referral_code else 0
     keep_absorbed_referral_code = absorbed_referrals > 0 and await _count_referrals(db, primary.id) == 0
+
+    # 3a. Две заявки на вывод в ожидании: более новая отменяется, удержание — на
+    # баланс своего аккаунта до переноса баланса (иначе шаг 10 упрётся в индекс
+    # «одна заявка в ожидании на пользователя»).
+    if isinstance(primary, User):
+        await _cancel_newer_pending_withdrawal(db, primary, secondary)
 
     # 4. Суммируем баланс (включая отрицательный — долг не должен исчезать)
     transferred_kopeks = secondary.balance_kopeks
@@ -832,6 +891,14 @@ async def execute_merge(
         primary.has_had_paid_subscription = True
     if secondary.has_made_first_topup and not primary.has_made_first_topup:
         primary.has_made_first_topup = True
+    # Полученный триал тоже переносится (позднейшая отметка): объединение
+    # аккаунтов не должно открывать триал заново.
+    secondary_trial_used_at = getattr(secondary, 'trial_used_at', None)
+    primary_trial_used_at = getattr(primary, 'trial_used_at', None)
+    if secondary_trial_used_at is not None and (
+        primary_trial_used_at is None or secondary_trial_used_at > primary_trial_used_at
+    ):
+        primary.trial_used_at = secondary_trial_used_at
 
     # 4b. Объединение ограничений (берём наиболее строгое)
     if secondary.restriction_topup and not primary.restriction_topup:

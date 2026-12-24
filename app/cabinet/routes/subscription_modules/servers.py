@@ -132,10 +132,32 @@ async def update_countries(
             detail='At least one country must be selected',
         )
 
+    from app.config import settings
+
+    tariff = None
+    if subscription.tariff_id:
+        if settings.is_tariffs_mode():
+            # Tariff subscriptions get their servers from the tariff; adding
+            # squads here would bypass the tariff price.
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail='Country management is not available for tariff subscriptions',
+            )
+        from app.database.crud.tariff import get_tariff_by_id
+
+        tariff = await get_tariff_by_id(db, subscription.tariff_id)
+
     current_countries = subscription.connected_squads or []
     promo_group_id = user.promo_group_id
 
     available_servers = await get_available_server_squads(db, promo_group_id=promo_group_id)
+    if subscription.tariff_id:
+        from app.database.crud.server_squad import get_effective_tariff_squad_uuids
+
+        tariff_squads = set(
+            await get_effective_tariff_squad_uuids(db, tariff.allowed_squads if tariff is not None else None)
+        )
+        available_servers = [server for server in available_servers if server.squad_uuid in tariff_squads]
     allowed_country_ids = {server.squad_uuid for server in available_servers}
 
     # Validate selected countries
@@ -235,8 +257,6 @@ async def update_countries(
 
     # Sync with RemnaWave
     try:
-        from app.config import settings
-
         subscription_service = SubscriptionService()
         _has_panel = (
             getattr(subscription, 'remnawave_id', None)

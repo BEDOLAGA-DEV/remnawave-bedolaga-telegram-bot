@@ -80,6 +80,33 @@ _EMAIL_RE = re.compile(r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$')
 _TELEGRAM_RE = re.compile(r'^@?[a-zA-Z][a-zA-Z0-9_]{4,31}$')
 
 
+def _mask_email(email: str) -> str | None:
+    local, _, domain = email.partition('@')
+    if not local or not domain:
+        return None
+    return f'{local[0]}***@{domain}'
+
+
+def _gift_sender_display(purchase: GuestPurchase) -> str | None:
+    """Who the gift is from, as shown to the recipient.
+
+    Never the buyer's raw email or numeric Telegram id: anyone holding the gift
+    link (links get forwarded) would learn them. A public @username is shown
+    as is, an email only masked (``a***@domain``), anything else stays
+    anonymous (``None``).
+    """
+    buyer = getattr(purchase, 'buyer', None)
+    username = getattr(buyer, 'username', None) if buyer is not None else None
+    if username:
+        return f'@{username}'
+    contact = (purchase.contact_value or '').strip()
+    if contact.startswith('@') and len(contact) > 1:
+        return contact
+    if '@' in contact:
+        return _mask_email(contact)
+    return None
+
+
 class _DeferredCommitSession:
     """Delegate an AsyncSession while keeping transaction ownership in this route.
 
@@ -534,7 +561,7 @@ async def get_pending_gifts(
     """Get pending gift purchases that the current user can activate."""
     result = await db.execute(
         select(GuestPurchase)
-        .options(selectinload(GuestPurchase.tariff))
+        .options(selectinload(GuestPurchase.tariff), selectinload(GuestPurchase.buyer))
         .where(
             GuestPurchase.user_id == user.id,
             GuestPurchase.is_gift.is_(True),
@@ -547,10 +574,7 @@ async def get_pending_gifts(
 
     pending: list[PendingGiftResponse] = []
     for p in purchases:
-        # Determine sender display name
-        sender_display = None
-        if p.contact_value:
-            sender_display = p.contact_value
+        sender_display = _gift_sender_display(p)
 
         pending.append(
             PendingGiftResponse(
@@ -718,11 +742,7 @@ async def get_received_gifts(
 
     received: list[ReceivedGiftResponse] = []
     for p in purchases:
-        sender_display = None
-        if p.buyer and p.buyer.username:
-            sender_display = f'@{p.buyer.username}'
-        elif p.contact_value:
-            sender_display = p.contact_value
+        sender_display = _gift_sender_display(p)
 
         received.append(
             ReceivedGiftResponse(

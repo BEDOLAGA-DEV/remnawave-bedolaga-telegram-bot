@@ -12,14 +12,14 @@ from aiogram.types import FSInputFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database.models import User
+from app.database.models import User, WithdrawalRequest
 from app.keyboards.inline import get_referral_keyboard
 from app.keyboards.withdrawal import get_withdrawal_request_keyboard
 from app.localization.texts import get_texts
 from app.services.admin_notification_service import AdminNotificationService, NotificationCategory
 from app.services.referral_reward_service import format_reward_total
 from app.services.referral_service import calculate_referral_commission_percent
-from app.services.referral_withdrawal_service import referral_withdrawal_service
+from app.services.referral_withdrawal_service import CANCEL_NOT_FOUND, referral_withdrawal_service
 from app.states import ReferralWithdrawalStates
 from app.utils.photo_message import edit_or_answer_photo
 from app.utils.user_utils import (
@@ -151,32 +151,26 @@ async def show_referral_info(callback: types.CallbackQuery, db_user: User, db: A
         # с копией локалей в LOCALES_PATH REFERRAL_REWARD_INVITER остаётся старым.
         inviter_bonus = settings.REFERRAL_INVITER_BONUS_KOPEKS
         if inviter_bonus > 0 and first_payment_commission_percent > 0:
-            referral_text += '\n' + texts.t(
-                'REFERRAL_REWARD_INVITER_WITH_COMMISSION',
-            ).format(bonus=texts.format_price(inviter_bonus), percent=first_payment_commission_percent)
+            referral_text += '\n' + texts.t('REFERRAL_REWARD_INVITER_WITH_COMMISSION').format(
+                bonus=texts.format_price(inviter_bonus), percent=first_payment_commission_percent
+            )
         elif inviter_bonus > 0:
-            referral_text += '\n' + texts.t(
-                'REFERRAL_REWARD_INVITER',
-            ).format(bonus=texts.format_price(inviter_bonus))
+            referral_text += '\n' + texts.t('REFERRAL_REWARD_INVITER').format(bonus=texts.format_price(inviter_bonus))
         elif first_payment_commission_percent != recurring_commission_percent:
             # Без фиксированного бонуса отдельная строка нужна, только если ставка
             # первого платежа отличается от регулярной: иначе её покрывает строка ниже.
-            referral_text += '\n' + texts.t(
-                'REFERRAL_REWARD_FIRST_COMMISSION',
-            ).format(percent=first_payment_commission_percent)
+            referral_text += '\n' + texts.t('REFERRAL_REWARD_FIRST_COMMISSION').format(
+                percent=first_payment_commission_percent
+            )
 
     if not levels_scheme:
         if settings.REFERRAL_MAX_COMMISSION_PAYMENTS > 0:
-            commission_line = texts.t(
-                'REFERRAL_REWARD_COMMISSION_LIMITED',
-            ).format(
+            commission_line = texts.t('REFERRAL_REWARD_COMMISSION_LIMITED').format(
                 percent=recurring_commission_percent,
                 max_payments=settings.REFERRAL_MAX_COMMISSION_PAYMENTS,
             )
         else:
-            commission_line = texts.t(
-                'REFERRAL_REWARD_COMMISSION',
-            ).format(percent=recurring_commission_percent)
+            commission_line = texts.t('REFERRAL_REWARD_COMMISSION').format(percent=recurring_commission_percent)
 
         referral_text += '\n' + commission_line + '\n\n'
 
@@ -565,6 +559,13 @@ async def create_invite_message(callback: types.CallbackQuery, db_user: User, db
     await callback.answer()
 
 
+# Отмена своей заявки в ожидании: сначала подтверждение, затем отмена.
+REVOKE_ASK_CALLBACK_PREFIX = 'referral_withdrawal_revoke_'
+REVOKE_CONFIRM_CALLBACK_PREFIX = 'referral_withdrawal_revoke_ok_'
+_REVOKE_ASK_PATTERN = r'^referral_withdrawal_revoke_\d+$'
+_REVOKE_CONFIRM_PATTERN = r'^referral_withdrawal_revoke_ok_\d+$'
+
+
 async def show_withdrawal_info(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     """Показывает информацию о выводе реферального баланса."""
     texts = get_texts(db_user.language)
@@ -573,13 +574,21 @@ async def show_withdrawal_info(callback: types.CallbackQuery, db_user: User, db:
         await callback.answer(texts.t('REFERRAL_WITHDRAWAL_DISABLED'), show_alert=True)
         return
 
+    await _render_withdrawal_info(callback, db_user, db)
+    await callback.answer()
+
+
+async def _render_withdrawal_info(callback: types.CallbackQuery, db_user: User, db: AsyncSession) -> None:
+    texts = get_texts(db_user.language)
+
     # Получаем детальную статистику баланса
     stats = await referral_withdrawal_service.get_referral_balance_stats(db, db_user.id)
     min_amount = settings.REFERRAL_WITHDRAWAL_MIN_AMOUNT_KOPEKS
     cooldown_days = settings.REFERRAL_WITHDRAWAL_COOLDOWN_DAYS
 
-    # Проверяем возможность вывода
-    can_request, reason, _stats = await referral_withdrawal_service.can_request_withdrawal(db, db_user.id)
+    # Проверяем возможность вывода (по уже посчитанной статистике)
+    can_request, reason, _stats = await referral_withdrawal_service.can_request_withdrawal(db, db_user.id, stats=stats)
+    pending = await referral_withdrawal_service.get_pending_request(db, db_user.id)
 
     text = texts.t('REFERRAL_WITHDRAWAL_TITLE') + '\n\n'
 
@@ -605,10 +614,85 @@ async def show_withdrawal_info(callback: types.CallbackQuery, db_user: User, db:
     else:
         text += f'❌ {html_escape(str(reason))}\n'
 
+    if pending is not None:
+        text += (
+            texts.t('REFERRAL_WITHDRAWAL_PENDING_LINE').format(
+                id=pending.id, amount=texts.format_price(pending.amount_kopeks)
+            )
+            + '\n'
+        )
+        keyboard.append(
+            [
+                types.InlineKeyboardButton(
+                    text=texts.t('REFERRAL_WITHDRAWAL_REVOKE_BUTTON'),
+                    callback_data=f'{REVOKE_ASK_CALLBACK_PREFIX}{pending.id}',
+                )
+            ]
+        )
+
     keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_referrals')])
 
     await edit_or_answer_photo(callback, text, types.InlineKeyboardMarkup(inline_keyboard=keyboard))
+
+
+async def ask_revoke_withdrawal_request(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+    """Подтверждение отмены своей заявки в ожидании."""
+    texts = get_texts(db_user.language)
+    request_id = int(callback.data.removeprefix(REVOKE_ASK_CALLBACK_PREFIX))
+    pending = await referral_withdrawal_service.get_pending_request(db, db_user.id)
+    if pending is None or pending.id != request_id:
+        await callback.answer(
+            texts.t('REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING'),
+            show_alert=True,
+        )
+        return
+
+    text = texts.t('REFERRAL_WITHDRAWAL_REVOKE_CONFIRM').format(
+        id=pending.id, amount=texts.format_price(pending.amount_kopeks)
+    )
+    if pending.is_amount_held:
+        text += '\n' + texts.t('REFERRAL_WITHDRAWAL_REVOKE_HOLD_NOTE')
+    cooldown_days = settings.REFERRAL_WITHDRAWAL_COOLDOWN_DAYS
+    if not settings.REFERRAL_WITHDRAWAL_TEST_MODE and cooldown_days > 0:
+        text += '\n' + texts.t('REFERRAL_WITHDRAWAL_REVOKE_COOLDOWN_NOTE').format(days=cooldown_days)
+    keyboard = types.InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                types.InlineKeyboardButton(
+                    text=texts.t('REFERRAL_WITHDRAWAL_REVOKE_YES'),
+                    callback_data=f'{REVOKE_CONFIRM_CALLBACK_PREFIX}{pending.id}',
+                )
+            ],
+            [types.InlineKeyboardButton(text=texts.BACK, callback_data='referral_withdrawal')],
+        ]
+    )
+    await edit_or_answer_photo(callback, text, keyboard)
     await callback.answer()
+
+
+async def revoke_withdrawal_request(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
+    """Отменяет свою заявку в ожидании: удержанная сумма возвращается на баланс."""
+    texts = get_texts(db_user.language)
+    request_id = int(callback.data.removeprefix(REVOKE_CONFIRM_CALLBACK_PREFIX))
+    # Владелец и статус проверяются в сервисе под блокировкой: чужую заявку не отменить.
+    success, error = await referral_withdrawal_service.cancel_request(db, request_id, db_user.id)
+    if not success:
+        if error == CANCEL_NOT_FOUND:
+            message = texts.t('REFERRAL_WITHDRAWAL_REVOKE_NOT_FOUND')
+        else:
+            message = texts.t('REFERRAL_WITHDRAWAL_REVOKE_NOT_PENDING')
+        await callback.answer(message, show_alert=True)
+        return
+
+    await state.clear()
+    request = await db.get(WithdrawalRequest, request_id)
+    message = texts.t('REFERRAL_WITHDRAWAL_REVOKED').format(id=request_id)
+    if request is not None and request.is_hold_released:
+        message += '\n' + texts.t('REFERRAL_WITHDRAWAL_HOLD_RELEASED').format(
+            amount=texts.format_price(request.held_amount_kopeks)
+        )
+    await _render_withdrawal_info(callback, db_user, db)
+    await callback.answer(message, show_alert=True)
 
 
 async def start_withdrawal_request(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
@@ -734,6 +818,7 @@ async def process_payment_details(message: types.Message, db_user: User, db: Asy
     text += texts.t('REFERRAL_WITHDRAWAL_CONFIRM_AMOUNT').format(amount=texts.format_price(amount_kopeks)) + '\n\n'
     text += texts.t('REFERRAL_WITHDRAWAL_CONFIRM_DETAILS').format(details=html_escape(payment_details)) + '\n\n'
     text += texts.t('REFERRAL_WITHDRAWAL_CONFIRM_WARNING')
+    text += '\n\n' + texts.t('REFERRAL_WITHDRAWAL_CONFIRM_HOLD_NOTE')
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
@@ -786,6 +871,7 @@ async def confirm_withdrawal_request(callback: types.CallbackQuery, db_user: Use
 
 {referral_withdrawal_service.format_analysis_for_admin(analysis)}
 """
+    admin_text += get_texts(settings.DEFAULT_LANGUAGE).t('ADMIN_WITHDRAWAL_HOLD_NOTICE')
 
     # Кнопки — по роли получателя: в группе только действия, в личке админа ещё
     # профиль (по id из базы: у callback admin_user_<telegram_id> обработчика нет).
@@ -822,6 +908,7 @@ async def confirm_withdrawal_request(callback: types.CallbackQuery, db_user: Use
 
     # Отвечаем пользователю
     text = texts.t('REFERRAL_WITHDRAWAL_SUCCESS').format(id=request.id, amount=texts.format_price(amount_kopeks))
+    text += '\n\n' + texts.t('REFERRAL_WITHDRAWAL_SUCCESS_HELD')
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[[types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_referrals')]]
@@ -871,6 +958,10 @@ def register_handlers(dp: Dispatcher):
     dp.callback_query.register(confirm_withdrawal_request, F.data == 'referral_withdrawal_confirm')
 
     dp.callback_query.register(cancel_withdrawal_request, F.data == 'referral_withdrawal_cancel')
+
+    dp.callback_query.register(ask_revoke_withdrawal_request, F.data.regexp(_REVOKE_ASK_PATTERN))
+
+    dp.callback_query.register(revoke_withdrawal_request, F.data.regexp(_REVOKE_CONFIRM_PATTERN))
 
     # Обработка текстового ввода суммы
     dp.message.register(process_withdrawal_amount, ReferralWithdrawalStates.waiting_for_amount)

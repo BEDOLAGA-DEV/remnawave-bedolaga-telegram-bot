@@ -109,10 +109,16 @@ async def calculate_recurrent_purchase_terms(tariff, provider, device_limit, sub
         )
         resolver = resolve_platega_interval if provider == 'platega' else resolve_cashera_interval
         interval, charge_days = resolver(period, bool(tariff.is_daily))
-    pricing = await pricing_engine.calculate_tariff_purchase_price(
-        tariff, charge_days, device_limit=device_limit, daily_devices_billing_version=1 if tariff.is_daily else 0
-    )
-    true_amount = int(pricing.final_total)
+    if tariff.is_daily:
+        # Суточный тариф движок оценивает только за день; шаг продукта Lava
+        # (например, месяц) — это charge_days таких дней.
+        pricing = await pricing_engine.calculate_tariff_purchase_price(
+            tariff, 1, device_limit=device_limit, daily_devices_billing_version=1
+        )
+        true_amount = int(pricing.final_total) * charge_days
+    else:
+        pricing = await pricing_engine.calculate_tariff_purchase_price(tariff, charge_days, device_limit=device_limit)
+        true_amount = int(pricing.final_total)
     if lava_amount is not None:
         if true_amount - lava_amount > 1:
             raise ValueError('Продукт Lava дешевле продления с выбранными устройствами — оплатите с баланса')

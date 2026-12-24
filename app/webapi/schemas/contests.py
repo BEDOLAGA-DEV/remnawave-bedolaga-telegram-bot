@@ -31,8 +31,14 @@ class ContestTemplateListResponse(BaseModel):
 class ContestTemplateUpdateRequest(BaseModel):
     name: str | None = None
     description: str | None = None
-    prize_type: str | None = None
-    prize_value: str | None = None
+    prize_type: str | None = Field(None, description='days | balance | custom')
+    prize_value: str | None = Field(
+        None,
+        description=(
+            'days: whole number of days, 1-3650; balance: kopeks, 1-2147483647 (50000 = 500 RUB); '
+            'custom: text up to 50 characters. Checked together with prize_type.'
+        ),
+    )
     max_winners: int | None = Field(None, ge=1)
     attempts_per_user: int | None = Field(None, ge=1)
     times_per_day: int | None = Field(None, ge=1)

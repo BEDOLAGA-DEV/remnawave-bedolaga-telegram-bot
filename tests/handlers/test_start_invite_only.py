@@ -132,6 +132,29 @@ async def test_invite_denial_includes_support_button_when_contact_is_configured(
 
 
 @pytest.mark.asyncio
+async def test_invite_denial_takes_texts_and_button_from_user_locale(monkeypatch):
+    """Отказ и кнопка поддержки берутся из локали пользователя, а не из запасного текста в коде."""
+    from unittest.mock import AsyncMock
+
+    from app.handlers import start
+    from app.localization.texts import get_texts
+
+    answer = AsyncMock()
+    monkeypatch.setattr(start, 'settings', SimpleNamespace(get_support_contact_url=lambda: 'https://t.me/support'))
+
+    await start._answer_registration_denial(
+        answer,
+        get_texts('en'),
+        RegistrationAccessDecision(False, RegistrationAccessReason.INVITE_REQUIRED),
+    )
+
+    assert 'Registration is available by invitation only' in answer.await_args.args[0]
+    button = answer.await_args.kwargs['reply_markup'].inline_keyboard[0][0]
+    assert button.text == '💬 Contact support'
+    assert button.url == 'https://t.me/support'
+
+
+@pytest.mark.asyncio
 async def test_invite_denial_renders_without_button_when_contact_is_empty(monkeypatch):
     from app.handlers import start
 

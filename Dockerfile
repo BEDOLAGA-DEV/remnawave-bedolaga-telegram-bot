@@ -1,10 +1,12 @@
-FROM python:3.14-slim AS builder
+# Образы закреплены по digest: тег upstream перезаписывается, digest — нет.
+# Свежие digest приносит Dependabot (docker в .github/dependabot.yml).
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/astral-sh/uv:0.10.8 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.10.8@sha256:88234bc9e09c2b2f6d176a3daf411419eb0370d450a08129257410de9cfafd2a /uv /uvx /bin/
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -17,7 +19,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     uv sync --frozen --no-dev
 
-FROM python:3.14-slim
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
 
 ARG VERSION="v5.3.0" # x-release-please-version
 ARG BUILD_DATE
@@ -26,10 +28,10 @@ ARG VCS_REF
 COPY --from=builder /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 
-# База — плавающий тег python:3.14-slim, и между её пересборками Debian успевает
-# выпустить исправления системных пакетов (util-linux, zlib, PCRE2 в отчётах
-# Trivy). Ставим их на этапе сборки: иначе образ уезжает с дырами, которые в
-# апстриме уже закрыты, а сама база подтянется неизвестно когда.
+# База закреплена по digest и обновляется раз в неделю, а Debian выпускает
+# исправления системных пакетов чаще (util-linux, zlib, PCRE2 в отчётах Trivy).
+# Ставим их на этапе сборки: иначе образ уезжает с дырами, которые в апстриме
+# уже закрыты, до следующего обновления digest.
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
 # Системные pip и setuptools базового образа приложению не нужны (зависимости в .venv), а Trivy

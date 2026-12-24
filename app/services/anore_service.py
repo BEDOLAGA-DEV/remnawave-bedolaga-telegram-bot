@@ -19,6 +19,10 @@ from app.config import settings
 
 
 ANORE_METHODS = ('sbp', 'card', 'yoomoney', 'crypto')
+# user_identity.type (docs.anore.cc/api-reference/payments/create): telegram_id
+# сопоставляется между магазинами, остальные — только внутри магазина.
+ANORE_IDENTITY_TYPES = ('telegram_id', 'email', 'username', 'external_id')
+ANORE_IDENTITY_MAX_LENGTH = 254
 _MAX_RESPONSE_BYTES = 1_048_576
 
 
@@ -67,6 +71,18 @@ def parse_rubles_to_kopeks(value: object) -> int:
 
 def _reject_constant(_value: str) -> None:
     raise ValueError('Non-finite JSON number')
+
+
+def _valid_identity(identity: object) -> bool:
+    """Ровно ``type`` + ``value``; telegram_id — каноническое положительное десятичное."""
+    if not isinstance(identity, dict) or set(identity) != {'type', 'value'}:
+        return False
+    kind, value = identity['type'], identity['value']
+    if kind not in ANORE_IDENTITY_TYPES or not isinstance(value, str):
+        return False
+    if not 0 < len(value) <= ANORE_IDENTITY_MAX_LENGTH or value != value.strip() or not value.isprintable():
+        return False
+    return kind != 'telegram_id' or re.fullmatch(r'[1-9][0-9]{0,18}', value) is not None
 
 
 def _retry_after(value: str | None) -> int | None:
@@ -159,6 +175,7 @@ class AnoreService:
         success_url: str | None = None,
         fail_url: str | None = None,
         callback_url: str | None = None,
+        user_identity: dict[str, str] | None = None,
         config: AnoreConfig | None = None,
     ) -> dict[str, Any]:
         config = config or self.snapshot()
@@ -166,6 +183,9 @@ class AnoreService:
             raise ValueError('Invalid local Anore amount')
         if methods is not None and (not methods or any(m not in ANORE_METHODS for m in methods)):
             raise ValueError('Invalid Anore payment method')
+        if user_identity is not None and not _valid_identity(user_identity):
+            # Провайдер отвечает 400 на неверную идентичность; не отправляем такой запрос.
+            raise ValueError('Invalid Anore user identity')
         if config.api_key.startswith('an_') and (not config.shop_id or config.shop_id <= 0):
             raise ValueError('Anore account key requires shopId')
         payload: dict[str, Any] = {
@@ -180,6 +200,8 @@ class AnoreService:
             payload['methods'] = methods
         if email and email.strip():
             payload['email'] = email.strip()
+        if user_identity is not None:
+            payload['user_identity'] = {'type': user_identity['type'], 'value': user_identity['value']}
         for name, value in [('successurl', success_url), ('failurl', fail_url), ('callbackUrl', callback_url)]:
             if value:
                 payload[name] = value

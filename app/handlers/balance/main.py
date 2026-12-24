@@ -338,7 +338,8 @@ async def show_balance_history(callback: types.CallbackQuery, db_user: User, db:
     text = texts.t('PAYMENT_UI_HISTORY_TITLE')
 
     for transaction in unique_transactions:
-        is_credit = transaction.type in CREDIT_TRANSACTION_TYPES
+        # Отрицательная сумма у «кредитного» типа — списание (сторно комиссии, возврат платежа).
+        is_credit = transaction.type in CREDIT_TRANSACTION_TYPES and transaction.amount_kopeks >= 0
         emoji = '💰' if is_credit else '💸'
         amount_text = (
             f'+{texts.format_price(transaction.amount_kopeks)}'

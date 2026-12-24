@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.config import settings
 from app.database.crud.server_squad import get_effective_tariff_squad_uuids
 from app.database.crud.subscription import (
+    SubscriptionChangedUnderLock,
     add_subscription_devices,
     add_subscription_squad,
     create_paid_subscription,
@@ -283,6 +284,14 @@ async def extend_subscription_endpoint(
             raise ValueError('Failed to update user in Remnawave')
     except HTTPException:
         raise
+    except SubscriptionChangedUnderLock:
+        # Nothing was changed yet; restoring the snapshot taken before the lock
+        # would write the stale state over the change made meanwhile.
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail='Subscription changed while it was being extended; reload it and try again',
+        ) from None
     except Exception:
         logger.exception(
             'Failed to sync subscription with Remnawave during extend',

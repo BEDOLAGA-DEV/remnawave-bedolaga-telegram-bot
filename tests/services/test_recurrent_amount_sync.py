@@ -130,6 +130,20 @@ async def test_true_amount_includes_extra_devices(monkeypatch):
         assert amount == BASE_PRICE + 2 * DEVICE_PRICE
 
 
+async def test_true_amount_of_daily_tariff_is_daily_price_per_charge_day(monkeypatch):
+    """Суточный тариф: шаг привязки (30 дней) — 30 суточных цен, а не period_prices."""
+    async with memory_session(monkeypatch, TABLES) as db:
+        _, tariff, subscription = await _seed(db)
+        tariff.is_daily = True
+        tariff.daily_price_kopeks = 1500
+        await db.commit()
+        await db.refresh(subscription, ['tariff'])
+
+        amount = await resolve_true_renewal_amount(db, subscription, 30)
+
+        assert amount == 30 * 1500
+
+
 async def test_matching_amount_keeps_bindings(monkeypatch):
     """Совпадающая сумма — привязки не трогаем."""
     async with memory_session(monkeypatch, TABLES) as db:

@@ -80,6 +80,29 @@ def transliterate_cyrillic(value: str) -> str:
     return ''.join(result)
 
 
+# Значения-заглушки из `.env.example` и документации. Токен CryptoBot — пример из
+# репозитория: HMAC вебхука выводится из токена, и подпись подделал бы кто угодно.
+_PLACEHOLDER_CREDENTIALS = frozenset(
+    {
+        '123456789:aazqczwqqqabsfgpnolr4fhc8doa4l7kryc',
+        'your_webhook_secret_here',
+        'your_api_key_here',
+        'your_secret_here',
+        'your_token_here',
+        'changeme',
+        'change_me',
+    }
+)
+
+
+def _is_placeholder_credential(value: str) -> bool:
+    normalized = value.strip().lower()
+    if normalized in _PLACEHOLDER_CREDENTIALS:
+        return True
+    # <ID магазина>, <token> и т.п.
+    return normalized.startswith('<') and normalized.endswith('>')
+
+
 def _credentials_present(*values: object) -> bool:
     """Все учётные данные провайдера заданы и не пустые.
 
@@ -87,16 +110,21 @@ def _credentials_present(*values: object) -> bool:
     поставляет ключи провайдеров пустыми (`KEY=`), и pydantic оставляет там ''.
     Считать такое кредами нельзя — маршрут вебхука смонтировался бы у
     ненастроенной платёжки, а подпись с пустым секретом не защищает ничего.
+    Заглушка из примера (`your_..._here`, `<...>`, токен-пример) — тоже «не задано».
     """
     for value in values:
         if value is None:
             return False
-        if isinstance(value, str) and not value.strip():
+        if isinstance(value, str) and (not value.strip() or _is_placeholder_credential(value)):
             return False
     return True
 
 
 logger = structlog.get_logger(__name__)
+
+
+def _running_in_docker() -> bool:
+    return os.getenv('DOCKER_ENV') == 'true' or os.path.exists('/.dockerenv')
 
 
 class Settings(BaseSettings):
@@ -230,6 +258,9 @@ class Settings(BaseSettings):
     DATABASE_POOL_TIMEOUT: int = 30
 
     REDIS_URL: str = 'redis://localhost:6379/0'
+    # Пароль Redis (AUTH), если в REDIS_URL его нет. docker-compose поднимает Redis
+    # с паролем из этой же переменной, поэтому REDIS_URL переписывать не нужно.
+    REDIS_PASSWORD: str = ''
     # Размер пула соединений КАЖДОГО клиента Redis (FSM aiogram, кэш, корзины…).
     # redis-py 8 по умолчанию даёт 100, и всплеск параллельных апдейтов его выбирал:
     # «MaxConnectionsError: Too many connections». Держите ниже maxclients Redis.
@@ -466,6 +497,9 @@ class Settings(BaseSettings):
     REFERRAL_FIRST_PAYMENT_COMMISSION_PERCENT: int | None = None
     REFERRAL_RECURRING_COMMISSION_TIERS: str = ''  # Формат: "0:10,10:15,50:20,100:25"
     REFERRAL_MAX_COMMISSION_PAYMENTS: int = 0  # Макс. кол-во платежей реферала с комиссией (0 = без лимита)
+    # Сколько рефералов одного реферера за сутки (скользящие 24 ч) получают бонус
+    # за первое пополнение; сверх лимита начисляется только комиссия. 0 = без лимита.
+    REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP: int = 0
 
     REFERRAL_PROGRAM_ENABLED: bool = True
     REFERRAL_NOTIFICATIONS_ENABLED: bool = True
@@ -502,6 +536,10 @@ class Settings(BaseSettings):
     REFERRAL_WITHDRAWAL_ONLY_REFERRAL_BALANCE: bool = True  # Только реф. баланс (False = реф + свой)
     REFERRAL_WITHDRAWAL_REQUISITES_TEXT: str = ''  # Текст-подсказка для реквизитов при выводе
     REFERRAL_WITHDRAWAL_NOTIFICATIONS_TOPIC_ID: int | None = None  # Топик для уведомлений
+    # К выводу идут только начисления старше N дней (тратить их на подписку можно сразу). 0 — сразу.
+    REFERRAL_WITHDRAWAL_EARNING_HOLD_DAYS: int = 0
+    # Заявку с оценкой риска не ниже порога админ одобряет только с явным подтверждением. 0 — без подтверждения.
+    REFERRAL_WITHDRAWAL_RISK_CONFIRM_THRESHOLD: int = 70
     # Напоминания о заявках на вывод без решения — аналог SLA тикетов (SUPPORT_TICKET_SLA_*).
     # Заявка в статусе pending старше REMINDER_MINUTES получает напоминание в админ-чат, повтор по
     # той же заявке — не чаще REMINDER_COOLDOWN_MINUTES; любое решение по заявке их останавливает.
@@ -861,6 +899,8 @@ class Settings(BaseSettings):
     ANORE_WEBHOOK_PATH: str = '/anore-webhook'
     ANORE_SUCCESS_URL: str | None = None
     ANORE_FAIL_URL: str | None = None
+    # user_identity в счёте: telegram_id Anore сопоставляет между магазинами.
+    ANORE_SEND_USER_IDENTITY: bool = True
 
     WATA_ENABLED: bool = False
     WATA_DISPLAY_NAME: str = 'Wata'
@@ -4325,9 +4365,10 @@ class Settings(BaseSettings):
         return bool(self.WEB_API_ENABLED)
 
     def get_web_api_allowed_origins(self) -> list[str]:
+        # Пустое значение — «дополнительных доменов нет», а не «все»: раньше оно
+        # превращалось в '*' и открывало CORS всего сервера. Все домены — явная '*'.
         raw = (self.WEB_API_ALLOWED_ORIGINS or '').split(',')
-        origins = [origin.strip() for origin in raw if origin.strip()]
-        return origins or ['*']
+        return [origin.strip() for origin in raw if origin.strip()]
 
     def get_web_api_docs_config(self) -> dict[str, str | None]:
         if self.WEB_API_DOCS_ENABLED:
@@ -4456,6 +4497,29 @@ class Settings(BaseSettings):
         )
         return self.BOT_TOKEN
 
+    def get_cabinet_jwt_secret_error(self) -> str | None:
+        """Why the configured CABINET_JWT_SECRET must not be used; None when it is acceptable.
+
+        Checked at startup with the cabinet enabled. An unset secret still falls back to
+        BOT_TOKEN with a warning (see ``collect_insecure_default_warnings``); a secret that
+        is set explicitly must be a separate value of at least 32 bytes.
+        """
+        if not self.is_cabinet_enabled() or not self.CABINET_JWT_SECRET:
+            return None
+        secret = self.CABINET_JWT_SECRET
+        fix = 'Generate one with: python -c "import secrets; print(secrets.token_urlsafe(64))"'
+        if self.BOT_TOKEN and hmac.compare_digest(secret.strip().encode(), self.BOT_TOKEN.strip().encode()):
+            return (
+                'CABINET_JWT_SECRET equals BOT_TOKEN: anyone who has the bot token could sign '
+                f'cabinet sessions for any user. Set a separate secret. {fix}'
+            )
+        if len(secret.encode()) < 32:
+            return (
+                f'CABINET_JWT_SECRET is {len(secret.encode())} bytes long; at least 32 bytes are '
+                f'required, a shorter secret can be cracked offline from any issued token. {fix}'
+            )
+        return None
+
     def collect_insecure_default_warnings(self) -> list[str]:
         """Return warnings about insecure default/secret configuration.
 
@@ -4476,6 +4540,16 @@ class Settings(BaseSettings):
                 'widely exposed (Telegram API, payment-provider configs). A BOT_TOKEN leak would let '
                 'anyone forge cabinet sessions. Set CABINET_JWT_SECRET to a unique value: '
                 'python -c "import secrets; print(secrets.token_urlsafe(64))"'
+            )
+
+        if self.is_cabinet_enabled() and not self.get_cabinet_trusted_proxies() and _running_in_docker():
+            messages.append(
+                'CABINET_TRUSTED_PROXIES is empty while running in Docker. Behind a reverse proxy in another '
+                'container every client shares the proxy address, so one client can exhaust the per-IP login '
+                'limits for everyone. Set CABINET_TRUSTED_PROXIES to the proxy address or subnet '
+                '(e.g. 172.16.0.0/12) and make the proxy set X-Forwarded-For. Cloudflare edges in front of '
+                'that proxy are recognised automatically; list the Cloudflare ranges only if Cloudflare '
+                'connects to the bot directly.'
             )
 
         return messages

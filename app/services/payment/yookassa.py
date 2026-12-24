@@ -655,6 +655,9 @@ class YooKassaPaymentMixin:
                 else f'Пополнение через YooKassa: {payment_description}'
             )
 
+            # Транзакцию создаёт именно эта обработка (не повтор после сбоя, где
+            # она уже была записана вместе с активацией триала).
+            transaction_created_here = transaction is None
             if transaction is None:
                 transaction = await payment_module.create_transaction(
                     db=db,
@@ -686,6 +689,9 @@ class YooKassaPaymentMixin:
 
             user = await payment_module.get_user_by_id(db, payment.user_id)
             if user:
+                # Оплата триала, который не активировался (черновик уже не ждёт
+                # оплаты), зачисляется на баланс как обычное пополнение.
+                trial_credited_to_balance = False
                 if is_trial_payment:
                     # Обработка платного триала
                     logger.info(
@@ -732,10 +738,10 @@ class YooKassaPaymentMixin:
                                     try:
                                         admin_notification_service = AdminNotificationService(self.bot)
                                         await admin_notification_service.send_trial_activation_notification(
-                                            user=user,
-                                            subscription=subscription,
-                                            paid_amount=payment.amount_kopeks,
-                                            payment_method='YooKassa',
+                                            db,
+                                            user,
+                                            subscription,
+                                            charged_amount_kopeks=payment.amount_kopeks,
                                         )
                                     except Exception as admin_error:
                                         logger.warning('Ошибка уведомления админов о триале', admin_error=admin_error)
@@ -774,13 +780,28 @@ class YooKassaPaymentMixin:
                                     subscription_id=subscription_id,
                                     user_id=user.id,
                                 )
+                                trial_credited_to_balance = transaction_created_here
                         else:
                             logger.error('Отсутствует subscription_id в metadata триального платежа YooKassa')
+                            trial_credited_to_balance = transaction_created_here
                     except Exception as trial_error:
                         logger.error(
                             'Ошибка обработки триального платежа YooKassa', trial_error=trial_error, exc_info=True
                         )
 
+                    if trial_credited_to_balance:
+                        logger.warning(
+                            'Триал по оплате YooKassa не активирован — сумма зачисляется на баланс',
+                            yookassa_payment_id=payment.yookassa_payment_id,
+                            user_id=user.id,
+                        )
+                        transaction_type = TransactionType.DEPOSIT
+                        transaction.type = TransactionType.DEPOSIT.value
+                        transaction.amount_kopeks = payment.amount_kopeks
+                        transaction.description = f'Пополнение через YooKassa: {payment_description}'
+
+                if is_trial_payment and not trial_credited_to_balance:
+                    pass  # Триал оплачен и обработан выше.
                 elif is_simple_subscription:
                     logger.info(
                         'YooKassa платеж обработан как покупка подписки. Баланс пользователя не изменяется.',
@@ -797,6 +818,8 @@ class YooKassaPaymentMixin:
                             user.id,
                             payment.amount_kopeks,
                             getattr(self, 'bot', None),
+                            source_transaction_id=transaction.id,
+                            is_test_payment=bool(getattr(payment, 'test_mode', False)),
                         )
                     except Exception as ref_error:
                         logger.error(
@@ -918,6 +941,8 @@ class YooKassaPaymentMixin:
                             user.id,
                             payment.amount_kopeks,
                             getattr(self, 'bot', None),
+                            source_transaction_id=transaction.id,
+                            is_test_payment=bool(getattr(payment, 'test_mode', False)),
                         )
                     except Exception as error:
                         logger.error('Ошибка обработки реферального пополнения YooKassa', error=error)
@@ -958,6 +983,16 @@ class YooKassaPaymentMixin:
                     if not is_recurrent_topup:
                         # Отправляем уведомление пользователю (только Telegram-пользователям)
                         if getattr(self, 'bot', None) and user.telegram_id and settings.is_notifications_enabled():
+                            if trial_credited_to_balance:
+                                try:
+                                    await self.bot.send_message(
+                                        chat_id=user.telegram_id,
+                                        text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
+                                        .t('PAYMENT_TRIAL_NOT_ACTIVATED_CREDITED')
+                                        .format(amount=settings.format_price(payment.amount_kopeks)),
+                                    )
+                                except Exception as error:
+                                    logger.warning('Ошибка уведомления о зачислении оплаты триала', error=error)
                             try:
                                 # Передаем только простые данные, чтобы избежать проблем с ленивой загрузкой
                                 await self._send_payment_success_notification(
@@ -1592,6 +1627,74 @@ class YooKassaPaymentMixin:
             yookassa_payment_id=yookassa_payment_id,
             payment_status=payment.status,
         )
+        return True
+
+    async def process_yookassa_refund_webhook(
+        self,
+        db: AsyncSession,
+        event: dict[str, Any],
+    ) -> bool:
+        """refund.succeeded: возврат по зачисленному платежу списывает его с баланса.
+
+        Уведомления ЮKassa не подписаны, поэтому сумма, статус и платёж берутся
+        из API возврата, а не из тела. Нет подтверждения API — отказ (не-200),
+        ЮKassa повторит уведомление.
+        """
+        from app.services.payment.provider_refunds import (
+            alert_provider_refund,
+            apply_provider_refund,
+            emit_provider_refund_side_effects,
+        )
+
+        refund_id = str((event.get('object') or {}).get('id') or '').strip()
+        if not refund_id:
+            logger.warning('YooKassa refund webhook без id возврата')
+            return False
+
+        remote: dict[str, Any] | None = None
+        if getattr(self, 'yookassa_service', None):
+            try:
+                remote = await asyncio.wait_for(
+                    self.yookassa_service.get_refund_info(refund_id),  # type: ignore[union-attr]
+                    timeout=8,
+                )
+            except Exception as error:
+                logger.warning('YooKassa API не подтвердил возврат', refund_id=refund_id, error=error)
+        if not remote:
+            logger.warning('YooKassa refund webhook отклонён: возврат не подтверждён API', refund_id=refund_id)
+            return False
+
+        if str(remote.get('status') or '').lower() != 'succeeded':
+            logger.info('YooKassa возврат ещё не завершён', refund_id=refund_id, status=remote.get('status'))
+            return True
+
+        payment_module = import_module('app.services.payment_service')
+        payment = await payment_module.get_yookassa_payment_by_id(db, str(remote.get('payment_id') or ''))
+        if payment is None:
+            logger.warning(
+                'YooKassa возврат по неизвестному платежу', refund_id=refund_id, payment_id=remote.get('payment_id')
+            )
+            return True
+
+        try:
+            refund_kopeks = int((Decimal(str(remote.get('amount_value'))) * 100).quantize(Decimal(1)))
+        except (InvalidOperation, TypeError, ValueError):
+            logger.warning('YooKassa возврат без суммы', refund_id=refund_id)
+            return False
+
+        # Возврат ЮKassa — всегда в валюте платежа; сумма не больше платежа.
+        result = await apply_provider_refund(
+            db,
+            user_id=payment.user_id if payment.transaction_id else None,
+            payment_method=PaymentMethod.YOOKASSA,
+            refund_external_id=f'yk_refund:{refund_id}',
+            refund_kopeks=min(refund_kopeks, payment.amount_kopeks),
+            description=f'Возврат платежа YooKassa {payment.yookassa_payment_id}',
+        )
+        await db.commit()
+
+        await emit_provider_refund_side_effects(db, result, PaymentMethod.YOOKASSA)
+        alert_provider_refund('yookassa', result, yookassa_payment_id=payment.yookassa_payment_id, refund_id=refund_id)
         return True
 
     async def _restore_missing_yookassa_payment(

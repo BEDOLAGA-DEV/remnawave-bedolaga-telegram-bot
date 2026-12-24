@@ -1122,18 +1122,21 @@ class AdminNotificationService:
         *,
         new_end_date: datetime | None = None,
         balance_after: int | None = None,
+        amount_kopeks: int | None = None,
     ) -> bool:
         texts = await self._notification_texts(db)
         try:
             current_end_date = new_end_date or subscription.end_date
             current_balance = balance_after if balance_after is not None else user.balance_kopeks
+            # Сумма продления целиком: при доплате с баланса строка провайдера — только её часть.
+            paid_kopeks = abs(transaction.amount_kopeks) if amount_kopeks is None else amount_kopeks
 
             await self._record_subscription_event(
                 event_type='renewal',
                 user=user,
                 subscription=subscription,
                 transaction=transaction,
-                amount_kopeks=abs(transaction.amount_kopeks),
+                amount_kopeks=paid_kopeks,
                 message='Subscription renewed',
                 occurred_at=transaction.completed_at or transaction.created_at,
                 extra={
@@ -1162,7 +1165,7 @@ class AdminNotificationService:
                 v2=user_id_display,
                 v3=format_username_link(getattr(user, 'username', None), texts.t('ADMIN_NOTIFY_088')),
                 v4=promo_block,
-                v5=settings.format_price(abs(transaction.amount_kopeks)),
+                v5=settings.format_price(paid_kopeks),
                 v6=payment_method,
                 v7=transaction.id,
                 v8=extended_days,
@@ -2645,6 +2648,7 @@ class AdminNotificationService:
                     '',
                     texts.t('ADMIN_NOTIFY_165').format(v0=settings.format_price(amount_kopeks)),
                     texts.t('ADMIN_NOTIFY_051').format(v0=settings.format_price(user.balance_kopeks)),
+                    texts.t('ADMIN_WITHDRAWAL_HOLD_NOTICE'),
                 ]
             )
 
@@ -2739,6 +2743,44 @@ class AdminNotificationService:
         except Exception as e:
             logger.error(
                 'Ошибка отправки напоминания о заявке на вывод',
+                request_id=getattr(request, 'id', None),
+                error=e,
+            )
+            return False
+
+    async def send_withdrawal_auto_rejected_notification(
+        self, user: User, request: WithdrawalRequest, *, source_transaction_id: int
+    ) -> bool:
+        """Заявка на вывод отклонена автоматически: начисление с платежа сторнировано.
+
+        Удержание вернулось на баланс и вошло в списание сторно. Кнопок нет: заявка
+        уже решена, выплачивать по ней нельзя.
+        """
+        texts = await self._notification_texts()
+        if not self._is_enabled():
+            return False
+
+        try:
+            message_lines = [
+                texts.t('ADMIN_WITHDRAWAL_AUTO_REJECTED_TITLE'),
+                '',
+                texts.t('ADMIN_NOTIFY_104').format(v0=request.id),
+                texts.t('ADMIN_NOTIFY_105').format(
+                    v0=self._get_user_display(user), v1=self._get_user_identifier_display(user)
+                ),
+                texts.t('ADMIN_NOTIFY_166').format(v0=settings.format_price(request.amount_kopeks)),
+                '',
+                texts.t('ADMIN_WITHDRAWAL_AUTO_REJECTED_REASON').format(source=source_transaction_id),
+                '',
+                f'⏰ <i>{format_local_datetime(datetime.now(UTC), "%d.%m.%Y %H:%M:%S")}</i>',
+            ]
+            topic_id = getattr(settings, 'REFERRAL_WITHDRAWAL_NOTIFICATIONS_TOPIC_ID', None) or None
+            return await self._send_message(
+                '\n'.join(message_lines), category=NotificationCategory.PARTNERS, thread_id=topic_id
+            )
+        except Exception as e:
+            logger.warning(
+                'Не удалось отправить уведомление об автоматическом отказе по заявке на вывод',
                 request_id=getattr(request, 'id', None),
                 error=e,
             )

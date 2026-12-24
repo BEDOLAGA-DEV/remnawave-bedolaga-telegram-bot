@@ -395,6 +395,7 @@ class AppleIAPFulfillmentService:
             subscription=subscription,
             promo_group=promo_group,
             was_first_topup=was_first_topup,
+            is_test_payment=actual_environment == 'Sandbox',
         )
 
         logger.info(
@@ -444,6 +445,7 @@ class AppleIAPFulfillmentService:
         subscription,
         promo_group,
         was_first_topup: bool,
+        is_test_payment: bool = False,
     ) -> None:
         try:
             await emit_transaction_side_effects(
@@ -461,7 +463,14 @@ class AppleIAPFulfillmentService:
         try:
             from app.services.referral_service import process_referral_topup
 
-            await process_referral_topup(db, user.id, amount_kopeks, bot=self.bot)
+            await process_referral_topup(
+                db,
+                user.id,
+                amount_kopeks,
+                bot=self.bot,
+                source_transaction_id=transaction.id,
+                is_test_payment=is_test_payment,
+            )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения Apple IAP', error=error, exc_info=True)
 
@@ -614,6 +623,10 @@ class AppleIAPNotificationService:
 
             await mark_apple_notification_processed(db, apple_notification, status='processed')
             await db.commit()
+            if reason == 'refunded':
+                from app.services.referral_withdrawal_service import referral_withdrawal_service
+
+                await referral_withdrawal_service.notify_remembered_auto_rejections(db)
             return True, reason
 
     def _environment_allowed(self, environment: str) -> bool:
@@ -833,6 +846,15 @@ class AppleIAPNotificationService:
                 commit=False,
             )
 
+        # Комиссии пригласивших с возвращённой покупки сторнируются в том же commit.
+        if apple_txn.transaction_id_fk:
+            from app.services.referral_commission_ledger import (
+                REVERSAL_REASON_PAYMENT_REFUND,
+                reverse_referral_commissions,
+            )
+
+            await reverse_referral_commissions(db, apple_txn.transaction_id_fk, reason=REVERSAL_REASON_PAYMENT_REFUND)
+
         await mark_apple_transaction_refunded(db, apple_txn.transaction_id)
         return 'refunded'
 
@@ -876,6 +898,14 @@ class AppleIAPNotificationService:
         )
         if not credited:
             return 'refund_reversal_credit_failed'
+        # Возврат отменён: комиссии пригласивших с этой покупки снова действуют.
+        if apple_txn.transaction_id_fk:
+            from app.services.referral_commission_ledger import (
+                REVERSAL_REASON_PAYMENT_REFUND,
+                restore_referral_commissions,
+            )
+
+            await restore_referral_commissions(db, apple_txn.transaction_id_fk, reason=REVERSAL_REASON_PAYMENT_REFUND)
         apple_txn.status = 'credited'
         apple_txn.refunded_at = None
         apple_txn.refund_reversed_at = datetime.now(UTC)

@@ -139,6 +139,7 @@ from app.database.models import (
     server_squad_promo_groups,
     tariff_promo_groups,
 )
+from app.services.backup_restore_safety import resolve_archive_member, validate_psql_script
 from app.utils.timezone import format_local_datetime
 
 
@@ -877,14 +878,34 @@ class BackupService:
                 logger.error('Ошибка при экспорте данных', exc=exc)
                 raise
 
+    @staticmethod
+    def _resolve_log_file() -> Path | None:
+        """LOG_FILE to include in the archive, or ``None``.
+
+        A path written through the admin settings (a DB override) must stay inside the
+        application directory and must not be a hidden file; otherwise the archive could
+        carry any readable file of the server. A path from the environment is taken as is.
+        """
+        from app.services.settings_access_policy import confine_path
+        from app.services.system_settings_service import bot_configuration_service
+
+        if not settings.LOG_FILE:
+            return None
+        if bot_configuration_service.has_override('LOG_FILE'):
+            confined = confine_path(settings.LOG_FILE)
+            if confined is None:
+                logger.warning('LOG_FILE из настроек вне каталога приложения, в бэкап не включён')
+            return confined
+        return Path(settings.LOG_FILE)
+
     async def _collect_files(self, staging_dir: Path, include_logs: bool) -> list[dict[str, Any]]:
         files_info: list[dict[str, Any]] = []
         files_dir = staging_dir / 'files'
         await asyncio.to_thread(lambda: files_dir.mkdir(parents=True, exist_ok=True))
 
-        if include_logs and settings.LOG_FILE:
-            log_path = Path(settings.LOG_FILE)
-            if await asyncio.to_thread(log_path.exists):
+        log_path = self._resolve_log_file() if include_logs else None
+        if log_path is not None:
+            if await asyncio.to_thread(log_path.is_file):
                 dest = files_dir / log_path.name
                 await asyncio.to_thread(shutil.copy2, log_path, dest)
                 files_info.append(
@@ -970,14 +991,14 @@ class BackupService:
             if database_info.get('type') == 'postgresql':
                 db_format = database_info.get('format', 'sql')
                 default_name = 'database.json' if db_format == 'json' else 'database.sql'
-                dump_file = temp_path / database_info.get('path', default_name)
+                dump_file = resolve_archive_member(temp_path, database_info.get('path', default_name))
 
                 if db_format == 'json':
                     await self._restore_postgres_json(dump_file, clear_existing)
                 else:
                     await self._restore_postgres(dump_file, clear_existing)
             else:
-                dump_file = temp_path / database_info.get('path', 'database.sqlite')
+                dump_file = resolve_archive_member(temp_path, database_info.get('path', 'database.sqlite'))
                 await self._restore_sqlite(dump_file, clear_existing)
 
             data_dir = temp_path / 'data'
@@ -1009,6 +1030,13 @@ class BackupService:
                 'psql не найден в PATH. Установите клиент PostgreSQL или выполните восстановление из JSON дампа'
             )
 
+        # До очистки схемы: дамп с мета-командами psql отвергается, пока база цела.
+        await asyncio.to_thread(validate_psql_script, dump_path)
+
+        # -X: без ~/.psqlrc; ON_ERROR_STOP: первая ошибка останавливает psql, а не
+        # продолжает выполнять остаток файла (в том числе отвергнутый сервером COPY).
+        psql_base = [psql_path, '-X', '-v', 'ON_ERROR_STOP=1']
+
         env = os.environ.copy()
         env.update(
             {
@@ -1022,7 +1050,7 @@ class BackupService:
         if clear_existing:
             logger.info('🗑️ Полная очистка схемы PostgreSQL перед восстановлением')
             drop_command = [
-                psql_path,
+                *psql_base,
                 settings.POSTGRES_DB,
                 '-c',
                 'DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO public;',
@@ -1039,7 +1067,7 @@ class BackupService:
 
         logger.info('📥 Восстановление PostgreSQL через psql ...', psql_path=psql_path)
         restore_command = [
-            psql_path,
+            *psql_base,
             settings.POSTGRES_DB,
             '-f',
             str(dump_path),
@@ -2162,6 +2190,7 @@ class BackupService:
             logger.error('Ошибка отправки уведомления о бекапе', error=e)
 
     async def _send_backup_file_to_chat(self, file_path: str):
+        temp_zip_path: str | None = None
         try:
             if not settings.is_backup_send_enabled():
                 return
@@ -2170,23 +2199,37 @@ class BackupService:
             if not chat_id:
                 return
 
+            # Дамп содержит персональные данные и секреты, введённые через интерфейс:
+            # в чат он уходит только зашифрованным. Без пароля или при сбое
+            # шифрования отправка отменяется, а админы получают предупреждение.
             password = settings.get_backup_archive_password()
-            file_to_send = file_path
-            temp_zip_path = None
+            if not password:
+                logger.warning('Бекап не отправлен в чат: не задан BACKUP_ARCHIVE_PASSWORD', chat_id=chat_id)
+                await self._send_backup_notification(
+                    'error',
+                    'Бекап не отправлен в чат: задайте BACKUP_ARCHIVE_PASSWORD. '
+                    'Без пароля дамп с данными пользователей в чат не уходит.',
+                    file_path,
+                )
+                return
 
-            if password:
-                temp_zip_path = await self._create_password_protected_archive(file_path, password)
-                if temp_zip_path:
-                    file_to_send = temp_zip_path
+            temp_zip_path = await self._create_password_protected_archive(file_path, password)
+            if not temp_zip_path:
+                logger.warning('Бекап не отправлен в чат: не удалось зашифровать архив', chat_id=chat_id)
+                await self._send_backup_notification(
+                    'error',
+                    'Бекап не отправлен в чат: не удалось создать зашифрованный архив.',
+                    file_path,
+                )
+                return
 
             caption = '📦 <b>Резервная копия</b>\n\n'
-            if temp_zip_path:
-                caption += '🔐 <b>Архив защищён паролем</b>\n\n'
+            caption += '🔐 <b>Архив защищён паролем</b>\n\n'
             caption += f'⏰ <i>{format_local_datetime(datetime.now(UTC), "%d.%m.%Y %H:%M:%S")}</i>'
 
             send_kwargs = {
                 'chat_id': chat_id,
-                'document': FSInputFile(file_to_send),
+                'document': FSInputFile(temp_zip_path),
                 'caption': caption,
                 'parse_mode': 'HTML',
             }
@@ -2197,14 +2240,14 @@ class BackupService:
             await self.bot.send_document(**send_kwargs)
             logger.info('Бекап отправлен в чат', chat_id=chat_id)
 
+        except Exception as e:
+            logger.error('Ошибка отправки бекапа в чат', error=e)
+        finally:
             if temp_zip_path and await asyncio.to_thread(Path(temp_zip_path).exists):
                 try:
                     await asyncio.to_thread(Path(temp_zip_path).unlink)
                 except Exception as cleanup_error:
                     logger.warning('Не удалось удалить временный архив', cleanup_error=cleanup_error)
-
-        except Exception as e:
-            logger.error('Ошибка отправки бекапа в чат', error=e)
 
     async def _create_password_protected_archive(self, file_path: str, password: str) -> str | None:
         try:

@@ -66,7 +66,7 @@ async def test_activate_extend_existing_uses_the_server_default(monkeypatch, ope
 
     async def fake_activate(_db, _token, **kwargs):
         seen.update(kwargs)
-        return SimpleNamespace()
+        return SimpleNamespace(auto_login_token=None)
 
     monkeypatch.setattr(landing, 'activate_guest_purchase', fake_activate)
     monkeypatch.setattr(landing, '_build_purchase_status_response', lambda p: p)
@@ -110,10 +110,15 @@ async def _claim(body, claim_mock):
     with (
         patch.object(landing, 'get_client_ip', return_value='127.0.0.1'),
         patch.object(landing.RateLimitCache, 'is_ip_rate_limited', AsyncMock(return_value=False)),
+        patch.object(landing.RateLimitCache, 'is_subject_rate_limited', AsyncMock(return_value=False)),
         patch.object(landing, 'get_user_by_email', AsyncMock(return_value=None)),
         patch.object(landing, 'evaluate_public_registration', AsyncMock(return_value=allowed)),
         patch.object(landing, 'raise_for_registration_decision', lambda _decision: None),
-        patch.object(landing, '_find_or_create_user', AsyncMock(return_value=(SimpleNamespace(id=20), False))),
+        patch.object(
+            landing,
+            '_find_or_create_user',
+            AsyncMock(return_value=(SimpleNamespace(id=20, cabinet_auth_version=0), True)),
+        ),
         patch.object(landing, 'claim_gift_for_user', claim_mock),
         patch.object(landing, 'get_tariff_by_id', AsyncMock(return_value=None)),
     ):

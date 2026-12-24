@@ -143,15 +143,14 @@ def test_alert_logger_is_not_silenced_as_payment_logger():
 
 
 def _donation_without_created_at(amount: int = 15000) -> str:
-    """Без created_at ключ синтетический (tribute_<tg>_<amount>) и нарочно неуникальный."""
+    """Без created_at ключ — хэш тела события (без sent_at)."""
     return json.dumps(
         {'name': 'new_donation', 'payload': {'donation_request_id': 777, 'amount': amount, 'telegram_user_id': TG_ID}}
     )
 
 
 async def test_failure_after_commit_answers_ok_and_is_not_credited_twice(monkeypatch, service_on):
-    """Деньги уже на балансе — 5xx тут опасен: повтор Tribute с синтетическим ключом, пришедший
-    позже окна дедупа в 24 ч, зачислился бы второй раз. Поэтому 200 и тревога, а не повтор."""
+    """Деньги уже на балансе — повтор не нужен. Поэтому 200 и тревога, а не 5xx."""
     async with memory_session(monkeypatch, TABLES) as db:
         await _seed_user(db)
         service, side_effects, alert = service_on(db)

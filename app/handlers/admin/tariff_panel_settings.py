@@ -25,6 +25,10 @@ from app.utils.panel_tag import normalize_panel_tag
 logger = structlog.get_logger(__name__)
 
 _NO_EXTERNAL_SQUAD = '-'
+# Короткий префикс: Telegram отклоняет всю клавиатуру, если хоть один callback_data
+# длиннее 64 байт. С UUID сквада (36 символов) прежний префикс
+# 'admin_tariff_set_ext_squad:' давал 65 байт уже для тарифа с id=1.
+_SET_EXTERNAL_SQUAD_PREFIX = 'trf_xsq:'
 
 
 def _yes_no(value: bool, language: str = 'ru') -> str:
@@ -376,7 +380,7 @@ def _external_squad_keyboard(tariff: Tariff, squads: list, language: str) -> Inl
                 text=get_texts(language)
                 .t('ADMIN_TARIFF_HELPER_EXTERNAL_SQUAD_KEYBOARD_1')
                 .format(v0='✅' if current is None else '⬜'),
-                callback_data=f'admin_tariff_set_ext_squad:{tariff.id}:{_NO_EXTERNAL_SQUAD}',
+                callback_data=f'{_SET_EXTERNAL_SQUAD_PREFIX}{tariff.id}:{_NO_EXTERNAL_SQUAD}',
             )
         ]
     ]
@@ -385,7 +389,7 @@ def _external_squad_keyboard(tariff: Tariff, squads: list, language: str) -> Inl
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=f'{prefix} {squad.name}', callback_data=f'admin_tariff_set_ext_squad:{tariff.id}:{squad.uuid}'
+                    text=f'{prefix} {squad.name}', callback_data=f'{_SET_EXTERNAL_SQUAD_PREFIX}{tariff.id}:{squad.uuid}'
                 )
             ]
         )
@@ -453,7 +457,7 @@ def register_panel_settings_handlers(dp: Dispatcher) -> None:
     dp.callback_query.register(start_edit_lava_product, F.data.startswith('admin_tariff_edit_lava:'))
     dp.callback_query.register(start_edit_display_order, F.data.startswith('admin_tariff_edit_order:'))
     dp.callback_query.register(start_edit_external_squad, F.data.startswith('admin_tariff_edit_ext_squad:'))
-    dp.callback_query.register(set_external_squad, F.data.startswith('admin_tariff_set_ext_squad:'))
+    dp.callback_query.register(set_external_squad, F.data.startswith(_SET_EXTERNAL_SQUAD_PREFIX))
     dp.message.register(process_panel_tag_input, AdminStates.editing_tariff_panel_tag)
     dp.message.register(process_lava_product_input, AdminStates.editing_tariff_lava_product)
     dp.message.register(process_display_order_input, AdminStates.editing_tariff_display_order)

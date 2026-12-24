@@ -2069,6 +2069,7 @@ async def monitoring_command(message: Message, db_user: User | None = None):
 
 
 @router.message(AdminStates.editing_notification_value)
+@admin_required
 async def process_notification_value_input(message: Message, state: FSMContext, db_user: User | None = None):
     language = _monitoring_language(message, db_user)
     texts = get_texts(language)
@@ -2440,6 +2441,7 @@ async def edit_cooldown(callback: CallbackQuery, state: FSMContext, db_user: Use
 
 
 @router.message(AdminStates.editing_traffic_setting)
+@admin_required
 async def process_traffic_setting_input(message: Message, state: FSMContext, db_user: User | None = None):
     """Обрабатывает ввод настройки мониторинга трафика."""
     language = _monitoring_language(message, db_user)

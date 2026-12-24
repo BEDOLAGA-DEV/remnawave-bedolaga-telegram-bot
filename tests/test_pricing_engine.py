@@ -3,6 +3,7 @@ import itertools
 import pytest
 
 from app.services.pricing_engine import PricingEngine, RenewalPricing
+from app.services.tariff_period_validation import TariffPeriodError
 
 
 @pytest.fixture(autouse=True)
@@ -272,6 +273,7 @@ class TestCalculateRenewalPriceTariffMode:
         subscription = MagicMock()
         subscription.tariff_id = 2
         subscription.tariff = MagicMock()
+        subscription.tariff.is_daily = False
         subscription.tariff.period_prices = {'30': 19000}
         subscription.tariff.device_limit = 2
         subscription.tariff.device_price_kopeks = None
@@ -301,6 +303,7 @@ class TestCalculateRenewalPriceTariffMode:
         subscription = MagicMock()
         subscription.tariff_id = 2
         subscription.tariff = MagicMock()
+        subscription.tariff.is_daily = False
         subscription.tariff.period_prices = {'30': 19000}
         subscription.tariff.device_limit = 2
         subscription.tariff.device_price_kopeks = None
@@ -331,6 +334,7 @@ class TestCalculateRenewalPriceTariffMode:
         subscription = MagicMock()
         subscription.tariff_id = 2
         subscription.tariff = MagicMock()
+        subscription.tariff.is_daily = False
         subscription.tariff.period_prices = {'30': 10000}
         subscription.tariff.device_limit = 2
         subscription.tariff.device_price_kopeks = 3000  # tariff-specific price
@@ -355,6 +359,7 @@ class TestCalculateRenewalPriceTariffMode:
         subscription = MagicMock()
         subscription.tariff_id = 1
         subscription.tariff = MagicMock()
+        subscription.tariff.is_daily = False
         subscription.tariff.period_prices = {'30': 20000}
         subscription.tariff.device_limit = 1
         subscription.tariff.device_price_kopeks = None
@@ -378,7 +383,7 @@ class TestCalculateRenewalPriceTariffMode:
         assert result.final_total == 17100
 
     @pytest.mark.asyncio
-    async def test_tariff_missing_period_returns_zero_base(self):
+    async def test_tariff_missing_period_is_rejected(self):
         engine = PricingEngine()
         db = AsyncMock()
         subscription = MagicMock()
@@ -399,9 +404,9 @@ class TestCalculateRenewalPriceTariffMode:
             patch('app.services.pricing_engine.settings') as ms,
         ):
             ms.PRICE_PER_DEVICE = 5000
-            result = await engine.calculate_renewal_price(db, subscription, 60, user=user)
-        assert result.base_price == 0
-        assert result.final_total == 0
+            with pytest.raises(TariffPeriodError) as exc:
+                await engine.calculate_renewal_price(db, subscription, 60, user=user)
+        assert exc.value.code == 'period_unavailable'
 
     @pytest.mark.asyncio
     async def test_tariff_device_limit_below_tariff_included(self):
@@ -409,6 +414,7 @@ class TestCalculateRenewalPriceTariffMode:
         engine = PricingEngine()
         db = AsyncMock()
         tariff = MagicMock()
+        tariff.is_daily = False
         tariff.id = 1
         tariff.period_prices = {'30': 10000}
         tariff.device_price_kopeks = 5000
@@ -436,6 +442,7 @@ class TestCalculateRenewalPriceTariffMode:
         subscription = MagicMock()
         subscription.tariff_id = 1
         subscription.tariff = MagicMock()
+        subscription.tariff.is_daily = False
         subscription.tariff.period_prices = {'30': 20000}
         subscription.tariff.device_limit = 1
         subscription.tariff.device_price_kopeks = None
@@ -920,6 +927,7 @@ class TestOriginalPriceIdentity:
         engine = PricingEngine()
         db = AsyncMock()
         tariff = MagicMock()
+        tariff.is_daily = False
         tariff.id = 1
         tariff.period_prices = {'30': 20000}
         tariff.device_price_kopeks = 3000
@@ -989,6 +997,7 @@ class TestOriginalPriceIdentity:
         engine = PricingEngine()
         db = AsyncMock()
         tariff = MagicMock()
+        tariff.is_daily = False
         tariff.id = 1
         tariff.period_prices = {'30': 20000}
         tariff.device_price_kopeks = None

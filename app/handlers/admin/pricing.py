@@ -1044,6 +1044,7 @@ async def start_setting_edit(
     await callback.answer()
 
 
+@admin_required
 async def process_pricing_input(
     message: types.Message,
     state: FSMContext,

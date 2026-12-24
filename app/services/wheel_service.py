@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database.crud.subscription import get_subscription_by_user_id
+from app.database.crud.transaction import create_transaction
 from app.database.crud.user import add_user_balance
 from app.database.crud.wheel import (
     create_wheel_spin,
@@ -24,9 +25,11 @@ from app.database.crud.wheel import (
     get_wheel_statistics,
 )
 from app.database.models import (
+    PaymentMethod,
     PromoCode,
     PromoCodeType,
     Subscription,
+    TransactionType,
     User,
     WheelConfig,
     WheelPrize,
@@ -330,8 +333,22 @@ class FortuneWheelService:
         if user.balance_kopeks < kopeks:
             raise ValueError('Недостаточно средств на балансе')
 
-        # Списываем с баланса
+        # Списываем с баланса и пишем списание в историю. Строка попадает в тот же
+        # commit, что и спин (create_wheel_spin), и откатывается вместе с ним.
+        # WITHDRAWAL с методом «баланс»: в кабинете это «Списание», в доход и в
+        # продажи подписок не входит, а расходом сервиса не считается (статистика
+        # транзакций исключает списания с методом «баланс»).
         user.balance_kopeks -= kopeks
+        if kopeks > 0:
+            await create_transaction(
+                db,
+                user_id=user.id,
+                type=TransactionType.WITHDRAWAL,
+                amount_kopeks=-kopeks,
+                description=f'Спин колеса удачи ({config.spin_cost_stars} ⭐ с баланса)',
+                payment_method=PaymentMethod.BALANCE,
+                commit=False,
+            )
         logger.info(
             '💫 Списано ₽ (⭐) с баланса user_id',
             kopeks=round(kopeks / 100, 2),
@@ -508,18 +525,23 @@ class FortuneWheelService:
                             commit=False,
                         )
                         logger.info('💰 Дни конвертированы в баланс для user_id', user_id=user.id)
+                elif await self._days_prize_goes_to_balance(db, subscription):
+                    await add_user_balance(
+                        db,
+                        user,
+                        prize.prize_value_kopeks,
+                        description=f'Выигрыш в колесе удачи: {prize.prize_value} дней (на баланс)',
+                        create_transaction=True,
+                        commit=False,
+                    )
+                    logger.info('💰 Дни конвертированы в баланс для user_id', user_id=user.id)
                 else:
-                    # Оверлей грейса, осевший в подписке (v4.10–4.11), — не её срок: вернуть до расчёта.
-                    from app.services.grace_access_echo import undo_grace_overlay_echo
+                    # Обычная подписка: дни через общее продление, в транзакции спина.
+                    # Оно берёт lock строки и считает срок от перечитанной даты,
+                    # снимает оверлей грейса и приводит трафик к условиям тарифа.
+                    from app.database.crud.subscription import extend_subscription
 
-                    await undo_grace_overlay_echo(db, subscription)
-                    # Обычная подписка - добавляем дни и синхронизируем с RemnaWave
-                    subscription.end_date += timedelta(days=prize.prize_value)
-                    subscription.updated_at = datetime.now(UTC)
-                    # Условия тарифа на новый срок: база тарифа + активные докупки.
-                    from app.database.crud.subscription import reconcile_tariff_traffic_limit
-
-                    await reconcile_tariff_traffic_limit(db, subscription)
+                    await extend_subscription(db, subscription, prize.prize_value, commit=False)
                     logger.info('📅 Начислено дней подписки user_id', prize_value=prize.prize_value, user_id=user.id)
 
             else:
@@ -580,6 +602,17 @@ class FortuneWheelService:
 
         return None
 
+    @staticmethod
+    async def _days_prize_goes_to_balance(db: AsyncSession, subscription: Subscription) -> bool:
+        """Days cannot go to this subscription: it is disabled or billed by live autopay."""
+        from app.database.models import SubscriptionStatus
+        from app.services.cispay_recurrent_guard import has_live_cispay
+        from app.services.payhot_recurrent_guard import has_live_payhot
+
+        if subscription.status == SubscriptionStatus.DISABLED.value:
+            return True
+        return await has_live_payhot(db, subscription.id) or await has_live_cispay(db, subscription.id)
+
     async def _generate_prize_promocode(
         self, db: AsyncSession, user: User, prize: WheelPrize, config: WheelConfig
     ) -> PromoCode:
@@ -623,6 +656,8 @@ class FortuneWheelService:
         5. Создать запись WheelSpin
         6. Вернуть результат
         """
+        # После rollback объект пользователя просрочен: id берём заранее для лога ошибки.
+        user_id = user.id
         try:
             # 1. Проверяем доступность
             availability = await self.check_availability(db, user)
@@ -792,7 +827,7 @@ class FortuneWheelService:
             )
         except Exception as e:
             await db.rollback()
-            logger.exception('Ошибка спина колеса для user_id', user_id=user.id, error=e)
+            logger.exception('Ошибка спина колеса для user_id', user_id=user_id, error=e)
             return SpinResult(
                 success=False,
                 error='internal_error',

@@ -548,6 +548,8 @@ class TabPayPaymentMixin:
                 user.id,
                 payment.amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
+                is_test_payment=bool(getattr(payment, 'is_test', False)),
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения TabPay', error=error)

@@ -574,15 +574,12 @@ class PlategaPaymentMixin:
                 )
                 return
 
-            # Лок строки подписки: продление — read-modify-write ``end_date``, и
-            # конкурентное продление без него теряло бы одно из двух. Порядок локов —
-            # запись Platega, затем Subscription (как в Lava). end_date/status
-            # перечитываем под локом: identity map долгой сессии (свип мониторинга,
-            # expire_on_commit=False) может держать устаревшие значения.
+            # Срок считаем от строки, перечитанной под lock'ом, как Lava и Cashera:
+            # иначе продление, закоммиченное после db.get, перезаписалось бы
+            # устаревшей датой окончания.
             from app.database.crud.subscription import _lock_subscription_row, reconcile_tariff_traffic_limit
 
             await _lock_subscription_row(db, subscription)
-            await db.refresh(subscription, ['end_date', 'status'])
             # Оверлей грейса, осевший в подписке, — не её срок: иначе новый период
             # отсчитывался бы от конца грейса.
             from app.services.grace_access_echo import undo_grace_overlay_echo
@@ -1123,6 +1120,7 @@ class PlategaPaymentMixin:
                 user.id,
                 payment.amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения Platega', error=error)

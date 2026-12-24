@@ -317,6 +317,22 @@ def test_mailto_with_crlf_is_dropped(monkeypatch):
     assert unsub.build_unsubscribe_mailto() == 'mailto:a@b.com?subject=unsubscribe'
 
 
+@pytest.mark.parametrize(
+    'address,expected',
+    [
+        ('unsubscribe@пример.рф', 'mailto:unsubscribe@xn--e1afmkfd.xn--p1ai?subject=unsubscribe'),
+        # Не-ASCII локальная часть в заголовке требует SMTPUTF8, которого у получателя может не быть.
+        ('отписка@пример.рф', ''),
+        ('отписка@example.com', ''),
+        ('unsubscribe@пример..рф', ''),
+        ('unsubscribe', ''),
+    ],
+)
+def test_mailto_is_sent_in_ascii_or_dropped(monkeypatch, address, expected):
+    monkeypatch.setattr(unsub.settings, 'EMAIL_UNSUBSCRIBE_MAILTO', address, raising=False)
+    assert unsub.build_unsubscribe_mailto() == expected
+
+
 # --- Маркетинговый гейт в notification_delivery_service --------------------
 # Функция целиком не исполнялась ни одним тестом: снятие гейта, потеря ссылки
 # и приклеивание ссылки к транзакционному письму — всё проходило незаметно.

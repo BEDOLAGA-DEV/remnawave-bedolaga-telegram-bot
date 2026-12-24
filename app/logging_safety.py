@@ -11,8 +11,12 @@ import aiohttp
 import httpx
 
 
+# expected/sign/signature: подписи вебхуков (верная подпись тела позволяет его переиграть);
+# payload: тела вебхуков и запросов целиком — в них подписи, токены и персональные данные.
 _SENSITIVE_KEY = re.compile(
-    r'^(?:authorization|proxy.authorization|x.secret|x.merchantid|.*(?:api.?key|token|password|secret))$', re.IGNORECASE
+    r'^(?:authorization|proxy.authorization|x.secret|x.merchantid|expected|sign|payload'
+    r'|.*(?:api.?key|token|password|secret|signature))$',
+    re.IGNORECASE,
 )
 # Defense for already interpolated header dictionaries / exception repr strings.
 _HEADER_VALUE = re.compile(

@@ -16,12 +16,13 @@ from app.database.crud.transaction import (
     get_revenue_by_period,
     get_transactions_statistics,
 )
-from app.database.models import PaymentMethod, Transaction, TransactionType, User
+from app.database.models import PaymentMethod, Transaction, TransactionType, User, WithdrawalRequest
 from tests.fixtures.local_day import reset_local_timezone_cache, use_timezone  # noqa: F401
 from tests.fixtures.sqlite_memory import memory_session
 
 
-TABLES = [User.__table__, Transaction.__table__]
+# withdrawal_requests: расходы исключают удержания по заявкам на вывод, вернувшиеся на баланс.
+TABLES = [User.__table__, Transaction.__table__, WithdrawalRequest.__table__]
 GATEWAY = REAL_PAYMENT_METHODS[0]
 
 

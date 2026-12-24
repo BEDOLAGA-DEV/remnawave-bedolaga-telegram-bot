@@ -86,8 +86,6 @@ async def toggle_subscription_pause(
         )
     transaction = None
 
-    subscription.is_daily_paused = new_paused_state
-
     # Apply group discount to daily price (consistent with DailySubscriptionService and miniapp resume)
     from app.services.pricing_engine import PricingEngine
 
@@ -147,6 +145,10 @@ async def toggle_subscription_pause(
             subscription.last_daily_charge_at = datetime.now(UTC)
             subscription.end_date = datetime.now(UTC) + timedelta(days=1)
             subscription.pending_panel_expire_at = subscription.end_date
+
+    # Set after the charge: the balance lock reloads the subscription from the
+    # database and would discard an earlier assignment.
+    subscription.is_daily_paused = new_paused_state
 
     if not new_paused_state and was_disabled:
         from app.services.traffic_purchase_service import stage_daily_resume_grant

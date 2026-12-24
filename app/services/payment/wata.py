@@ -63,6 +63,46 @@ def _extract_transaction_id(payment: Any, remote_link: dict[str, Any] | None = N
     return None
 
 
+def _wata_paid_notification_mismatch(payment: Any, payload: dict[str, Any]) -> str | None:
+    """Почему уведомление «Paid» нельзя засчитать этому платежу (None — можно).
+
+    Ключ подписи у WATA общий для всех мерчантов, а orderId выбирает создатель
+    ссылки. Поэтому подписанное уведомление о чужой оплате с нашим orderId
+    проходит проверку подписи; связывают его с нашим платежом сумма, валюта,
+    терминал и платёжная ссылка. Сумма и валюта обязательны, терминал и ссылка
+    сверяются, когда они есть в уведомлении (убрать поле из подписанного тела нельзя).
+    """
+    from decimal import Decimal, InvalidOperation
+
+    from app.utils.payment_utils import verify_payment_amount
+
+    raw_amount = payload.get('amount')
+    try:
+        received_kopeks = int((Decimal(str(raw_amount)) * 100).quantize(Decimal(1)))
+    except (InvalidOperation, TypeError, ValueError):
+        return 'amount'
+    if raw_amount is None or not verify_payment_amount(received_kopeks, payment.amount_kopeks):
+        return 'amount'
+
+    expected_currency = str(getattr(payment, 'currency', None) or 'RUB').strip().upper()
+    if str(payload.get('currency') or '').strip().upper() != expected_currency:
+        return 'currency'
+
+    received_terminal = (
+        payload.get('terminalPublicId') or payload.get('terminal_public_id') or payload.get('terminalPublicID')
+    )
+    expected_terminal = getattr(payment, 'terminal_public_id', None) or settings.WATA_TERMINAL_PUBLIC_ID
+    if received_terminal and expected_terminal and str(received_terminal) != str(expected_terminal):
+        return 'terminal'
+
+    received_link = payload.get('paymentLinkId')
+    stored_link = getattr(payment, 'payment_link_id', None)
+    if received_link and stored_link and str(received_link) != str(stored_link):
+        return 'payment_link'
+
+    return None
+
+
 class WataPaymentMixin:
     """Encapsulates creation and status handling for WATA payment links."""
 
@@ -248,12 +288,25 @@ class WataPaymentMixin:
                 await db.commit()
                 return True
 
+            mismatch = _wata_paid_notification_mismatch(payment, payload)
+            if mismatch:
+                logger.warning(
+                    'WATA: уведомление об оплате не совпадает с платежом, не зачисляем',
+                    payment_id=payment.id,
+                    order_id=payment.order_id,
+                    mismatch=mismatch,
+                    received_amount=payload.get('amount'),
+                    received_currency=payload.get('currency'),
+                    expected_kopeks=payment.amount_kopeks,
+                )
+                return False
+
             # Inline field updates — NO intermediate commit that would release FOR UPDATE lock
             payment.status = transaction_status
             payment.last_status = transaction_status
             payment.callback_payload = payload
             payment.metadata_json = metadata
-            if terminal_public_id:
+            if terminal_public_id and not payment.terminal_public_id:
                 payment.terminal_public_id = terminal_public_id
             await db.flush()
 
@@ -548,6 +601,7 @@ class WataPaymentMixin:
                 user.id,
                 payment.amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения WATA', error=error)

@@ -601,10 +601,11 @@ def _parse_cryptobot_amount_kopeks(payment: CryptoBotPayment) -> int:
     return 0
 
 
-def _metadata_is_balance(payment: YooKassaPayment) -> bool:
+def _metadata_is_checkable(payment: YooKassaPayment) -> bool:
+    """Top-ups and paid trials: both are completed by the shared YooKassa success handler."""
     metadata = getattr(payment, 'metadata_json', {}) or {}
     payment_type = str(metadata.get('type') or metadata.get('payment_type') or '').lower()
-    return payment_type.startswith('balance_topup')
+    return payment_type.startswith('balance_topup') or payment_type == 'trial'
 
 
 def _build_record(
@@ -788,7 +789,7 @@ async def _fetch_yookassa_payments(db: AsyncSession, cutoff: datetime) -> list[P
     for payment in result.scalars().all():
         if payment.transaction_id:
             continue
-        if not _metadata_is_balance(payment):
+        if not _metadata_is_checkable(payment):
             continue
         if not _is_yookassa_pending(payment):
             continue

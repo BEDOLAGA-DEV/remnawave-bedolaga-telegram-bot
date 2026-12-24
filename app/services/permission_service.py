@@ -137,6 +137,54 @@ def _policy_matches_resource(policy: AccessPolicy, required_perm: str) -> bool:
     return any(fnmatch(action, pattern) for pattern in policy_actions)
 
 
+SUPPORTED_CONDITION_KEYS: frozenset[str] = frozenset({'time_range', 'ip_whitelist', 'weekdays'})
+
+
+def unknown_condition_keys(conditions: dict | None) -> set[str]:
+    """Condition keys the engine does not evaluate (e.g. a rate limit it never enforced)."""
+    if not conditions:
+        return set()
+    return {str(key) for key in conditions} - SUPPORTED_CONDITION_KEYS
+
+
+def validate_policy_conditions(conditions: dict | None) -> None:
+    """Reject conditions the engine cannot enforce, so a policy never silently means less than it says."""
+    if not conditions:
+        return
+    unknown = unknown_condition_keys(conditions)
+    if unknown:
+        raise ValueError(f'Unsupported policy conditions: {", ".join(sorted(unknown))}')
+
+    time_range = conditions.get('time_range')
+    if time_range is not None:
+        if not isinstance(time_range, dict):
+            raise ValueError('time_range must be an object with start and end')
+        try:
+            datetime.strptime(str(time_range['start']), '%H:%M')
+            datetime.strptime(str(time_range['end']), '%H:%M')
+        except (KeyError, ValueError) as exc:
+            raise ValueError('time_range start and end must be HH:MM') from exc
+
+    ip_whitelist = conditions.get('ip_whitelist')
+    if ip_whitelist is not None:
+        if not isinstance(ip_whitelist, list) or not ip_whitelist:
+            raise ValueError('ip_whitelist must be a non-empty list')
+        for entry in ip_whitelist:
+            try:
+                ipaddress.ip_network(str(entry), strict=False)
+            except ValueError as exc:
+                raise ValueError(f'Invalid ip_whitelist entry: {entry}') from exc
+
+    weekdays = conditions.get('weekdays')
+    if weekdays is not None:
+        if (
+            not isinstance(weekdays, list)
+            or not weekdays
+            or not all(isinstance(day, int) and not isinstance(day, bool) and 0 <= day <= 7 for day in weekdays)
+        ):
+            raise ValueError('weekdays must be a non-empty list of day numbers 0-6 (0 = Sunday)')
+
+
 def _evaluate_conditions(
     conditions: dict | None,
     *,
@@ -149,10 +197,26 @@ def _evaluate_conditions(
       must fall within the range (inclusive start, exclusive end).
     - ``ip_whitelist``: ``["192.168.1.0/24", "10.0.0.1"]`` -- *ip_address* must
       match at least one entry (CIDR network or exact host).
-    - ``max_actions_per_hour``: reserved for future rate-limit logic; always passes.
+    - ``weekdays``: ``[1, 2, 3, 4, 5]`` -- current UTC day, 0 = Sunday ... 6 = Saturday
+      (7 is accepted as Sunday too).
+
+    Any other key is not evaluated; callers treat a policy carrying one as
+    restrictive (see ``unknown_condition_keys``).
     """
     if not conditions:
         return True
+
+    # --- weekdays ---
+    weekdays = conditions.get('weekdays')
+    if weekdays is not None:
+        today = (datetime.now(UTC).weekday() + 1) % 7
+        try:
+            allowed_days = {int(day) % 7 for day in weekdays}
+        except (TypeError, ValueError):
+            logger.warning('Invalid weekdays condition', condition=weekdays)
+            return False
+        if today not in allowed_days:
+            return False
 
     # --- time_range ---
     time_range = conditions.get('time_range')
@@ -199,9 +263,6 @@ def _evaluate_conditions(
 
         if not matched:
             return False
-
-    # --- max_actions_per_hour (stub) ---
-    # Will be implemented with rate-limit counters later.
 
     return True
 
@@ -270,43 +331,63 @@ class PermissionService:
             # No ABAC policies -- RBAC alone grants access
             return True, 'Granted by RBAC'
 
-        # Step 4 -- evaluate ABAC policies (highest priority first, already sorted)
-        explicit_deny = False
-        deny_reason = ''
+        # Step 4 -- evaluate ABAC policies (highest priority first, already sorted).
+        # A deny policy applies when its conditions hold. An allow policy narrows the
+        # RBAC grant: when allow policies match the permission, access needs at least
+        # one of them with its conditions met ("only from these IPs", "only in office
+        # hours"). A policy with conditions the engine cannot evaluate never widens
+        # access: as a deny it applies, as an allow it is not satisfied.
+        allow_policies = []
+        satisfied_allow = False
 
         for policy in policies:
             if not _policy_matches_resource(policy, required_permission):
                 continue
 
-            conditions_met = _evaluate_conditions(
-                policy.conditions,
-                ip_address=ip_address,
-            )
-            if not conditions_met:
-                # Conditions not satisfied -- this policy does not apply
-                continue
+            unknown = unknown_condition_keys(policy.conditions)
+            conditions_met = not unknown and _evaluate_conditions(policy.conditions, ip_address=ip_address)
 
             if policy.effect == 'deny':
-                explicit_deny = True
-                deny_reason = f'Denied by policy: {policy.name}'
-                logger.debug(
-                    'Permission denied by ABAC policy',
-                    user_id=user.id,
-                    required=required_permission,
-                    policy_id=policy.id,
-                    policy_name=policy.name,
-                )
-                # Deny is final -- stop evaluation
-                break
+                if conditions_met or unknown:
+                    logger.debug(
+                        'Permission denied by ABAC policy',
+                        user_id=user.id,
+                        required=required_permission,
+                        policy_id=policy.id,
+                        policy_name=policy.name,
+                    )
+                    return False, f'Denied by policy: {policy.name}'
+                continue
 
-            # effect == 'allow' does not override a prior deny at higher priority,
-            # but since policies are sorted desc and deny breaks immediately,
-            # reaching here means no deny has fired yet -- just continue.
+            allow_policies.append(policy)
+            if conditions_met:
+                satisfied_allow = True
 
-        if explicit_deny:
-            return False, deny_reason
+        if allow_policies and not satisfied_allow:
+            names = ', '.join(policy.name for policy in allow_policies)
+            logger.debug(
+                'Permission denied: allow-policy conditions not met',
+                user_id=user.id,
+                required=required_permission,
+                policies=names,
+            )
+            return False, f'Allowed only when policy conditions are met: {names}'
 
         return True, 'Granted by RBAC + ABAC'
+
+    @staticmethod
+    async def get_management_level(db: AsyncSession, user: User) -> int:
+        """Effective level for managing roles, policies and staff.
+
+        Superadmin-tier users (DB level 999 or env ADMIN_IDS/ADMIN_EMAILS) are promoted
+        to ``SUPERADMIN_LEVEL + 1`` so they can manage peers at level 999.
+        """
+        _perms, _names, max_level = await UserRoleCRUD.get_user_permissions(db, user.id)
+        if max_level >= SUPERADMIN_LEVEL:
+            max_level = SUPERADMIN_LEVEL + 1
+        if _is_legacy_admin(user):
+            max_level = max(max_level, SUPERADMIN_LEVEL + 1)
+        return max_level
 
     @staticmethod
     async def get_user_permissions(db: AsyncSession, user_id: int, user: User | None = None) -> dict:

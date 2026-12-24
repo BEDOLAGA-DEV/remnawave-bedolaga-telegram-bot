@@ -354,6 +354,12 @@ async def main():
             except Exception as error:
                 logger.error('❌ Не удалось перенести настройки из файлов в базу', error=error)
 
+        # После загрузки настроек из БД: CABINET_ENABLED может прийти оттуда.
+        jwt_secret_error = settings.get_cabinet_jwt_secret_error()
+        if jwt_secret_error:
+            logger.error('❌ Небезопасный CABINET_JWT_SECRET, запуск остановлен', detail=jwt_secret_error)
+            raise RuntimeError(jwt_secret_error)
+
         bot_run_mode = settings.get_bot_run_mode()
         polling_enabled = bot_run_mode == 'polling'
         telegram_webhook_enabled = bot_run_mode == 'webhook'

@@ -22,6 +22,8 @@ async def test_fulfill_purchase_passes_purchase_context_to_user_resolution():
         contact_type='email',
         contact_value='buyer@example.com',
         tariff_id=23,
+        user_id=None,
+        recipient_warning=None,
     )
     result = MagicMock()
     result.scalars.return_value.first.return_value = purchase
@@ -35,6 +37,7 @@ async def test_fulfill_purchase_passes_purchase_context_to_user_resolution():
             AsyncMock(return_value=(user, True)),
         ) as find_or_create_user,
         patch('app.services.guest_purchase_service.get_tariff_by_id', AsyncMock(return_value=None)),
+        patch('app.services.guest_purchase_service.find_guest_purchase_user', AsyncMock(return_value=None)),
         # Перед созданием юзера fulfillment перепроверяет invite-only политику. На
         # моке сессии чтение настройки падает и честно закрывается 503 — это своя
         # проверка (test_invite_only_landing), здесь она увела бы тест от предмета.

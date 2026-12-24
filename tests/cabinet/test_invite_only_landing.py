@@ -101,6 +101,7 @@ async def test_web_gift_claim_denies_missing_user_before_account_mutation() -> N
     with (
         patch.object(landing, 'get_client_ip', return_value='127.0.0.1'),
         patch.object(landing.RateLimitCache, 'is_ip_rate_limited', AsyncMock(return_value=False)),
+        patch.object(landing.RateLimitCache, 'is_subject_rate_limited', AsyncMock(return_value=False)),
         patch.object(landing, 'get_user_by_email', AsyncMock(return_value=None)),
         patch.object(landing, '_find_or_create_user', create_or_mutate),
         patch.object(landing, 'evaluate_public_registration', AsyncMock(return_value=denied), create=True),

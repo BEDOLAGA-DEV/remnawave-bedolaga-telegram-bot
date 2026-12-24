@@ -1,3 +1,4 @@
+import html
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -6,6 +7,7 @@ from aiogram import Dispatcher, F, types
 from aiogram.fsm.context import FSMContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database.crud.contest import (
     clear_attempts,
     create_round,
@@ -19,11 +21,22 @@ from app.keyboards.admin import (
 )
 from app.localization.texts import get_texts
 from app.services.contest_rotation_service import contest_rotation_service
+from app.services.contests.attempt_service import (
+    MAX_CUSTOM_PRIZE_LENGTH,
+    MAX_PRIZE_DAYS,
+    MAX_PRIZE_KOPEKS,
+    is_valid_prize_type,
+    parse_prize_value,
+)
+from app.services.contests.enums import PrizeType
 from app.states import AdminStates
 from app.utils.decorators import admin_required, error_handler
 
 
 logger = structlog.get_logger(__name__)
+
+# Balance prizes are stored in kopeks; the example shows the admin what a number means.
+_BALANCE_EXAMPLE_KOPEKS = 50000
 
 EDITABLE_FIELDS: dict[str, dict] = {
     'prize_type': {'type': str, 'label': 'тип приза (days/balance/custom)'},
@@ -56,11 +69,12 @@ async def show_daily_contests(
     else:
         for tpl in templates:
             status = '🟢' if tpl.is_enabled else '⚪️'
-            prize_info = f'{tpl.prize_value} ({tpl.prize_type})' if tpl.prize_type else tpl.prize_value
+            prize_value = _prize_value_display(tpl.prize_type, tpl.prize_value)
+            prize_info = f'{prize_value} ({tpl.prize_type})' if tpl.prize_type else prize_value
             lines.append(
-                texts.t('ADMIN_DAILY_CONTEST_UI_017').format(
-                    value1=status, value2=tpl.name, value3=tpl.slug, value4=prize_info, value5=tpl.max_winners
-                )
+                texts.t(
+                    'ADMIN_DAILY_CONTEST_UI_017',
+                ).format(value1=status, value2=tpl.name, value3=tpl.slug, value4=prize_info, value5=tpl.max_winners)
             )
 
     keyboard_rows = []
@@ -129,7 +143,7 @@ async def show_daily_contest(
     lines = [
         f'🏷 <b>{tpl.name}</b> (slug: {tpl.slug})',
         f'{texts.t("ADMIN_CONTEST_STATUS_ACTIVE") if tpl.is_enabled else texts.t("ADMIN_CONTEST_STATUS_INACTIVE")}',
-        texts.t('ADMIN_DAILY_CONTEST_UI_008').format(value1=tpl.prize_type or 'days', value2=tpl.prize_value or '1'),
+        _prize_line(texts, tpl),
         texts.t('ADMIN_DAILY_CONTEST_UI_009').format(value1=tpl.max_winners),
         texts.t('ADMIN_DAILY_CONTEST_UI_010').format(value1=tpl.attempts_per_user),
         texts.t('ADMIN_DAILY_CONTEST_UI_011').format(value1=tpl.times_per_day),
@@ -264,7 +278,7 @@ async def prompt_edit_field(
         return
 
     await state.set_state(AdminStates.editing_daily_contest_field)
-    await state.update_data(template_id=template_id, field=field)
+    await state.update_data(template_id=template_id, field=field, pending_prize_type=None)
     kb = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -275,10 +289,12 @@ async def prompt_edit_field(
             ]
         ]
     )
-    await callback.message.edit_text(
-        texts.t('ADMIN_CONTEST_FIELD_PROMPT').format(label=_field_labels(texts).get(field, field)),
-        reply_markup=kb,
-    )
+    prompt = texts.t(
+        'ADMIN_CONTEST_FIELD_PROMPT',
+    ).format(label=_field_labels(texts).get(field, field))
+    if field == 'prize_value':
+        prompt = f'{prompt}\n{_prize_value_hint(texts, tpl.prize_type or PrizeType.DAYS.value)}'
+    await callback.message.edit_text(prompt, reply_markup=kb)
     await callback.answer()
 
 
@@ -319,18 +335,42 @@ async def process_edit_field(
         await state.clear()
         return
 
-    await update_template_fields(db, tpl, **{field: value})
-    back_kb = types.InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                types.InlineKeyboardButton(
-                    text=texts.BACK,
-                    callback_data=f'admin_daily_contest_{template_id}',
-                )
-            ]
-        ]
-    )
-    await message.answer(texts.t('ADMIN_UPDATED'), reply_markup=back_kb)
+    updates = {field: value}
+    if field in ('prize_type', 'prize_value'):
+        # The pair that would be saved must be one the contest can pay out.
+        pending_type = data.get('pending_prize_type') if field == 'prize_value' else None
+        prize_type = value if field == 'prize_type' else (pending_type or tpl.prize_type or PrizeType.DAYS.value)
+        prize_value = value if field == 'prize_value' else tpl.prize_value
+        problem = None
+        if not is_valid_prize_type(prize_type):
+            problem = texts.t('ADMIN_CONTEST_INVALID_PRIZE_TYPE')
+        elif field == 'prize_type' and prize_type != (tpl.prize_type or PrizeType.DAYS.value):
+            # A new type changes the units of the stored value (days vs kopeks), and
+            # many numbers are valid in both. Nothing is saved until the value for
+            # the new type arrives; then both are saved together.
+            await state.update_data(field='prize_value', pending_prize_type=prize_type)
+            await message.answer(
+                texts.t(
+                    'ADMIN_CONTEST_PRIZE_TYPE_NEEDS_VALUE',
+                ).format(prize_type=prize_type, hint=_prize_value_hint(texts, prize_type)),
+                reply_markup=_back_to_template_kb(texts, template_id),
+            )
+            return
+        elif parse_prize_value(prize_type, prize_value) is None:
+            problem = texts.t('ADMIN_CONTEST_INVALID_PRIZE_VALUE').format(hint=_prize_value_hint(texts, prize_type))
+        if problem:
+            await message.answer(problem)
+            await state.clear()
+            return
+        if pending_type:
+            updates = {'prize_type': pending_type, 'prize_value': value}
+
+    await update_template_fields(db, tpl, **updates)
+    back_kb = _back_to_template_kb(texts, template_id)
+    confirmation = texts.t('ADMIN_UPDATED')
+    if field in ('prize_type', 'prize_value'):
+        confirmation = f'{confirmation}\n{_prize_line(texts, tpl)}'
+    await message.answer(confirmation, reply_markup=back_kb)
     await state.clear()
 
 
@@ -585,6 +625,50 @@ def register_handlers(dp: Dispatcher):
 
     dp.message.register(process_edit_field, AdminStates.editing_daily_contest_field)
     dp.message.register(process_payload, AdminStates.editing_daily_contest_value)
+
+
+def _back_to_template_kb(texts, template_id: int) -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(
+        inline_keyboard=[
+            [types.InlineKeyboardButton(text=texts.BACK, callback_data=f'admin_daily_contest_{template_id}')]
+        ]
+    )
+
+
+def _prize_value_display(prize_type: str | None, prize_value: str | None) -> str:
+    """The raw prize value, with the amount in currency for a balance prize."""
+    raw = (prize_value or '').strip()
+    if prize_type == PrizeType.BALANCE.value:
+        kopeks = parse_prize_value(prize_type, raw)
+        if isinstance(kopeks, int):
+            return f'{html.escape(raw)} = {settings.format_price(kopeks, round_kopeks=False)}'
+    if not raw:
+        return '1' if (prize_type or PrizeType.DAYS.value) == PrizeType.DAYS.value else '—'
+    return html.escape(raw)
+
+
+def _prize_line(texts, tpl: ContestTemplate) -> str:
+    return texts.t('ADMIN_DAILY_CONTEST_UI_008').format(
+        value1=html.escape(tpl.prize_type or PrizeType.DAYS.value),
+        value2=_prize_value_display(tpl.prize_type or PrizeType.DAYS.value, tpl.prize_value),
+    )
+
+
+def _prize_value_hint(texts, prize_type: str) -> str:
+    """What a prize value of this type means and which values are accepted."""
+    if prize_type == PrizeType.BALANCE.value:
+        return texts.t(
+            'ADMIN_CONTEST_PRIZE_HINT_BALANCE',
+        ).format(
+            max_kopeks=MAX_PRIZE_KOPEKS, example=settings.format_price(_BALANCE_EXAMPLE_KOPEKS, round_kopeks=False)
+        )
+    if prize_type == PrizeType.CUSTOM.value:
+        return texts.t(
+            'ADMIN_CONTEST_PRIZE_HINT_CUSTOM',
+        ).format(max_length=MAX_CUSTOM_PRIZE_LENGTH)
+    return texts.t(
+        'ADMIN_CONTEST_PRIZE_HINT_DAYS',
+    ).format(max_days=MAX_PRIZE_DAYS)
 
 
 def _field_labels(texts):

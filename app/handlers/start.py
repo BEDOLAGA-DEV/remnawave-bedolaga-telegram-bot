@@ -82,13 +82,20 @@ from app.services.registration_access_service import (
 from app.services.registration_invite_service import RegistrationInviteConflict, RegistrationInviteService
 from app.services.subscription_service import SubscriptionService
 from app.services.support_settings_service import SupportSettingsService
-from app.services.web_auth_service import WEB_AUTH_TOKEN_MIN_LENGTH, link_web_auth_token
+from app.services.web_auth_service import (
+    WEB_AUTH_TOKEN_MIN_LENGTH,
+    format_web_auth_request,
+    get_pending_web_auth_request,
+    is_administrator_account,
+    link_web_auth_token,
+)
 from app.states import RegistrationStates
 from app.utils.gift_links import InvalidGiftTokenError, parse_gift_claim_input
 from app.utils.long_messages import answer_long_text, edit_long_text, send_long_text
 from app.utils.rich_menu import try_answer_rich_main_menu, try_send_rich_main_menu
 from app.utils.telegram_html import html_to_telegram
 from app.utils.user_utils import generate_unique_referral_code
+from app.utils.validators import sanitize_telegram_name
 
 
 logger = structlog.get_logger(__name__)
@@ -579,6 +586,8 @@ async def _activate_pending_trial(
     rich-меню для него ведёт на оплату в миниапп. Must be called BEFORE
     state.clear().
     """
+    subscription = None
+    trial_claimed = False
     try:
         fresh_state = await state.get_data()
         if not fresh_state.get('pending_trial'):
@@ -621,6 +630,13 @@ async def _activate_pending_trial(
         if not trial_squads:
             trial_squad_uuid = await get_random_trial_squad_uuid(db)
             trial_squads = [trial_squad_uuid] if trial_squad_uuid else []
+
+        # Повторная проверка под блокировкой пользователя (параллельная активация).
+        from app.services.trial_activation_service import claim_trial_for_user
+
+        if await claim_trial_for_user(db, user.id) is None:
+            return
+        trial_claimed = True
 
         subscription = await create_trial_subscription(
             db=db,
@@ -668,6 +684,11 @@ async def _activate_pending_trial(
                 )
     except Exception:
         logger.exception('Не удалось активировать триал по диплинку', user_id=getattr(user, 'id', None))
+        if trial_claimed and subscription is None:
+            # Подписка не создана — триал не выдан, отметку о нём снимаем.
+            from app.services.trial_activation_service import release_trial_claim
+
+            await release_trial_claim(db, user.id)
         return
 
     try:
@@ -1312,6 +1333,13 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             user = db_user or await get_user_by_telegram_id(db, message.from_user.id)
             if user and user.status != UserStatus.DELETED.value:
                 texts = get_texts(user.language)
+                if await is_administrator_account(db, user):
+                    await message.answer(texts.t('WEB_AUTH_ADMIN_FORBIDDEN'))
+                    return
+                auth_request = await get_pending_web_auth_request(web_auth_token)
+                if auth_request is None:
+                    await message.answer(texts.t('WEB_AUTH_EXPIRED'))
+                    return
                 keyboard = types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
@@ -1327,7 +1355,7 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
                     ]
                 )
                 await message.answer(
-                    texts.t('WEB_AUTH_CONFIRM_PROMPT'),
+                    texts.t('WEB_AUTH_CONFIRM_PROMPT') + '\n\n' + format_web_auth_request(texts, auth_request),
                     reply_markup=keyboard,
                 )
             else:
@@ -1519,15 +1547,19 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             logger.info('📝 Username обновлен', old_username=old_username, username=user.username)
             profile_updated = True
 
-        if user.first_name != message.from_user.first_name:
+        # Same sanitizer as AuthMiddleware: comparing with the raw name made
+        # /start overwrite the sanitized value with live HTML markup.
+        tg_first_name = sanitize_telegram_name(message.from_user.first_name)
+        tg_last_name = sanitize_telegram_name(message.from_user.last_name)
+        if user.first_name != tg_first_name:
             old_first_name = user.first_name
-            user.first_name = message.from_user.first_name
+            user.first_name = tg_first_name
             logger.info('📝 Имя обновлено', old_first_name=old_first_name, first_name=user.first_name)
             profile_updated = True
 
-        if user.last_name != message.from_user.last_name:
+        if user.last_name != tg_last_name:
             old_last_name = user.last_name
-            user.last_name = message.from_user.last_name
+            user.last_name = tg_last_name
             logger.info('📝 Фамилия обновлена', old_last_name=old_last_name, last_name=user.last_name)
             profile_updated = True
 
@@ -1681,6 +1713,16 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
                     sa_update(payment_model).where(payment_model.user_id == user.id).values(transaction_id=None)
                 )
 
+            # Заявка на вывод с удержанием отменяется до удаления истории: иначе её
+            # можно было бы одобрить у восстановленного аккаунта без денег на балансе.
+            from app.services.referral_withdrawal_service import (
+                AUTO_CANCEL_CLEANUP_COMMENT,
+                referral_withdrawal_service,
+            )
+
+            await db.flush()
+            await referral_withdrawal_service.release_pending_holds(db, user.id, comment=AUTO_CANCEL_CLEANUP_COMMENT)
+
             await db.execute(delete(Transaction).where(Transaction.user_id == user.id))
 
             if user.balance_kopeks > 0:
@@ -1698,8 +1740,8 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             user.referred_by_id = None
 
             user.username = message.from_user.username
-            user.first_name = message.from_user.first_name
-            user.last_name = message.from_user.last_name
+            user.first_name = sanitize_telegram_name(message.from_user.first_name)
+            user.last_name = sanitize_telegram_name(message.from_user.last_name)
             user.updated_at = datetime.now(UTC)
             user.last_activity = datetime.now(UTC)
 
@@ -2284,8 +2326,8 @@ async def complete_registration_from_callback(callback: types.CallbackQuery, sta
             )
 
         existing_user.username = callback.from_user.username
-        existing_user.first_name = callback.from_user.first_name
-        existing_user.last_name = callback.from_user.last_name
+        existing_user.first_name = sanitize_telegram_name(callback.from_user.first_name)
+        existing_user.last_name = sanitize_telegram_name(callback.from_user.last_name)
         existing_user.language = language
         existing_user.referred_by_id = safe_referrer_id
         existing_user.status = UserStatus.ACTIVE.value
@@ -2631,8 +2673,8 @@ async def complete_registration(message: types.Message, state: FSMContext, db: A
             )
 
         existing_user.username = message.from_user.username
-        existing_user.first_name = message.from_user.first_name
-        existing_user.last_name = message.from_user.last_name
+        existing_user.first_name = sanitize_telegram_name(message.from_user.first_name)
+        existing_user.last_name = sanitize_telegram_name(message.from_user.last_name)
         existing_user.language = language
         existing_user.referred_by_id = safe_referrer_id
         existing_user.status = UserStatus.ACTIVE.value
@@ -3268,6 +3310,10 @@ async def process_webauth_confirm(
     user = await get_user_by_telegram_id(db, callback.from_user.id)
     if not user or user.status != UserStatus.ACTIVE.value:
         await callback.message.edit_text(texts.t('WEB_AUTH_INACTIVE'))
+        return
+
+    if await is_administrator_account(db, user):
+        await callback.message.edit_text(texts.t('WEB_AUTH_ADMIN_FORBIDDEN'))
         return
 
     linked = await link_web_auth_token(token, callback.from_user.id, user.id)

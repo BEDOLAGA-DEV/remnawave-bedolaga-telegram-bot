@@ -55,9 +55,26 @@ def wired(monkeypatch):
         earnings.append(kwargs)
         return SimpleNamespace(id=len(earnings))
 
+    async def fake_credit_referral_commission(_db, *, recipient, referral_id, amount_kopeks, reason, **kwargs):
+        # Атомарное зачисление рефереру: деньги + REFERRAL_REWARD + строка ledger'а.
+        balance_credits.append(
+            {'user_id': recipient.id, 'amount': amount_kopeks, 'type': TransactionType.REFERRAL_REWARD}
+        )
+        earnings.append(
+            {
+                'user_id': recipient.id,
+                'referral_id': referral_id,
+                'amount_kopeks': amount_kopeks,
+                'reason': reason,
+                **kwargs,
+            }
+        )
+        return True
+
     monkeypatch.setattr(referral_service, 'get_user_by_id', fake_get_user_by_id)
     monkeypatch.setattr(referral_service, 'add_user_balance', fake_add_user_balance)
     monkeypatch.setattr(referral_service, 'create_referral_earning', fake_create_referral_earning)
+    monkeypatch.setattr(referral_service, 'credit_referral_commission', fake_credit_referral_commission)
     monkeypatch.setattr(referral_service, 'get_user_campaign_id', AsyncMock(return_value=None))
     monkeypatch.setattr(referral_service, 'get_referral_reward_payment_count', AsyncMock(return_value=0))
     monkeypatch.setattr(referral_service, '_is_commission_limit_reached', AsyncMock(return_value=False))

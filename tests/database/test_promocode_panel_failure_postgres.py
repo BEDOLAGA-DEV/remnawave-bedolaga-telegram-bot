@@ -22,6 +22,11 @@ from tests.fixtures.postgres_db import lock_waiter_appeared, postgres_session
 pytestmark = pytest.mark.postgres
 
 
+def _client_request():
+    """Запрос кабинета с адресом клиента: маршрут учитывает попытки по IP."""
+    return SimpleNamespace(client=SimpleNamespace(host='203.0.113.5'), headers={})
+
+
 @pytest.mark.parametrize('failure', ['none', 'rollback', 'paid_during_sync', 'bound_trial'])
 @pytest.mark.parametrize('multi', [False, True])
 @pytest.mark.parametrize('entry', ['service', 'cabinet'])
@@ -71,7 +76,9 @@ async def test_trial_provisioning_failure_releases_usage_and_allows_retry(
             result = await PromoCodeService().activate_promocode(db, 1, 'TRIAL3')
         else:
             try:
-                response = await cabinet.activate_promocode(cabinet.PromocodeActivateRequest(code='TRIAL3'), user, db)
+                response = await cabinet.activate_promocode(
+                    cabinet.PromocodeActivateRequest(code='TRIAL3'), http_request=_client_request(), user=user, db=db
+                )
             except HTTPException as error:
                 assert error.status_code == 400
                 result = {'success': False, 'error': error.detail['code']}

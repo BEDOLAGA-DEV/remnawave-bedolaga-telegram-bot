@@ -16,8 +16,10 @@ from app.config import settings
 from app.database.models import User
 from app.utils.public_url import public_url
 
+from ..auth.subkeys import derive_subkey
 from ..dependencies import get_current_cabinet_user
 from ..schemas.media import TELEGRAM_FILE_ID_PATTERN
+from ..services.media_upload_registry import UploadRegistryUnavailable, record_upload, uploaded_by
 
 
 logger = structlog.get_logger(__name__)
@@ -104,21 +106,28 @@ _FILE_ID_RE = re.compile(TELEGRAM_FILE_ID_PATTERN)
 # inside authenticated, owner-scoped ticket responses. (Attachments load via
 # <img src>, which can't carry the Authorization header, so a short-lived signed
 # URL is the right primitive.)
-_MEDIA_TOKEN_TTL_SECONDS = 24 * 60 * 60
+# A page re-fetches its links when it loads, so an hour is enough and a leaked
+# link stops working soon.
+_MEDIA_TOKEN_TTL_SECONDS = 60 * 60
+
+# Every signed link names its purpose: the same secret signs several kinds of
+# downloads, and a token minted for one kind must never verify for another.
+MEDIA_DOWNLOAD_PURPOSE = 'cabinet-media'
 
 
-def _media_signature(file_id: str, exp: int) -> str:
-    secret = (settings.get_cabinet_jwt_secret() or '').encode()
-    return hmac.new(secret, f'{file_id}.{exp}'.encode(), hashlib.sha256).hexdigest()
+def _media_signature(subject: str, exp: int, *, purpose: str) -> str:
+    if not purpose or '\n' in purpose:
+        raise ValueError('purpose must be a non-empty single-line string')
+    return hmac.new(derive_subkey('media'), f'{purpose}\n{subject}.{exp}'.encode(), hashlib.sha256).hexdigest()
 
 
-def make_media_token(file_id: str, *, ttl_seconds: int = _MEDIA_TOKEN_TTL_SECONDS) -> str:
-    """Signed, expiring token authorizing download of `file_id` (any opaque subject string)."""
+def make_media_token(subject: str, *, purpose: str, ttl_seconds: int = _MEDIA_TOKEN_TTL_SECONDS) -> str:
+    """Signed, expiring token authorizing download of `subject` for exactly one `purpose`."""
     exp = int(time.time()) + ttl_seconds
-    return f'{exp}.{_media_signature(file_id, exp)}'
+    return f'{exp}.{_media_signature(subject, exp, purpose=purpose)}'
 
 
-def _verify_media_token(file_id: str, token: str) -> bool:
+def _verify_media_token(subject: str, token: str, *, purpose: str) -> bool:
     exp_str, _, sig = (token or '').partition('.')
     if not sig:
         return False
@@ -128,7 +137,30 @@ def _verify_media_token(file_id: str, token: str) -> bool:
         return False
     if exp < int(time.time()):
         return False
-    return hmac.compare_digest(_media_signature(file_id, exp), sig)
+    return hmac.compare_digest(_media_signature(subject, exp, purpose=purpose), sig)
+
+
+async def require_own_uploads(user_id: int, file_ids: list[str]) -> None:
+    """Accept attachments only if ``user_id`` uploaded each of them via /media/upload.
+
+    400 when a file_id is not recorded for this account (never uploaded by it,
+    or the record expired); 503 when the record cannot be checked.
+    """
+    if not file_ids:
+        return
+    try:
+        owned = await uploaded_by(user_id, file_ids)
+    except UploadRegistryUnavailable as error:
+        logger.warning('Cannot check attachment uploader', user_id=user_id, error=str(error))
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail='Attachments are temporarily unavailable, try again later',
+        ) from None
+    if not owned:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Attachment not found, upload it again',
+        )
 
 
 class MediaUploadResponse(BaseModel):
@@ -160,7 +192,7 @@ def _build_media_url(request: Request, file_id: str) -> str:
     """Build a signed, expiring URL for downloading media."""
     base = public_url(request, request.url_for('cabinet_download_media', file_id=file_id))
     sep = '&' if '?' in base else '?'
-    return f'{base}{sep}token={make_media_token(file_id)}'
+    return f'{base}{sep}token={make_media_token(file_id, purpose=MEDIA_DOWNLOAD_PURPOSE)}'
 
 
 @router.post('/upload', response_model=MediaUploadResponse, status_code=status.HTTP_201_CREATED)
@@ -181,8 +213,9 @@ async def upload_media(
             detail=f'Unsupported media type. Allowed: {", ".join(ALLOWED_MEDIA_TYPES)}',
         )
 
-    # Read and validate file
-    file_bytes = await file.read()
+    # Read at most one byte over the limit: enough to tell "too large" apart
+    # without pulling an arbitrarily large upload into memory.
+    file_bytes = await file.read(MAX_FILE_SIZE + 1)
     if not file_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -260,6 +293,14 @@ async def upload_media(
         except Exception:
             pass  # Best-effort cleanup — file_id is already captured
 
+        # Ticket routes accept the file only from this account. Broadcasts and
+        # pinned messages do not check the record, so a Redis outage must not
+        # fail their uploads: a ticket attachment then answers 503 instead.
+        try:
+            await record_upload(user.id, media.file_id)
+        except UploadRegistryUnavailable as error:
+            logger.warning('Upload not recorded for ticket attachments', user_id=user.id, error=str(error))
+
         media_url = _build_media_url(request, media.file_id)
 
         logger.info(
@@ -299,7 +340,7 @@ async def download_media(
     # Validate the id shape, then require a valid, unexpired signed token. The
     # token is minted only inside an authenticated, owner-scoped ticket response,
     # so a leaked raw file_id is not downloadable on its own and the URL expires.
-    if not _FILE_ID_RE.match(file_id) or not _verify_media_token(file_id, token):
+    if not _FILE_ID_RE.fullmatch(file_id) or not _verify_media_token(file_id, token, purpose=MEDIA_DOWNLOAD_PURPOSE):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail='Media file not found',

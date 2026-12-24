@@ -143,6 +143,14 @@ async def delete_subscription(
             detail='Only expired or disabled subscriptions can be deleted',
         )
 
+    # A trial is not deleted by its owner: the row is the record of the trial
+    # taken, and deleting it must not lead to a new one.
+    if getattr(subscription, 'is_trial', False):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Trial subscriptions cannot be deleted',
+        )
+
     from app.services.grace_access_runtime import GraceAccessDeletionBlocked
     from app.services.subscription_deletion_service import delete_subscription_record
 

@@ -297,3 +297,9 @@ async def test_restore_does_not_offer_ineligible_recurring(monkeypatch, enabled,
     await tariff_purchase._add_payhot_restored_purchase_button(keyboard, user, db, state, cart, cart)
     assert len(keyboard.inline_keyboard) == 1
     state.update_data.assert_not_called()
+
+
+def test_status_reason_is_localized():
+    message = handler.format_payhot_status({'status': 'CANCEL_PENDING', 'reason': 'customer'}, get_texts('en'))
+
+    assert 'Cancellation requested by you.' in message

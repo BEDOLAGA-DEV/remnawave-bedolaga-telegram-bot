@@ -133,6 +133,7 @@ async def test_fulfill_verified_transaction_happy_path_credits_balance_after_use
     assert user.balance_kopeks == 11_000
     db.commit.assert_awaited_once()
     side_effects.assert_awaited_once()
+    assert side_effects.await_args.kwargs['is_test_payment'] is True, 'Sandbox-покупка помечается тестовой'
 
 
 @pytest.mark.anyio('asyncio')
@@ -222,9 +223,12 @@ async def test_refund_success_debits_balance_and_marks_transaction_refunded(
         product_id='com.bitnet.vpnclient.topup.100',
         bundle_id='com.bitnet.vpnclient',
         app_account_token='account-token',
+        transaction_id_fk=42,
     )
     subtract_balance = AsyncMock()
     mark_refunded = AsyncMock()
+    reverse = AsyncMock()
+    monkeypatch.setattr('app.services.referral_commission_ledger.reverse_referral_commissions', reverse)
     monkeypatch.setattr(
         'app.services.apple_iap.get_apple_transaction_by_transaction_id_for_update', AsyncMock(return_value=apple_txn)
     )
@@ -239,6 +243,8 @@ async def test_refund_success_debits_balance_and_marks_transaction_refunded(
     assert subtract_balance.await_args.kwargs['amount_kopeks'] == 10_000
     assert subtract_balance.await_args.kwargs['commit'] is False
     mark_refunded.assert_awaited_once_with(db, '2000000123456789')
+    # Комиссии с возвращённой покупки сторнируются без отдельного commit.
+    reverse.assert_awaited_once_with(db, 42, reason='payment_refund')
 
 
 @pytest.mark.anyio('asyncio')

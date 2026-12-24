@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.crud.rbac import AuditLogCRUD
 from app.database.models import User
+from app.utils.csv_safety import sanitize_csv_cell
 
 from ..dependencies import get_cabinet_db, require_permission
 
@@ -73,13 +74,6 @@ _CSV_COLUMNS = [
 ]
 
 
-def _sanitize_csv_cell(value: str) -> str:
-    """Prevent CSV formula injection by prefixing dangerous leading characters."""
-    if value and value[0] in ('=', '+', '-', '@', '\t', '\r'):
-        return f"'{value}"
-    return value
-
-
 def _logs_to_csv(logs) -> str:
     """Serialize audit log entries to CSV string."""
     output = io.StringIO()
@@ -97,10 +91,10 @@ def _logs_to_csv(logs) -> str:
                 log.status,
                 log.ip_address or '',
                 log.request_method or '',
-                _sanitize_csv_cell(log.request_path or ''),
+                sanitize_csv_cell(log.request_path or ''),
                 log.created_at.isoformat() if log.created_at else '',
-                _sanitize_csv_cell((log.user_agent or '')[:200]),
-                _sanitize_csv_cell(str(log.details) if log.details else ''),
+                sanitize_csv_cell((log.user_agent or '')[:200]),
+                sanitize_csv_cell(str(log.details) if log.details else ''),
             ]
         )
 

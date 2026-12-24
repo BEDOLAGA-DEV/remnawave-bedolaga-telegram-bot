@@ -133,7 +133,14 @@ async def test_real_spin_uses_current_cost_and_persists_exact_prize(
         assert spin.payment_value_kopeks == cost
         assert spin.prize_value_kopeks == (2500 if prize_kind == 'balance_bonus' else 330)
         assert spin.is_applied is True
-        transactions = list((await db.execute(select(Transaction))).scalars())
+        transactions = list((await db.execute(select(Transaction).order_by(Transaction.id))).scalars())
+        # Спин за эквивалент Stars с баланса пишет своё списание тем же commit.
+        spin_debits = [t for t in transactions if t.type == 'withdrawal' and t.payment_method == 'balance']
+        transactions = [t for t in transactions if t not in spin_debits]
+        if payment_type == 'telegram_stars':
+            assert [t.amount_kopeks for t in spin_debits] == [-cost]
+        else:
+            assert spin_debits == []
         if prize_kind == 'balance_bonus':
             assert len(transactions) == 1
             assert transactions[0].amount_kopeks == 2500

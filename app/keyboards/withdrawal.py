@@ -22,13 +22,29 @@ from app.database.models import WithdrawalRequestStatus
 from app.localization.texts import get_texts
 
 
-def _actions(request_id: int, status: str, language: str = 'ru') -> list[InlineKeyboardButton]:
+# Одобрение заявки с риском не ниже порога. Префикс намеренно продолжает
+# ``admin_withdrawal_approve_``: кнопку принимает тот же обработчик, и она уже
+# разрешена в групповом админ-чате (group_callbacks).
+RISK_APPROVE_CALLBACK_PREFIX = 'admin_withdrawal_approve_risk_'
+
+
+def _actions(
+    request_id: int, status: str, language: str = 'ru', *, confirm_risk: bool = False
+) -> list[InlineKeyboardButton]:
     if status == WithdrawalRequestStatus.PENDING.value:
-        return [
+        approve = (
             InlineKeyboardButton(
+                text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_RISK_APPROVE'),
+                callback_data=f'{RISK_APPROVE_CALLBACK_PREFIX}{request_id}',
+            )
+            if confirm_risk
+            else InlineKeyboardButton(
                 text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_019'),
                 callback_data=f'admin_withdrawal_approve_{request_id}',
-            ),
+            )
+        )
+        return [
+            approve,
             InlineKeyboardButton(
                 text=get_texts(language).t('ADMIN_WITHDRAWAL_UI_020'),
                 callback_data=f'admin_withdrawal_reject_{request_id}',
@@ -52,13 +68,17 @@ def get_withdrawal_request_keyboard(
     role: str = 'admin',
     navigation: bool = False,
     language: str = 'ru',
+    confirm_risk: bool = False,
 ) -> InlineKeyboardMarkup | None:
-    """Клавиатура заявки по её статусу и роли получателя; ``None`` — кнопок нет."""
+    """Клавиатура заявки по её статусу и роли получателя; ``None`` — кнопок нет.
+
+    ``confirm_risk`` — вместо «Одобрить» показать «Одобрить несмотря на риск».
+    """
     if role not in ('admin', 'group'):
         return None
 
     rows: list[list[InlineKeyboardButton]] = []
-    actions = _actions(request_id, status, language=language)
+    actions = _actions(request_id, status, language=language, confirm_risk=confirm_risk)
     if actions:
         rows.append(actions)
 

@@ -587,8 +587,11 @@ def get_payment_methods_text(language: str) -> str:
     """
     Генерирует текст с описанием доступных способов оплаты
     """
+    from app.keyboards.topup_amounts import payment_method_display_order
+
     texts = get_texts(language)
-    methods = get_available_payment_methods()
+    # Same order as the buttons below the text (cabinet order; stable for unconfigured entries).
+    methods = sorted(get_available_payment_methods(), key=lambda method: payment_method_display_order(method['id']))
 
     if not methods:
         return texts.t('PAYMENT_METHODS_NONE_AVAILABLE')

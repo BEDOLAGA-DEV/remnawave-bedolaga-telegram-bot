@@ -44,6 +44,7 @@ def _user(user_id: int, *, telegram_id: int | None = None, email: str | None = N
         telegram_id=telegram_id,
         email=email,
         email_verified=email is not None,
+        email_verification_source='cabinet' if email is not None else None,
         first_name=f'U{user_id}',
         language='ru',
         status=kw.pop('status', UserStatus.ACTIVE.value),

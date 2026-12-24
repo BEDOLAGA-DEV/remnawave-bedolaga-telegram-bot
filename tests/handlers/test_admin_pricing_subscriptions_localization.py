@@ -26,7 +26,8 @@ async def test_price_input_stores_rounded_kopeks(monkeypatch, language):
         clear=AsyncMock(),
     )
     message = SimpleNamespace(text='12,345 RUB', answer=AsyncMock(), delete=AsyncMock())
-    await pricing.process_pricing_input(message, state, SimpleNamespace(language=language), db)
+    # The admin gate is covered by tests/contracts/test_admin_handlers_gated.py; here only the parsing.
+    await inspect.unwrap(pricing.process_pricing_input)(message, state, SimpleNamespace(language=language), db)
     save.assert_awaited_once_with(db, 'PRICE_30_DAYS', 1235)
     db.commit.assert_awaited_once()
     state.clear.assert_awaited_once()

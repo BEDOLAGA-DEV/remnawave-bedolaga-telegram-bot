@@ -199,6 +199,28 @@ class UserTransactionItem(BaseModel):
     payment_method: str | None = None
     is_completed: bool = True
     created_at: datetime
+    # Пополнение оспорено админом: комиссии пригласившему с него сторнированы
+    disputed_at: datetime | None = None
+    dispute_reason: str | None = None
+
+
+class DisputeDepositRequest(BaseModel):
+    """Mark a user's top-up as disputed."""
+
+    reason: str | None = Field(None, max_length=500)
+
+
+class DisputeDepositResponse(BaseModel):
+    """Result of marking a top-up as disputed."""
+
+    success: bool = True
+    transaction_id: int
+    disputed_at: datetime
+    already_disputed: bool = False
+    earnings_reversed: int = 0
+    reversed_kopeks: int = 0
+    debited_kopeks: int = 0
+    shortfall_kopeks: int = 0
 
 
 class UserReferralInfo(BaseModel):
@@ -229,6 +251,9 @@ class UserDetailResponse(BaseModel):
     # Email (cabinet)
     email: str | None = None
     email_verified: bool = False
+    # Владение адресом подтверждено (письмо, Google/Discord, админ). Только такой
+    # адрес даёт подписку из панели по email и права из ADMIN_EMAILS.
+    email_proven: bool = False
 
     # Dates
     created_at: datetime
@@ -704,6 +729,10 @@ class SyncFromPanelRequest(BaseModel):
     create_if_missing: bool = Field(
         default=False, description='Create subscription if user exists in panel but not in bot'
     )
+    allow_unconfirmed_email: bool = Field(
+        default=False,
+        description='Bind a panel account found only by an email the user has not confirmed',
+    )
 
 
 class SyncFromPanelResponse(BaseModel):
@@ -714,6 +743,8 @@ class SyncFromPanelResponse(BaseModel):
     panel_user: PanelUserInfo | None = None
     changes: dict[str, Any] = {}
     errors: list[str] = []
+    # Аккаунт панели найден только по неподтверждённому адресу пользователя.
+    matched_by_unconfirmed_email: bool = False
 
 
 class SyncToPanelRequest(BaseModel):
@@ -771,6 +802,10 @@ class PanelSyncStatusResponse(BaseModel):
     # расхождением это не считается.
     grace_open: bool = False
     grace_until: datetime | None = None
+
+    # Аккаунт панели найден только по неподтверждённому адресу пользователя: это
+    # может быть чужой аккаунт с тем же email.
+    matched_by_unconfirmed_email: bool = False
 
     # Differences
     has_differences: bool = False

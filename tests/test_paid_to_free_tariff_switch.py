@@ -391,7 +391,7 @@ async def test_miniapp_switch_refuses(monkeypatch):
 
 async def test_miniapp_free_tariff_purchase_refuses_without_charging(monkeypatch):
     miniapp, _ = _patch_miniapp(monkeypatch, _sub())
-    quote = SimpleNamespace(final_total=0, promo_offer_discount=0, breakdown={})
+    quote = SimpleNamespace(final_total=0, original_total=0, promo_offer_discount=0, breakdown={})
     monkeypatch.setattr(
         pricing_module,
         'pricing_engine',

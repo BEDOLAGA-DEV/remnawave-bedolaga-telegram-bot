@@ -46,6 +46,8 @@
 - `.github/assets/`
 - `.github/codeql/`
 - `.github/dependabot.yml` — файл
+- `.github/pip-audit-allowlist.txt` — файл
+- `.github/trivyignore` — файл
 - `.github/workflows/`
 
 ### .github/ISSUE_TEMPLATE
@@ -89,7 +91,7 @@
   Функции: `create_bot` — Create a Bot instance with SOCKS5 proxy and/or custom Telegram API server.
 - `app/cabinet/`
 - `app/config.py` — Python-модуль
-  Классы: `Settings` (424 методов)
+  Классы: `Settings` (425 методов)
   Функции: `transliterate_cyrillic` — Заменяет кириллические буквы латинскими, сохраняя регистр («Шмель» → «Shmel»)., `set_period_prices_from_db` — Устанавливает периоды/цены из БД., `get_db_period_prices` — Возвращает периоды/цены из БД если они загружены., `clear_db_period_prices` — Очищает кеш цен из тарифов (при переключении в classic mode)., `refresh_period_prices` — Rebuild cached period price mapping., `refresh_classic_period_prices` — Rebuild CLASSIC_PERIOD_PRICES from current settings., `get_traffic_prices`, `refresh_traffic_prices`
 - `app/database/`
 - `app/external/`
@@ -130,10 +132,10 @@
 - `app/cabinet/auth/`
 - `app/cabinet/dependencies.py` — Python-модуль
   Классы: нет
-  Функции: `get_cabinet_db` — Get database session for cabinet operations., `get_current_cabinet_user` — Get current authenticated cabinet user from JWT token., `get_optional_cabinet_user` — Optionally get current authenticated cabinet user., `get_current_admin_user` — Get current authenticated admin user., `require_permission` — FastAPI dependency factory for RBAC permission checks.
+  Функции: `get_cabinet_db` — Get database session for cabinet operations., `get_current_cabinet_user` — Get current authenticated cabinet user from JWT token., `get_optional_cabinet_user` — Optionally get current authenticated cabinet user., `current_cabinet_auth_method` — Чем открыт вход текущего запроса (claim ``am``); None — неизвестно., `get_current_admin_user` — Get current authenticated admin user., `require_permission` — FastAPI dependency factory for RBAC permission checks.
 - `app/cabinet/ip_utils.py` — Python-модуль
   Классы: нет
-  Функции: `get_client_ip` — Extract real client IP, trusting proxy headers only from known proxies.
+  Функции: `resolve_client_ip` — Client address for a request that arrived from ``peer_ip`` with ``headers``., `get_client_ip` — Extract real client IP, trusting proxy headers only from known proxies.
 - `app/cabinet/routes/`
 - `app/cabinet/schemas/`
 - `app/cabinet/services/`
@@ -147,6 +149,12 @@
 - `app/cabinet/auth/__init__.py` — Python-модуль
   Классы: нет
   Функции: нет
+- `app/cabinet/auth/account_handover.py` — Python-модуль
+  Классы: нет
+  Функции: `lock_user_row` — Строка пользователя под FOR UPDATE, значения перечитаны из базы., `end_cabinet_sessions` — Все входы в кабинет, выданные до этого момента, перестают действовать. Без commit., `hand_over_to_email_owner` — Передать аккаунт владельцу подтверждённого сейчас адреса. Без commit., `rotate_subscription_links` — Выдать подпискам аккаунта новые ссылки после передачи аккаунта. Never raises.
+- `app/cabinet/auth/auto_login.py` — Python-модуль
+  Классы: нет
+  Функции: `create_single_use_auto_login_token`, `hand_out_auto_login_token` — Swap the stored token of ``purchase`` for a single-use one and clear it. Commits., `consume_auto_login_token` — Accept a decoded auto-login token once. Fails closed without Redis.
 - `app/cabinet/auth/email_auth_gate.py` — Python-модуль
   Классы: нет
   Функции: `is_email_auth_enabled` — Строка в system_settings важнее значения из окружения., `require_email_auth_enabled` — Первый шаг любого email/password-роута: до rate-limit и до таблицы users.
@@ -155,7 +163,10 @@
   Функции: `generate_email_change_code` — Generate a 6-digit verification code for email change., `get_email_change_expires_at` — Get the expiration datetime for an email change code., `generate_verification_token` — Generate a secure random verification token., `generate_password_reset_token` — Generate a secure random password reset token., `get_verification_expires_at` — Get the expiration datetime for a verification token., `get_password_reset_expires_at` — Get the expiration datetime for a password reset token., `is_token_expired` — Check if a token has expired.
 - `app/cabinet/auth/jwt_handler.py` — Python-модуль
   Классы: нет
-  Функции: `create_access_token` — Create a short-lived access token., `create_refresh_token` — Create a long-lived refresh token., `decode_token` — Decode and validate a JWT token., `get_token_payload` — Decode token and verify its type., `create_auto_login_token` — Short-lived JWT for auto-login from guest purchase success page., `get_refresh_token_expires_at` — Get the expiration datetime for a new refresh token.
+  Функции: `token_auth_version`, `current_auth_version`, `token_matches_auth_version` — Токен выдан с текущей версией входов пользователя., `token_auth_method`, `create_access_token` — Create a short-lived access token., `create_refresh_token` — Create a long-lived refresh token., `decode_token` — Decode and validate a JWT token., `get_token_payload` — Decode token and verify its type., `create_auto_login_token` — Short-lived JWT for auto-login from guest purchase success page., `get_refresh_token_expires_at` — Get the expiration datetime for a new refresh token.
+- `app/cabinet/auth/login_throttle.py` — Python-модуль
+  Классы: нет
+  Функции: `ensure_email_login_not_locked`, `reject_email_login` — Учитывает неудачный вход и возвращает единый 401 для raise., `clear_email_login_failures`
 - `app/cabinet/auth/merge_service.py` — Python-модуль
   Классы: нет
   Функции: `store_email_merge_otp` — Store a pending email-merge code for the initiator (overwrites any prior)., `get_email_merge_otp` — Read the pending email-merge code without consuming it., `clear_email_merge_otp` — Drop the pending email-merge code., `create_merge_token` — Generate a merge token and store its payload in Redis., `get_merge_token_data` — Read merge token payload *without* consuming it., `consume_merge_token` — Atomically read and delete a merge token (GETDEL)., `restore_merge_token` — Re-store a consumed merge token so the user can retry after a DB failure.
@@ -164,16 +175,22 @@
   Функции: `generate_oauth_state` — Generate a CSRF state token for OAuth flow., `validate_oauth_state` — Validate and consume a CSRF state token from Redis., `resolve_oauth_redirect_uri` — Pick the OAuth redirect_uri for the request's origin., `get_provider` — Get an OAuth provider instance if enabled.
 - `app/cabinet/auth/password_utils.py` — Python-модуль
   Классы: нет
-  Функции: `hash_password` — Hash a password using bcrypt., `verify_password` — Verify a password against its hash.
+  Функции: `password_fits_bcrypt`, `hash_password` — Hash a password using bcrypt., `verify_password` — Verify a password against its hash., `hash_password_async` — hash_password in a worker thread, at most MAX_CONCURRENT_HASHES at a time., `verify_password_async` — verify_password in a worker thread, at most MAX_CONCURRENT_HASHES at a time.
 - `app/cabinet/auth/registration_access.py` — Python-модуль
   Классы: нет
   Функции: `evaluate_public_registration`, `raise_for_registration_decision`, `is_env_admin_recovery` — True when a non-ACTIVE account must be restored because env names it as admin.
 - `app/cabinet/auth/registration_throttle.py` — Python-модуль
   Классы: нет
   Функции: `enforce_email_registration_throttle`, `enforce_verification_resend_throttle` — Дроссель кнопки «Отправить письмо ещё раз» на экране «Проверьте почту».
+- `app/cabinet/auth/session_lifecycle.py` — Python-модуль
+  Классы: `RefreshTokenRejected` (1 методов), `RotatedRefreshToken`
+  Функции: `hash_refresh_token`, `revoke_all_cabinet_sessions` — End every cabinet session of ``user``. Without commit; returns the number revoked., `rotate_refresh_token` — Replace ``presented`` with a new refresh token of the same session. Without commit.
+- `app/cabinet/auth/subkeys.py` — Python-модуль
+  Классы: нет
+  Функции: `derive_subkey` — HKDF-SHA256 subkey of the cabinet secret for ``purpose``.
 - `app/cabinet/auth/telegram_auth.py` — Python-модуль
   Классы: нет
-  Функции: `validate_telegram_login_widget` — Validate Telegram Login Widget data., `validate_telegram_init_data` — Validate Telegram WebApp initData., `extract_telegram_user_from_init_data` — Extract and validate user info from Telegram WebApp initData., `validate_telegram_oidc_token` — Validate a Telegram OIDC id_token using JWKS.
+  Функции: `validate_telegram_login_widget` — Validate Telegram Login Widget data., `validate_telegram_init_data` — Validate Telegram WebApp initData., `init_data_is_fresh` — auth_date of initData is within ``max_age_seconds``., `extract_telegram_user_from_init_data` — Extract and validate user info from Telegram WebApp initData., `validate_telegram_oidc_token` — Validate a Telegram OIDC id_token using JWKS.
 
 #### app/cabinet/routes
 
@@ -184,8 +201,8 @@
   Классы: `AbuseNoticeResponse`, `AbuseStatusResponse`, `AbuseViolationResponse`, `AbuseOverviewResponse`
   Функции: `my_abuse_status` — Предупреждение для самого клиента., `user_abuse_overview` — Вердикт и история нарушений клиента — для оператора.
 - `app/cabinet/routes/account_linking.py` — Python-модуль
-  Классы: `OAuthStateData`, `LinkedProvider`, `LinkedProvidersResponse`, `LinkInitResponse`, `LinkCallbackRequest`, `LinkCallbackResponse`, `UnlinkResponse`, `LinkTelegramRequest` (1 методов), `MergePreviewSubscription`, `MergePreviewUser`, `MergePreviewResponse`, `MergeRequest`, `MergeResponse`, `ServerCompleteRequest`, `ServerCompleteResponse`
-  Функции: `get_linked_providers` — Return all auth methods with their link status for the current user., `link_provider_init` — Start OAuth flow for linking a new provider to the current account., `link_provider_callback` — Handle OAuth callback for linking a provider to the current account., `unlink_provider` — Unlink an OAuth provider from the current account., `link_telegram` — Link Telegram account via WebApp initData, OIDC id_token, or Login Widget., `link_server_complete` — Complete OAuth account linking without JWT., `get_merge_preview_endpoint` — Preview the result of merging two accounts before confirming., `execute_merge_endpoint` — Execute account merge. Consumes the merge token (one-time use).
+  Классы: `OAuthStateData`, `LinkedProvider`, `LinkedProvidersResponse`, `LinkInitResponse`, `LinkCallbackRequest`, `LinkCallbackResponse`, `UnlinkResponse`, `LinkTelegramRequest` (1 методов), `MergePreviewSubscription`, `MergePreviewUser`, `MergePreviewResponse`, `MergeRequest`, `MergeResponse`, `ServerCompleteRequest`, `ServerCompleteResponse`, `ServerConfirmRequest`, `ServerConfirmResponse`
+  Функции: `get_linked_providers` — Return all auth methods with their link status for the current user., `link_provider_init` — Start OAuth flow for linking a new provider to the current account., `link_provider_callback` — Handle OAuth callback for linking a provider to the current account., `unlink_provider` — Unlink an OAuth provider from the current account., `link_telegram` — Link Telegram account via WebApp initData, OIDC id_token, or Login Widget., `link_server_complete` — Finish the provider sign-in of a link started in the Mini App, without JWT., `link_server_confirm` — Finish a link from the session that started it, with the code from the browser., `get_merge_preview_endpoint` — Preview the result of merging two accounts before confirming., `execute_merge_endpoint` — Execute account merge. Consumes the merge token (one-time use).
 - `app/cabinet/routes/activity.py` — Python-модуль
   Классы: `ActivityEvent`, `ActivityEventsRequest`
   Функции: `report_activity_events` — Принять пачку событий (fire-and-forget, ответ не ждёт записи).
@@ -320,7 +337,7 @@
   Функции: `list_reminders_route`, `audience`, `get_reminder_route`, `create_reminder`, `update_reminder`, `toggle_reminder`, `delete_reminder`, `send_test`
 - `app/cabinet/routes/admin_users.py` — Python-модуль
   Классы: нет
-  Функции: `list_users` — Get paginated list of users with filtering and sorting., `get_users_stats` — Get overall users statistics., `get_user_by_remnawave_identifier` — Resolve an exact Remnawave identifier through its owning subscription only., `get_user_detail` — Get detailed user information by ID., `get_user_by_telegram` — Get user by Telegram ID., `get_user_panel_info` — Get user panel info from Remnawave (config links, traffic, connection data)., `get_subscription_request_history` — Get subscription request history from RemnaWave panel., `get_user_node_usage` — Get user per-node traffic usage (always 30 days with daily breakdown)., `update_user_balance` — Update user balance., `update_user_subscription` — Update user subscription., `get_user_cispay_recurring`, `cancel_user_cispay_recurring`, `get_user_payhot_recurring`, `cancel_user_payhot_recurring`, `cancel_user_sbp_recurring` — Admin best-effort cancel of a user's active Platega SBP auto-renewal., `delete_user_subscription` — Удалить конкретную подписку пользователя из его карточки., `get_user_available_tariffs` — Get list of tariffs available for a specific user., `update_user_status` — Update user status (active, blocked, deleted)., `block_user` — Block a user — sets DB status AND disables panel user in RemnaWave., `unblock_user` — Unblock a user — sets DB status AND re-enables panel user in RemnaWave., `send_user_message` — Send a direct Telegram message to the user via the bot., `update_user_restrictions` — Update user restrictions (topup, subscription)., `update_user_promo_group` — Update user promo group., `update_user_referral_commission` — Update user's individual referral commission percentage., `assign_user_referrer` — Manually assign a referrer to a user (e.g. cabinet-registered users without telegram_id)., `remove_user_referrer` — Remove who referred this user (set referred_by_id to None)., `remove_user_referral` — Remove a specific referral from a user (unbind referral_user from this referrer)., `get_user_devices` — Get user devices from Remnawave panel., `delete_user_device` — Delete a single device for user., `rename_user_device` — Set/clear a local alias for a user's HWID device (admin override)., `reset_user_devices` — Reset all devices for user., `delete_user` — Delete a user., `full_delete_user` — Full user deletion - removes from bot database AND Remnawave panel., `reset_user_trial` — Reset user trial - allows user to activate trial again., `reset_user_subscription` — Reset user subscription - removes/deactivates subscription., `disable_user` — Disable user - deactivates subscription and blocks access., `get_user_referrals` — Get list of users referred by this user., `get_user_transactions` — Get user transactions., `get_user_activity` — Таймлайн активности пользователя в боте и кабинете., `get_user_sync_status` — Get sync status between bot and panel for a user., `sync_user_from_panel` — Sync user data FROM panel TO bot., `sync_user_to_panel` — Отправить данные пользователя из бота в панель., `get_user_gifts` — Get all gift subscriptions sent and received by user.
+  Функции: `list_users` — Get paginated list of users with filtering and sorting., `get_users_stats` — Get overall users statistics., `get_user_by_remnawave_identifier` — Resolve an exact Remnawave identifier through its owning subscription only., `get_user_detail` — Get detailed user information by ID., `get_user_by_telegram` — Get user by Telegram ID., `get_user_panel_info` — Get user panel info from Remnawave (config links, traffic, connection data)., `get_subscription_request_history` — Get subscription request history from RemnaWave panel., `get_user_node_usage` — Get user per-node traffic usage (always 30 days with daily breakdown)., `update_user_balance` — Update user balance., `update_user_subscription` — Update user subscription., `get_user_cispay_recurring`, `cancel_user_cispay_recurring`, `get_user_payhot_recurring`, `cancel_user_payhot_recurring`, `cancel_user_sbp_recurring` — Admin best-effort cancel of a user's active Platega SBP auto-renewal., `delete_user_subscription` — Удалить конкретную подписку пользователя из его карточки., `get_user_available_tariffs` — Get list of tariffs available for a specific user., `update_user_status` — Update user status (active, blocked, deleted)., `block_user` — Block a user — sets DB status AND disables panel user in RemnaWave., `unblock_user` — Unblock a user — sets DB status AND re-enables panel user in RemnaWave., `send_user_message` — Send a direct Telegram message to the user via the bot., `update_user_restrictions` — Update user restrictions (topup, subscription)., `update_user_promo_group` — Update user promo group., `update_user_referral_commission` — Update user's individual referral commission percentage., `assign_user_referrer` — Manually assign a referrer to a user (e.g. cabinet-registered users without telegram_id)., `remove_user_referrer` — Remove who referred this user (set referred_by_id to None)., `remove_user_referral` — Remove a specific referral from a user (unbind referral_user from this referrer)., `get_user_devices` — Get user devices from Remnawave panel., `delete_user_device` — Delete a single device for user., `rename_user_device` — Set/clear a local alias for a user's HWID device (admin override)., `reset_user_devices` — Reset all devices for user., `delete_user` — Delete a user., `full_delete_user` — Full user deletion - removes from bot database AND Remnawave panel., `reset_user_trial` — Reset user trial - allows user to activate trial again., `reset_user_subscription` — Reset user subscription - removes/deactivates subscription., `disable_user` — Disable user - deactivates subscription and blocks access., `get_user_referrals` — Get list of users referred by this user., `get_user_transactions` — Get user transactions., `dispute_user_deposit` — Mark the user's external payment as disputed and reverse referral commissions paid from it., `get_user_activity` — Таймлайн активности пользователя в боте и кабинете., `get_user_sync_status` — Get sync status between bot and panel for a user., `sync_user_from_panel` — Sync user data FROM panel TO bot., `sync_user_to_panel` — Отправить данные пользователя из бота в панель., `get_user_gifts` — Get all gift subscriptions sent and received by user.
 - `app/cabinet/routes/admin_wheel.py` — Python-модуль
   Классы: нет
   Функции: `get_admin_wheel_config` — Получить полную конфигурацию колеса., `update_admin_wheel_config` — Обновить конфигурацию колеса., `get_prizes` — Получить список призов., `create_prize` — Создать новый приз., `update_prize` — Обновить приз., `delete_prize_endpoint` — Удалить приз., `reorder_prizes` — Переупорядочить призы., `get_statistics` — Получить статистику колеса., `get_all_spins_endpoint` — Получить все спины с фильтрами.
@@ -329,7 +346,7 @@
   Функции: `list_withdrawals` — List all withdrawal requests., `get_withdrawal_detail` — Get detailed withdrawal request with risk analysis., `approve_withdrawal` — Approve a withdrawal request., `reject_withdrawal` — Reject a withdrawal request., `complete_withdrawal` — Mark a withdrawal as completed (money transferred).
 - `app/cabinet/routes/auth.py` — Python-модуль
   Классы: нет
-  Функции: `auth_telegram` — Authenticate using Telegram WebApp initData., `auth_telegram_widget` — Authenticate using Telegram Login Widget data., `auth_telegram_oidc` — Authenticate using Telegram OIDC id_token (popup flow)., `register_email` — Register/link email to existing Telegram account., `verify_email_merge` — Confirm an email account merge with the code mailed to the existing account., `register_email_standalone` — Register new account with email and password., `verify_email` — Verify email with token and return auth tokens., `resend_verification` — Resend verification email., `resend_verification_public` — Повторно отправить письмо подтверждения с экрана «Проверьте почту»., `login_email` — Login with email and password., `refresh_token` — Refresh access token using refresh token., `logout` — Logout and revoke refresh token., `auto_login` — Auto-login using a short-lived JWT from guest purchase success page., `forgot_password` — Request password reset., `reset_password` — Reset password with token., `get_current_user` — Get current authenticated user info., `get_my_avatar` — Фото профиля Telegram для шапки кабинета., `get_my_permissions` — Get current user's RBAC permissions, roles, and level., `check_is_admin` — Check if current user is an admin (legacy config or RBAC)., `request_email_change` — Request email change., `verify_email_change` — Verify email change with code., `cancel_email_change` — Cancel pending email change., `get_email_change_status` — Get pending email change status., `request_deep_link_token` — Generate a one-time deep link auth token., `poll_deep_link_token` — Poll for deep link auth completion.
+  Функции: `auth_telegram` — Authenticate using Telegram WebApp initData., `auth_telegram_widget` — Authenticate using Telegram Login Widget data., `auth_telegram_oidc` — Authenticate using Telegram OIDC id_token (popup flow)., `register_email` — Register/link email to existing Telegram account., `verify_email_merge` — Confirm an email account merge with the code mailed to the existing account., `register_email_standalone` — Register new account with email and password., `verify_email` — Verify email with token and return auth tokens., `resend_verification` — Resend verification email., `resend_verification_public` — Повторно отправить письмо подтверждения с экрана «Проверьте почту»., `login_email` — Login with email and password., `refresh_token` — Refresh access token using refresh token., `logout` — Logout and revoke refresh token., `logout_all_sessions` — Sign out every cabinet session of the current user, this one included., `auto_login` — Auto-login using a short-lived JWT from guest purchase success page., `forgot_password` — Request password reset., `reset_password` — Reset password with token., `get_current_user` — Get current authenticated user info., `get_my_avatar` — Фото профиля Telegram для шапки кабинета., `get_my_permissions` — Get current user's RBAC permissions, roles, and level., `check_is_admin` — Check if current user is an admin (legacy config or RBAC)., `request_email_change` — Request email change., `verify_email_change` — Verify email change with code., `cancel_email_change` — Cancel pending email change., `get_email_change_status` — Get pending email change status., `request_deep_link_token` — Generate a one-time deep link auth token., `poll_deep_link_token` — Poll for deep link auth completion.
 - `app/cabinet/routes/balance.py` — Python-модуль
   Классы: нет
   Функции: `get_balance` — Get current user's balance., `get_transactions` — Get transaction history., `get_payment_methods` — Get available payment methods for the current user., `create_stars_invoice` — Создать Telegram Stars invoice для пополнения баланса., `create_saved_card_topup`, `create_topup` — Create payment for balance top-up., `get_pending_payments` — Get user's pending payments for manual verification., `get_latest_payment_by_method` — Get user's most recent payment for a given method (any status, not just pending)., `get_pending_payment_details` — Get details of a specific pending payment., `check_payment_status` — Manually check and update payment status., `get_saved_cards` — Get user's saved payment methods (cards) for recurrent payments., `delete_saved_card` — Unlink (deactivate) a saved payment method.
@@ -338,7 +355,7 @@
   Функции: `ensure_branding_dir` — Ensure branding directory exists., `set_setting_value` — Set a setting value in database., `get_logo_path` — Get the path to the custom logo file (any supported format)., `has_custom_logo` — Check if a custom logo exists., `get_branding` — Get current branding settings., `get_logo` — Get the custom logo image., `get_favicon` — Иконка для <link rel="icon"> кабинета: логотип из админки или монограмма., `get_web_manifest` — Web app manifest кабинета: имя, цвета темы и иконки из брендинга., `get_app_icon` — Иконка приложения для манифеста: непрозрачный квадрат ``size``×``size``., `get_maskable_app_icon` — Maskable-иконка для Android: содержимое в безопасной зоне, края под маску системы., `get_bot_logo` — Get the BOT's menu logo (settings.LOGO_FILE, e.g. vpn_logo.png)., `get_bot_start_video` — Текущее видео стартового меню бота (Telegram file_id)., `upload_bot_start_video` — Загружает видео, которое бот прикрепляет к стартовому меню., `delete_bot_start_video` — Убирает видео — меню возвращается к фото-логотипу/тексту., `update_branding_name` — Update the project name. Admin only. Empty name allowed (logo only mode)., `upload_logo` — Upload a custom logo. Admin only., `delete_logo` — Delete custom logo and revert to letter. Admin only., `validate_hex_color` — Validate hex color format., `get_theme_colors` — Get current theme colors., `update_theme_colors` — Update theme colors. Admin only. Partial update supported., `reset_theme_colors` — Reset theme colors to defaults. Admin only., `get_enabled_themes` — Get which themes are enabled., `update_enabled_themes` — Update which themes are enabled. Admin only. At least one theme must be enabled., `get_animation_enabled` — Get animation enabled setting., `update_animation_enabled` — Update animation enabled setting. Admin only., `get_animation_config` — Get full animation config. Public endpoint., `update_animation_config` — Update animation config (partial update). Admin only., `get_fullscreen_enabled` — Get fullscreen enabled setting., `update_fullscreen_enabled` — Update fullscreen enabled setting. Admin only., `get_email_auth_enabled` — Get email auth enabled setting., `update_email_auth_enabled` — Update email auth enabled setting. Admin only., `get_telegram_widget_config` — Get Telegram Login Widget configuration., `get_analytics_counters` — Get analytics counter settings., `update_analytics_counters` — Update analytics counter settings. Admin only. Partial update supported., `store_yandex_cid` — Store Yandex Metrika ClientID for the authenticated cabinet user., `get_lite_mode_enabled` — Get lite mode enabled setting., `update_lite_mode_enabled` — Update lite mode enabled setting. Admin only., `get_gift_enabled` — Get gift feature enabled setting. Public endpoint., `update_gift_enabled` — Update gift feature enabled setting. Admin only., `get_footer_enabled` — Get legal footer enabled setting. Public endpoint - no authentication required., `update_footer_enabled` — Update legal footer enabled setting. Admin only.
 - `app/cabinet/routes/contests.py` — Python-модуль
   Классы: `ContestInfo`, `ContestGameData`, `ContestAnswerRequest`, `ContestResult`, `ContestsCountResponse`
-  Функции: `get_contests_count` — Get count of contests available for the user., `get_contests` — Get list of available contests/games., `get_contest_game` — Get game data for a specific contest round., `submit_contest_answer` — Submit answer for a contest round.
+  Функции: `get_contests_count` — Get count of contests available for the user., `get_contests` — Get list of available contests/games., `get_contest_game` — Get game data for a specific contest round., `submit_contest_answer` — Submit answer for a contest round. The outcome is decided on the server.
 - `app/cabinet/routes/coupon.py` — Python-модуль
   Классы: нет
   Функции: `redeem_coupon_endpoint` — Redeem a one-time coupon for the current cabinet user., `coupon_status` — Public info about a still-redeemable coupon (no authentication).
@@ -352,11 +369,11 @@
   Классы: нет
   Функции: `list_active_info_pages` — Get all active info pages (public, no auth required)., `get_info_page_tab_replacements` — Get tab replacement mapping (public, no auth required)., `get_info_page_by_slug_public` — Get a single info page by slug (public, no auth required).
 - `app/cabinet/routes/landing.py` — Python-модуль
-  Классы: `LandingFeature`, `LandingTariffPeriod`, `LandingTariff`, `LandingPaymentMethodSubOption`, `LandingPaymentMethod`, `LandingDiscountInfo`, `LandingConfigResponse`, `PurchaseRequest` (2 методов), `PurchaseResponse`, `PurchaseStatusResponse`, `GiftClaimRequest` (2 методов), `GiftClaimResponse`, `ActivatePurchaseRequest` (1 методов)
-  Функции: `get_purchase_status` — Get the status of a guest purchase by token., `activate_purchase` — Activate a pending guest purchase, replacing the user's current subscription., `get_gift_claim` — Public gift claim page data (tariff, period, message, claim links)., `claim_gift` — Web (email) arm of the channel-agnostic gift claim., `get_landing_config` — Get public landing page configuration with tariffs and payment methods., `create_landing_purchase` — Create a guest purchase on a landing page.
+  Классы: `LandingFeature`, `LandingTariffPeriod`, `LandingTariff`, `LandingPaymentMethodSubOption`, `LandingPaymentMethod`, `LandingDiscountInfo`, `LandingConfigResponse`, `PurchaseRequest` (2 методов), `PurchaseResponse`, `PurchaseStatusResponse`, `PendingLandingPurchaseResponse`, `GiftClaimRequest` (2 методов), `GiftClaimResponse`, `ActivatePurchaseRequest` (1 методов), `ActivateMyPurchaseRequest` (1 методов)
+  Функции: `get_purchase_status` — Get the status of a guest purchase by token., `activate_purchase` — Activate a pending guest purchase, replacing the user's current subscription., `list_my_pending_purchases` — Покупки с лендинга на аккаунт вошедшего пользователя, ждущие активации., `activate_my_purchase` — Активировать покупку с лендинга, зачисленную на аккаунт вошедшего пользователя., `get_gift_claim` — Public gift claim page data (tariff, period, message, claim links)., `claim_gift` — Web (email) arm of the channel-agnostic gift claim., `get_landing_config` — Get public landing page configuration with tariffs and payment methods., `create_landing_purchase` — Create a guest purchase on a landing page.
 - `app/cabinet/routes/media.py` — Python-модуль
   Классы: `MediaUploadResponse`
-  Функции: `make_media_token` — Signed, expiring token authorizing download of `file_id` (any opaque subject string)., `upload_media` — Upload media file for use in ticket messages., `download_media` — Download media file by file_id.
+  Функции: `make_media_token` — Signed, expiring token authorizing download of `subject` for exactly one `purpose`., `require_own_uploads` — Accept attachments only if ``user_id`` uploaded each of them via /media/upload., `upload_media` — Upload media file for use in ticket messages., `download_media` — Download media file by file_id.
 - `app/cabinet/routes/news.py` — Python-модуль
   Классы: нет
   Функции: `list_categories` — Get list of distinct news categories., `list_published_news` — Get paginated list of published news articles., `get_article_by_slug` — Get a single published news article by slug. Increments view count.
@@ -414,7 +431,7 @@
   Функции: `get_wheel_config` — Получить конфигурацию колеса удачи., `check_spin_availability` — Проверить доступность спина., `spin_wheel` — Крутить колесо удачи., `get_spin_history` — Получить историю спинов пользователя., `create_stars_invoice` — Создать Telegram Stars invoice для оплаты спина колеса.
 - `app/cabinet/routes/withdrawal.py` — Python-модуль
   Классы: нет
-  Функции: `get_withdrawal_balance` — Get withdrawal balance stats for current user., `create_withdrawal` — Create a withdrawal request., `get_withdrawal_history` — Get user's withdrawal request history., `cancel_withdrawal` — Cancel a pending withdrawal request.
+  Функции: `get_withdrawal_balance` — Get withdrawal balance stats for current user., `create_withdrawal` — Create a withdrawal request., `get_withdrawal_history` — Get user's withdrawal request history., `cancel_withdrawal` — Cancel a pending withdrawal request; the held amount returns to the balance.
 
 ##### app/cabinet/routes/subscription_modules
 
@@ -555,7 +572,7 @@
   Функции: нет
 - `app/cabinet/schemas/tickets.py` — Python-модуль
   Классы: `TicketMediaItem` (1 методов), `TicketMediaItemResponse`, `TicketMessageResponse`, `TicketResponse`, `TicketDetailResponse`, `TicketListResponse`, `TicketCreateRequest` (1 методов), `TicketMessageCreateRequest` (1 методов)
-  Функции: нет
+  Функции: `attachment_file_ids` — Every file_id a request body attaches: the legacy field and the gallery.
 - `app/cabinet/schemas/traffic.py` — Python-модуль
   Классы: `TrafficNodeInfo`, `SubscriptionTrafficInfo`, `UserTrafficItem`, `TrafficUsageResponse`, `SubscriptionEnrichmentInfo`, `UserTrafficEnrichment`, `TrafficEnrichmentResponse`, `ExportCsvRequest`, `ExportCsvResponse`
   Функции: нет
@@ -563,7 +580,7 @@
   Классы: `ReminderCardButton`, `ReminderCard`, `ReminderPayload` (2 методов), `ReminderStats`, `ReminderResponse`, `AudienceRequest`, `AudienceResponse`
   Функции: нет
 - `app/cabinet/schemas/users.py` — Python-модуль
-  Классы: `UserStatusEnum`, `SubscriptionStatusEnum`, `SortByEnum`, `SortOrderEnum`, `TrafficPurchaseItem`, `UserSubscriptionInfo`, `UserPromoGroupInfo`, `SubscriptionListItem`, `UserListItem`, `UsersListResponse`, `UserByRemnawaveResponse`, `UserTransactionItem`, `UserReferralInfo`, `UserDetailResponse`, `UserPanelInfoResponse`, `UserNodeUsageItem`, `UserNodeUsageResponse`, `UpdateBalanceRequest`, `UpdateBalanceResponse`, `UpdateSubscriptionRequest`, `UpdateSubscriptionResponse`, `UpdateUserStatusRequest`, `UpdateUserStatusResponse`, `SendUserMessageRequest`, `SendUserMessageResponse`, `UpdateRestrictionsRequest`, `UpdateRestrictionsResponse`, `UpdatePromoGroupRequest`, `UpdatePromoGroupResponse`, `UpdateReferralCommissionRequest`, `UpdateReferralCommissionResponse`, `AssignReferrerRequest`, `AssignReferrerResponse`, `RemoveReferrerResponse`, `RemoveReferralResponse`, `DeviceInfo`, `UserDevicesResponse`, `DeleteDeviceResponse`, `RenameDeviceRequest`, `RenameDeviceResponse`, `ResetDevicesResponse`, `DeleteUserRequest`, `DeleteUserResponse`, `UsersStatsResponse`, `UserSearchRequest`, `PeriodPriceInfo`, `UserAvailableTariffItem`, `UserAvailableTariffsResponse`, `PanelUserInfo`, `SyncFromPanelRequest`, `SyncFromPanelResponse`, `SyncToPanelRequest`, `SyncToPanelResponse`, `PanelSyncStatusResponse`, `FullDeleteUserRequest`, `FullDeleteUserResponse`, `ResetTrialRequest`, `ResetTrialResponse`, `ResetSubscriptionRequest`, `ResetSubscriptionResponse`, `DisableUserRequest`, `DisableUserResponse`, `AdminUserGiftItem`, `AdminUserGiftsResponse`
+  Классы: `UserStatusEnum`, `SubscriptionStatusEnum`, `SortByEnum`, `SortOrderEnum`, `TrafficPurchaseItem`, `UserSubscriptionInfo`, `UserPromoGroupInfo`, `SubscriptionListItem`, `UserListItem`, `UsersListResponse`, `UserByRemnawaveResponse`, `UserTransactionItem`, `DisputeDepositRequest`, `DisputeDepositResponse`, `UserReferralInfo`, `UserDetailResponse`, `UserPanelInfoResponse`, `UserNodeUsageItem`, `UserNodeUsageResponse`, `UpdateBalanceRequest`, `UpdateBalanceResponse`, `UpdateSubscriptionRequest`, `UpdateSubscriptionResponse`, `UpdateUserStatusRequest`, `UpdateUserStatusResponse`, `SendUserMessageRequest`, `SendUserMessageResponse`, `UpdateRestrictionsRequest`, `UpdateRestrictionsResponse`, `UpdatePromoGroupRequest`, `UpdatePromoGroupResponse`, `UpdateReferralCommissionRequest`, `UpdateReferralCommissionResponse`, `AssignReferrerRequest`, `AssignReferrerResponse`, `RemoveReferrerResponse`, `RemoveReferralResponse`, `DeviceInfo`, `UserDevicesResponse`, `DeleteDeviceResponse`, `RenameDeviceRequest`, `RenameDeviceResponse`, `ResetDevicesResponse`, `DeleteUserRequest`, `DeleteUserResponse`, `UsersStatsResponse`, `UserSearchRequest`, `PeriodPriceInfo`, `UserAvailableTariffItem`, `UserAvailableTariffsResponse`, `PanelUserInfo`, `SyncFromPanelRequest`, `SyncFromPanelResponse`, `SyncToPanelRequest`, `SyncToPanelResponse`, `PanelSyncStatusResponse`, `FullDeleteUserRequest`, `FullDeleteUserResponse`, `ResetTrialRequest`, `ResetTrialResponse`, `ResetSubscriptionRequest`, `ResetSubscriptionResponse`, `DisableUserRequest`, `DisableUserResponse`, `AdminUserGiftItem`, `AdminUserGiftsResponse`
   Функции: нет
 - `app/cabinet/schemas/wheel.py` — Python-модуль
   Классы: `WheelPaymentType`, `WheelPrizeType`, `WheelPrizeDisplay`, `WheelConfigResponse`, `SpinAvailabilityResponse`, `SpinRequest`, `SpinResultResponse`, `SpinHistoryItem`, `SpinHistoryResponse`, `WheelPrizeAdminResponse`, `AdminWheelConfigResponse`, `UpdateWheelConfigRequest`, `CreatePrizeRequest`, `UpdatePrizeRequest`, `ReorderPrizesRequest`, `AdminSpinItem`, `AdminSpinsResponse`, `WheelStatisticsResponse`
@@ -581,13 +598,13 @@
   Классы: нет
   Функции: `layout_is_valid` — Обёртка без {content} проглотила бы тело каждого письма., `unsubscribe_block` — Ссылка отписки — только у маркетинговых писем, у остальных пусто., `build_layout_context` — Реальные значения плейсхолдеров обёртки для языка., `render_email_layout` — Подставляет плейсхолдеры обёртки. Недостающие берутся из build_layout_context., `extract_content_fragment` — Тело письма из готового HTML по маркерам, None если маркеров нет., `reset_email_layout_cache`, `set_cached_email_layouts` — Заменяет кэш; обёртки без {content} отбрасываются с предупреждением., `get_cached_email_layout` — Обёртка для языка; нет своей — русская; нет и её — None (встроенная)., `resolve_email_layout`, `is_layout_cache_stale`, `refresh_email_layout_cache` — Подтягивает сохранённые обёртки, если кэш устарел (или force после сохранения).
 - `app/cabinet/services/email_service.py` — Python-модуль
-  Классы: `EmailService` (24 методов)
+  Классы: `EmailService` (25 методов)
   Функции: нет
 - `app/cabinet/services/email_template_overrides.py` — Python-модуль
   Классы: нет
   Функции: `apply_legacy_aliases` — Возвращает копию контекста со старыми именами плейсхолдеров, если есть новые., `build_common_context` — Values for the type-independent placeholders., `substitute_context_vars` — Replace {var} placeholders in template text with context values., `get_template_override` — Get custom email template from the database., `get_all_overrides` — Get all custom template overrides from the database., `get_overrides_for_type` — Get all language overrides for a specific notification type., `save_template_override` — Save or update a custom email template in the database., `get_rendered_override` — Get a custom template override rendered with the base email template., `delete_template_override` — Delete a custom template override (revert to default).
 - `app/cabinet/services/email_templates.py` — Python-модуль
-  Классы: `EmailNotificationTemplates` (51 методов)
+  Классы: `EmailNotificationTemplates` (52 методов)
   Функции: нет
 - `app/cabinet/services/email_type_switch.py` — Python-модуль
   Классы: нет
@@ -595,6 +612,9 @@
 - `app/cabinet/services/email_unsubscribe.py` — Python-модуль
   Классы: нет
   Функции: `build_token` — Собирает токен отписки для конкретного адреса., `parse_token` — Достаёт (user_id, category) БЕЗ проверки подписи., `verify_token` — Проверяет подпись токена против текущего адреса пользователя., `build_unsubscribe_url` — Публичная ссылка отписки. Пустая строка = отписки в этом письме не будет., `build_unsubscribe_mailto` — mailto-вариант для клиентов без HTTP one-click. Пусто, если не настроен., `apply_unsubscribe` — Выключает маркетинговые рассылки по токену.
+- `app/cabinet/services/media_upload_registry.py` — Python-модуль
+  Классы: `UploadRegistryUnavailable`
+  Функции: `record_upload` — Запомнить, что ``user_id`` загрузил ``file_id``., `uploaded_by` — True, если каждый из ``file_ids`` загружал именно ``user_id``.
 
 #### app/cabinet/utils
 
@@ -651,7 +671,7 @@
   Классы: нет
   Функции: `run_alembic_upgrade` — Run ``alembic upgrade head``, handling fresh and legacy databases., `stamp_alembic_head` — Stamp the DB as being at head without running migrations (for existing DBs).
 - `app/database/models.py` — Python-модуль
-  Классы: `AwareDateTime` (2 методов), `UserStatus`, `SubscriptionStatus`, `TransactionType`, `PromoCodeType`, `PaymentMethod`, `MainMenuButtonActionType`, `MainMenuButtonVisibility`, `WheelPrizeType`, `WheelSpinPaymentType`, `YooKassaPayment` (6 методов), `SavedPaymentMethod` (1 методов), `CryptoBotPayment` (5 методов), `AppleTransaction` (2 методов), `AppleIAPAccount` (1 методов), `AppleNotification` (1 методов), `AppleIAPAbuseEvent` (1 методов), `HeleketPayment` (5 методов), `MulenPayPayment` (2 методов), `Pal24Payment` (3 методов), `WataPayment` (2 методов), `PlategaPayment` (2 методов), `PlategaSubscription` (1 методов), `LavaSubscription` (1 методов), `CasheraSubscription` (1 методов), `CisPaySubscription`, `CisPaySubscriptionCharge`, `CisPaySubscriptionEvent`, `CloudPaymentsPayment` (5 методов), `FreekassaPayment` (5 методов), `KassaAiPayment` (5 методов), `RioPayPayment` (5 методов), `SeverPayPayment` (5 методов), `RollyPayPayment` (5 методов), `OverpayPayment` (5 методов), `AuraPayPayment` (5 методов), `EtoplatezhiPayment` (5 методов), `AntilopayPayment` (5 методов), `JupiterPayment` (5 методов), `DonutPayment` (5 методов), `LavaPayment` (5 методов), `CisPayPayment` (5 методов), `CasheraPayment` (5 методов), `AnorePayment` (4 методов), `PayHotPayment` (4 методов), `PayHotAgreement`, `PayHotChargeAttempt`, `TabPayPayment` (5 методов), `ParityPayPayment` (5 методов), `PromoGroup` (3 методов), `UserPromoGroup` (1 методов), `Tariff` (21 методов), `PartnerStatus`, `User` (12 методов), `Subscription` (16 методов), `GraceAccessSessionModel`, `TrafficAccountingState`, `TrafficAllowance`, `TrafficBaseGrantIntent`, `TrafficPurchase` (1 методов), `Transaction` (1 методов), `TariffPurchaseIntent`, `PaidTrafficResetIntent`, `SubscriptionConversion` (2 методов), `PromoCode` (2 методов), `PromoCodeUse`, `CouponStatus`, `CouponBatch` (2 методов), `Coupon` (1 методов), `ReferralRewardType`, `ReferralRewardTrigger`, `ReferralRewardMode`, `ReferralRewardLevel` (1 методов), `ReferralEarning` (1 методов), `WithdrawalRequestStatus`, `WithdrawalRequest` (1 методов), `PartnerApplication`, `ReferralContest` (1 методов), `ReferralContestEvent` (1 методов), `ReferralContestVirtualParticipant` (1 методов), `ContestTemplate`, `ContestRound`, `ContestAttempt`, `Squad` (1 методов), `ServiceRule`, `PrivacyPolicy`, `PublicOffer`, `LegalConsent`, `RecurrentPayments`, `FaqSetting`, `FaqPage`, `SystemSetting`, `EmailTemplate`, `MonitoringLog`, `SentNotification`, `SubscriptionEvent`, `DiscountOffer`, `PromoOfferTemplate`, `SubscriptionTemporaryAccess`, `PromoOfferLog`, `BroadcastHistory`, `Poll`, `PollQuestion`, `PollOption`, `PollResponse`, `PollAnswer`, `ServerSquad` (3 методов), `SubscriptionServer`, `SupportAuditLog`, `UserMessage` (1 методов), `WelcomeText`, `PinnedMessage`, `AdvertisingCampaign` (4 методов), `AdvertisingCampaignRegistration` (1 методов), `TicketStatus`, `Ticket` (8 методов), `TicketMessage` (3 методов), `WebApiToken` (1 методов), `MainMenuButton` (3 методов), `MenuLayoutHistory` (1 методов), `ButtonClickLog` (1 методов), `Webhook` (1 методов), `WebhookDelivery` (1 методов), `CabinetRefreshToken` (4 методов), `WheelConfig` (1 методов), `WheelPrize` (1 методов), `WheelSpin` (3 методов), `TicketNotification` (1 методов), `PaymentMethodConfig` (1 методов), `RequiredChannel` (1 методов), `UserChannelSubscription` (1 методов), `AdminRole` (1 методов), `UserRole` (1 методов), `AccessPolicy` (1 методов), `AdminAuditLog` (1 методов), `LandingPage` (1 методов), `GuestPurchaseStatus`, `GuestPurchase` (1 методов), `NewsArticle` (1 методов), `NewsCategory` (1 методов), `NewsTag` (1 методов), `YandexClientIdMap`, `InfoPage`, `UserDeviceAlias`, `SystemErrorEvent`, `EmailQueueItem`, `ReachabilityBatch`, `ReachabilityJob`, `ReachabilityLeg`, `ReachabilityTargetPref`, `DpiCheckerAction`, `UserReminder` (1 методов), `UserReminderState`, `SubscriptionRenewalOperation`
+  Классы: `AwareDateTime` (2 методов), `UserStatus`, `SubscriptionStatus`, `TransactionType`, `PromoCodeType`, `PaymentMethod`, `MainMenuButtonActionType`, `MainMenuButtonVisibility`, `WheelPrizeType`, `WheelSpinPaymentType`, `YooKassaPayment` (6 методов), `SavedPaymentMethod` (1 методов), `CryptoBotPayment` (5 методов), `AppleTransaction` (2 методов), `AppleIAPAccount` (1 методов), `AppleNotification` (1 методов), `AppleIAPAbuseEvent` (1 методов), `HeleketPayment` (5 методов), `MulenPayPayment` (2 методов), `Pal24Payment` (3 методов), `WataPayment` (2 методов), `PlategaPayment` (2 методов), `PlategaSubscription` (1 методов), `LavaSubscription` (1 методов), `CasheraSubscription` (1 методов), `CisPaySubscription`, `CisPaySubscriptionCharge`, `CisPaySubscriptionEvent`, `CloudPaymentsPayment` (5 методов), `FreekassaPayment` (5 методов), `KassaAiPayment` (5 методов), `RioPayPayment` (5 методов), `SeverPayPayment` (5 методов), `RollyPayPayment` (5 методов), `OverpayPayment` (5 методов), `AuraPayPayment` (5 методов), `EtoplatezhiPayment` (5 методов), `AntilopayPayment` (5 методов), `JupiterPayment` (5 методов), `DonutPayment` (5 методов), `LavaPayment` (5 методов), `CisPayPayment` (5 методов), `CasheraPayment` (5 методов), `AnorePayment` (4 методов), `PayHotPayment` (4 методов), `PayHotAgreement`, `PayHotChargeAttempt`, `TabPayPayment` (5 методов), `ParityPayPayment` (5 методов), `PromoGroup` (3 методов), `UserPromoGroup` (1 методов), `Tariff` (21 методов), `PartnerStatus`, `User` (12 методов), `Subscription` (16 методов), `GraceAccessSessionModel`, `TrafficAccountingState`, `TrafficAllowance`, `TrafficBaseGrantIntent`, `TrafficPurchase` (1 методов), `Transaction` (1 методов), `TariffPurchaseIntent`, `PaidTrafficResetIntent`, `SubscriptionConversion` (2 методов), `PromoCode` (2 методов), `PromoCodeUse`, `CouponStatus`, `CouponBatch` (2 методов), `Coupon` (1 методов), `ReferralRewardType`, `ReferralRewardTrigger`, `ReferralRewardMode`, `ReferralRewardLevel` (1 методов), `ReferralEarning` (1 методов), `WithdrawalRequestStatus`, `WithdrawalRequest` (3 методов), `PartnerApplication`, `ReferralContest` (1 методов), `ReferralContestEvent` (1 методов), `ReferralContestVirtualParticipant` (1 методов), `ContestTemplate`, `ContestRound`, `ContestAttempt`, `Squad` (1 методов), `ServiceRule`, `PrivacyPolicy`, `PublicOffer`, `LegalConsent`, `RecurrentPayments`, `FaqSetting`, `FaqPage`, `SystemSetting`, `EmailTemplate`, `MonitoringLog`, `SentNotification`, `SubscriptionEvent`, `DiscountOffer`, `PromoOfferTemplate`, `SubscriptionTemporaryAccess`, `PromoOfferLog`, `BroadcastHistory`, `Poll`, `PollQuestion`, `PollOption`, `PollResponse`, `PollAnswer`, `ServerSquad` (3 методов), `SubscriptionServer`, `SupportAuditLog`, `UserMessage` (1 методов), `WelcomeText`, `PinnedMessage`, `AdvertisingCampaign` (4 методов), `AdvertisingCampaignRegistration` (1 методов), `TicketStatus`, `Ticket` (8 методов), `TicketMessage` (3 методов), `WebApiToken` (1 методов), `WebApiTokenTombstone`, `MainMenuButton` (3 методов), `MenuLayoutHistory` (1 методов), `ButtonClickLog` (1 методов), `Webhook` (1 методов), `WebhookDelivery` (1 методов), `CabinetRefreshToken` (4 методов), `WheelConfig` (1 методов), `WheelPrize` (1 методов), `WheelSpin` (3 методов), `TicketNotification` (1 методов), `PaymentMethodConfig` (1 методов), `RequiredChannel` (1 методов), `UserChannelSubscription` (1 методов), `AdminRole` (1 методов), `UserRole` (1 методов), `AccessPolicy` (1 методов), `AdminAuditLog` (1 методов), `LandingPage` (1 методов), `GuestPurchaseStatus`, `GuestPurchase` (1 методов), `NewsArticle` (1 методов), `NewsCategory` (1 методов), `NewsTag` (1 методов), `YandexClientIdMap`, `InfoPage`, `UserDeviceAlias`, `SystemErrorEvent`, `EmailQueueItem`, `ReachabilityBatch`, `ReachabilityJob`, `ReachabilityLeg`, `ReachabilityTargetPref`, `DpiCheckerAction`, `UserReminder` (1 методов), `UserReminderState`, `SubscriptionRenewalOperation`
   Функции: нет
 
 #### app/database/crud
@@ -670,7 +690,7 @@
   Функции: `create_aurapay_payment` — Создает запись о платеже AuraPay., `get_aurapay_payment_by_order_id` — Получает платеж по order_id (internal)., `get_aurapay_payment_by_invoice_id` — Получает платеж по UUID от AuraPay., `get_aurapay_payment_by_id` — Получает платеж по ID., `get_aurapay_payment_by_id_for_update` — Получает платеж по ID с блокировкой FOR UPDATE., `update_aurapay_payment_status` — Обновляет статус платежа., `get_pending_aurapay_payments` — Получает незавершенные платежи пользователя., `get_expired_pending_aurapay_payments` — Получает просроченные платежи в статусе pending., `link_aurapay_payment_to_transaction` — Связывает платеж с транзакцией.
 - `app/database/crud/campaign.py` — Python-модуль
   Классы: нет
-  Функции: `create_campaign`, `get_campaign_by_id`, `get_campaign_by_start_parameter`, `get_campaigns_list`, `get_campaigns_count`, `update_campaign`, `delete_campaign`, `get_campaign_registration_by_user`, `record_campaign_registration` — Создаёт или возвращает запись регистрации в рекламной кампании., `get_campaign_statistics`, `get_campaigns_overview`
+  Функции: `create_campaign`, `get_campaign_by_id`, `get_campaign_by_start_parameter`, `get_campaigns_list`, `get_campaigns_count`, `update_campaign`, `count_campaign_registrations` — Сколько пользователей пришло по кампании., `delete_campaign`, `get_campaign_registration_by_user`, `record_campaign_registration` — Создаёт или возвращает запись регистрации в рекламной кампании., `get_campaign_statistics`, `get_campaigns_overview`
 - `app/database/crud/cashera.py` — Python-модуль
   Классы: нет
   Функции: `create_cashera_payment` — Создаёт запись о платеже Cashera., `get_cashera_payment_by_order_id` — Получает платеж по нашему external_id., `get_cashera_payment_by_invoice_id` — Получает платёж по uuid транзакции Cashera., `get_cashera_payment_by_id` — Получает платеж по локальному ID., `get_cashera_payment_by_id_for_update` — Получает платёж с блокировкой FOR UPDATE., `update_cashera_payment_status` — Обновляет статус платежа., `get_pending_cashera_payments` — Возвращает незавершённые платежи пользователя., `link_cashera_payment_to_transaction` — Связывает платёж с транзакцией.
@@ -685,10 +705,10 @@
   Функции: `reserve_agreement`
 - `app/database/crud/cloudpayments.py` — Python-модуль
   Классы: нет
-  Функции: `create_cloudpayments_payment` — Create a new CloudPayments payment record., `get_cloudpayments_payment_by_invoice_id` — Get CloudPayments payment by invoice ID., `get_cloudpayments_payment_by_id` — Get CloudPayments payment by internal ID., `get_cloudpayments_payment_by_id_for_update`, `get_cloudpayments_payment_by_transaction_id` — Get CloudPayments payment by CloudPayments transaction ID., `update_cloudpayments_payment` — Update CloudPayments payment record., `mark_cloudpayments_payment_as_paid` — Mark CloudPayments payment as paid., `link_cloudpayments_payment_to_transaction` — Link CloudPayments payment to internal transaction., `get_user_cloudpayments_payments` — Get CloudPayments payments for a user.
+  Функции: `create_cloudpayments_payment` — Create a new CloudPayments payment record., `get_cloudpayments_payment_by_invoice_id` — Get CloudPayments payment by invoice ID., `get_cloudpayments_payment_by_id` — Get CloudPayments payment by internal ID., `get_cloudpayments_payment_by_id_for_update` — Lock the payment row and reload it from the database., `get_cloudpayments_payment_by_transaction_id` — Get CloudPayments payment by CloudPayments transaction ID., `update_cloudpayments_payment` — Update CloudPayments payment record., `mark_cloudpayments_payment_as_paid` — Mark CloudPayments payment as paid., `link_cloudpayments_payment_to_transaction` — Link CloudPayments payment to internal transaction., `get_user_cloudpayments_payments` — Get CloudPayments payments for a user.
 - `app/database/crud/contest.py` — Python-модуль
   Классы: нет
-  Функции: `get_template_by_id`, `get_template_by_slug`, `list_templates`, `upsert_template`, `update_template_fields`, `create_round`, `get_active_rounds`, `get_active_round_by_template`, `finish_round`, `increment_winner_count`, `get_attempt`, `create_attempt`, `update_attempt` — Update existing attempt with answer and winner status., `clear_attempts`, `list_winners`
+  Функции: `get_template_by_id`, `get_template_by_slug`, `list_templates`, `upsert_template`, `update_template_fields`, `create_round`, `get_active_rounds`, `get_active_round_by_template`, `finish_round`, `get_attempt`, `create_attempt`, `update_attempt` — Update existing attempt with answer and winner status., `clear_attempts`, `list_winners`
 - `app/database/crud/coupon.py` — Python-модуль
   Классы: нет
   Функции: `generate_coupon_token` — 128-bit hex token: ``coupon_`` + 32 chars fits Telegram's 64-char start param., `create_coupon_batch`, `get_coupon_batch_by_id`, `get_coupon_batches`, `get_coupon_batches_count`, `get_coupon_by_token`, `get_batch_coupon_tokens` — Plain token strings (no entity hydration) — enough for the links export., `get_batch_status_counts`, `get_status_counts_for_batches` — Status counts for many batches in one query (list views)., `revoke_batch_coupons` — Flip all still-active coupons of the batch to REVOKED. Returns how many were revoked., `count_batch_redemptions_by_user` — Сколько купонов партии уже активировал пользователь., `delete_coupon_batch` — Полностью удаляет партию вместе с купонами. Возвращает число купонов., `delete_coupon` — Удаляет один купон партии (например, лишний непогашенный)., `get_coupon_by_id`
@@ -840,7 +860,7 @@
   Классы: нет
   Функции: `get_squad_by_uuid`, `get_available_squads`, `create_squad`, `update_squad`
 - `app/database/crud/subscription.py` — Python-модуль
-  Классы: `TariffAlreadyActiveError` (1 методов), `TariffCopyLimitError` (2 методов)
+  Классы: `TariffAlreadyActiveError` (1 методов), `TariffCopyLimitError` (2 методов), `SubscriptionChangedUnderLock` (1 методов)
   Функции: `new_tariff_copy_key` — Ключ покупки копии тарифа — свой у каждой явной покупки копии., `count_paid_live_subscriptions` — Живые платные (не триальные) подписки человека — то, что держит лимит., `ensure_tariff_copy_allowed` — Отказ ``TariffCopyLimitError``, если новая копия тарифа превысит лимит подписок., `ensure_new_tariff_copy_allowed` — Страховка лимита для строки, которая станет новой копией., `find_tariff_purchase_conflict` — Живая подписка тарифа, в которую покупка упрётся по ``uq_subscriptions_user_tariff_active``., `ensure_tariff_copy_key` — Пометить подписку копией, если она переходит на тариф, который уже живёт рядом., `generate_unique_short_id` — Generate a unique remnawave_short_id (6 hex chars) with collision check., `is_recently_updated_by_webhook` — Return True if subscription was updated by webhook within guard window., `calc_device_limit_on_tariff_switch` — Calculate device_limit when switching tariffs., `calc_device_limit_on_admin_tariff_change` — Calculate device_limit when an admin changes the tariff (one user or bulk action)., `is_active_paid_subscription` — Return True if subscription is active, paid (non-trial), and not expired., `get_subscription_by_user_id` — Get primary subscription for user., `apply_trial_conversion_defaults` — Настройки, которые подписка получает, перестав быть триалом., `create_trial_subscription` — Создает триальную подписку., `resolve_trial_conversion_candidate` — Кандидат конверсии триала, каким его увидит ``create_paid_subscription``., `create_paid_subscription`, `replace_subscription` — Перезаписывает параметры существующей подписки пользователя., `reconcile_tariff_traffic_limit` — Вернуть тарифную подписку к условиям тарифа: база тарифа + активные докупки., `should_carry_trial_remaining_days` — Переносить ли остаток триальных дней на платную подписку при переходе., `extend_subscription` — Продлевает подписку на указанное количество дней., `add_subscription_devices`, `add_subscription_squad`, `remove_subscription_squad`, `decrement_subscription_server_counts` — Decrease server counters linked to the provided subscription., `update_subscription_autopay`, `deactivate_subscription` — Отключить подписку., `reset_subscription` — Полностью обнулить подписку «как будто пользователь её не оформлял», НЕ удаляя, `reactivate_subscription` — Реактивация подписки (например, после повторной подписки на канал или докупки трафика)., `get_expiring_subscriptions`, `get_expired_subscriptions`, `get_subscriptions_for_autopay`, `get_subscriptions_statistics`, `get_trial_statistics`, `wipe_trial_subscriptions` — Снимает доступ и удаляет переданные триал-подписки — единый код для ботовой, `reset_trials_for_users_without_paid_subscription` — Bulk-сброс истёкших триалов у неплативших (кнопка «Сбросить триалы» в боте)., `update_subscription_usage`, `get_all_subscriptions`, `get_subscriptions_batch` — Получает подписки пачками для синхронизации. Загружает связанных пользователей и тарифы., `add_subscription_servers`, `get_subscription_server_ids`, `remove_subscription_servers`, `expire_subscription`, `expire_subscription_if_still_due` — Погасить подписку, только если в базе она всё ещё ACTIVE с прошедшей датой., `check_and_update_subscription_status`, `create_subscription_no_commit` — Создает подписку без немедленного коммита для пакетной обработки, `create_subscription`, `create_pending_subscription` — Creates a pending subscription that will be activated after payment., `create_sbp_pending_subscription` — Заготовка подписки под СБП-оформление (покупка через Platega-рекуррент)., `create_pending_trial_subscription` — Creates a pending trial subscription. Wrapper for create_pending_subscription with is_trial=True., `activate_pending_subscription` — Активирует pending подписку пользователя, меняя её статус на ACTIVE., `activate_pending_trial_subscription` — Активирует pending триальную подписку по её ID после оплаты., `get_daily_subscriptions_for_charge` — Получает все суточные подписки, которые нужно обработать для списания., `get_disabled_daily_subscriptions_for_resume` — Получает список DISABLED суточных подписок, которые можно возобновить., `get_expired_daily_subscriptions_for_recovery` — Получает EXPIRED суточные подписки, которые были ошибочно экспайрены, `get_limited_daily_subscriptions_for_recovery` — Суточные подписки, застрявшие в LIMITED (панель зарезала их по лимиту трафика)., `pause_daily_subscription` — Приостанавливает суточную подписку (списание не будет происходить)., `resume_daily_subscription` — Возобновляет суточную подписку (списание продолжится)., `update_daily_charge_time` — Обновляет время последнего суточного списания и продлевает подписку на 1 день., `suspend_daily_subscription_insufficient_balance` — Приостанавливает подписку из-за недостатка баланса., `get_subscription_with_tariff` — Получает подписку пользователя с загруженным тарифом., `toggle_daily_subscription_pause` — Переключает состояние паузы суточной подписки., `get_active_subscriptions_by_user_id` — Get all active/trial/limited subscriptions for a user., `get_subscription_by_id_for_user` — Get subscription by ID with ownership check (IDOR protection)., `get_subscription_by_id` — Get subscription by ID (admin use only, no ownership check)., `get_subscription_by_user_and_tariff` — Get a subscription for a specific user+tariff combination., `get_subscription_by_copy_key` — Подписка, купленная (или реанимированная) покупкой копии с этим ключом., `get_live_subscriptions_by_user_and_tariff` — Все живые платные подписки человека на тариф — копии, между которыми он выбирает., `get_alive_trial_subscription` — Alive (active/trial/limited) trial subscription of the user, if any., `deactivate_user_trial_subscriptions` — Deactivate all trial subscriptions for a user., `get_all_subscriptions_by_user_id` — Get all subscriptions for a user (any status).
 - `app/database/crud/subscription_conversion.py` — Python-модуль
   Классы: нет
@@ -871,7 +891,7 @@
   Функции: нет
 - `app/database/crud/transaction.py` — Python-модуль
   Классы: нет
-  Функции: `traffic_addon_clause` — SQL-условие: описание транзакции похоже на докупку трафика., `device_addon_clause` — SQL-условие: описание транзакции похоже на покупку доп. устройств., `addon_description_clause` — SQL-условие: транзакция — любой доп (трафик или устройства), не продажа/продление., `create_transaction`, `emit_transaction_side_effects` — Fire side-effects that were deferred when create_transaction(commit=False) was used., `get_transaction_by_id`, `get_transaction_by_external_id`, `get_user_transactions`, `get_user_transactions_count`, `get_user_total_spent_kopeks` — Sum of personal spending for promo group auto-assignment., `get_last_subscription_payment_at` — Когда человек последний раз платил за подписку (завершённая оплата подписки)., `complete_transaction`, `get_pending_transactions`, `get_transactions_statistics`, `get_revenue_by_period` — Доход по календарным дням settings.TIMEZONE за последние ``days`` дней, включая сегодня., `find_tribute_transactions_by_payment_id`, `check_tribute_payment_duplicate`, `create_unique_tribute_transaction` — Create a Tribute deposit transaction idempotently.
+  Функции: `traffic_addon_clause` — SQL-условие: описание транзакции похоже на докупку трафика., `device_addon_clause` — SQL-условие: описание транзакции похоже на покупку доп. устройств., `addon_description_clause` — SQL-условие: транзакция — любой доп (трафик или устройства), не продажа/продление., `released_hold_transaction_ids` — Удержания по заявкам, сумма которых вернулась на баланс (отказ или отмена)., `hold_release_transaction_ids` — Возвраты удержаний по заявкам на вывод (REFUND, не связанный с платежом)., `create_transaction`, `emit_transaction_side_effects` — Fire side-effects that were deferred when create_transaction(commit=False) was used., `get_transaction_by_id`, `get_transaction_by_external_id`, `get_user_transactions`, `get_user_transactions_count`, `mark_transaction_reversed` — Mark a charge as reversed in the caller's transaction (no commit)., `get_user_total_spent_kopeks` — Sum of personal spending for promo group auto-assignment., `get_last_subscription_payment_at` — Когда человек последний раз платил за подписку (завершённая оплата подписки)., `complete_transaction`, `get_pending_transactions`, `get_transactions_statistics`, `get_revenue_by_period` — Доход по календарным дням settings.TIMEZONE за последние ``days`` дней, включая сегодня., `find_tribute_transactions_by_payment_id`, `check_tribute_payment_duplicate`, `create_unique_tribute_transaction` — Create a Tribute deposit transaction idempotently.
 - `app/database/crud/user.py` — Python-модуль
   Классы: нет
   Функции: `generate_referral_code`, `get_user_by_id`, `get_user_by_telegram_id`, `find_phantom_user_by_username` — Find a phantom user created by guest purchase (no telegram_id, auth_type=telegram)., `get_user_by_username`, `get_user_by_referral_code`, `get_user_by_remnawave_id` — Найти бот-пользователя по числовому id пользователя панели., `create_unique_referral_code`, `create_user_no_commit` — Создает пользователя без немедленного коммита для пакетной обработки, `emit_user_created_event` — Emit the best-effort post-commit user.created event for a persisted user., `create_user`, `update_user`, `lock_user_for_update` — Lock user row with SELECT FOR UPDATE to prevent concurrent balance modifications., `add_user_balance`, `add_user_balance_by_id`, `lock_user_for_pricing` — Lock user row with FOR NO KEY UPDATE and return refreshed instance., `subtract_user_balance`, `cleanup_expired_promo_offer_discounts`, `get_users_list` — Страница списка пользователей админки., `get_users_count`, `get_users_spending_stats` — Получает статистику трат для списка пользователей., `get_referrals`, `get_users_for_promo_segment`, `get_inactive_users`, `delete_user`, `get_users_statistics`, `get_users_with_active_subscriptions` — Получает список пользователей с активными подписками., `create_user_by_email` — Создать пользователя через email регистрацию (без Telegram)., `get_user_by_email` — Get user by email address (case-insensitive)., `get_user_by_email_alias` — Найти пользователя, чей адрес ведёт в тот же ящик, что и ``email``., `is_email_taken` — Check if email is already taken by another user., `set_email_change_pending` — Set pending email change for user., `verify_and_apply_email_change` — Verify email change code and apply the change., `clear_email_change_pending` — Clear pending email change data., `get_user_by_oauth_provider` — Find a user by OAuth provider ID., `set_user_oauth_provider_id` — Link an OAuth provider ID to an existing user., `provider_attested_email` — Email, который держится только на этом провайдере: получен от него (backfill при, `clear_user_oauth_provider_id` — Unlink an OAuth provider from an existing user (set column to None)., `create_user_by_oauth` — Create a new user via OAuth provider., `lock_user_subscriptions_for_update` — Lock all subscriptions for a user using SELECT FOR UPDATE.
@@ -892,7 +912,7 @@
   Функции: `create_wata_payment`, `get_wata_payment_by_id`, `get_wata_payment_by_id_for_update`, `get_wata_payment_by_link_id`, `get_wata_payment_by_order_id`, `update_wata_payment_status`, `link_wata_payment_to_transaction`
 - `app/database/crud/web_api_token.py` — Python-модуль
   Классы: нет
-  Функции: `list_tokens`, `get_token_by_id`, `get_token_by_hash`, `create_token`, `update_token`, `set_tokens_active_status`, `delete_token`
+  Функции: `list_tokens`, `get_token_by_id`, `get_token_by_hash`, `create_token`, `update_token`, `set_tokens_active_status`, `delete_token` — Delete the token and remember its hash, so the env bootstrap token never comes back., `is_token_hash_tombstoned`
 - `app/database/crud/webhook.py` — Python-модуль
   Классы: нет
   Функции: `create_webhook` — Создать новый webhook., `get_webhook_by_id` — Получить webhook по ID., `list_webhooks` — Список webhooks с фильтрами., `get_active_webhooks_for_event` — Получить все активные webhooks для конкретного события., `update_webhook` — Обновить webhook., `delete_webhook` — Удалить webhook., `record_webhook_delivery` — Записать попытку доставки webhook., `update_webhook_stats` — Обновить статистику webhook.
@@ -948,7 +968,7 @@
   Классы: `TelegramStarsService` (6 методов)
   Функции: нет
 - `app/external/tribute.py` — Python-модуль
-  Классы: `TributeService` (6 методов)
+  Классы: `TributeService` (7 методов)
   Функции: нет
 - `app/external/wata_webhook.py` — Python-модуль
   Классы: `WataPublicKeyProvider` (3 методов), `WataWebhookHandler` (5 методов)
@@ -958,7 +978,7 @@
   Функции: нет
 - `app/external/yookassa_webhook.py` — Python-модуль
   Классы: `YooKassaWebhookHandler` (5 методов)
-  Функции: `collect_yookassa_ip_candidates`, `resolve_webhook_client_ip` — Адрес отправителя вебхука без доверия к заголовкам, которые мог выставить сам клиент., `is_yookassa_ip_allowed`, `create_yookassa_webhook_app`, `start_yookassa_webhook_server`
+  Функции: `collect_yookassa_ip_candidates`, `resolve_webhook_client_ip` — Адрес отправителя вебхука без доверия к заголовкам, которые мог выставить сам клиент., `resolve_webhook_sender_ip` — Адрес отправителя вебхука строкой для IP-allowlist провайдера; пусто, если не определён., `is_yookassa_ip_allowed`, `create_yookassa_webhook_app`, `start_yookassa_webhook_server`
 
 ### app/handlers
 
@@ -990,7 +1010,7 @@
   Функции: `show_promocode_menu`, `activate_promocode_for_registration` — Активирует промокод для пользователя., `process_promocode`, `handle_promo_subscription_select` — Handle subscription selection for promocode with days in multi-tariff., `register_handlers`
 - `app/handlers/referral.py` — Python-модуль
   Классы: нет
-  Функции: `show_referral_info`, `show_referral_qr`, `show_detailed_referral_list`, `show_referral_analytics`, `create_invite_message`, `show_withdrawal_info` — Показывает информацию о выводе реферального баланса., `start_withdrawal_request` — Начинает процесс оформления заявки на вывод., `process_withdrawal_amount` — Обрабатывает ввод суммы для вывода., `process_withdrawal_amount_callback` — Обрабатывает выбор суммы для вывода через кнопку., `process_payment_details` — Обрабатывает ввод реквизитов и показывает подтверждение., `confirm_withdrawal_request` — Подтверждает и создаёт заявку на вывод., `cancel_withdrawal_request` — Отменяет процесс создания заявки на вывод., `register_handlers`
+  Функции: `show_referral_info`, `show_referral_qr`, `show_detailed_referral_list`, `show_referral_analytics`, `create_invite_message`, `show_withdrawal_info` — Показывает информацию о выводе реферального баланса., `ask_revoke_withdrawal_request` — Подтверждение отмены своей заявки в ожидании., `revoke_withdrawal_request` — Отменяет свою заявку в ожидании: удержанная сумма возвращается на баланс., `start_withdrawal_request` — Начинает процесс оформления заявки на вывод., `process_withdrawal_amount` — Обрабатывает ввод суммы для вывода., `process_withdrawal_amount_callback` — Обрабатывает выбор суммы для вывода через кнопку., `process_payment_details` — Обрабатывает ввод реквизитов и показывает подтверждение., `confirm_withdrawal_request` — Подтверждает и создаёт заявку на вывод., `cancel_withdrawal_request` — Отменяет процесс создания заявки на вывод., `register_handlers`
 - `app/handlers/referral_settings.py` — Python-модуль
   Классы: нет
   Функции: `show_reward_settings`, `set_reward_preference` — Сохранить, что получать. Неразрешённая настройка не сохраняется вовсе., `set_days_target` — Сохранить подписку для дней., `register_handlers`
@@ -1102,7 +1122,7 @@
   Функции: `show_reward_levels`, `toggle_reward_scheme` — Переключить схему наград., `add_reward_level`, `import_legacy_settings` — Перенести действующие настройки ``REFERRAL_*`` в уровень 1., `show_reward_level`, `toggle_level_active`, `cycle_level_mode` — Перебрать активные бонусы уровня: деньги → дни → оба., `cycle_level_trigger`, `confirm_delete_level` — Спросить перед удалением., `toggle_threshold_population` — Кого считать при проверке порога: всех приглашённых или только с пополнением., `delete_level`, `choose_level_tariff`, `set_level_tariff`, `start_level_value_edit`, `process_level_value`, `toggle_levels_mode` — Переключить, что означает номер уровня: глубину цепочки или ранг партнёра., `toggle_user_choice` — Разрешить или запретить пользователю выбирать вид награды и подписку для дней., `start_depth_edit` — Правка глубины обхода цепочки., `process_depth_value`, `register_handlers`
 - `app/handlers/admin/referrals.py` — Python-модуль
   Классы: нет
-  Функции: `show_referral_statistics`, `show_top_referrers` — Показывает топ рефереров (по умолчанию: неделя, по заработку)., `show_top_referrers_filtered` — Обрабатывает выбор периода и сортировки., `show_referral_settings`, `show_pending_withdrawal_requests` — Показывает список ожидающих заявок на вывод., `view_withdrawal_request` — Показывает детали заявки на вывод., `approve_withdrawal_request` — Одобряет заявку на вывод., `reject_withdrawal_request` — Отклоняет заявку на вывод., `complete_withdrawal_request` — Отмечает заявку как выполненную (деньги переведены)., `start_test_referral_earning` — Начинает процесс тестового начисления реферального дохода., `process_test_referral_earning` — Обрабатывает ввод тестового начисления., `show_referral_diagnostics` — Показывает диагностику реферальной системы по логам., `preview_referral_fixes` — Показывает предпросмотр исправлений потерянных рефералов., `apply_referral_fixes` — Применяет исправления потерянных рефералов., `check_missing_bonuses` — Проверяет по БД — всем ли рефералам начислены бонусы., `apply_missing_bonuses` — Применяет начисление пропущенных бонусов., `sync_referrals_with_contest` — Синхронизирует всех рефералов с активными конкурсами., `request_log_file_upload` — Запрашивает загрузку лог-файла для анализа., `receive_log_file` — Получает и анализирует загруженный лог-файл., `register_handlers`
+  Функции: `show_referral_statistics`, `show_top_referrers` — Показывает топ рефереров (по умолчанию: неделя, по заработку)., `show_top_referrers_filtered` — Обрабатывает выбор периода и сортировки., `show_referral_settings`, `show_pending_withdrawal_requests` — Показывает список ожидающих заявок на вывод., `view_withdrawal_request` — Показывает детали заявки на вывод., `approve_withdrawal_request` — Одобряет заявку на вывод., `reject_withdrawal_request` — Отклоняет заявку на вывод; удержанная сумма возвращается на баланс., `complete_withdrawal_request` — Отмечает заявку как выполненную (деньги переведены)., `start_test_referral_earning` — Начинает процесс тестового начисления реферального дохода., `process_test_referral_earning` — Обрабатывает ввод тестового начисления., `show_referral_diagnostics` — Показывает диагностику реферальной системы по логам., `preview_referral_fixes` — Показывает предпросмотр исправлений потерянных рефералов., `apply_referral_fixes` — Применяет исправления потерянных рефералов., `check_missing_bonuses` — Проверяет по БД — всем ли рефералам начислены бонусы., `apply_missing_bonuses` — Применяет начисление пропущенных бонусов., `sync_referrals_with_contest` — Синхронизирует всех рефералов с активными конкурсами., `request_log_file_upload` — Запрашивает загрузку лог-файла для анализа., `receive_log_file` — Получает и анализирует загруженный лог-файл., `register_handlers`
 - `app/handlers/admin/remnawave.py` — Python-модуль
   Классы: нет
   Функции: `show_squad_migration_menu`, `paginate_migration_source`, `handle_migration_source_selection`, `paginate_migration_target`, `handle_migration_target_selection`, `change_migration_target`, `confirm_squad_migration`, `cancel_squad_migration`, `handle_migration_page_info`, `show_remnawave_menu`, `show_system_stats`, `show_traffic_stats`, `show_nodes_management`, `show_node_details`, `manage_node`, `show_node_statistics`, `show_squad_details`, `manage_squad_action`, `show_squad_edit_menu`, `show_squad_inbounds_selection`, `show_squad_rename_form`, `cancel_squad_rename`, `process_squad_new_name`, `toggle_squad_inbound`, `save_squad_inbounds`, `show_squad_edit_menu_short`, `start_squad_creation`, `process_squad_name`, `toggle_create_inbound`, `finish_squad_creation`, `cancel_squad_creation`, `restart_all_nodes`, `show_sync_options`, `show_auto_sync_settings`, `toggle_auto_sync_setting`, `prompt_auto_sync_schedule`, `cancel_auto_sync_schedule`, `run_auto_sync_now`, `save_auto_sync_schedule`, `sync_all_users` — Выполняет полную синхронизацию всех пользователей, `sync_users_to_panel`, `show_squads_management`, `register_handlers`
@@ -1336,7 +1356,7 @@
   Функции: `get_main_reply_keyboard`, `get_admin_reply_keyboard`, `get_cancel_keyboard`, `get_confirmation_reply_keyboard`, `get_skip_keyboard`, `remove_keyboard`, `get_contact_keyboard`, `get_location_keyboard`
 - `app/keyboards/topup_amounts.py` — Python-модуль
   Классы: нет
-  Функции: `resolve_config_method_id`, `format_quick_amount`, `get_topup_amount_keyboard`
+  Функции: `resolve_config_method_id`, `payment_method_display_order` — Sort key from the cabinet's saved order; sub-methods follow their provider's position., `format_quick_amount`, `get_topup_amount_keyboard`
 - `app/keyboards/withdrawal.py` — Python-модуль
   Классы: нет
   Функции: `get_withdrawal_request_keyboard` — Клавиатура заявки по её статусу и роли получателя; ``None`` — кнопок нет.
@@ -1494,7 +1514,7 @@
   Классы: нет
   Функции: `get_merge_preview` — Возвращает превью данных обоих аккаунтов для подтверждения мержа., `flush_remnawave_deletions` — Удаляет (или деактивирует как fallback) пользователей RemnaWave., `execute_merge` — Выполняет атомарный мерж двух аккаунтов. Caller отвечает за commit/rollback.
 - `app/services/admin_notification_service.py` — Python-модуль
-  Классы: `NotificationCategory`, `AdminNotificationService` (54 методов)
+  Классы: `NotificationCategory`, `AdminNotificationService` (55 методов)
   Функции: нет
 - `app/services/anore_service.py` — Python-модуль
   Классы: `AnoreAPIError` (1 методов), `AnoreConfig` (1 методов), `AnoreService` (5 методов)
@@ -1508,6 +1528,9 @@
 - `app/services/apple_iap_reconciliation_service.py` — Python-модуль
   Классы: `AppleReconciliationResult`, `AppleIAPReconciliationService` (3 методов)
   Функции: нет
+- `app/services/audit_log_redaction.py` — Python-модуль
+  Классы: нет
+  Функции: `redact_request_body` — Тело запроса в том виде, в котором его можно хранить в журнале., `redact_query_params`, `redact_audit_details` — Очистить ``details`` строки журнала (новой или уже сохранённой).
 - `app/services/aurapay_service.py` — Python-модуль
   Классы: `AuraPayAPIError` (1 методов), `AuraPayService` (10 методов)
   Функции: нет
@@ -1517,8 +1540,11 @@
 - `app/services/autopay_period.py` — Python-модуль
   Классы: нет
   Функции: `resolve_autopay_period_candidate` — Return ``candidate`` only if it is a valid renewal period for ``tariff``., `resolve_subscription_autopay_period` — Period for the next autopay charge.
+- `app/services/backup_restore_safety.py` — Python-модуль
+  Классы: `UnsafeBackupError`
+  Функции: `resolve_archive_member` — Путь внутри распакованного архива; всё, что уводит наружу, — ошибка., `validate_psql_script_lines` — Отвергает SQL-дамп, в котором ``psql`` выполнил бы мета-команду., `validate_psql_script` — Проверяет файл дампа построчно, не читая его в память целиком.
 - `app/services/backup_service.py` — Python-модуль
-  Классы: `BackupMetadata`, `BackupSettings`, `BackupService` (54 методов)
+  Классы: `BackupMetadata`, `BackupSettings`, `BackupService` (55 методов)
   Функции: нет
 - `app/services/ban_notification_service.py` — Python-модуль
   Классы: `BanNotificationService` (9 методов)
@@ -1646,8 +1672,8 @@
   Классы: нет
   Функции: `repair_deleted_grace_squad`, `overlay_after_confirmed_deletion` — Allow teardown from deletion-only state, without assigning replacement access.
 - `app/services/guest_purchase_service.py` — Python-модуль
-  Классы: `GuestPurchaseError` (1 методов), `TariffChoiceRequiredError` (2 методов)
-  Функции: `get_claimable_gift` — Resolve one still-activatable gift by full token or deep-link prefix., `require_tariff_choice` — Raise ``TariffChoiceRequiredError`` when a user-facing activation must ask first., `validate_and_calculate` — Validate tariff/period against landing config and return (tariff, price_kopeks)., `create_purchase` — Create a guest purchase record., `fulfill_purchase` — Fulfill a paid guest purchase by creating/extending the user account and subscription., `find_guest_purchase_user` — Find a guest-purchase user without mutating the account or session state., `evaluate_guest_purchase_registration` — Evaluate invite-only policy before a landing flow may mutate ``User``., `send_guest_notification` — Send notification for guest purchase delivery or activation requirement., `notify_gift_claim_available` — Best-effort: tell people a paid gift is waiting, with the CLAIM link., `activate_purchase` — Activate a PENDING_ACTIVATION purchase by replacing or creating a subscription., `retry_stuck_paid_purchases` — Retry fulfillment for purchases stuck in PAID status., `retry_stuck_pending_activation` — Retry activation for purchases stuck in PENDING_ACTIVATION status., `recover_stuck_pending_purchases` — Recover purchases stuck in PENDING by checking provider payment status.
+  Классы: `GuestPurchaseLoginRequiredError`, `GuestPurchaseError` (1 методов), `TariffChoiceRequiredError` (2 методов)
+  Функции: `is_delivered_to_existing_account` — Покупка (не подарок) зачислена на аккаунт, существовавший до неё., `email_belongs_to_unconfirmed_account` — Адрес записан на аккаунт, владелец которого ящик не подтверждал., `get_claimable_gift` — Resolve one still-activatable gift by full token or deep-link prefix., `require_tariff_choice` — Raise ``TariffChoiceRequiredError`` when a user-facing activation must ask first., `validate_and_calculate` — Validate tariff/period against landing config and return (tariff, price_kopeks)., `create_purchase` — Create a guest purchase record., `fulfill_purchase` — Fulfill a paid guest purchase by creating/extending the user account and subscription., `find_guest_purchase_user` — Find a guest-purchase user without mutating the account or session state., `evaluate_guest_purchase_registration` — Evaluate invite-only policy before a landing flow may mutate ``User``., `notify_owner_about_credited_purchase` — Сообщить владельцу, что на его аккаунт зачислена покупка с лендинга., `send_guest_notification` — Send notification for guest purchase delivery or activation requirement., `notify_gift_claim_available` — Best-effort: tell people a paid gift is waiting, with the CLAIM link., `activate_purchase` — Activate a PENDING_ACTIVATION purchase by replacing or creating a subscription., `retry_stuck_paid_purchases` — Retry fulfillment for purchases stuck in PAID status., `retry_stuck_pending_activation` — Retry activation for purchases stuck in PENDING_ACTIVATION status., `recover_stuck_pending_purchases` — Recover purchases stuck in PENDING by checking provider payment status.
 - `app/services/jupiter_service.py` — Python-модуль
   Классы: `JupiterAPIError` (1 методов), `JupiterService` (19 методов)
   Функции: нет
@@ -1778,8 +1804,8 @@
   Классы: `PendingPayment` (1 методов), `AutoPaymentVerificationService` (7 методов)
   Функции: `method_display_name`, `get_enabled_auto_methods`, `list_recent_pending_payments` — Return pending payments (top-ups) from supported providers within the age window., `get_payment_record` — Load single payment record and normalize it to :class:`PendingPayment`., `run_manual_check` — Trigger provider specific status refresh and return the updated record.
 - `app/services/permission_service.py` — Python-модуль
-  Классы: `PermissionService` (3 методов)
-  Функции: `get_all_permissions` — Return flat list of all permissions: ``['users:read', 'users:edit', ...]``., `permission_matches` — Check if *user_perm* grants access for *required_perm*.
+  Классы: `PermissionService` (4 методов)
+  Функции: `get_all_permissions` — Return flat list of all permissions: ``['users:read', 'users:edit', ...]``., `permission_matches` — Check if *user_perm* grants access for *required_perm*., `unknown_condition_keys` — Condition keys the engine does not evaluate (e.g. a rate limit it never enforced)., `validate_policy_conditions` — Reject conditions the engine cannot enforce, so a policy never silently means less than it says.
 - `app/services/phantom_service.py` — Python-модуль
   Классы: нет
   Функции: `claim_phantom` — Claim a phantom user by backfilling Telegram profile data., `merge_phantom_into_user` — Merge phantom user into active user using the full account merge service., `sync_remnawave_after_phantom_merge` — Sync Remnawave panel after a phantom merge that transferred a subscription.
@@ -1796,7 +1822,7 @@
   Классы: нет
   Функции: `build_start_keyboard`, `send_poll_to_users`, `reward_user_for_poll`, `get_next_question`, `get_question_option`
 - `app/services/pricing_engine.py` — Python-модуль
-  Классы: `TariffSwitchPricingUnavailableError`, `TariffBreakdown`, `ClassicBreakdown`, `RenewalPricing` (1 методов), `TariffSwitchResult` (2 методов), `PricingEngine` (23 методов)
+  Классы: `TariffSwitchPricingUnavailableError`, `ServerSelectionError` (1 методов), `TariffBreakdown`, `ClassicBreakdown`, `RenewalPricing` (1 методов), `TariffSwitchResult` (2 методов), `PricingEngine` (23 методов)
   Функции: нет
 - `app/services/privacy_policy_service.py` — Python-модуль
   Классы: `PrivacyPolicyService` (9 методов)
@@ -1816,6 +1842,9 @@
 - `app/services/promo_offer_service.py` — Python-модуль
   Классы: `PromoOfferService` (3 методов)
   Функции: нет
+- `app/services/promocode_attempt_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `public_promocode_error` — Код ошибки для клиента: ошибки поиска кода неразличимы между собой., `promocode_retry_after` — Секунды до следующей разрешённой попытки; 0 — можно пробовать., `record_promocode_result` — Учитывает результат активации: неудачный поиск кода копится до блокировки.
 - `app/services/promocode_service.py` — Python-модуль
   Классы: `PromoCodeService` (8 методов)
   Функции: нет
@@ -1824,7 +1853,7 @@
   Функции: нет
 - `app/services/rbac_bootstrap_service.py` — Python-модуль
   Классы: `AdminEnvCheck` (2 методов)
-  Функции: `normalize_admin_email` — Канонизация email для сравнения с ADMIN_EMAILS: NFKC + lower + strip., `is_user_admin_by_env` — Проверяет, является ли юзер админом по ENV-конфигу (ADMIN_IDS/ADMIN_EMAILS)., `is_protected_from_blocking` — An account named in ADMIN_IDS/ADMIN_EMAILS must never end up BLOCKED., `bootstrap_superadmins` — Ensure every user from ADMIN_IDS / ADMIN_EMAILS has the Superadmin role., `ensure_superadmin_role_on_login` — Idempotent Superadmin assign for ADMIN_IDS / ADMIN_EMAILS users at login time.
+  Функции: `normalize_admin_email` — Канонизация email для сравнения с ADMIN_EMAILS: NFKC + lower + strip., `is_admin_contact_email` — Адрес из ADMIN_EMAILS (после NFKC-нормализации обеих сторон)., `has_proven_email` — Владение адресом подтверждено: email отмечен и источник отметки из доверенных., `is_user_admin_by_env` — Проверяет, является ли юзер админом по ENV-конфигу (ADMIN_IDS/ADMIN_EMAILS)., `is_protected_from_blocking` — An account named in ADMIN_IDS/ADMIN_EMAILS must never end up BLOCKED., `bootstrap_superadmins` — Ensure every user from ADMIN_IDS / ADMIN_EMAILS has the Superadmin role., `ensure_superadmin_role_on_login` — Idempotent Superadmin assign for ADMIN_IDS / ADMIN_EMAILS users at login time.
 - `app/services/reachability/`
 - `app/services/recurrent_amount.py` — Python-модуль
   Классы: нет
@@ -1838,20 +1867,26 @@
 - `app/services/recurrent_purchase_selection.py` — Python-модуль
   Классы: нет
   Функции: `resolve_recurrent_purchase_selection`, `resolve_new_copy_placeholder` — Заготовка под новую копию тарифа для оформления через автопродление., `resolve_lava_purchase_product`, `calculate_recurrent_purchase_terms` — The provider's real cadence and recurring price, without temporary discounts., `validate_recurrent_setup_terms` — Fail closed if provider setup no longer matches the buyer's consent., `preview_recurrent_purchase`, `prepare_recurrent_device_purchase` — Atomically bind one checkout to its new unpaid row, never rewrite paid limits., `recoverable_recurrent_checkout` — Return durable proof of an untouched owned pending checkout, never a paid row., `find_recurrent_pending_intent`
+- `app/services/referral_commission_ledger.py` — Python-модуль
+  Классы: `SourcePaymentDisputedError`, `CommissionReversal`, `CommissionRestore`, `DisputeOutcome`, `DepositNotFoundError`, `NotADepositError`
+  Функции: `reversal_external_id`, `restore_external_id`, `is_payment_disputed` — Платёж-источник помечен оспоренным (без блокировки)., `is_test_payment_transaction` — Провайдер пометил платёж тестовым — по тем же признакам, что передают обработчики платежей., `credit_referral_commission` — Зачисляет реферальную награду деньгами и пишет строку ledger'а одним commit., `reverse_referral_commissions` — Сторнирует денежные реферальные начисления с пополнения ``source_transaction_id``., `restore_referral_commissions` — Отменяет сторно комиссий с платежа ``source_transaction_id`` (провайдер отменил возврат)., `is_disputable_payment` — Оспорить можно внешний платёж: пополнение или прямую оплату подписки у провайдера., `mark_deposit_disputed` — Помечает внешний платёж оспоренным и сторнирует комиссии с него, одним commit.
 - `app/services/referral_contest_service.py` — Python-модуль
   Классы: `ReferralContestService` (23 методов)
   Функции: нет
 - `app/services/referral_diagnostics_service.py` — Python-модуль
-  Классы: `ReferralClick`, `LostReferral` (2 методов), `DiagnosticReport` (2 методов), `FixDetail`, `FixReport`, `MissingBonus` (2 методов), `MissingBonusReport` (2 методов), `ReferralDiagnosticsService` (12 методов)
+  Классы: `ReferralClick`, `LostReferral` (2 методов), `DiagnosticReport` (2 методов), `FixDetail`, `FixReport`, `MissingBonus` (2 методов), `MissingBonusReport` (2 методов), `ReferralDiagnosticsService` (15 методов)
   Функции: нет
 - `app/services/referral_reward_service.py` — Python-модуль
   Классы: `RewardEvent`, `LevelConfig` (3 методов), `RewardComponent` (1 методов), `ReferralRewardLevelService` (5 методов), `DaysGrant`, `GrantOutcome` (1 методов), `LevelView`, `TierProgress`
   Функции: `resolve_referrer_chain` — Цепочка пригласивших снизу вверх: [(1, прямой), (2, его пригласивший), ...]., `count_level_payments` — Сколько раз этот уровень уже платил за эту пару., `count_referrals` — Сколько рефералов у пользователя., `is_level_unlocked` — Открыт ли уровень для этого партнёра., `select_tier_config` — Ранг партнёра: единственный уровень, который к нему применяется., `resolve_reward_preference` — Что получатель предпочитает, когда правило платит и деньгами, и днями., `build_reward_components` — Что и кому причитается. Ничего не начисляет., `grant_reward_days` — Выдать дни подписки. Возвращает исход, а не бросает., `is_referee_directed` — Строка описывает награду приглашённому: ``referral_id`` в ней — пригласивший., `award_referral_rewards` — Посчитать и выдать награды всей цепочке. Возвращает фактически выданное., `build_level_views` — Ступени программы, уровень смотрящего и его личная ставка., `describe_reward_choice_sides` — Что человек получит, выбрав деньги, и что — выбрав дни., `describe_active_levels` — Человекочитаемое описание активных ступеней., `describe_referee_bonus` — Что получит сам приглашённый. ``None`` — ничего не настроено., `resolve_tier_progress` — Ранг партнёра и ближайшая недостигнутая ступень. ``None`` вне режима рангов., `format_tier_progress` — Прогресс по рангам двумя строками: где сейчас и сколько до следующего., `format_reward_total` — Выплаченное одной строкой: деньги, дни или и то и другое., `legacy_percent_for_import` — Процент для переносимого уровня и то, о чём нужно предупредить.
 - `app/services/referral_service.py` — Python-модуль
   Классы: нет
-  Функции: `save_pending_referral` — Save pending referral to Redis for a not-yet-registered user., `get_pending_referral` — Get pending referral from Redis., `clear_pending_referral` — Clear pending referral after successful registration., `get_paid_referrals_count`, `get_referral_reward_payment_count`, `calculate_referral_commission_percent`, `attach_referrer_if_missing` — Eagerly attach a referrer to ``user`` when one isn't already set., `save_pending_campaign` — Сохранить атрибуцию кампании в Redis для ещё не зарегистрированного пользователя., `get_pending_campaign` — Get pending campaign from Redis., `clear_pending_campaign` — Clear pending campaign after successful application., `send_referral_notification` — Отправляет реферальное уведомление в Telegram или по email., `process_referral_registration`, `process_referral_topup`, `process_referral_purchase` — Process referral commission for balance-based subscription purchases.
+  Функции: `save_pending_referral` — Save pending referral to Redis for a not-yet-registered user., `get_pending_referral` — Get pending referral from Redis., `clear_pending_referral` — Clear pending referral after successful registration., `get_paid_referrals_count`, `get_referral_reward_payment_count`, `calculate_referral_commission_percent`, `attach_referrer_if_missing` — Eagerly attach a referrer to ``user`` when one isn't already set., `save_pending_campaign` — Сохранить атрибуцию кампании в Redis для ещё не зарегистрированного пользователя., `get_pending_campaign` — Get pending campaign from Redis., `clear_pending_campaign` — Clear pending campaign after successful application., `send_referral_notification` — Отправляет реферальное уведомление в Telegram или по email., `process_referral_registration`, `process_referral_topup` — Реферальные награды с пополнения ``user_id``., `process_referral_purchase` — Process referral commission for balance-based subscription purchases.
+- `app/services/referral_withdrawal_ledger.py` — Python-модуль
+  Классы: `LedgerRow`, `ReferralLedger`
+  Функции: `walk_referral_ledger` — Проходит хронологию и возвращает остаток реферальной корзины (чистая функция)., `load_ledger_rows` — Хронология кошелька и денежных начислений пользователя — одним запросом., `compute_referral_ledger`
 - `app/services/referral_withdrawal_service.py` — Python-модуль
-  Классы: `ReferralWithdrawalService` (20 методов)
+  Классы: `ReferralWithdrawalService` (36 методов)
   Функции: `localize_withdrawal_detail` — Translate only the service's closed vocabulary, preserving unknown details.
 - `app/services/registration_access_service.py` — Python-модуль
   Классы: `RegistrationChannel`, `RegistrationAccessReason`, `RegistrationInviteKind`, `VerifiedRegistrationIdentity`, `RegistrationInviteEvidence`, `RegistrationInviteValidator` (1 методов), `RegistrationAccessContext`, `RegistrationAccessDecision`, `RegistrationAccessService` (3 методов)
@@ -1895,6 +1930,9 @@
 - `app/services/server_status_service.py` — Python-модуль
   Классы: `ServerStatusEntry`, `ServerStatusError`, `ServerStatusService` (7 методов)
   Функции: нет
+- `app/services/settings_access_policy.py` — Python-модуль
+  Классы: `CriticalSettingValueError`
+  Функции: `is_critical_setting` — Ключ управляет инфраструктурой или доверием и доступен только админам из окружения., `is_env_admin` — Пользователь назван в ADMIN_IDS/ADMIN_EMAILS (с проверкой источника почты)., `can_edit_setting` — Может ли пользователь с ``settings:edit`` менять этот ключ., `confine_path` — Путь внутри корня приложения, без скрытых компонентов; иначе ``None``., `validate_critical_value` — Проверить значение критичной настройки перед записью из админки., `notify_env_admins_about_critical_change` — Сообщить всем ADMIN_IDS о смене критичной настройки (значение не раскрывается).
 - `app/services/settings_store.py` — Python-модуль
   Классы: нет
   Функции: `store_setting` — Сохранить настройку в базу и применить к процессу; ошибка — в лог, ответ False., `read_legacy_json` — Содержимое старого файла настроек; None — файла нет или он не читается (остаётся человеку)., `import_legacy_values` — Перенести значения из старого файла в базу и переименовать файл.
@@ -1936,7 +1974,7 @@
   Функции: нет
 - `app/services/system_settings_service.py` — Python-модуль
   Классы: `SettingDefinition` (1 методов), `ChoiceOption`, `ReadOnlySettingError`, `BotConfigurationService` (55 методов)
-  Функции: `normalize_settings_language` — Resolve supported BCP-47 language tags without accepting locale paths.
+  Функции: `normalize_settings_language` — Resolve supported BCP-47 language tags without accepting locale paths., `mask_url_credentials` — Скрыть логин и пароль (и query, если ``mask_query``) в URL, оставив схему, хост и путь.
 - `app/services/tabpay_service.py` — Python-модуль
   Классы: `TabPayAPIError` (1 методов), `TabPayNetworkError`, `TabPayService` (15 методов)
   Функции: нет
@@ -1946,6 +1984,9 @@
 - `app/services/tariff_custom_traffic.py` — Python-модуль
   Классы: нет
   Функции: `parse_positive_rubles_to_kopeks` — Parse a positive ruble amount without floating-point rounding., `parse_positive_gb` — Parse a positive whole-number traffic amount in gigabytes., `validate_custom_traffic_configuration` — Return user-facing validation errors for enabling custom traffic.
+- `app/services/tariff_period_validation.py` — Python-модуль
+  Классы: `TariffPeriodError` (1 методов)
+  Функции: `is_tariff_period_offered` — Whether ``period_days`` is a sellable period of ``tariff``., `resolve_tariff_purchase_period` — Return the period to charge for a tariff purchase or raise., `get_subscription_renewal_periods` — Periods a subscription may be renewed for, sorted ascending., `validate_subscription_renewal_period` — Return ``period_days`` if the subscription may be renewed for it, else raise., `ensure_tariff_total_payable` — Reject a zero total unless the period is explicitly configured.
 - `app/services/tariff_purchase_devices.py` — Python-модуль
   Классы: `DeviceSelectionError` (1 методов), `PurchaseDeviceSelection`
   Функции: `resolve_purchase_device_selection` — Preserve legacy defaults; never reinterpret renewal as device purchase.
@@ -1991,6 +2032,9 @@
 - `app/services/traffic_monitoring_service.py` — Python-модуль
   Классы: `TrafficViolation`, `TrafficMonitoringServiceV2` (35 методов), `TrafficMonitoringSchedulerV2` (9 методов), `TrafficMonitoringService` (6 методов), `TrafficMonitoringScheduler` (9 методов)
   Функции: нет
+- `app/services/traffic_option_rules.py` — Python-модуль
+  Классы: нет
+  Функции: `uses_tariff_traffic_packages` — Top-up packages come from the tariff, not from the global settings., `traffic_topup_rejection` — Return why traffic cannot be topped up, or None when it can., `offered_traffic_topup_price` — Monthly base price of a top-up package the menu offers, else None., `traffic_switch_rejection` — Return why the traffic limit cannot be switched, or None when it can., `is_offered_traffic_switch_package` — The switch menu lists exactly the enabled traffic packages.
 - `app/services/traffic_package_usage.py` — Python-модуль
   Классы: нет
   Функции: `read_panel_used_gb`
@@ -2002,7 +2046,7 @@
   Функции: `should_reset_traffic_on_daily_charge` — Обнулять ли израсходованный трафик после успешного суточного списания., `should_reset_traffic_on_tariff_purchase` — Обнулять ли израсходованный трафик при покупке тарифа из кабинета., `lift_panel_traffic_limit` — Снять с аккаунта в панели статус «трафик исчерпан» после оплаты новых суток.
 - `app/services/trial_activation_service.py` — Python-модуль
   Классы: `TrialPaymentError`, `TrialPaymentInsufficientFunds` (1 методов), `TrialPaymentChargeFailed`, `TrialActivationReversionResult`
-  Функции: `get_trial_activation_charge_amount` — Returns the configured activation charge in kopeks if payment is enabled., `preview_trial_activation_charge` — Validates that the user can afford the trial activation charge., `charge_trial_activation_if_required` — Charges the user's balance if paid trial activation is enabled., `refund_trial_activation_charge` — Refunds a previously charged trial activation amount back to the user., `rollback_trial_subscription_activation` — Attempts to undo a previously created trial subscription., `revert_trial_activation` — Rolls back a trial subscription and refunds any charged amount.
+  Функции: `claim_trial_for_user` — Locks the user row and marks the trial as taken, or returns ``None``., `release_trial_claim` — Gives the trial back when activation failed before a subscription existed., `get_trial_activation_charge_amount` — Returns the configured activation charge in kopeks if payment is enabled., `preview_trial_activation_charge` — Validates that the user can afford the trial activation charge., `charge_trial_activation_if_required` — Charges the user's balance if paid trial activation is enabled., `refund_trial_activation_charge` — Refunds a previously charged trial activation amount back to the user., `rollback_trial_subscription_activation` — Attempts to undo a previously created trial subscription., `revert_trial_activation` — Rolls back a trial subscription and refunds any charged amount.
 - `app/services/trial_conversion_service.py` — Python-модуль
   Классы: нет
   Функции: `paid_trial_renewal_terms`
@@ -2036,21 +2080,21 @@
   Функции: нет
 - `app/services/web_api_token_service.py` — Python-модуль
   Классы: `WebApiTokenService` (8 методов)
-  Функции: `ensure_default_web_api_token` — Ensure the bootstrap web API token from config exists in the DB.
+  Функции: `ensure_default_web_api_token` — Seed the bootstrap web API token from config into the DB.
 - `app/services/web_auth_service.py` — Python-модуль
   Классы: нет
-  Функции: `create_web_auth_token` — Generate a web auth token and store it in Redis (pending state)., `link_web_auth_token` — Link a web auth token to a Telegram user (called by bot on /start)., `poll_web_auth_token` — Poll for web auth token status (non-destructive)., `consume_web_auth_token` — Atomically get and delete a web auth token.
+  Функции: `create_web_auth_token` — Generate a web auth token and store it in Redis (pending state)., `get_pending_web_auth_request` — Requester context of a pending token, for the confirmation prompt in the bot., `poll_secret_matches` — The poller holds the secret issued with the token., `link_web_auth_token` — Link a web auth token to a Telegram user (called by bot on /start)., `poll_web_auth_token` — Poll for web auth token status (non-destructive)., `consume_web_auth_token` — Atomically get and delete a web auth token., `is_administrator_account` — ADMIN_IDS / ADMIN_EMAILS account or any active cabinet role: no bot-link login., `format_web_auth_request` — Who asked for the login, shown under the confirmation prompt (HTML-escaped).
 - `app/services/webhook_service.py` — Python-модуль
   Классы: `DeliveryResult`, `WebhookService` (7 методов)
   Функции: нет
 - `app/services/wheel_service.py` — Python-модуль
-  Классы: `SpinResult`, `EligibleSubscription`, `SpinAvailability`, `FortuneWheelService` (15 методов)
+  Классы: `SpinResult`, `EligibleSubscription`, `SpinAvailability`, `FortuneWheelService` (16 методов)
   Функции: нет
 - `app/services/yandex_offline_conv_service.py` — Python-модуль
   Классы: нет
   Функции: `spawn_bg` — Spawn a background Yandex conversion task with proper reference tracking., `fire_registration_bg` — Fire registration event in background with its own DB session., `fire_trial_bg` — Fire trial event in background with its own DB session., `fire_purchase_bg` — Fire purchase event in background with its own DB session., `store_cid` — Store Yandex ClientID (and optional yclid) for a user. Returns True if stored., `store_cid_and_fire_registration` — Store Yandex CID and fire registration conversion in background (best-effort)., `store_cid_and_fire_purchase` — Persist a freshly-provided CID, then fire a purchase event in background., `store_cid_only` — Persist a freshly-provided CID WITHOUT firing a purchase event., `store_cid_and_fire_trial` — Same as `store_cid_and_fire_purchase` but for trial activation (#558449)., `on_registration` — Fire registration event (once per user)., `on_trial` — Fire trial-add event (once per user)., `on_purchase` — Fire ecommerce purchase event (every payment)., `parse_cid_from_start_param` — Extract Yandex CID from bot start parameter.
 - `app/services/yookassa_service.py` — Python-модуль
-  Классы: `YooKassaService` (5 методов)
+  Классы: `YooKassaService` (6 методов)
   Функции: нет
 
 #### app/services/contests
@@ -2059,13 +2103,13 @@
   Классы: нет
   Функции: нет
 - `app/services/contests/attempt_service.py` — Python-модуль
-  Классы: `AttemptResult`, `ContestAttemptService` (5 методов)
-  Функции: нет
+  Классы: `PrizeAward`, `AttemptResult`, `ContestAttemptService` (18 методов)
+  Функции: `parse_prize_value` — The usable prize amount: days or kopeks as ``int``, custom text as ``str``., `is_valid_prize_type`, `is_transient_db_error` — A failure that may pass on retry: lost connection, timeout, deadlock.
 - `app/services/contests/enums.py` — Python-модуль
   Классы: `GameType` (2 методов), `RoundStatus`, `PrizeType`
   Функции: нет
 - `app/services/contests/games.py` — Python-модуль
-  Классы: `GameRenderResult`, `AnswerCheckResult`, `BaseGameStrategy` (5 методов), `QuestButtonsStrategy` (3 методов), `LockHackStrategy` (3 методов), `ServerLotteryStrategy` (3 методов), `BlitzReactionStrategy` (3 методов), `LetterCipherStrategy` (3 методов), `EmojiGuessStrategy` (3 методов), `AnagramStrategy` (3 методов)
+  Классы: `GameRenderResult`, `AnswerCheckResult`, `BaseGameStrategy` (6 методов), `QuestButtonsStrategy` (3 методов), `LockHackStrategy` (3 методов), `ServerLotteryStrategy` (3 методов), `BlitzReactionStrategy` (3 методов), `LetterCipherStrategy` (3 методов), `EmojiGuessStrategy` (3 методов), `AnagramStrategy` (3 методов)
   Функции: `get_game_strategy` — Get game strategy by type., `get_all_game_types` — Get list of all supported game types.
 
 #### app/services/dpichecker
@@ -2147,7 +2191,7 @@
   Функции: `is_subscription_live` — Включать ли пользователя в панели ради этой подписки., `is_subscription_expired` — Истекла ли подписка по дате — состояние, которое панель выводит сама.
 - `app/services/panel_sync/payload.py` — Python-модуль
   Классы: `PanelPayload` (3 методов)
-  Функции: `resolve_panel_status` — Статус аккаунта в панели, каким его видит бот., `build_panel_payload` — Собрать поля запроса из пользователя, подписки и её тарифа.
+  Функции: `resolve_panel_status` — Статус аккаунта в панели, каким его видит бот., `panel_username_for` — Имя аккаунта панели, которое бот даёт этой подписке., `build_panel_payload` — Собрать поля запроса из пользователя, подписки и её тарифа.
 - `app/services/panel_sync/projection.py` — Python-модуль
   Классы: `ProjectionPolicy`, `PanelSnapshot`
   Функции: `read_panel_user` — Разобрать ответ панели — словарь или объект клиента — в снимок., `panel_date_is_grace_tail` — Совпадает ли дата в панели с той, что грейс-доступ там оставил., `panel_date_is_grace_overlay` — Совпадает ли дата в панели с «концом грейса», который выставил оверлей., `panel_date_behind_paid_renewal` — Не принимать более короткий срок, пока локальное продление не подтверждено., `project_onto_subscription` — Перенести состояние панели в подписку. Возвращает имена изменённых полей., `panel_status_for_new_subscription` — Статус подписки, которую бот заводит по уже существующему аккаунту панели.
@@ -2162,7 +2206,7 @@
   Функции: `get_traffic_reset_strategy` — Стратегия сброса трафика: настройка тарифа, иначе общая из конфига.
 - `app/services/panel_sync/writer.py` — Python-модуль
   Классы: `DeviceLimitReconciliationError`, `PanelWriteResult`
-  Функции: `write_panel_user_with_squad_recovery` — Recover a rejected write only when a fresh catalog proves stale squads., `push_subscription` — Отправить состояние подписки в панель., `patch_panel_account` — Обновить карточку аккаунта в панели, не трогая состояние подписки., `patch_panel_squads` — Переназначить аккаунту сквады тарифа., `patch_managed_traffic` — Accounting coordinator's narrow write, under its shared database lease., `reset_managed_devices_once` — Explicit action only; retrying quota delivery must not evict new devices., `write_managed_payload_locked` — Delivery-only write after the coordinator committed its quota intent., `create_managed_replacement`
+  Функции: `write_panel_user_with_squad_recovery` — Recover a rejected write only when a fresh catalog proves stale squads., `push_subscription` — Отправить состояние подписки в панель., `patch_panel_account` — Обновить карточку аккаунта в панели, не трогая состояние подписки., `rotate_subscription_link` — Выдать подписке новую ссылку: прежняя перестаёт работать, устройства сброшены., `patch_panel_squads` — Переназначить аккаунту сквады тарифа., `patch_managed_traffic` — Accounting coordinator's narrow write, under its shared database lease., `reset_managed_devices_once` — Explicit action only; retrying quota delivery must not evict new devices., `write_managed_payload_locked` — Delivery-only write after the coordinator committed its quota intent., `create_managed_replacement`
 
 #### app/services/payment
 
@@ -2171,7 +2215,7 @@
   Функции: нет
 - `app/services/payment/anore.py` — Python-модуль
   Классы: `AnoreValidationError`, `AnorePaymentMixin` (5 методов)
-  Функции: нет
+  Функции: `anore_user_identity` — user_identity Anore: один идентификатор покупателя, который уже известен магазину.
 - `app/services/payment/antilopay.py` — Python-модуль
   Классы: `AntilopayPaymentMixin` (4 методов)
   Функции: нет
@@ -2185,8 +2229,8 @@
   Классы: `CisPayValidationError`, `CisPayPaymentMixin` (6 методов)
   Функции: `resolve_cispay_method`
 - `app/services/payment/cloudpayments.py` — Python-модуль
-  Классы: `CloudPaymentsPaymentMixin` (6 методов)
-  Функции: нет
+  Классы: `CloudPaymentsPaymentMixin` (8 методов)
+  Функции: `cloudpayments_currency_matches` — Валюта уведомления совпадает с валютой, в которой выставляются счета., `cloudpayments_account_matches` — AccountId уведомления — тот пользователь, на которого выставлен счёт.
 - `app/services/payment/common.py` — Python-модуль
   Классы: `PaymentCommonMixin` (4 методов)
   Функции: `notify_email_user_topup` — «Пополнение успешно» для юзеров без Telegram (#2952)., `send_cart_notification_after_topup` — Run post-topup side-effects: resume daily / auto-purchase saved cart / auto-extend., `try_fulfill_guest_purchase` — Attempt to fulfill a guest purchase detected in payment metadata.
@@ -2203,7 +2247,7 @@
   Классы: `FreekassaPaymentMixin` (5 методов)
   Функции: нет
 - `app/services/payment/heleket.py` — Python-модуль
-  Классы: `HeleketPaymentMixin` (5 методов)
+  Классы: `HeleketPaymentMixin` (6 методов)
   Функции: нет
 - `app/services/payment/jupiter.py` — Python-модуль
   Классы: `JupiterPaymentMixin` (5 методов)
@@ -2221,14 +2265,14 @@
   Классы: `OverpayPaymentMixin` (4 методов)
   Функции: нет
 - `app/services/payment/pal24.py` — Python-модуль
-  Классы: `Pal24PaymentMixin` (11 методов)
+  Классы: `Pal24PaymentMixin` (12 методов)
   Функции: нет
 - `app/services/payment/paritypay.py` — Python-модуль
   Классы: `ParityPayPaymentMixin` (5 методов)
   Функции: `resolve_paritypay_method` — Определяет поле ``service`` для API ParityPay.
 - `app/services/payment/payer_identity.py` — Python-модуль
   Классы: `PayerIdentity` (1 методов), `PayerRecord`
-  Функции: `payer_from_user` — Плательщик-пользователь., `account_payer_ref` — Стабильный идентификатор аккаунта для номеров заказов и customer id шлюзов., `build_order_id` — Номер заказа ``<prefix><payer_ref>_<hex>``; возвращает его и случайный суффикс., `provider_customer_id` — Customer id для шлюза: аккаунт — свой стабильный id, гость — id этой покупки., `guest_payer_id` — Идентификатор гостя: сам токен покупки наружу не отдаём — по нему забирают подписку., `payer_from_guest` — Гость лендинга: аккаунта нет, есть контакт, который он оставил (почта или Telegram)., `resolve_user_payer` — Плательщик по id пользователя. Точечный select — это горячий путь оплаты., `resolve_guest_payer` — Плательщик-гость по токену покупки лендинга.
+  Функции: `payer_from_user` — Плательщик-пользователь., `account_payer_ref` — Стабильный идентификатор аккаунта для номеров заказов и customer id шлюзов., `build_order_id` — Номер заказа ``<prefix><payer_ref>_<hex>``; возвращает его и случайный суффикс., `provider_customer_id` — Customer id для шлюза: аккаунт — свой стабильный id, гость — id этой покупки., `guest_payer_id` — Идентификатор гостя: сам токен покупки наружу не отдаём — по нему забирают подписку., `guest_email_payer_id` — Идентификатор гостя по оставленной почте: стабилен между покупками, саму почту не раскрывает., `payer_from_guest` — Гость лендинга: аккаунта нет, есть контакт, который он оставил (почта или Telegram)., `resolve_user_payer` — Плательщик по id пользователя. Точечный select — это горячий путь оплаты., `resolve_guest_payer` — Плательщик-гость по токену покупки лендинга.
 - `app/services/payment/payhot.py` — Python-модуль
   Классы: `PayHotPaymentMixin` (6 методов)
   Функции: нет
@@ -2238,6 +2282,9 @@
 - `app/services/payment/platega.py` — Python-модуль
   Классы: `PlategaPaymentMixin` (10 методов)
   Функции: `enable_platega_sbp_recurring` — Создать СБП-автопродление. Возвращает {local_id, platega_subscription_id, redirect_url, status}., `purchase_tariff_with_sbp_recurring` — Оформление подписки на тариф с оплатой через СБП-автопродление Platega., `replay_missed_platega_charges` — Доначисляет списания, чьи CONFIRMED-коллбеки потерялись., `cancel_platega_recurring_for_subscription_safe` — Точка входа для путей удаления/отзыва подписки: отменяет активную
+- `app/services/payment/provider_refunds.py` — Python-модуль
+  Классы: `ProviderRefundResult`
+  Функции: `apply_provider_refund` — Списывает возвращённую сумму с баланса без commit., `emit_provider_refund_side_effects` — События транзакции возврата — только после commit., `alert_provider_refund` — Тревога админам о возврате (после commit). Повтор уже учтённого возврата не тревожит.
 - `app/services/payment/riopay.py` — Python-модуль
   Классы: `RioPayPaymentMixin` (4 методов)
   Функции: нет
@@ -2260,7 +2307,7 @@
   Классы: `WataPaymentMixin` (4 методов)
   Функции: нет
 - `app/services/payment/yookassa.py` — Python-модуль
-  Классы: `YooKassaPaymentMixin` (15 методов)
+  Классы: `YooKassaPaymentMixin` (16 методов)
   Функции: нет
 
 #### app/services/reachability
@@ -2396,7 +2443,13 @@
   Функции: `callback_from_group` — Сообщение с кнопкой лежит не в личке (группа, супергруппа, канал).
 - `app/utils/check_reg_process.py` — Python-модуль
   Классы: нет
-  Функции: `is_registration_process`
+  Функции: `is_registration_process` — User is somewhere in the registration flow (used for not-yet-registered users)., `is_registration_handler_event` — The update is addressed to a registration handler itself.
+- `app/utils/client_ip.py` — Python-модуль
+  Классы: нет
+  Функции: `parse_ip_candidate` — Адрес из значения заголовка: допускает ``[v6]:port``, ``v4:port`` и zone id., `split_header_values` — Элементы списочных заголовков (``a, b, c``) в исходном порядке, без пустых., `is_cloudflare_ip`, `forwarded_for_hops` — Хопы ``X-Forwarded-For`` слева направо; на месте нераспознанного значения — ``None``., `first_untrusted_hop` — Первый справа хоп, который не является доверенным прокси., `rate_limit_ip_key` — Ключ лимита для адреса: IPv4 как есть, IPv6 — его /64.
+- `app/utils/csv_safety.py` — Python-модуль
+  Классы: нет
+  Функции: `sanitize_csv_cell` — Prefix a cell that a spreadsheet would treat as a formula with a single quote., `sanitize_csv_row` — Same row with every string value sanitized; numbers stay numbers.
 - `app/utils/currency_converter.py` — Python-модуль
   Классы: `CurrencyConverter` (8 методов)
   Функции: нет
@@ -2409,6 +2462,9 @@
 - `app/utils/email_alias.py` — Python-модуль
   Классы: нет
   Функции: `canonical_email` — Вид адреса для сравнения: тот же ящик — та же строка., `is_email_alias_of` — Оба адреса ведут в один ящик, но записаны по-разному., `email_domain` — Домен адреса с учётом слияния доменов-близнецов (ya.ru → yandex.ru)., `has_alias_forms` — У этого адреса вообще бывают алиасы — есть ли смысл искать двойников., `sibling_domains` — Домены, письма с которых попадают в тот же ящик, включая сам домен., `alias_match_clause` — SQLAlchemy-условие: колонка хранит адрес того же ящика, что и ``email``.
+- `app/utils/failure_lockout.py` — Python-модуль
+  Классы: `FailureLockout` (6 методов)
+  Функции: `subject_digest` — Ключ субъекта без исходного значения (email и т. п. не должны попадать в Redis).
 - `app/utils/formatters.py` — Python-модуль
   Классы: нет
   Функции: `format_datetime` — Момент в часовом поясе оператора (settings.TIMEZONE); без зоны — считается UTC., `format_date`, `format_time_ago`, `format_days_declension`, `format_duration`, `format_bytes`, `format_percentage`, `format_number`, `format_price_range`, `truncate_text`, `format_username`, `format_username_link` — Telegram-логин явной ссылкой — для rich-сообщений., `format_subscription_status`, `format_traffic_usage`, `format_boolean`
@@ -2577,10 +2633,10 @@
 - `app/webapi/background/`
 - `app/webapi/dependencies.py` — Python-модуль
   Классы: нет
-  Функции: `get_db_session`, `require_api_token`
+  Функции: `get_db_session`, `has_valid_api_token` — True when the request carries a valid Web API key, never raises., `require_api_token`
 - `app/webapi/docs.py` — Python-модуль
   Классы: нет
-  Функции: `add_redoc_endpoint` — Attach a ReDoc endpoint if docs are enabled.
+  Функции: `add_docs_endpoints` — Регистрирует /docs и /redoc с локальными ассетами, если документация включена.
 - `app/webapi/middleware.py` — Python-модуль
   Классы: `RequestLoggingMiddleware` (1 методов), `RequestPathContextMiddleware` (1 методов)
   Функции: нет
@@ -2589,6 +2645,7 @@
 - `app/webapi/server.py` — Python-модуль
   Классы: `WebAPIServer` (3 методов)
   Функции: нет
+- `app/webapi/static/`
 
 #### app/webapi/background
 
@@ -2636,7 +2693,7 @@
   Функции: `list_main_menu_buttons`, `create_main_menu_button_endpoint`, `update_main_menu_button_endpoint`, `delete_main_menu_button_endpoint`
 - `app/webapi/routes/media.py` — Python-модуль
   Классы: нет
-  Функции: `upload_media`, `download_media`
+  Функции: `max_media_upload_bytes` — Largest file the Web API accepts for upload to Telegram., `upload_media`, `download_media`
 - `app/webapi/routes/menu_layout.py` — Python-модуль
   Классы: нет
   Функции: `get_menu_layout` — Получить текущую конфигурацию меню., `update_menu_layout` — Обновить конфигурацию меню полностью., `reset_menu_layout` — Сбросить конфигурацию к дефолтной., `list_builtin_buttons` — Получить список встроенных кнопок., `update_button` — Обновить конфигурацию отдельной кнопки., `reorder_rows` — Изменить порядок строк., `add_row` — Добавить новую строку., `delete_row` — Удалить строку., `add_custom_button` — Добавить кастомную кнопку (URL, MiniApp или callback)., `delete_custom_button` — Удалить кастомную кнопку., `preview_menu` — Предпросмотр меню для указанного контекста пользователя., `move_button_up` — Переместить кнопку вверх (в предыдущую строку или на позицию выше в текущей строке)., `move_button_down` — Переместить кнопку вниз (в следующую строку или на позицию ниже в текущей строке)., `move_button_to_row` — Переместить кнопку в указанную строку., `reorder_buttons_in_row` — Изменить порядок кнопок в строке., `swap_buttons` — Обменять местами две кнопки (даже из разных строк)., `list_available_callbacks` — Получить список всех доступных callback_data для создания кнопок., `list_dynamic_placeholders` — Получить список доступных динамических плейсхолдеров для текста кнопок., `export_menu_layout` — Экспортировать конфигурацию меню., `import_menu_layout` — Импортировать конфигурацию меню., `validate_menu_layout` — Валидировать конфигурацию меню без сохранения., `get_menu_layout_history` — Получить историю изменений меню., `get_history_entry` — Получить конкретную запись истории с полной конфигурацией., `rollback_to_history` — Откатить конфигурацию к записи из истории., `get_menu_click_stats` — Получить общую статистику кликов по всем кнопкам., `get_button_click_stats` — Получить статистику кликов по конкретной кнопке., `log_button_click` — Записать клик по кнопке (для внешней интеграции)., `get_stats_by_button_type` — Получить статистику кликов по типам кнопок (builtin, callback, url, mini_app)., `get_clicks_by_hour` — Получить статистику кликов по часам дня (0-23)., `get_clicks_by_weekday` — Получить статистику кликов по дням недели., `get_top_users` — Получить топ пользователей по количеству кликов., `get_period_comparison` — Сравнить статистику текущего и предыдущего периода., `get_user_click_sequences` — Получить последовательности кликов пользователя.
@@ -2702,7 +2759,7 @@
   Функции: `list_webhooks_endpoint` — Список webhooks., `get_webhook_stats` — Статистика по webhooks., `get_webhook` — Получить webhook по ID., `create_webhook_endpoint` — Создать новый webhook., `update_webhook_endpoint` — Обновить webhook., `delete_webhook_endpoint` — Удалить webhook., `list_webhook_deliveries` — Список доставок webhook.
 - `app/webapi/routes/websocket.py` — Python-модуль
   Классы: нет
-  Функции: `verify_websocket_token` — Проверить токен для WebSocket подключения., `websocket_endpoint` — WebSocket endpoint для real-time обновлений.
+  Функции: `extract_websocket_api_key` — API key of the handshake and the subprotocol to accept., `verify_websocket_token` — Проверить токен для WebSocket подключения., `websocket_endpoint` — WebSocket endpoint для real-time обновлений.
 - `app/webapi/routes/welcome_texts.py` — Python-модуль
   Классы: нет
   Функции: `list_welcome_texts_endpoint`, `create_welcome_text_endpoint`, `get_welcome_text_endpoint`, `update_welcome_text_endpoint`, `delete_welcome_text_endpoint`
@@ -2731,7 +2788,7 @@
   Классы: `ContestTemplateResponse`, `ContestTemplateListResponse`, `ContestTemplateUpdateRequest`, `StartRoundRequest`, `ContestRoundResponse`, `ContestRoundListResponse`, `ContestAttemptUser`, `ContestAttemptResponse`, `ContestAttemptListResponse`, `ReferralContestResponse`, `ReferralContestListResponse`, `ReferralContestCreateRequest`, `ReferralContestUpdateRequest`, `ReferralContestLeaderboardItem`, `ReferralContestDetailResponse`, `ReferralContestEventUser`, `ReferralContestEventResponse`, `ReferralContestEventListResponse`, `ReferralContestParticipant`, `ReferralContestDetailedStatsResponse`
   Функции: нет
 - `app/webapi/schemas/health.py` — Python-модуль
-  Классы: `HealthFeatureFlags`, `HealthCheckResponse`
+  Классы: `HealthFeatureFlags`, `HealthCheckResponse`, `HealthStatusResponse`
   Функции: нет
 - `app/webapi/schemas/logs.py` — Python-модуль
   Классы: `MonitoringLogEntry`, `MonitoringLogListResponse`, `MonitoringLogTypeListResponse`, `SupportAuditLogEntry`, `SupportAuditLogListResponse`, `SupportAuditActionsResponse`, `SystemLogPreviewResponse`, `SystemLogFullResponse`
@@ -2803,6 +2860,27 @@
   Классы: `WelcomeTextResponse`, `WelcomeTextCreateRequest`, `WelcomeTextUpdateRequest` (1 методов), `WelcomeTextListResponse`
   Функции: нет
 
+#### app/webapi/static
+
+- `app/webapi/static/docs/`
+
+##### app/webapi/static/docs
+
+- `app/webapi/static/docs/redoc/`
+- `app/webapi/static/docs/swagger-ui/`
+
+###### app/webapi/static/docs/redoc
+
+- `app/webapi/static/docs/redoc/LICENSE` — файл
+- `app/webapi/static/docs/redoc/redoc.standalone.js` — файл
+- `app/webapi/static/docs/redoc/redoc.standalone.js.LICENSE.txt` — файл
+
+###### app/webapi/static/docs/swagger-ui
+
+- `app/webapi/static/docs/swagger-ui/LICENSE` — файл
+- `app/webapi/static/docs/swagger-ui/swagger-ui-bundle.js` — файл
+- `app/webapi/static/docs/swagger-ui/swagger-ui.css` — файл
+
 ### app/webserver
 
 - `app/webserver/__init__.py` — Python-модуль
@@ -2814,6 +2892,9 @@
 - `app/webserver/apple_iap.py` — Python-модуль
   Классы: нет
   Функции: `create_apple_iap_router`
+- `app/webserver/body_limit.py` — Python-модуль
+  Классы: `RequestBodyTooLarge` (1 методов), `BodyBudget`, `RequestBodyLimitMiddleware` (2 методов)
+  Функции: `resolve_body_budget` — Body budget (and its credential gate) for a request path., `resolve_body_limit` — Largest body budget in bytes for a request path (for a caller with credentials)., `read_body_limited` — Read the request body, or return ``None`` once it exceeds ``max_bytes``.
 - `app/webserver/dpichecker_webhook.py` — Python-модуль
   Классы: нет
   Функции: `create_dpichecker_webhook_router`
@@ -2826,6 +2907,9 @@
 - `app/webserver/remnawave_webhook.py` — Python-модуль
   Классы: нет
   Функции: `create_remnawave_webhook_router` — Build the FastAPI router for RemnaWave webhooks.
+- `app/webserver/security_headers.py` — Python-модуль
+  Классы: `SecurityHeadersMiddleware` (2 методов)
+  Функции: нет
 - `app/webserver/telegram.py` — Python-модуль
   Классы: `TelegramWebhookProcessorError`, `TelegramWebhookProcessorNotRunningError`, `TelegramWebhookOverloadedError`, `TelegramWebhookProcessor` (7 методов)
   Функции: `create_telegram_router`
@@ -3344,6 +3428,21 @@
 - `migrations/alembic/versions/0147_subscription_tariff_copies.py` — Python-модуль
   Классы: нет
   Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0148_referral_withdrawal_integrity.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0149_users_cabinet_auth_version.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0150_unproven_legacy_email_marks.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0151_users_trial_used_at.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0152_session_token_lifecycle.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
 
 ## scripts
 
@@ -3364,6 +3463,9 @@
   Классы: нет
   Функции: `tracked_paths` — Файлы проекта: отслеживаемые плюс новые, которые git не игнорирует., `describe_module` — Строки «Классы:» и «Функции:» для модуля., `render_entries`, `render`, `build`, `main`
 - `scripts/pg-upgrade.sh` — файл
+- `scripts/redact_admin_audit_log.py` — Python-модуль
+  Классы: нет
+  Функции: `redact_existing_rows` — Return ``(scanned, changed)``; commit per batch when ``apply`` is set., `main`
 
 ## tests
 
@@ -3395,6 +3497,9 @@
 - `tests/test_compose_postgres_service.py` — Python-модуль
   Классы: нет
   Функции: `test_postgres_18_with_new_volume_at_the_18_mount_point`, `test_guard_is_the_entrypoint_and_sees_the_old_volume_read_only`, `test_compose_files_agree_on_the_postgres_service`, `test_initdb_args_and_healthcheck_preserved`, `guard_env` — Окружение как в контейнере: PGDATA нового кластера, старый том, подставной entrypoint., `test_guard_starts_a_fresh_install`, `test_guard_refuses_empty_18_while_15_data_exists`, `test_guard_starts_after_migration_even_if_old_volume_remains`
+- `tests/test_compose_redis_service.py` — Python-модуль
+  Классы: нет
+  Функции: `test_redis_without_password_starts_as_before`, `test_redis_password_is_enabled_from_env`, `test_redis_gets_password_from_dotenv_and_healthcheck_authenticates`, `test_data_stores_stay_off_the_panel_network`, `test_bot_keeps_panel_network_in_local_compose`
 - `tests/test_config_languages.py` — Python-модуль
   Классы: нет
   Функции: `test_available_languages_default_contains_fa`, `test_available_languages_normalizes_and_deduplicates`
@@ -3410,6 +3515,12 @@
 - `tests/test_device_limit_resolution.py` — Python-модуль
   Классы: `DummySubscription` (1 методов), `StubSettings` (4 методов)
   Функции: `test_resolve_hwid_device_limit_disabled_mode`, `test_resolve_hwid_device_limit_enabled_mode`, `test_resolve_hwid_device_limit_enabled_ignores_non_positive`, `test_resolve_hwid_device_limit_for_payload_returns_subscription_limit`, `test_resolve_hwid_device_limit_for_payload_explicitly_removes_limit`, `test_resolve_hwid_device_limit_for_payload_prefers_forced_limit`, `test_resolve_hwid_device_limit_for_payload_handles_zero`, `test_resolve_simple_subscription_device_limit`, `test_coerce_panel_device_limit_preserves_zero_and_rejects_invalid`, `test_coerce_panel_device_limit_honors_default`, `test_device_limit_needs_heal_preserves_zero`, `test_zero_device_limit_is_not_a_warning` — Ноль = «без ограничения» (HWID выключен) — штатное состояние, не повод для warning.
+- `tests/test_dockerignore.py` — Python-модуль
+  Классы: нет
+  Функции: `test_host_data_and_secrets_are_excluded`, `test_env_example_is_the_only_env_file_kept`
+- `tests/test_env_example_placeholder_credentials.py` — Python-модуль
+  Классы: нет
+  Функции: `test_placeholder_is_not_a_credential`, `test_real_values_are_credentials`, `test_example_cryptobot_token_does_not_mount_the_webhook`, `test_env_example_ships_no_active_credential_placeholders`
 - `tests/test_expired_sub_tariff_button.py` — Python-модуль
   Классы: нет
   Функции: `test_expired_sub_offers_buy_not_switch`, `test_disabled_sub_offers_buy_not_switch`, `test_active_sub_keeps_change_tariff`, `test_limited_sub_keeps_change_tariff` — 'limited' = traffic exhausted but time remaining (end_date>now) — switch still valid.
@@ -3430,7 +3541,7 @@
   Функции: `test_legacy_subscription_offers_only_move_to_tariff`, `test_expired_legacy_subscription_still_moves_to_tariff` — Истёкшая старая подписка тоже переводится на тариф той же строкой, а не покупкой с нуля., `test_subscription_with_tariff_keeps_renew_and_autopay`, `test_classic_mode_subscription_keeps_renew` — В классическом режиме подписка без тарифа — обычная, продление на месте., `test_legacy_subscription_has_no_traffic_topup_even_if_classic_topup_is_on` — Классические настройки докупки трафика к старой подписке не применяются., `test_legacy_subscription_settings_offer_no_classic_addons` — В «Настройках» старой подписки нет стран, трафика и устройств по классическим ценам., `test_classic_subscription_settings_keep_classic_addons` — В классическом режиме подписка без тарифа — обычная, её настройки не трогаем., `test_subscriptions_list_hides_buy_another_while_a_legacy_subscription_exists` — Пока у человека есть старая подписка, «Купить ещё тариф» не предлагаем: сперва переход на тариф.
 - `tests/test_locale_integrity.py` — Python-модуль
   Классы: нет
-  Функции: `locales`, `test_all_locales_have_identical_keys`, `test_placeholders_consistent_across_locales` — Every {placeholder} must be identical across languages — the code calls, `test_t_calls_without_default_exist_in_ru` — texts.t('KEY') with NO fallback raises KeyError if the key is absent from ru., `test_t_calls_with_static_default_exist_in_ru` — texts.t('KEY', 'статический дефолт') с ключом вне ru.json отдаёт русский, `test_lookups_of_locale_keys_carry_no_fallback` — Запасной текст при ключе из локалей не показывается никогда: ключ найдётся в, `test_invite_only_keys_exist_in_every_locale`, `test_admin_keyboard_wrapper_keys_exist_in_all_locales` — The _t(texts, key, fallback) wrapper must not bypass the locale guard.
+  Функции: `locales`, `test_all_locales_have_identical_keys`, `test_placeholders_consistent_across_locales` — Every {placeholder} must be identical across languages — the code calls, `test_t_calls_without_default_exist_in_ru` — texts.t('KEY') with NO fallback raises KeyError if the key is absent from ru., `test_t_calls_with_static_default_exist_in_ru` — texts.t('KEY', 'статический дефолт') с ключом вне ru.json отдаёт русский, `test_lookups_of_locale_keys_carry_no_fallback` — Запасной текст при ключе из локалей не показывается никогда: ключ найдётся в, `test_invite_only_keys_exist_in_every_locale`, `test_every_locale_key_resolves_as_written` — Загрузчик нормализует ключи (верхний регистр), а код ищет ключ так, как он, `test_admin_keyboard_wrapper_keys_exist_in_all_locales` — The _t(texts, key, fallback) wrapper must not bypass the locale guard.
 - `tests/test_locale_overrides.py` — Python-модуль
   Классы: нет
   Функции: `operator_dir`, `test_start_does_not_copy_builtin_locales`, `test_old_copy_made_by_the_bot_is_ignored`, `test_operator_text_still_wins_next_to_an_old_copy`, `test_incomplete_default_language_falls_back_to_builtin_russian`, `test_lowercase_key_finds_its_translation`, `test_fingerprint_accepts_non_json_yaml_values`, `test_yaml_override_with_unquoted_date_keeps_texts_working`, `test_loader_keeps_private_key_normalizer_for_existing_importers` — Нормализатор переехал в locale_keys; старое имя в loader остаётся для тех, кто его импортирует.
@@ -3557,9 +3668,21 @@
 - `tests/cabinet/__init__.py` — Python-модуль
   Классы: нет
   Функции: нет
+- `tests/cabinet/test_abac_policy_hierarchy.py` — Python-модуль
+  Классы: нет
+  Функции: `rbac`, `test_admin_cannot_disable_policy_on_own_role`, `test_admin_cannot_delete_policy_on_own_role`, `test_admin_cannot_create_global_policy`, `test_admin_cannot_target_superadmin_role`, `test_admin_cannot_move_lower_policy_onto_own_role`, `test_admin_manages_lower_role_policies`, `test_env_admin_manages_global_policies`, `test_unknown_condition_keys_are_rejected`, `test_allow_policy_with_ip_condition_restricts_access`, `test_stored_unknown_condition_does_not_widen_access`, `test_weekday_condition_is_evaluated`, `test_no_matching_policy_keeps_rbac_grant`
 - `tests/cabinet/test_abuse_api_service.py` — Python-модуль
   Классы: нет
   Функции: `test_disabled_service_is_not_configured`, `test_missing_key_is_not_configured`, `test_unconfigured_service_answers_nothing` — Не настроен — вопросов к клиенту нет, а не «неизвестно, подозрительный»., `test_unreachable_service_does_not_block_anyone` — Сеть легла — клиент остаётся чистым, экраны кабинета работают., `test_limited_level_is_recognised`, `test_warned_customer_is_not_limited` — «Замечен» — повод написать человеку, а не отказывать ему в триале., `test_client_response_cannot_carry_detection_details` — Схема клиентского ответа не содержит полей со скорингом и видами., `test_malformed_notice_does_not_break_dashboard` — Поле не того типа от чужого сервиса — молчание, а не 500 на главной., `test_malformed_violations_do_not_break_admin_card`
+- `tests/cabinet/test_account_handover.py` — Python-модуль
+  Классы: нет
+  Функции: `test_handover_closes_every_earlier_sign_in_of_this_account_only`, `test_ending_sessions_keeps_the_password_and_the_referrer`, `test_locked_row_is_read_again_from_the_database`, `test_rotated_link_replaces_the_stored_one_and_resets_devices`, `test_link_is_kept_when_the_panel_returns_none`, `test_device_reset_failure_does_not_undo_the_new_link`, `test_handover_rotates_the_links_of_every_panel_account`, `test_rotation_without_a_panel_only_warns`, `test_rotation_never_raises`
+- `tests/cabinet/test_admin_add_traffic_preflight_errors.py` — Python-модуль
+  Классы: нет
+  Функции: `route`, `test_accounting_conflict_is_reported_as_conflict`, `test_panel_failure_is_reported_as_unavailable`, `test_unexpected_preflight_error_is_not_masked`
+- `tests/cabinet/test_admin_campaign_delete_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `test_campaign_with_registrations_is_kept`, `test_campaign_without_registrations_is_deleted`, `test_unknown_campaign_is_not_found`
 - `tests/cabinet/test_admin_check_trust_guard.py` — Python-модуль
   Классы: нет
   Функции: `test_cabinet_never_checks_admin_by_email_through_settings`, `admin_email`, `test_ws_does_not_make_untrusted_email_an_admin`, `test_ws_keeps_trusted_email_admin`
@@ -3605,6 +3728,9 @@
 - `tests/cabinet/test_admin_remnawave_geocheck.py` — Python-модуль
   Классы: нет
   Функции: `patched_service` — Подменяет фабрику сервиса в роутере на заранее собранный дубль., `test_geocheck_routes_are_registered`, `test_geocheck_routes_require_expected_permission`, `test_geocheck_request_rejects_ip_and_interface_together`, `test_geocheck_request_rejects_malformed_ip`, `test_geocheck_request_accepts_ipv4_and_ipv6`, `test_geocheck_request_rejects_malformed_interface`, `test_geocheck_request_accepts_interface_names`, `test_geocheck_request_blank_strings_mean_default_route`, `test_start_geocheck_returns_job_id`, `test_start_geocheck_forwards_selected_route`, `test_start_geocheck_on_old_panel_names_required_version` — 404 = у панели нет такого эндпоинта; админ должен узнать почему, а не «ошибка»., `test_start_geocheck_propagates_panel_error_message`, `test_get_geocheck_maps_running_job`, `test_get_geocheck_maps_completed_result_to_snake_case`, `test_get_geocheck_maps_failed_job`, `test_get_geocheck_unknown_job_is_404`
+- `tests/cabinet/test_admin_route_permission_scope.py` — Python-модуль
+  Классы: нет
+  Функции: `test_immediate_broadcast_requires_send_permission`, `test_apple_iap_ledger_search_requires_payments_read`, `test_apple_iap_reconcile_requires_payments_edit`
 - `tests/cabinet/test_admin_send_user_message.py` — Python-модуль
   Классы: нет
   Функции: `test_send_message_success`, `test_send_message_email_only_user_rejected` — Email-only юзер → 400 с кодом no_telegram_id, бот не создаётся., `test_send_message_forbidden_maps_to_400_and_closes_session` — Юзер заблокировал бота → 400 с кодом forbidden, сессия бота закрыта., `test_send_message_user_not_found`, `test_send_message_permission_registered` — users:send_message должен существовать в реестре RBAC — иначе
@@ -3653,6 +3779,12 @@
 - `tests/cabinet/test_admin_users_multi_tariff_and_grace.py` — Python-модуль
   Классы: нет
   Функции: `test_expired_skips_anyone_who_still_has_a_live_tariff` — «Истекшие» — это кто остался без доступа, а не у кого нашлась старая истёкшая строка., `test_active_still_finds_anyone_with_a_live_tariff`, `test_limited_and_disabled_follow_the_same_rule` — Исчерпанный трафик и отключение — тоже «доступа нет», и тоже только без живых тарифов., `test_expired_tariff_of_a_live_person_still_found_by_tariff_filter` — Отбор по тарифу — про тариф, а не про доступ: истёкшая строка живого человека остаётся видна., `test_row_shows_the_tariff_that_got_the_person_into_the_view` — «Трафик на исходе»: в строке должен быть забитый тариф, а не пустой соседний., `test_row_shows_the_expired_tariff_in_the_expired_view`, `test_row_says_the_person_is_on_temporary_access` — Грейс: подписка истекла, но доступ ещё открыт — по списку это обязано быть видно., `test_closed_grace_leaves_no_mark` — Дата оверлея остаётся в подписке и после закрытия грейса — это не «временный доступ».
+- `tests/cabinet/test_audit_log_body_redaction.py` — Python-модуль
+  Классы: нет
+  Функции: `test_settings_write_stores_field_names_only`, `test_other_bodies_mask_secret_named_fields`, `test_existing_rows_can_be_redacted`, `test_cleanup_script_rewrites_stored_rows`
+- `tests/cabinet/test_auto_login_single_use.py` — Python-модуль
+  Классы: нет
+  Функции: `redis`, `test_handed_out_token_is_accepted_once`, `test_handed_out_token_lives_minutes`, `test_stored_long_lived_token_is_never_accepted_directly`, `test_token_without_jti_is_refused`, `test_refused_without_redis`, `test_login_auto_endpoint_refuses_second_use`, `test_purchase_page_shows_the_token_once`, `test_handout_carries_the_auth_version_claim`, `test_landing_routes_hand_out_instead_of_returning_the_stored_token`
 - `tests/cabinet/test_autopay_cancels_sbp.py` — Python-модуль
   Классы: нет
   Функции: `test_enable_autopay_cancels_active_sbp_recurring`, `test_disable_autopay_does_not_cancel_sbp` — Disabling balance-autopay must NOT touch SBP — only the enable path, `test_enable_autopay_rejected_for_trial_does_not_cancel_sbp` — A rejected enable (trial subscription -> 400) must not fire the, `no_cispay_binding_in_legacy_unit_scenarios` — These scenarios have no CisPay consent; live-agreement guards use real PostgreSQL tests.
@@ -3662,6 +3794,9 @@
 - `tests/cabinet/test_best_value_reaches_every_showcase.py` — Python-модуль
   Классы: нет
   Функции: `test_gift_config_marks_the_highlighted_period`, `test_gift_config_marks_the_highlighted_tariff`, `test_gift_config_marks_nothing_without_a_highlight` — Без отметки оператора витрина остаётся ровной — как была., `test_landing_marks_the_highlighted_period_and_tariff`, `test_landing_marks_nothing_when_the_highlighted_period_is_not_offered` — Лендинг вправе сузить набор периодов: отметка на выброшенном периоде, `test_every_client_period_model_carries_the_best_value_flag`, `test_admin_only_exceptions_still_exist` — Список исключений не должен гнить: исчезнувшая модель прячет новую слепую., `test_the_guard_actually_sees_the_showcases` — Сторож бесполезен, если ничего не находит: три известные витрины обязаны
+- `tests/cabinet/test_bot_logo_file_confinement.py` — Python-модуль
+  Классы: нет
+  Функции: `app_root`, `test_logo_from_admin_outside_app_dir_is_not_served`, `test_non_image_file_is_not_served`, `test_dotfile_is_not_served`, `test_real_logo_is_served_with_detected_type`, `test_logo_from_environment_may_live_elsewhere`
 - `tests/cabinet/test_branding_favicon.py` — Python-модуль
   Классы: нет
   Функции: `test_without_logo_returns_png_monogram_of_the_first_letter`, `test_empty_name_falls_back_to_v`, `test_unset_name_uses_build_default`, `test_render_failure_falls_back_to_svg`, `test_monogram_png_is_a_square_raster_with_the_letter_drawn`, `test_corner_ratio_stays_below_the_safari_plate_threshold`, `test_with_logo_serves_a_rounded_tile_with_short_cache`, `test_rounded_tile_is_cached_until_the_logo_file_changes`, `test_svg_logo_is_served_as_is`, `test_unreadable_logo_falls_back_to_the_raw_file`, `test_logo_endpoint_keeps_its_hour_cache`, `test_monogram_escapes_and_uppercases`
@@ -3683,6 +3818,15 @@
 - `tests/cabinet/test_bulk_delete_subscription_lazy_user.py` — Python-модуль
   Классы: нет
   Функции: `test_known_subscriptions_falls_back_to_target` — Коллекция недоступна → берём целевую подписку, а не падаем., `test_known_subscriptions_uses_loaded_collection` — Коллекция загружена → отдаём её целиком, запасная не нужна., `test_known_subscriptions_keeps_loaded_empty_list_empty` — Загруженный пустой список — это «подписок нет», а не пробел в данных., `test_active_paid_skip_reports_target_without_collection` — Ветка «активная платная» тоже читает подписки — и тоже не должна падать., `test_execute_for_user_survives_unloaded_collection` — Досборка подписок в _execute_for_user не должна ронять действие., `test_delete_subscription_survives_unloaded_collection` — Удаление истёкшего триала доходит до конца, а не падает на подписках., `test_known_subscriptions_falls_back_when_sqlalchemy_21_wraps_missing_greenlet`
+- `tests/cabinet/test_cabinet_auth_version.py` — Python-модуль
+  Классы: нет
+  Функции: `test_token_is_valid_only_for_the_current_version`, `test_token_issued_before_versions_counts_as_version_zero`, `test_refresh_and_access_tokens_carry_how_the_session_was_opened`, `test_current_user_rejects_an_access_token_of_an_earlier_version`, `test_optional_user_ignores_an_access_token_of_an_earlier_version`, `test_optional_user_reports_how_the_session_was_opened`, `test_auth_method_is_unknown_without_a_session`, `test_refresh_token_of_an_earlier_version_is_refused`, `test_link_started_before_a_handover_is_not_completed`, `test_link_state_records_the_session_that_started_it`, `test_password_login_finished_after_a_reset_is_refused` — Пароль проверен по строке до сброса, а сброс успел завершиться: входа нет., `test_password_login_carries_the_version_it_was_checked_at`
+- `tests/cabinet/test_cabinet_countries_tariff_squads.py` — Python-модуль
+  Классы: нет
+  Функции: `env`, `test_tariff_subscription_cannot_manage_countries_in_tariffs_mode`, `test_tariff_subscription_cannot_add_squads_outside_its_tariff`, `test_tariff_subscription_may_pick_its_own_squads_outside_tariffs_mode`, `test_classic_subscription_still_picks_promo_group_squads`
+- `tests/cabinet/test_cabinet_jwt_secret_strength.py` — Python-модуль
+  Классы: нет
+  Функции: `cabinet`, `test_secret_equal_to_bot_token_is_refused`, `test_short_secret_is_refused`, `test_short_multibyte_secret_is_measured_in_bytes`, `test_strong_secret_passes`, `test_unset_secret_only_warns`, `test_disabled_cabinet_is_not_checked`, `test_startup_raises_on_the_check` — main() turns the check into a startup error, after DB settings are loaded., `test_env_example_documents_the_requirement`, `test_subkey_is_rfc5869_hkdf`, `test_subkeys_differ_per_purpose`, `test_media_token_is_not_signed_with_the_raw_secret`, `test_media_token_lives_one_hour`, `test_unsubscribe_uses_its_subkey_and_keeps_old_links`
 - `tests/cabinet/test_cashera_recurrent_routes.py` — Python-модуль
   Классы: нет
   Функции: `user`, `test_enable_gated_before_touching_db`, `test_get_gated_before_touching_db`, `test_cancel_works_even_when_gate_off` — Отмена — операция безопасности, флагом не гейтится., `test_enable_rejects_trial_subscription`, `test_enable_surfaces_missing_price_reason` — Нет цены за период — причина доходит до пользователя., `test_enable_returns_payment_url`, `test_get_returns_none_status_without_binding`, `test_get_returns_binding_state`, `test_purchase_gated_and_maps_errors` — Покупка привязкой: гейт фичи, отказы доносятся как 400., `test_purchase_returns_payment_url_and_subscription`
@@ -3692,15 +3836,21 @@
 - `tests/cabinet/test_cispay_recurrent_routes.py` — Python-модуль
   Классы: нет
   Функции: `test_cancel_still_available_with_new_checkout_disabled`, `test_status_maps_foreign_subscription_to_404`, `test_credential_guard_is_a_clear_conflict_not_internal_error`
+- `tests/cabinet/test_contest_answer_server_check.py` — Python-модуль
+  Классы: нет
+  Функции: `test_self_declared_secret_does_not_win`, `test_index_answer_wins_in_new_and_legacy_format`, `test_malformed_index_answer_is_rejected_without_attempt`, `test_exhausted_max_winners_gives_no_win`, `test_blitz_wins_only_within_max_winners`, `test_disabled_template_is_rejected`, `test_balance_prize_writes_transaction`, `test_bot_answer_path_writes_transaction`, `test_bot_text_answer_path_writes_transaction_once`, `test_second_answer_of_same_user_is_rejected`, `test_other_games_are_checked_against_round_payload`, `test_game_data_does_not_depend_on_the_answer`, `lava_shift`, `extended`, `test_days_prize_extends_subscription_in_the_attempt_commit`, `test_days_prize_goes_to_subscription_without_live_autopay`, `test_days_prize_falls_back_to_daily_subscription`, `test_days_prize_blocked_by_autopay_counts_win_without_prize`, `test_bot_message_explains_autopay_blocked_prize`, `test_days_prize_without_subscription_is_not_credited`, `test_parse_prize_value`, `test_unusable_prize_counts_win_without_prize`, `test_bot_reports_unusable_prize_in_user_language`, `test_attempt_and_prize_share_one_commit`, `test_failure_after_commit_does_not_ask_to_resend`, `test_transient_failure_before_commit_saves_nothing`, `test_non_transient_prize_failure_records_win_without_prize`, `test_control_characters_are_rejected_without_attempt`, `test_correct_answer_after_last_prize_is_explained`, `test_bot_miss_text_follows_user_language`, `test_bot_text_answer_can_be_resent_after_transient_failure`, `test_non_text_message_keeps_the_attempt_open`, `test_bot_text_result_is_escaped_and_sent_after_leaving_the_state`, `test_contest_list_reports_the_prize_as_it_is_paid`, `test_win_reports_the_credited_amount`, `test_single_tariff_days_prize_skips_disabled_subscription`, `test_single_tariff_days_prize_revives_expired_subscription`, `test_days_prize_rechecks_the_pick_under_the_lock` — The pick is read before FOR UPDATE; a row deleted or disabled meanwhile is not credited., `test_days_prize_moves_to_the_next_subscription_when_the_pick_is_gone`
 - `tests/cabinet/test_coupon_routes.py` — Python-модуль
   Классы: нет
   Функции: `test_coupon_routes_registered`, `test_coupons_permissions_registered`, `test_create_batch_returns_links_and_tokens`, `test_create_batch_rejects_inactive_tariff`, `test_create_batch_rejects_blank_name`, `test_get_batch_404_when_missing`, `test_links_export_counts_active_only`, `test_revoke_returns_count_and_updated_card`, `test_redeem_success_for_telegram_user_sends_no_email`, `test_redeem_notifies_email_only_user`, `test_redeem_maps_service_errors_to_structured_contract`, `test_public_status_returns_offer_for_active_coupon`, `test_public_status_is_uniform_404_for_consumed_coupon`, `test_public_status_rate_limited`, `test_public_status_rejects_malformed_token_without_db_hit`
 - `tests/cabinet/test_daily_price_display.py` — Python-модуль
   Классы: `TestDailyGroupPrice` (3 методов), `TestPurchaseOptionsDailyPrice` (2 методов)
   Функции: нет
+- `tests/cabinet/test_deep_link_login_requester_bound.py` — Python-модуль
+  Классы: нет
+  Функции: `cache`, `poll_env`, `test_request_stores_requester_context`, `test_request_details_render_in_every_locale`, `test_poll_without_the_secret_is_refused`, `test_poll_with_the_secret_signs_in`, `test_poll_refuses_administrator_accounts`, `test_administrator_check_covers_env_and_rbac`, `test_bot_confirm_refuses_administrators`
 - `tests/cabinet/test_deleted_user_revival.py` — Python-модуль
   Классы: нет
-  Функции: `db`, `test_dependencies_auto_revives_deleted_user_with_valid_init_data` — REGRESSION: signed initData proving same telegram_id → revive in place., `test_dependencies_rejects_deleted_user_without_init_data` — Without a fresh signature, return structured 403 — never auto-revive., `test_dependencies_rejects_deleted_user_with_mismatched_init_data` — initData proving DIFFERENT telegram_id → cross-account 401, NOT revival., `test_dependencies_blocks_revival_for_blacklisted_deleted_user` — A DELETED + blacklisted row must NOT be revived. Banned stays banned., `test_dependencies_blacklist_runs_before_status_check_for_no_init_data` — REGRESSION: blacklisted+DELETED without initData must still return, `test_dependencies_preserves_blocked_status_with_generic_message` — Status=BLOCKED is an admin action, not inactivity — generic 403., `test_dependencies_active_user_still_passes_through` — Negative-control: ACTIVE user is unaffected by all the new branches., `test_dependencies_auto_revive_persists_via_db_commit` — Pin the caller-owns-commit contract at the dependency boundary., `test_dependencies_rejects_deleted_user_with_invalid_init_data` — initData header present but signature INVALID → falls back to no-proof path., `test_dependencies_deleted_email_only_user_without_telegram_id` — Email-only DELETED user (telegram_id=None) → 403 account_deleted, no AttributeError.
+  Функции: `db`, `test_dependencies_auto_revives_deleted_user_with_valid_init_data` — REGRESSION: signed initData proving same telegram_id → revive in place., `test_dependencies_rejects_deleted_user_without_init_data` — Without a fresh signature, return structured 403 — never auto-revive., `test_dependencies_rejects_deleted_user_with_mismatched_init_data` — initData proving DIFFERENT telegram_id → cross-account 401, NOT revival., `test_dependencies_blocks_revival_for_blacklisted_deleted_user` — A DELETED + blacklisted row must NOT be revived. Banned stays banned., `test_dependencies_blacklist_runs_before_status_check_for_no_init_data` — REGRESSION: blacklisted+DELETED without initData must still return, `test_dependencies_preserves_blocked_status_with_generic_message` — Status=BLOCKED is an admin action, not inactivity — generic 403., `test_dependencies_active_user_still_passes_through` — Negative-control: ACTIVE user is unaffected by all the new branches., `test_dependencies_auto_revive_persists_via_db_commit` — Pin the caller-owns-commit contract at the dependency boundary., `test_dependencies_rejects_deleted_user_with_invalid_init_data` — initData header present but signature INVALID → falls back to no-proof path., `test_dependencies_deleted_email_only_user_without_telegram_id` — Email-only DELETED user (telegram_id=None) → 403 account_deleted, no AttributeError., `test_dependencies_stale_init_data_does_not_revive` — Signed initData older than a day still identifies the account but never revives it.
 - `tests/cabinet/test_device_addon_prorate.py` — Python-модуль
   Классы: нет
   Функции: `test_device_addon_prorates_to_full_remaining_period` — Device add-on scales with the actual remaining days — no one-month cap., `test_no_upper_cap_long_subscription_costs_more_than_one_month` — A year-long subscription must charge ~12× the monthly rate, not a flat month., `test_short_remainder_is_prorated_down` — 5 days left → pay for ~5 days, not a full month., `test_one_ruble_floor_for_paid_devices` — Tiny prorated amounts floor to 1₽ (100 kopeks)., `test_free_devices_cost_nothing` — Zero chargeable monthly price → free, no floor applied., `test_multi_device_scales_linearly` — N devices = N × per-device prorated price., `test_bot_and_cabinet_formulas_agree` — The bot (calculate_prorated_price) and the cabinet inline math must match.
@@ -3725,6 +3875,9 @@
 - `tests/cabinet/test_email_from_header.py` — Python-модуль
   Классы: нет
   Функции: `test_non_ascii_from_name_keeps_single_valid_address`, `test_ascii_from_name_unaffected`
+- `tests/cabinet/test_email_idn_addresses.py` — Python-модуль
+  Классы: нет
+  Функции: `smtp_server`, `test_idn_recipient_goes_to_envelope_and_header_in_ascii`, `test_ascii_recipient_is_unchanged`, `test_idn_sender_and_reply_to_are_sent_in_ascii`, `test_non_ascii_local_part_uses_smtputf8_when_server_offers_it`, `test_smtputf8_message_keeps_long_unsubscribe_header_verbatim` — Длинный List-Unsubscribe уходит одной строкой, без RFC 2047 encoded-words., `test_idn_unsubscribe_mailto_is_sent_in_ascii` — mailto с доменом IDN уходит в punycode, заголовок не перекодируется в RFC 2047., `test_non_ascii_local_part_is_refused_without_smtputf8_and_without_cooldown`, `test_domain_without_idna_form_is_not_sent`
 - `tests/cabinet/test_email_layout.py` — Python-модуль
   Классы: нет
   Функции: `test_default_layout_is_the_previous_wrapper` — Без сохранённой обёртки письма выглядят ровно как раньше., `test_default_layout_contains_every_placeholder_the_editor_offers`, `test_custom_layout_applies_to_default_templates`, `test_custom_layout_falls_back_to_ru_for_other_languages`, `test_custom_layout_applies_to_editor_fragments_but_not_full_documents`, `test_layout_without_content_slot_is_ignored` — Обёртка без {content} проглотила бы тело каждого письма — её не берём., `test_render_keeps_content_raw_and_escapes_text_values`, `test_layout_can_use_bare_unsubscribe_url_for_its_own_link_text` — Свой текст отписки вместо готового блока: {unsubscribe_url} доступен в обёртке., `test_layout_sees_recipient_vars_from_default_and_override_paths` — {username}/{email} доступны в обёртке — рендер письма отдаёт ей получателя., `test_override_fragment_keeps_unsubscribe_link` — Маркетинговый override третьего уровня раньше терял ссылку отписки в подвале., `test_cache_is_stale_until_loaded_and_fresh_after`, `test_rendered_override_refreshes_layout_cache_first` — Каждая отправка проходит через get_rendered_override — там и подтягивается обёртка., `test_refresh_survives_database_errors` — Недоступная база — это «обёртки нет», а не потерянное письмо., `test_editor_lists_layout_first_with_placeholders_intact`, `test_layout_preview_puts_sample_letter_inside_custom_layout`, `test_saving_layout_without_content_slot_is_rejected`, `test_saving_layout_refreshes_cache_and_uses_fixed_subject`
@@ -3734,12 +3887,27 @@
 - `tests/cabinet/test_email_login_deleted_oracle.py` — Python-модуль
   Классы: нет
   Функции: `test_email_login_does_not_return_account_deleted_code` — REGRESSION: /email/login must not expose `code: account_deleted`., `test_email_login_returns_generic_401_for_deleted_users` — The DELETED branch in /email/login must raise 401 with 'Invalid email or password'., `test_email_login_status_check_runs_before_email_verification_gate` — REGRESSION: status check must come before the email-verification gate.
+- `tests/cabinet/test_email_login_per_account_lockout.py` — Python-модуль
+  Классы: нет
+  Функции: `email_auth_on`, `test_wrong_passwords_from_many_ips_lock_the_account`, `test_lock_expires_and_grows_on_further_failures`, `test_failure_counter_always_expires`, `test_email_lock_is_capped_at_fifteen_minutes`, `test_unknown_and_passwordless_accounts_answer_like_a_wrong_password`, `test_successful_login_clears_the_failure_counter`
 - `tests/cabinet/test_email_merge_otp_flow.py` — Python-модуль
   Классы: нет
   Функции: `test_email_conflict_sends_code_not_token` — Knowing the victim's email mails a code to THEM — no merge token is issued., `test_verify_wrong_code_rejected`, `test_verify_correct_code_issues_token`, `test_execute_rejects_non_initiator` — A leaked token can't be executed by anyone but the authenticated initiator.
 - `tests/cabinet/test_email_plaintext_conversion.py` — Python-модуль
   Классы: нет
   Функции: `test_style_block_content_is_stripped`, `test_script_block_content_is_stripped`, `test_style_block_stripped_case_insensitive_and_multiline`, `test_entities_unescaped_amp_last`, `test_blank_line_runs_are_collapsed`, `test_real_default_template_produces_clean_plain_text` — Регрессия на живом шаблоне: дефолтное письмо верификации собирается на, `test_unclosed_style_block_does_not_leak_css` — Битый шаблон (частый случай для кастомных писем из админки): открытый, `test_send_email_plain_part_is_clean` — End-to-end: send_email должен положить в text/plain часть очищенный текст,
+- `tests/cabinet/test_email_proof_handover.py` — Python-модуль
+  Классы: нет
+  Функции: `flows`, `test_account_with_telegram_confirms_only_from_its_telegram_session`, `test_account_with_telegram_confirms_from_its_own_identity_session`, `test_link_opened_outside_a_usable_unconfirmed_account_hands_it_to_the_mailbox_owner`, `test_link_opened_inside_the_account_keeps_its_sign_in`, `test_registration_confirmed_by_its_letter_keeps_the_password` — Обычная регистрация с письмом: до подтверждения войти было нельзя, отнимать нечего., `test_already_confirmed_address_is_not_completed_twice`, `test_reset_on_an_account_with_telegram_only_changes_the_password`, `test_reset_of_a_confirmed_account_ends_sessions_without_new_grants`, `test_first_proof_by_reset_hands_the_account_to_the_mailbox_owner`, `test_reset_link_used_twice_is_refused`, `test_purchase_auto_login_stops_working_after_the_handover`, `test_purchase_auto_login_issued_after_the_handover_still_works`
+- `tests/cabinet/test_email_proof_paths.py` — Python-модуль
+  Классы: нет
+  Функции: `open_gates`, `mailbox`, `test_me_tells_the_cabinet_whether_the_address_is_confirmed`, `test_address_marked_without_a_letter_can_still_be_confirmed`, `test_confirmed_address_needs_no_new_letter`, `test_forgot_sends_the_link_to_an_unconfirmed_email_account_without_marking_it`, `test_forgot_does_not_mail_an_unconfirmed_address_of_a_telegram_account` — Адрес, который аккаунт с Telegram или соцсетью записал без подтверждения, не открывает вход в него., `test_forgot_mails_a_confirmed_address_of_a_telegram_account`, `test_forgot_reply_is_the_same_for_an_unknown_address`, `test_reset_confirms_the_address_and_closes_old_sessions`, `test_reset_hands_out_what_waited_for_confirmation`, `test_completion_gives_nothing_to_an_unconfirmed_address`, `test_unconfirmed_address_is_not_replaced_when_no_letter_can_be_sent`, `test_replacing_an_unconfirmed_address_drops_the_old_reset_link`, `test_confirmed_change_drops_the_reset_link_of_the_old_address`, `test_auto_login_is_closed_to_accounts_with_a_cabinet_role`
+- `tests/cabinet/test_email_proof_side_effects.py` — Python-модуль
+  Классы: нет
+  Функции: `gates`, `test_reset_of_a_confirmed_account_does_not_touch_its_panel_subscription`, `test_repeated_resets_create_no_copies_in_multi_tariff`, `test_single_tariff_takes_the_latest_panel_account_when_the_user_has_none`, `test_single_tariff_keeps_the_panel_account_the_user_already_has`, `test_multi_tariff_adds_only_panel_accounts_not_held_by_the_user`, `test_confirmed_change_completes_what_waited_for_the_new_address`, `test_telegram_account_changes_its_address_only_from_its_identity_session`, `test_telegram_account_confirms_the_change_from_its_telegram_session`, `test_address_change_refuses_an_admin_address_in_any_spelling`, `test_admin_address_is_recognised_in_any_spelling`, `test_resend_is_limited_per_account`, `test_resend_shares_the_limits_of_the_check_your_email_screen`
+- `tests/cabinet/test_email_registration_confirmed_address.py` — Python-модуль
+  Классы: нет
+  Функции: `registration` — Боевой register_email_standalone; всё вокруг — болванки, которые считают вызовы., `test_registration_without_verification_does_not_take_panel_subscription`, `test_registration_without_verification_grants_no_signup_rewards`, `test_referral_registration_waits_for_email_confirmation`, `test_registration_is_refused_before_creating_an_account_without_smtp`, `test_test_email_signs_in_without_smtp_but_gets_nothing_by_address`, `test_test_email_setting_applies_only_to_that_address`, `test_test_email_requires_its_password`, `test_login_does_not_grant_campaign_bonus_to_unconfirmed_email_account` — Иначе бонус, не выданный при регистрации, достаётся первым же входом с той же ссылкой., `test_login_keeps_an_earlier_deferred_campaign`, `test_login_keeps_campaign_bonus_for_other_accounts`, `test_linked_email_without_verification_is_not_confirmed`, `test_linking_email_is_refused_without_smtp_when_verification_is_on`, `test_registration_refuses_an_admin_address_written_in_fullwidth`, `test_linking_refuses_an_admin_address_written_in_fullwidth`, `test_env_example_leaves_email_verification_at_the_code_default` — Скопированный пример не должен выключать подтверждение адреса.
 - `tests/cabinet/test_email_registration_throttle.py` — Python-модуль
   Классы: нет
   Функции: `test_windows_come_from_settings_and_are_checked_in_order`, `test_tripped_slow_window_returns_429_with_its_retry_after`, `test_zero_disables_a_window`, `test_standalone_registration_uses_the_throttle` — Боевой обработчик зовёт общий дроссель, а не свой минутный лимит.
@@ -3760,13 +3928,19 @@
   Функции: `test_disabled_setting_switches_types_off`, `test_always_on_types_ignore_the_setting`, `test_set_enabled_writes_setting_through_configuration_service`, `test_endpoint_refuses_to_disable_always_on_types`, `test_promo_email_is_skipped_when_disabled`, `test_receipt_email_is_skipped_when_disabled`, `test_switch_module_is_free_of_side_effects_on_import`, `test_delivery_service_skips_disabled_type` — Основной путь уведомлений: отключённый тип не уходит, включённый — уходит.
 - `tests/cabinet/test_email_unsubscribe.py` — Python-модуль
   Классы: нет
-  Функции: `smtp_ready` — Делает email_service «настроенным» и подменяет SMTP-соединение., `test_token_roundtrip` — Свежий токен опознаётся: отдаёт user_id и категорию., `test_token_email_is_case_insensitive` — Регистр адреса не должен ломать ссылку из письма., `test_token_rejects_tampering` — Подменённый user_id не проходит проверку подписи., `test_token_dies_with_old_email` — Смена адреса обесценивает старые ссылки — токен привязан к email., `test_parse_token_survives_garbage` — Мусор в query-параметре не должен ронять публичный эндпоинт., `test_build_url_empty_when_disabled` — Выключенная отписка не должна протаскивать битую ссылку в письмо., `test_build_url_uses_cabinet_url_by_default` — Без явного EMAIL_UNSUBSCRIBE_BASE_URL берём публичный путь кабинета., `test_send_email_adds_one_click_headers` — List-Unsubscribe + One-Click — то, из чего Gmail рисует свою кнопку., `test_transactional_email_has_no_unsubscribe_headers` — Письмо со сбросом пароля не должно предлагать отписку., `test_unsubscribe_url_is_header_injection_safe` — Перенос строки в URL не должен дописать чужой заголовок., `test_base_template_renders_footer_link` — Ссылка в футере — для клиентов, которые не рисуют кнопку из заголовка., `test_base_template_without_url_has_no_dangling_footer` — У транзакционных писем футер остаётся прежним., `test_common_context_exposes_unsubscribe_placeholder` — {unsubscribe_url} обязан резолвиться, иначе он утечёт в письмо литералом., `test_email_broadcast_filters_by_category` — Тумблеры кабинета обязаны резать email-рассылку так же, как Telegram., `test_get_does_not_unsubscribe` — GET по ссылке не должен ничего менять., `test_post_applies_and_answers_html_to_browser` — POST из формы: отписка применяется, браузеру отдаём страницу результата., `test_post_answers_bare_200_to_mail_client` — One-click от Gmail: пустой 200, без HTML., `test_parse_token_rejects_ids_outside_int4` — Публичный эндпоинт не должен падать на подобранном id., `test_mailto_with_crlf_is_dropped` — mailto уходит в тот же заголовок — перенос строки дописал бы свой., `test_marketing_email_blocked_after_unsubscribe` — Отписавшийся не должен получать промо и winback — ради этого всё и делалось., `test_marketing_email_carries_unsubscribe_url` — У маркетингового письма ссылка отписки обязана быть., `test_transactional_email_has_no_unsubscribe` — Транзакционному письму ссылка отписки не положена., `test_email_broadcast_path_applies_category_filter` — Проверяем не хелпер, а то, что путь рассылки его ЗОВЁТ., `test_signature_is_compared_in_constant_time` — Сравнение подписи — только hmac.compare_digest.
+  Функции: `smtp_ready` — Делает email_service «настроенным» и подменяет SMTP-соединение., `test_token_roundtrip` — Свежий токен опознаётся: отдаёт user_id и категорию., `test_token_email_is_case_insensitive` — Регистр адреса не должен ломать ссылку из письма., `test_token_rejects_tampering` — Подменённый user_id не проходит проверку подписи., `test_token_dies_with_old_email` — Смена адреса обесценивает старые ссылки — токен привязан к email., `test_parse_token_survives_garbage` — Мусор в query-параметре не должен ронять публичный эндпоинт., `test_build_url_empty_when_disabled` — Выключенная отписка не должна протаскивать битую ссылку в письмо., `test_build_url_uses_cabinet_url_by_default` — Без явного EMAIL_UNSUBSCRIBE_BASE_URL берём публичный путь кабинета., `test_send_email_adds_one_click_headers` — List-Unsubscribe + One-Click — то, из чего Gmail рисует свою кнопку., `test_transactional_email_has_no_unsubscribe_headers` — Письмо со сбросом пароля не должно предлагать отписку., `test_unsubscribe_url_is_header_injection_safe` — Перенос строки в URL не должен дописать чужой заголовок., `test_base_template_renders_footer_link` — Ссылка в футере — для клиентов, которые не рисуют кнопку из заголовка., `test_base_template_without_url_has_no_dangling_footer` — У транзакционных писем футер остаётся прежним., `test_common_context_exposes_unsubscribe_placeholder` — {unsubscribe_url} обязан резолвиться, иначе он утечёт в письмо литералом., `test_email_broadcast_filters_by_category` — Тумблеры кабинета обязаны резать email-рассылку так же, как Telegram., `test_get_does_not_unsubscribe` — GET по ссылке не должен ничего менять., `test_post_applies_and_answers_html_to_browser` — POST из формы: отписка применяется, браузеру отдаём страницу результата., `test_post_answers_bare_200_to_mail_client` — One-click от Gmail: пустой 200, без HTML., `test_parse_token_rejects_ids_outside_int4` — Публичный эндпоинт не должен падать на подобранном id., `test_mailto_with_crlf_is_dropped` — mailto уходит в тот же заголовок — перенос строки дописал бы свой., `test_mailto_is_sent_in_ascii_or_dropped`, `test_marketing_email_blocked_after_unsubscribe` — Отписавшийся не должен получать промо и winback — ради этого всё и делалось., `test_marketing_email_carries_unsubscribe_url` — У маркетингового письма ссылка отписки обязана быть., `test_transactional_email_has_no_unsubscribe` — Транзакционному письму ссылка отписки не положена., `test_email_broadcast_path_applies_category_filter` — Проверяем не хелпер, а то, что путь рассылки его ЗОВЁТ., `test_signature_is_compared_in_constant_time` — Сравнение подписи — только hmac.compare_digest.
+- `tests/cabinet/test_email_verify_completes_registration.py` — Python-модуль
+  Классы: нет
+  Функции: `services`, `test_verification_completes_the_deferred_registration_once`, `test_replaying_the_same_link_grants_nothing_again`, `test_link_is_claimed_before_anything_is_granted` — Токен снимается в том же запросе, что его проверяет: второй запрос не застаёт его вовсе., `test_expired_link_is_refused_and_kept`, `test_second_confirmation_does_not_repeat_referral_rewards_or_campaign` — Новый токен на тот же аккаунт: подтверждение проходит, но выдавать уже нечего., `test_verification_skips_referral_registration_when_not_deferred` — Telegram-аккаунт прошёл реферальную регистрацию при входе в бота — подтверждение почты её не повторяет., `test_schema_from_models_rejects_a_second_registration_marker` — База, созданная через create_all (свежая установка), держит тот же индекс, что миграция 0085.
 - `tests/cabinet/test_free_tariff_purchase.py` — Python-модуль
   Классы: нет
   Функции: `tariffs_mode`, `panel`, `test_free_tariff_can_be_purchased` — Настроенная нулевая цена — законная покупка, а не ошибка конфигурации., `test_unlimited_tariff_clears_old_device_cap_without_addon_charge`, `test_unlimited_tariff_checkout_on_postgres`, `test_unpriced_period_is_still_rejected` — Цена периода не проставлена (None) — это как раз неверная настройка., `test_unknown_period_is_still_rejected` — Период, которого у тарифа нет, отклоняется как и раньше., `test_free_tariff_renewal_option_is_offered` — Бесплатный период должен быть в списке продления, а не пропадать из него., `test_free_tariff_renewal_goes_through` — Продление бесплатного тарифа не должно падать «неверным периодом»., `test_unpriced_renewal_period_is_still_dropped` — Непроставленная цена периода — по-прежнему не предлагаем продление.
 - `tests/cabinet/test_gift_routes.py` — Python-модуль
   Классы: нет
   Функции: `bypass_rate_limit` — Disable rate limiting for route tests., `test_branding_gift_enabled_routes` — get_gift_enabled and update_gift_enabled in branding read/write the shared setting., `test_gift_config_when_disabled` — When gift feature is disabled, /gift/config returns is_enabled=False and user balance., `test_gift_config_filters_tariffs_and_orders` — Only active tariffs with show_in_gift=True are returned, ordered by display_order then id., `test_gift_config_personalized_quote_fields` — Personalized discounts (promo group & active promo offer) populate quote fields., `test_purchase_gift_balance_success` — Balance checkout creates a paid GuestPurchase with cabinet idempotency and debits balance., `test_purchase_gift_balance_directed_and_notification` — Directed gift persists recipient details and invokes claim notification., `test_purchase_gift_balance_insufficient_balance` — When balance is insufficient, raises 400 Insufficient balance., `test_purchase_gift_restricted_user` — Restricted buyer receives 403 Forbidden., `test_purchase_gift_disabled_feature` — When gift feature is disabled, purchase raises 400 Gift feature is not enabled., `test_purchase_gift_tariff_not_found_or_inactive` — Inactive or non-gift tariffs raise 404 Tariff not found or inactive., `test_purchase_gift_invalid_period` — Requesting unconfigured period raises 400 Price is not configured for this period., `test_purchase_gift_self_gift_prevention` — Self-gifting by username or email raises 400 Cannot gift to yourself., `test_purchase_gift_gateway_success` — Gateway mode creates a payment via PaymentService and does not debit user balance., `test_purchase_gift_gateway_provider_error` — When payment provider returns None, raises 502 Bad Gateway., `test_purchase_gift_gateway_invalid_response` — When payment provider returns no payment_url, raises 502 Bad Gateway., `test_purchase_gift_telegram_unresolvable_warning` — When a recipient telegram username is not in DB and unresolvable via Bot API, warning is returned., `test_purchase_gift_gateway_consumes_one_time_promo_offer` — P1 Gateway Discount: personal one-time promo discount is applied and consumed on successful payment creation., `test_purchase_gift_gateway_provider_error_rolls_back_promo_offer` — P1 Gateway Discount: provider failure or exception cleanly rolls back promo offer consumption., `test_purchase_gift_gateway_internal_adapter_commit_is_deferred_until_url_validation` — An adapter commit must not persist promo consumption before the route validates its result., `test_purchase_gift_gateway_concurrent_requests_apply_promo_at_most_once` — P1 Gateway Concurrency: when 2 gateway requests run with 1 personal discount,, `test_purchase_gift_balance_returns_canonical_fields` — Balance gift purchase returns additive canonical gift_code, bot_claim_url, cabinet_claim_url., `test_purchase_gift_gateway_pending_has_no_claim_fields` — Gateway gift purchase returns null claim fields while in pending state., `test_get_gift_purchase_status_pending_has_no_claim_fields` — Pending purchase status returns is_claimable=False and no claim credentials., `test_get_gift_purchase_status_paid_code_only` — Paid code-only gift status returns canonical code and links with legacy 12-char token., `test_get_gift_purchase_status_directed_gift` — Directed gift status populates recipient value and claim artifacts for the buyer., `test_get_gift_purchase_status_delivered_has_no_claim_actions` — Delivered gift retains metadata but exposes no reusable claim actions/links., `test_get_gift_purchase_status_uniform_404_for_non_buyer` — Querying another buyer's purchase token raises 404 to avoid token existence oracle., `test_get_gift_purchase_status_absent_bot_or_cabinet_config` — When bot username or cabinet URL is not configured, canonical code is still returned and missing URLs are None., `test_get_sent_gifts_contract_and_channel_parity` — get_sent_gifts returns canonical claim fields for claimable gifts and omits them for delivered gifts., `test_get_sent_gifts_includes_bot_origin_gifts` — Gifts purchased via Telegram bot appear in cabinet /gift/sent with canonical claim artifacts., `test_landing_purchase_status_canonical_fields_parity` — _build_purchase_status_response in landing routes includes additive canonical fields., `test_historical_gifts_derive_canonical_codes_without_migration` — Historical gift rows in DB seamlessly derive canonical GIFT_<59> public codes without migration., `test_activate_gift_backward_compatibility_short_codes_and_canonical` — Cabinet /gift/activate endpoint accepts 8-char, 12-char, GIFT- prefix, canonical GIFT_, and full URLs., `test_get_gift_purchase_status_empty_token_prefix_returns_404` — Passing empty or prefix-only token like 'GIFT_' returns 404 even if user owns purchases.
+- `tests/cabinet/test_gift_sender_contact_masked.py` — Python-модуль
+  Классы: нет
+  Функции: `test_sender_display_masks_contact`, `test_gift_endpoints_do_not_leak_buyer_contact`
 - `tests/cabinet/test_google_oauth_token_request.py` — Python-модуль
   Классы: нет
   Функции: `test_google_exchange_code_sends_form_encoded_body`
@@ -3788,6 +3962,9 @@
 - `tests/cabinet/test_info_service.py` — Python-модуль
   Классы: нет
   Функции: `branded`, `test_contact_settings_exist` — Поля должны быть в модели, иначе .env их не задаст, а ручка снова врёт., `test_name_and_description_come_from_branding` — Источник тот же, что у мини-аппа — сервис не называется в двух местах по-разному., `test_unknown_and_dirty_language_codes_resolve` — Локали без брендинга берут дефолт, а хвост региона/пробелы не мешают., `test_contacts_are_returned`, `test_blank_contacts_are_null_not_empty_string` — Пустая переменная в .env — это «контакта нет», как и до правки., `test_name_is_never_the_old_hardcoded_stub` — Даже с пустым брендингом имя берётся из фолбэка брендинга, а не из ручки.
+- `tests/cabinet/test_init_data_max_age.py` — Python-модуль
+  Классы: нет
+  Функции: `test_login_window_is_one_day`, `test_login_and_linking_use_the_login_window`, `test_identity_cross_check_keeps_the_long_window`, `test_two_day_old_init_data_no_longer_logs_in`, `test_freshness_helper`, `test_freshness_helper_rejects_garbage`, `test_miniapp_requires_auth_date`, `test_miniapp_rejects_future_auth_date`, `test_miniapp_tolerates_small_clock_skew`, `test_miniapp_accepts_fresh_init_data`, `test_miniapp_rejects_day_old_init_data`
 - `tests/cabinet/test_invite_only_auth.py` — Python-модуль
   Классы: нет
   Функции: `test_http_mapping_distinguishes_policy_and_infrastructure_errors`, `test_public_adapter_short_circuits_when_invite_only_is_disabled`, `test_cabinet_gate_forwards_verified_admin_identity`, `test_every_signed_telegram_arm_revives_its_own_deleted_account` — initData, widget and OIDC all prove the same identity, so all three must revive., `test_non_deleted_inactive_account_without_admin_proof_is_refused`
@@ -3797,24 +3974,39 @@
 - `tests/cabinet/test_invite_only_oauth.py` — Python-модуль
   Классы: нет
   Функции: `test_current_oauth_provider_must_be_trusted_for_admin_email_recovery`
+- `tests/cabinet/test_ip_utils_xff_rightmost.py` — Python-модуль
+  Классы: нет
+  Функции: `trusted_docker_net`, `test_client_chosen_leftmost_forwarded_for_is_ignored`, `test_trusted_hops_are_skipped_from_the_right`, `test_several_forwarded_for_lines_form_one_chain`, `test_without_trusted_proxies_the_peer_is_used`, `test_untrusted_peer_headers_are_ignored`, `test_real_ip_header_is_used_only_without_forwarded_for`, `test_forwarded_for_of_only_trusted_hops_keeps_the_leftmost`, `test_clients_behind_cloudflare_keep_their_own_address`, `test_value_sent_to_cloudflare_by_the_client_is_ignored`, `test_cloudflare_address_claimed_by_a_direct_client_is_not_skipped`, `test_unparsable_hop_stops_the_walk_at_the_peer`, `test_unparsable_hop_after_trusted_hops_stops_the_walk`, `test_webhook_sender_behind_an_unparsable_hop_is_not_resolved`, `test_ipv6_rate_limit_key_is_the_64_network`, `test_ip_rate_limit_counts_one_ipv6_subscriber_network_together`, `test_support_websocket_ignores_forwarded_for_from_a_public_peer`, `test_support_websocket_reads_the_chain_from_a_trusted_proxy`, `test_freekassa_sender_is_not_taken_from_client_supplied_forwarded_for`, `test_freekassa_sender_from_a_public_peer_ignores_headers`, `test_freekassa_route_passes_the_resolved_sender`, `test_aiohttp_freekassa_handler_ignores_forwarded_for_from_a_public_peer`, `test_aiohttp_freekassa_handler_reads_the_chain_from_the_right`, `test_docker_without_trusted_proxies_warns_at_startup`, `test_trusted_proxies_key_is_documented_commented_in_env_example`
 - `tests/cabinet/test_landing_activate_endpoint.py` — Python-модуль
   Классы: нет
   Функции: `open_gate` — Пропускаем рейт-лимит и определение IP — проверяется не они., `test_activation_reaches_the_service`, `test_service_error_becomes_its_own_http_status` — Отказ сервиса должен доезжать до клиента своим кодом, а не пятисоткой.
 - `tests/cabinet/test_landing_purchase_campaign.py` — Python-модуль
   Классы: нет
   Функции: `test_body_slug_wins_over_cookie`, `test_cookie_is_used_when_body_has_no_slug`, `test_returns_none_without_any_source`, `test_invalid_cookie_is_ignored`, `test_invalid_body_slug_does_not_fall_back_to_cookie` — Мусор в теле — ошибка вызывающей стороны, а не повод молча подставить, `test_blank_body_slug_still_lets_the_cookie_work` — Пустое поле — «не прислали», а не «прислали мусор»., `test_trailing_newline_in_body_is_rejected` — re-шный «$» пропускает \n в конце, pydantic-паттерн кабинета — нет.
+- `tests/cabinet/test_landing_purchase_for_existing_account.py` — Python-модуль
+  Классы: нет
+  Функции: `account_defaults`, `test_existing_account_gets_no_password_and_keeps_its_email_mark`, `test_new_email_account_signs_in_by_password_but_its_address_is_not_confirmed`, `test_new_telegram_recipient_is_reported_as_created`, `test_status_of_a_purchase_for_an_existing_account_shows_only_login_required`, `test_status_of_a_new_account_purchase_still_carries_its_access`, `test_signed_in_owner_sees_the_link_but_no_credentials`, `test_fulfilment_refuses_an_admin_address_before_touching_accounts`, `test_fulfilment_marks_a_purchase_for_an_existing_account_and_issues_no_login` — Аккаунт был до покупки: отметка на покупке, вход покупателю не выдаётся., `test_public_link_cannot_activate_a_purchase_for_an_existing_account`, `test_signed_in_user_activates_only_own_purchase`, `open_gate`, `test_public_activate_route_answers_login_required`, `test_owner_activation_route_returns_the_owner_view`, `test_owner_activation_route_passes_the_chosen_subscription`, `test_owner_activation_question_lists_the_owners_subscriptions`, `test_owner_activation_choice_is_one_of_extend_or_copy`, `test_retry_timer_leaves_purchases_for_existing_accounts_to_their_owner`, `test_gift_for_an_existing_address_waits_for_its_owner`, `test_gift_for_an_unconfirmed_address_waits_like_any_existing_account`, `test_gift_accepted_into_a_new_account_signs_the_claimer_in`, `test_gift_address_taken_at_the_same_moment_is_not_claimed`, `test_gift_address_taken_at_the_same_moment_by_an_unconfirmed_account_is_not_claimed`, `test_gift_cannot_be_claimed_with_an_admin_address`, `test_purchase_for_an_admin_address_is_refused_before_payment`, `test_pending_list_shows_only_own_purchases_waiting_for_activation`
 - `tests/cabinet/test_landing_tariff_choice_privacy.py` — Python-модуль
   Классы: нет
   Функции: `open_gate`, `test_public_request_models_do_not_accept_a_subscription_id`, `test_activate_choice_409_hides_the_subscription_list`, `test_activate_extend_existing_uses_the_server_default`, `test_claim_choice_409_hides_the_subscription_list`, `test_claim_extend_existing_uses_the_server_default`
+- `tests/cabinet/test_landing_unconfirmed_email.py` — Python-модуль
+  Классы: нет
+  Функции: `open_gate`, `test_purchase_goes_to_payment_for_any_address`, `delivery` — Доставка до ветки «у аккаунта активная подписка»: без панели и платёжек., `test_address_taken_by_an_unconfirmed_account_gets_a_separate_account`, `test_unconfirmed_account_appearing_during_delivery_does_not_get_the_purchase`, `test_repeated_delivery_reuses_the_separate_account`, `test_own_account_from_an_earlier_delivery_attempt_is_not_treated_as_foreign`, `test_status_of_a_separate_account_purchase_carries_login_but_no_address`, `test_existing_account_purchase_keeps_its_source_marks` — Метка источника и CID с лендинга не переписывают метки существующего аккаунта., `test_owner_notice_keeps_only_a_confirmed_address`, `test_owner_gets_a_telegram_message_with_only_a_cabinet_button`, `test_owner_email_goes_only_to_a_confirmed_address_and_carries_no_links`, `test_owner_notice_failures_are_only_logged`, `test_payhot_completes_a_purchase_waiting_for_the_account_owner`
 - `tests/cabinet/test_lava_recurrent_routes.py` — Python-модуль
   Классы: нет
   Функции: `user`, `test_enable_gated_before_touching_db`, `test_get_gated_before_touching_db`, `test_cancel_works_even_when_gate_off` — Отмена — операция безопасности, флагом не гейтится., `test_enable_rejects_trial_subscription`, `test_enable_surfaces_missing_product_reason` — У тарифа не задан продукт Lava — причина доходит до пользователя., `test_enable_returns_payment_url`, `test_get_returns_none_status_without_binding`, `test_get_returns_binding_state`, `test_purchase_gated_and_maps_errors` — Покупка привязкой: гейт фичи, отказы доносятся как 400., `test_purchase_returns_payment_url_and_subscription`
 - `tests/cabinet/test_legacy_faq_admin.py` — Python-модуль
   Классы: нет
   Функции: `test_legacy_faq_list_edit_keeps_public_and_bot_content_in_sync`, `test_legacy_faq_edit_postgres`, `check_legacy_faq`, `test_legacy_faq_requires_server_permission`
+- `tests/cabinet/test_link_server_complete_requires_initiator.py` — Python-модуль
+  Классы: нет
+  Функции: `linking` — Состояние привязки в общем фейковом Redis, провайдер и база — заглушки., `test_completion_in_another_browser_does_not_link_the_initiator`, `test_initiator_session_without_the_code_cannot_finish_the_link`, `test_initiator_with_the_code_from_the_browser_finishes_the_link`, `test_another_signed_in_user_cannot_finish_someone_elses_link`, `test_confirmation_is_single_use`, `test_confirmation_after_sessions_were_ended_is_refused`, `test_link_never_fills_in_an_admin_address`, `test_address_filled_in_by_a_link_hands_out_nothing_by_that_address`
 - `tests/cabinet/test_linked_providers_forgets_email.py` — Python-модуль
   Классы: нет
   Функции: `test_google_row_names_the_email_that_unlinking_forgets`, `test_nothing_is_forgotten_once_a_password_exists`, `test_email_verified_elsewhere_is_not_tied_to_the_provider`
+- `tests/cabinet/test_media_token_purpose.py` — Python-модуль
+  Классы: нет
+  Функции: `dpichecker_service`, `test_ticket_media_token_does_not_open_dpichecker_download` — Токен из ответа по тикету (даже для старой строки в БД) не годится для CSV DPI//CHECKER., `test_tokens_are_bound_to_purpose`, `test_dpichecker_link_still_downloads`, `test_ticket_message_response_token_matches_media_download`, `test_ticket_requests_accept_only_telegram_file_ids`, `test_download_refuses_file_id_with_trailing_newline`
 - `tests/cabinet/test_media_token_security.py` — Python-модуль
   Классы: нет
   Функции: `test_token_roundtrip`, `test_token_is_bound_to_file_id`, `test_token_rejects_tampered_and_garbage`, `test_token_rejects_expired`, `test_download_rejects_missing_token`, `test_token_lifetime_can_be_shortened`, `test_signed_media_url_is_https_behind_proxy`
@@ -3824,6 +4016,9 @@
 - `tests/cabinet/test_media_xss_hardening.py` — Python-модуль
   Классы: нет
   Функции: `test_raster_images_served_inline_with_their_type`, `test_non_raster_forced_to_download_as_octet_stream`, `test_html_is_never_text_html`, `test_svg_is_never_image_svg_xml`, `test_hardening_headers_always_present`, `test_filename_sanitized_against_header_injection`, `test_empty_filename_falls_back`, `test_blocked_upload_lists_cover_active_content`
+- `tests/cabinet/test_menu_layout_webapp_host.py` — Python-модуль
+  Классы: нет
+  Функции: `hosts`, `test_delegated_admin_cannot_point_webapp_button_elsewhere`, `test_cabinet_and_miniapp_hosts_are_allowed`, `test_external_links_are_not_restricted`, `test_env_admin_may_use_any_https_webapp`, `test_existing_button_saved_by_owner_survives_delegated_save`
 - `tests/cabinet/test_my_avatar.py` — Python-модуль
   Классы: нет
   Функции: `test_picks_the_smallest_size_that_is_still_sharp`, `test_falls_back_to_the_largest_when_all_are_small`, `test_no_photos_means_no_avatar`, `test_file_id_is_cached_including_the_absence_of_a_photo`, `test_telegram_error_does_not_break_the_cabinet`, `test_route_returns_signed_media_url`, `test_route_without_telegram_account_returns_nothing`
@@ -3832,7 +4027,10 @@
   Функции: `test_upload_is_available_via_api_proxy_and_legacy_path`, `test_news_upload_save_reload_through_api_proxy`
 - `tests/cabinet/test_oauth_email_merge_revival.py` — Python-модуль
   Классы: нет
-  Функции: `db`, `test_email_merge_revives_deleted_user_when_both_verified` — REGRESSION: with BOTH IdP and local row email_verified, a DELETED row gets revived., `test_email_merge_blocks_409_when_local_email_unverified` — SECURITY: local row with email_verified=False must NOT be merged., `test_email_merge_active_user_links_without_revive` — An ACTIVE local user found by email gets the provider linked, NOT revived.
+  Функции: `db`, `test_email_merge_revives_deleted_user_when_both_verified` — REGRESSION: with BOTH IdP and local row email_verified, a DELETED row gets revived., `test_email_merge_blocks_409_when_unconfirmed_account_has_its_own_sign_in` — Адрес на аккаунте не подтверждён, а у аккаунта есть свой вход (Telegram)., `test_trusted_provider_takes_over_an_account_resting_on_an_unconfirmed_address` — Google/Discord подтвердили ящик; аккаунт держался только на этом адресе без подтверждения., `test_trusted_provider_links_a_confirmed_account_without_touching_it`, `test_vk_and_yandex_never_attach_to_an_existing_address` — Адрес от VK/Yandex не подтверждён: вход по нему не привязывается ни к живому, ни к удалённому аккаунту., `test_email_merge_active_user_links_without_revive` — An ACTIVE local user found by email gets the provider linked, NOT revived.
+- `tests/cabinet/test_oauth_email_proof.py` — Python-модуль
+  Классы: нет
+  Функции: `test_sign_in_with_a_linked_trusted_provider_confirms_the_same_address`, `test_sign_in_with_a_linked_provider_confirms_nothing_else`, `test_handover_clears_what_was_chosen_before_the_address_was_confirmed`, `test_account_with_its_own_sign_in_is_not_handed_over`, `test_new_account_gets_only_a_confirmed_free_address`, `test_linking_a_trusted_provider_with_the_same_address_confirms_it`, `test_linking_vk_with_an_admin_address_does_not_fill_the_email`
 - `tests/cabinet/test_oauth_link_conflict.py` — Python-модуль
   Классы: нет
   Функции: `test_identity_on_another_account_offers_merge_instead_of_dead_end` — Соцсеть на аккаунте #2 -> токен слияния #1 <- #2; сама привязка не делается., `test_relinking_over_occupied_slot_is_refused_not_overwritten` — User already has a *different* Google linked -> 409, old one preserved., `test_same_identity_is_idempotent_no_op` — Re-linking the identity already on this account is a harmless no-op.
@@ -3844,13 +4042,19 @@
   Функции: `origins`, `test_allowed_mirror_returns_to_itself` — Разрешённое зеркало завершает OAuth на своём же домене., `test_trailing_slash_matches_on_both_sides` — Слэш в конце — у заголовка или в настройке — не должен ломать совпадение., `test_unknown_origin_falls_back_to_canonical` — Чужой Origin не должен получать authorization code., `test_lookalike_origin_is_not_accepted` — Совпадение точное: домен-двойник с суффиксом не проходит., `test_missing_origin_falls_back_to_canonical` — Запрос без Origin — прежнее поведение канонического домена., `test_canonical_origin_allowed_even_without_the_list` — Свой домен работает, даже если список разрешённых пуст., `test_wildcard_in_the_list_does_not_open_everything` — CABINET_ALLOWED_ORIGINS='*' не должен пускать произвольный домен., `test_authorize_stores_redirect_uri_in_state_and_keeps_it_out_of_the_url` — Выбранный адрес возврата уезжает в state, но не в ссылку авторизации., `test_authorize_from_unknown_origin_stores_canonical` — С чужого домена в state попадает канонический адрес, а не присланный., `test_linking_init_uses_the_request_origin` — Привязка провайдера с зеркала тоже возвращается на зеркало., `test_linking_exchange_reuses_the_redirect_uri_from_state` — Обмен кода при привязке идёт с тем же адресом, что и на init.
 - `tests/cabinet/test_oauth_revival_security.py` — Python-модуль
   Классы: нет
-  Функции: `test_email_merge_requires_local_user_email_verified` — Source-level guard: the email-merge branch checks user.email_verified., `test_revived_log_field_uses_pre_revival_snapshot` — `revived=<bool>` in the logger.info call must come from a snapshot, `test_revive_called_without_commit_kwarg` — Architect's call: revive_deleted_user no longer accepts `commit=`., `test_revive_service_does_not_commit` — Hard pin: revive_deleted_user implementation does not commit.
+  Функции: `test_email_merge_requires_a_confirmed_mailbox` — Source-level guard: the email-merge branch decides by the confirmed mailbox., `test_revived_log_field_uses_pre_revival_snapshot` — `revived=<bool>` in the logger.info call must come from a snapshot, `test_revive_called_without_commit_kwarg` — Architect's call: revive_deleted_user no longer accepts `commit=`., `test_revive_service_does_not_commit` — Hard pin: revive_deleted_user implementation does not commit.
+- `tests/cabinet/test_panel_subscription_by_confirmed_email.py` — Python-модуль
+  Классы: нет
+  Функции: `test_trusted_source_proves_the_email`, `test_other_states_do_not_prove_the_email`, `test_panel_is_not_searched_by_an_unconfirmed_email`, `test_panel_is_searched_by_a_confirmed_email`, `test_oauth_sign_up_without_confirmed_email_takes_no_panel_subscription`, `test_oauth_sign_up_with_confirmed_email_takes_the_panel_subscription`
 - `tests/cabinet/test_panel_sync_status_grace.py` — Python-модуль
   Классы: нет
   Функции: `test_open_grace_is_not_a_difference` — Дата, статус, лимит и сквад грейса — так и задумано, а не расхождение., `test_without_grace_the_same_panel_data_is_a_difference` — Те же данные панели без грейса обязаны остаться расхождением., `test_traffic_used_is_still_compared_during_grace` — Расход трафика панель ведёт и в грейсе — его сверять надо по-прежнему.
 - `tests/cabinet/test_panel_user_id_single_mode_fallback.py` — Python-модуль
   Классы: нет
   Функции: `test_single_mode_falls_back_to_subscription_account`, `test_single_mode_prefers_user_account_when_present`, `test_multi_mode_never_falls_back_to_user_account`
+- `tests/cabinet/test_password_hash_offloop.py` — Python-модуль
+  Классы: нет
+  Функции: `test_password_check_does_not_block_the_event_loop`, `test_concurrent_hashes_are_bounded`, `test_missing_hash_still_costs_a_bcrypt_check`, `test_passwords_longer_than_72_bytes_are_rejected_by_the_schema`, `test_request_paths_use_the_async_password_helpers`
 - `tests/cabinet/test_payhot_recurrent_routes.py` — Python-модуль
   Классы: нет
   Функции: `api`, `test_quote_custom_period_and_unlimited_devices`, `test_invalid_requests_do_not_dispatch`, `test_existing_status_and_cancel_available_when_disabled`, `test_safe_errors`, `test_admin_permissions_and_owner_dispatch`, `test_purchase_preserves_idempotency_ids_and_authenticated_owner`, `test_purchase_options_publish_policy_in_both_modes`
@@ -3877,7 +4081,10 @@
   Функции: `test_send_promo_offer_email_skips_when_smtp_not_configured`, `test_send_promo_offer_email_renders_template_and_sends`, `test_send_promo_offer_email_prefers_db_override`, `test_promo_offer_email_template_registered` — Дефолтный шаблон promo_offer должен резолвиться из EmailNotificationTemplates., `test_email_fanout_counts_sent_and_failed` — Фан-аут работает на скалярных таргетах (email, language, username) и, `test_email_fanout_empty_targets_noop`
 - `tests/cabinet/test_promocode_error_contract.py` — Python-модуль
   Классы: нет
-  Функции: `test_activate_returns_structured_error_code` — Every error code must reach the client as ``detail.code`` verbatim., `test_unknown_error_code_falls_back_to_server_error` — An unmapped code degrades to a stable ``server_error`` code, not prose.
+  Функции: `test_activate_returns_structured_error_code` — Every error code must reach the client as ``detail.code`` verbatim., `test_unknown_error_code_falls_back_to_server_error` — An unmapped code degrades to a stable ``server_error`` code, not prose., `test_promocode_lookup_errors_share_one_code` — Missing, expired, inactive, not yet valid and used-up codes look the same to the client.
+- `tests/cabinet/test_promocode_rate_limit.py` — Python-модуль
+  Классы: нет
+  Функции: `test_cabinet_locks_a_user_after_repeated_misses`, `test_cabinet_locks_an_address_used_by_many_accounts`, `test_cabinet_request_rate_is_capped_per_user`, `test_miniapp_locks_a_user_after_repeated_misses`, `test_miniapp_lookup_errors_share_one_code`, `test_bot_subscription_choice_respects_the_promo_limiter`, `test_bot_subscription_choice_counts_misses`
 - `tests/cabinet/test_promocode_traffic_roundtrip.py` — Python-модуль
   Классы: нет
   Функции: `test_traffic_survives_create` — Указанный при создании трафик попадает в строку и в ответ., `test_traffic_is_updatable` — Правка меняет трафик, а не отвечает 200 со старым значением.
@@ -3896,6 +4103,9 @@
 - `tests/cabinet/test_referral_reward_choice.py` — Python-модуль
   Классы: `TestPermissionIsEnforcedServerSide` (2 методов), `TestOwnership` (2 методов), `TestNullIsAValue` (4 методов)
   Функции: `allowed`, `stub_terms` — Ответ эндпоинта собирается тем же get_referral_terms — здесь он не предмет., `options`
+- `tests/cabinet/test_refresh_rotation_reuse_detected.py` — Python-модуль
+  Классы: нет
+  Функции: `test_refresh_returns_a_new_refresh_token_and_retires_the_old`, `test_rotation_keeps_the_absolute_session_expiry`, `test_reused_old_token_ends_every_session`, `test_concurrent_refresh_within_grace_revokes_nothing`, `test_logged_out_token_is_refused_without_revoking_others`, `test_logout_all_signs_out_every_session`, `test_revoke_all_leaves_other_users_alone`, `test_two_rotations_in_one_second_do_not_collide`, `test_email_change_and_unlink_reissue_after_revoking` — Email change and provider unlink end every session and hand the client a new one., `test_revocation_call_sites` — Email change, provider unlink and admin block all end the user's sessions.
 - `tests/cabinet/test_remnawave_import_fallback.py` — Python-модуль
   Классы: нет
   Функции: `test_fallback_is_usable_in_except_clause`
@@ -3905,6 +4115,9 @@
 - `tests/cabinet/test_renewal_single_tariff_mode.py` — Python-модуль
   Классы: нет
   Функции: `single_tariff_mode`, `panel`, `test_expired_subscription_gets_tariff_periods_without_multi_tariff`, `test_resolve_subscription_without_multi_tariff_loads_the_tariff` — Любой маршрут, взявший подписку через resolve_subscription, может читать её тариф.
+- `tests/cabinet/test_replies_do_not_reveal_registered_emails.py` — Python-модуль
+  Классы: нет
+  Функции: `test_failed_email_login_reads_the_same_whatever_the_account`, `test_purchase_goes_to_payment_whatever_account_holds_the_address`, `test_gift_claim_reads_the_same_for_confirmed_and_unconfirmed_accounts`, `test_gift_claim_racing_an_unconfirmed_account_reads_like_any_existing_account`, `test_gift_link_allows_only_a_few_addresses`, `test_gift_attempts_are_counted_per_gift_link`
 - `tests/cabinet/test_reset_trial_actually_reopens_trial.py` — Python-модуль
   Классы: нет
   Функции: `test_paid_once_but_nothing_left_gets_the_trial_back`, `test_expired_trial_of_a_former_payer_is_wiped_and_reopened`, `test_new_trial_after_the_reset_closes_it_again` — Сброс одноразовый: взял новый триал — снова закрыто, второй раз не выдаст., `test_live_paid_subscription_gets_an_honest_refusal` — Живая платная подписка сама закрывает триал — кнопка обязана сказать это, а не врать.
@@ -3926,6 +4139,9 @@
 - `tests/cabinet/test_settings_choice_types.py` — Python-модуль
   Классы: `TestChoiceKeyNormalisation` (2 методов)
   Функции: `test_every_listed_option_is_accepted` — Вариант, показанный админу, обязан сохраняться., `test_boolean_setting_accepts_both_shapes` — Кабинет шлёт настоящий bool, бот — строку. Принимать надо обе формы., `test_string_choices_still_reject_unknown_values` — Контроль: смягчение сравнения не должно открыть дорогу чему угодно., `test_setting_without_choices_is_not_restricted` — Ограничение задаётся списком, а не самим фактом проверки.
+- `tests/cabinet/test_settings_critical_tier.py` — Python-модуль
+  Классы: нет
+  Функции: `isolated_settings`, `test_delegated_admin_cannot_write_infrastructure_setting`, `test_delegated_admin_cannot_reset_infrastructure_setting`, `test_delegated_admin_keeps_product_settings`, `test_env_admin_writes_infrastructure_setting_and_owners_are_notified`, `test_listing_marks_infrastructure_settings_read_only_for_delegated_admin`, `test_web_api_refuses_infrastructure_settings`, `test_critical_classification`, `test_public_urls_must_be_https_and_public`, `test_paths_stay_inside_application_directory`, `test_settings_api_masks_url_credentials_and_query`, `test_masked_url_sent_back_does_not_overwrite`, `test_product_link_query_stays_visible`
 - `tests/cabinet/test_settings_writes_are_committed.py` — Python-модуль
   Классы: нет
   Функции: `isolated_settings` — Настройки — глобальный объект: возвращаем значения после теста., `test_set_value_survives_a_session_without_commit` — Сама запись настройки обязана коммитить — на неё полагаются все вызовы., `test_levels_mode_route_persists` — Переключение режима из кабинета доезжает до базы., `test_chain_depth_route_persists` — Глубина цепочки — та же поверхность, тот же дефект., `test_reward_scheme_route_persists` — Схема наград — и она тоже., `test_email_type_switch_persists` — Выключатель писем по типу — четвёртое место с тем же дефектом., `test_batch_writers_commit_themselves` — Кто отказался от коммита внутри записи — обязан коммитить сам.
@@ -3943,7 +4159,7 @@
   Функции: `test_shared_error_contract_uses_integer_or_null_retry_after`, `test_support_ws_rejects_query_token_auth`, `test_support_ws_rejects_missing_subprotocol`, `test_support_ws_accepts_bearer_and_echoes_supported_subprotocol`, `test_ticket_snapshot_keeps_assignment_fields_explicitly_nullable`, `test_owner_ticket_reply_respects_reply_block`, `test_owner_ws_reply_rejected_for_globally_blocked_user` — REGRESSION: бан в поддержке обходился через веб-сокет., `test_owner_ws_reply_rejected_when_tickets_disabled` — REGRESSION: при SUPPORT_SYSTEM_MODE=contact сокет продолжал принимать ответы., `test_owner_ws_reply_notifies_legacy_admin_websocket`, `test_support_ws_reply_notifies_legacy_user_websocket`, `test_privileged_ws_reply_writes_permission_audit_without_sensitive_payload`, `test_privileged_ws_status_update_writes_permission_audit`, `test_upload_lifecycle_makes_media_attachable_only_after_finish`, `test_upload_finish_rejects_checksum_mismatch`, `test_upload_begin_requires_ticket_id` — Uploads must be anchored to a visible ticket; a ticketless begin is rejected, `test_upload_begin_enforces_active_transfer_cap` — A single session cannot pin unbounded memory by opening endless transfers;, `test_ticket_create_declared_out_of_scope_in_ready_event`, `test_ws_reply_idempotent_retry_replays_without_duplicate` — An identical retry under the same idempotencyKey must replay the cached, `test_ws_owner_reply_sets_open_status_and_resets_sla` — A user (owner) reply must move the ticket to 'open' and clear the SLA, `test_pick_message_prefers_id_then_last`, `test_bridge_message_added_broadcasts_contract_message_created`, `test_bridge_message_added_noops_when_ticket_missing`, `test_bridge_ticket_created_broadcasts_opening_message`, `test_bridge_status_changed_broadcasts_status_updated`, `test_register_support_ticket_event_bridge_is_idempotent`, `test_bridge_only_emits_whitelisted_event_names`, `test_bridge_consumes_cabinet_emit_payload`, `test_bridge_listener_is_nonblocking_and_isolates_failures`, `test_schedule_bridge_coerces_non_dict_payload_to_empty`
 - `tests/cabinet/test_sync_from_panel_relink.py` — Python-модуль
   Классы: нет
-  Функции: `test_relinks_id_wiped_sub_and_restores_status_and_squads`, `test_relinks_by_email_when_the_account_has_no_telegram_id`, `test_does_not_steal_panel_user_already_linked_to_sibling`, `test_ambiguous_orphans_refuse_to_relink`
+  Функции: `test_relinks_id_wiped_sub_and_restores_status_and_squads`, `test_relinks_by_email_when_the_account_has_no_telegram_id`, `test_account_found_only_by_an_unconfirmed_email_waits_for_the_admin` — Аккаунт панели с неподтверждённой почтой может быть чужим: без явного решения он не привязывается., `test_single_tariff_account_found_only_by_an_unconfirmed_email_waits_for_the_admin`, `test_admin_can_bind_an_account_found_by_an_unconfirmed_email_explicitly`, `test_does_not_steal_panel_user_already_linked_to_sibling`, `test_ambiguous_orphans_refuse_to_relink`
 - `tests/cabinet/test_sync_to_panel_relinks_recreated_account.py` — Python-модуль
   Классы: нет
   Функции: `test_recreated_account_is_written_to_both_tables`, `test_account_found_by_short_uuid_also_replaces_the_dead_link` — Тот же перекос возникал и без создания новой учётки., `test_live_recorded_id_is_left_alone` — Живую связь не трогаем: затирать её было бы хуже исходной болезни., `test_missing_panel_account_is_not_reported_as_synced` — Пустая панельная сторона — это расхождение, а не «синхронизировано»., `test_unreadable_panel_is_not_reported_as_missing` — Панель не ответила — это «не прочитали», а не «аккаунта нет»., `test_sync_stamp_is_not_set_when_the_link_did_not_move` — Отметка «синхронизировано» не ставится поверх необновлённой связи.
@@ -3975,7 +4191,7 @@
   Классы: нет
   Функции: `test_phantom_is_claimed_instead_of_creating_a_second_account`, `test_without_phantom_user_is_created_as_before`, `test_without_username_phantom_is_not_even_looked_up`, `test_lost_claim_race_returns_the_existing_user` — claim_phantom вернул (False, existing): telegram_id уже завёл бот — берём его запись., `test_failed_claim_without_fallback_falls_through_to_create`
 - `tests/cabinet/test_telegram_ticket_media_flow.py` — Python-модуль
-  Классы: `LocalTelegramFiles` (7 методов)
+  Классы: `InMemoryRedis` (3 методов), `LocalTelegramFiles` (7 методов)
   Функции: `test_upload_create_reply_reload_download` — Both cabinet sides preserve IDs and bytes; downloads require file-bound tokens.
 - `tests/cabinet/test_telegram_widget_replay.py` — Python-модуль
   Классы: нет
@@ -3986,6 +4202,9 @@
 - `tests/cabinet/test_ticket_admin_author.py` — Python-модуль
   Классы: нет
   Функции: `test_cabinet_admin_reply_stores_admin_id` — REGRESSION: reply_to_ticket в admin_tickets.py должен писать admin.id,, `test_support_ws_reply_stores_actor_id_for_admin` — REGRESSION: _handle_ticket_reply в support_ws.py должен писать, `test_bot_admin_reply_still_stores_admin_id` — Пин существующей (корректной) семантики бот-пути: add_message получает
+- `tests/cabinet/test_ticket_attachment_uploader.py` — Python-модуль
+  Классы: нет
+  Функции: `redis`, `redis_down`, `user_routes`, `admin_route`, `test_upload_records_the_uploader`, `test_upload_still_works_without_redis` — Загрузку используют и рассылки, и закреплённые сообщения: им Redis не нужен., `test_registry_works_when_startup_connect_flag_is_stale` — Флаг подключения ставится один раз при старте; живой клиент важнее него., `test_user_cannot_attach_a_file_they_did_not_upload`, `test_user_cannot_attach_an_unknown_file`, `test_user_attaches_own_uploads`, `test_user_attachment_without_redis_is_unavailable`, `test_redis_failure_while_checking_is_unavailable`, `test_text_only_message_does_not_need_redis`, `test_admin_cannot_attach_a_file_someone_else_uploaded`, `test_admin_attaches_own_upload`, `test_admin_attachment_without_redis_is_unavailable`
 - `tests/cabinet/test_ticket_cabinet_guards.py` — Python-модуль
   Классы: нет
   Функции: `user`, `test_create_ticket_rejects_blocked_user` — REGRESSION: заблокированный в поддержке пользователь не должен создавать, `test_add_message_rejects_blocked_user` — REGRESSION: дозапись в тикет тоже должна упираться в глобальную блокировку., `test_expired_block_does_not_reject` — Истёкшая блокировка не считается: CRUD возвращает None, guard молчит., `test_create_ticket_rejects_second_open_ticket` — REGRESSION: второй незакрытый тикет через кабинет создать нельзя., `test_add_message_not_limited_by_open_ticket_check` — Лимит открытых тикетов относится только к созданию: отвечать в свой, `test_get_ticket_respects_disabled_mode` — REGRESSION: при SUPPORT_SYSTEM_MODE=contact чтение тикета должно давать, `test_add_message_respects_disabled_mode` — REGRESSION: при выключенных тикетах дозапись в существующий тикет, `test_create_ticket_respects_disabled_mode` — Пин существующего поведения create_ticket., `test_get_tickets_respects_disabled_mode` — Пин существующего поведения списка тикетов.
@@ -3995,12 +4214,24 @@
 - `tests/cabinet/test_traffic_accounting_responses.py` — Python-модуль
   Классы: нет
   Функции: `summary`, `subscription`, `test_legacy_serialization_has_no_invented_remaining`, `test_info_exposes_settled_package_remaining`, `test_list_and_detail_expose_managed_quota`, `test_refresh_all_paths_preserve_managed_quota`, `test_summary_projection_reads_persisted_grants`, `test_detail_does_not_read_accounting_for_unowned_subscription`, `test_single_endpoints_preserve_ownership_guard`, `test_managed_unlimited_has_no_finite_remaining`, `test_unknown_managed_transition_is_safe_in_all_responses`, `test_persisted_pending_mode_switch_reports_unknown`
+- `tests/cabinet/test_traffic_csv_sanitized.py` — Python-модуль
+  Классы: нет
+  Функции: `test_user_controlled_cells_are_escaped`, `test_shared_sanitizer_rules`
 - `tests/cabinet/test_traffic_packages_discount.py` — Python-модуль
   Классы: нет
   Функции: `classic_mode` — Drive ``get_traffic_packages`` down the classic (non-tariff) branch., `test_traffic_packages_expose_promo_group_discount` — A 20% traffic promo-group discount surfaces on every package., `test_traffic_packages_no_discount_when_group_has_none` — No promo discount → no discount fields, raw price unchanged., `test_traffic_packages_respect_apply_discounts_to_addons_flag` — When the promo group opts out of addon discounts, traffic stays full price., `test_traffic_packages_apply_discount_in_tariff_mode` — Tariff-mode packages go through the same discount path as classic mode., `test_traffic_packages_floor_displayed_price_at_one_ruble` — An extreme discount never displays below 1₽ — matching POST's max(100,...) floor., `test_traffic_packages_default_group_uses_prorated_period_hint` — Default group period-based traffic discount uses the same ceil(remaining days)
+- `tests/cabinet/test_trial_not_reset_by_deletion.py` — Python-модуль
+  Классы: нет
+  Функции: `free_trial`, `test_owner_cannot_delete_expired_trial_subscription`, `test_second_trial_refused_after_trial_row_is_gone` — Строка триала пропала (удалена раньше, до запрета) — триал всё равно получен., `test_regular_expired_subscription_can_still_be_deleted`
+- `tests/cabinet/test_trial_used_marker_reset.py` — Python-модуль
+  Классы: нет
+  Функции: `classic_mode`, `test_trial_mark_alone_closes_the_trial`, `test_admin_reset_after_the_mark_reopens_the_trial`, `test_deleted_trial_row_keeps_trial_used`, `test_cabinet_admin_reset_reopens_trial_without_rows`, `test_bot_bulk_trial_reset_reopens_trial`, `test_rolled_back_activation_returns_the_trial`, `test_claim_refuses_a_used_trial`, `test_activation_failed_before_subscription_returns_the_trial`, `test_claim_keeps_unsaved_changes_of_the_user`, `test_paid_trial_activated_by_payment_is_marked`, `test_paid_trial_activation_is_not_repeated`, `test_pending_trial_activated_as_order_is_marked`
 - `tests/cabinet/test_unlink_forgets_provider_email.py` — Python-модуль
   Классы: нет
   Функции: `test_unlink_forgets_the_email_that_only_this_provider_attested`, `test_unlink_keeps_the_email_once_a_password_made_it_a_login`, `test_unlink_keeps_an_email_verified_elsewhere`, `test_unlinking_another_provider_leaves_the_email_alone`
+- `tests/cabinet/test_user_status_target_hierarchy.py` — Python-модуль
+  Классы: нет
+  Функции: `rbac`, `test_moderator_cannot_act_on_equal_or_higher_staff`, `test_env_owner_account_is_never_a_target`, `test_moderator_still_manages_regular_users`, `test_env_owner_manages_db_superadmin`
 - `tests/cabinet/test_verification_resend.py` — Python-модуль
   Классы: нет
   Функции: `test_windows_come_from_settings`, `test_address_key_is_a_digest_and_ignores_case` — Ключ лимита оседает в Redis и в его логах — сам адрес туда попадать не должен., `test_one_inbox_is_protected_across_addresses` — Лимит по IP не спасает чужой ящик: окно по адресу отдаёт 429 само по себе., `test_zero_disables_the_address_window`, `test_pending_address_gets_a_fresh_link`, `test_unknown_address_answers_the_same_and_sends_nothing`, `test_verified_address_answers_the_same_and_keeps_its_token`, `test_throttle_stops_the_send`
@@ -4013,22 +4244,34 @@
 - `tests/cabinet/test_websocket_dates_are_iso.py` — Python-модуль
   Классы: нет
   Функции: `sent`, `test_renewed_event_carries_iso_utc_date`, `test_activated_event_carries_iso_utc_date`, `test_naive_datetime_is_treated_as_utc`, `test_missing_date_is_an_empty_string`, `test_no_caller_sends_a_human_formatted_date` — Ни один вызов notify_user_* не подсовывает в поле даты отформатированную строку.
+- `tests/cabinet/test_withdrawal_hold_and_risk_routes.py` — Python-модуль
+  Классы: нет
+  Функции: `withdrawal_on`, `test_balance_and_history_show_the_hold`, `test_cancel_returns_hold_and_reports_status_codes`, `test_referral_info_uses_the_withdrawal_formula`, `test_risky_approve_needs_confirm_risk`, `test_dispute_route_reverses_commission_and_is_idempotent`, `test_dispute_route_errors`, `test_dispute_without_body_over_http`
 
 ### tests/ci
 
 - `tests/ci/__init__.py` — Python-модуль
   Классы: нет
   Функции: нет
+- `tests/ci/test_docker_base_images.py` — Python-модуль
+  Классы: нет
+  Функции: `test_every_base_image_is_pinned_by_digest`, `test_pinned_images_keep_a_readable_tag` — Тег перед digest нужен Dependabot и человеку: по нему видно, что обновлять., `test_dependabot_watches_the_dockerfile`
 - `tests/ci/test_release_versions.py` — Python-модуль
   Классы: нет
   Функции: `test_repository_versions_match`, `test_release_metadata_mismatch_is_rejected`
+- `tests/ci/test_security_gates.py` — Python-модуль
+  Классы: нет
+  Функции: `test_pip_audit_blocks_and_reads_the_allowlist`, `test_allowlist_entries_are_ids_with_a_reason` — Каждая запись — идентификатор и причина в комментарии на той же строке., `test_trivy_gate_runs_before_the_image_is_pushed`, `test_docker_hub_publishes_only_after_the_same_gate`
 - `tests/ci/test_workflow_versions.py` — Python-модуль
   Классы: нет
-  Функции: `test_every_action_is_pinned_to_a_single_version` — Одно действие — одна версия во всём репозитории., `test_all_actions_are_pinned` — Плавающих ссылок вроде @main или @master быть не должно., `test_python_version_is_the_same_everywhere` — Тесты, линтер и аудит обязаны идти на одной версии Python., `test_python_version_matches_pyproject` — CI не должен проверять код на версии, которую проект не поддерживает., `test_postgres_image_matches_production_compose` — Тестовая база должна быть той же версии, что и боевая.
+  Функции: `test_every_action_is_pinned_to_a_single_version` — Одно действие — одна версия во всём репозитории., `test_all_actions_are_pinned` — Плавающих ссылок вроде @main или @master быть не должно., `test_actions_are_pinned_to_commit_sha_with_version_comment` — Каждое действие — полный SHA коммита и комментарий вида ``# v7.0.1``., `test_same_sha_carries_the_same_version_comment` — Комментарий — единственное, что читает человек; он не должен врать., `test_every_workflow_limits_the_token` — Без блока permissions GITHUB_TOKEN получает права по умолчанию репозитория., `test_python_version_is_the_same_everywhere` — Тесты, линтер и аудит обязаны идти на одной версии Python., `test_python_version_matches_pyproject` — CI не должен проверять код на версии, которую проект не поддерживает., `test_postgres_image_matches_production_compose` — Тестовая база должна быть той же версии, что и боевая.
 
 ### tests/contracts
 
 - `tests/contracts/fixtures/`
+- `tests/contracts/test_admin_handlers_gated.py` — Python-модуль
+  Классы: нет
+  Функции: `test_every_admin_handler_is_gated`, `test_moderator_allowlist_has_no_stale_entries`
 - `tests/contracts/test_autopay_period_written_only_by_choice.py` — Python-модуль
   Классы: нет
   Функции: `test_purchase_paths_do_not_overwrite_explicit_autopay_period`
@@ -4044,9 +4287,15 @@
 - `tests/contracts/test_public_registration_gate.py` — Python-модуль
   Классы: нет
   Функции: `test_every_public_user_mutation_is_gated_or_narrowly_trusted`, `test_gated_helpers_are_called_only_after_the_gate`, `test_legacy_guest_find_or_create_wrapper_cannot_reappear_in_public_routes`, `test_registration_twins_bind_the_locked_gift_symmetrically`, `test_no_admission_branch_binds_the_locked_gift_twice`, `test_registration_twins_never_bind_the_gift_unguarded` — A raw bind_locked_gift in a twin would surface a lost race as a 500, not a denial.
+- `tests/contracts/test_purchase_entry_points_validate_period.py` — Python-модуль
+  Классы: нет
+  Функции: `test_purchase_entry_point_calls_period_validator`, `test_pricing_engine_refuses_unknown_tariff_periods` — Последний рубеж: сам PricingEngine не превращает неизвестный период в 0.
 - `tests/contracts/test_reachability_route_reads_real_panel_fields.py` — Python-модуль
   Классы: нет
   Функции: `test_route_reads_only_fields_that_exist_on_panel_dataclasses`
+- `tests/contracts/test_referral_topup_calls_pass_payment_source.py` — Python-модуль
+  Классы: нет
+  Функции: `test_guard_detects_a_call_without_payment_source`, `test_every_referral_topup_call_passes_payment_source`
 - `tests/contracts/test_remnawave_client_paths_match_spec.py` — Python-модуль
   Классы: нет
   Функции: `test_client_calls_only_endpoints_that_exist_in_panel_spec`, `test_legacy_allowlist_entries_are_really_absent_from_spec` — Если ручка из allowlist вернулась в спецификацию, запись устарела — убрать.
@@ -4059,6 +4308,9 @@
 - `tests/contracts/test_sync_surfaces_share_one_function.py` — Python-модуль
   Классы: нет
   Функции: `test_full_sync_is_one_function_everywhere`, `test_bot_full_sync_no_longer_imports_only`, `test_full_sync_only_reads_the_panel` — Полная синхронизация и расписание в панель не пишут: истина там, бот её забирает., `test_from_panel_and_to_panel_share_service_methods`, `test_per_user_pushes_share_the_account_field_set`, `test_sync_surfaces_never_reset_devices` — Сброс HWID-устройств — это про продление, а не про синхронизацию: массовый проход
+- `tests/contracts/test_user_names_are_sanitized.py` — Python-модуль
+  Классы: нет
+  Функции: `test_names_are_sanitized_before_storage`
 
 #### tests/contracts/fixtures
 
@@ -4102,7 +4354,7 @@
   Функции: `test_referee_directed_days_are_excluded` — Строка награды приглашённому не должна попадать в заработок владельца user_id., `test_predicate_keeps_every_referrer_reason` — Предикат обязан отбрасывать ТОЛЬКО награды приглашённому., `test_distinct_referral_id_does_not_count_own_inviter` — «Сколько у меня рефералов» через DISTINCT referral_id.
 - `tests/crud/test_renewal_heals_grace_overlay_echo.py` — Python-модуль
   Классы: нет
-  Функции: `test_tariff_renewal_returns_the_squad_and_limit_the_grace_overlay_overwrote` — Сценарий жалобы №2: «Продлить» в кабинете — только дни., `test_classic_renewal_returns_the_chosen_servers_and_their_limit` — Классика: серверы выбирал человек, лимит не из тарифа — вернуть можно только из сессии., `test_second_grace_that_snapshotted_the_echo_does_not_become_the_source` — Не продлил сразу: у «даты грейса» выдан второй грейс, и его снимок уже с оверлеем., `test_cart_that_already_set_the_tariff_squads_still_counts_from_the_real_end` — Автопокупка из корзины кабинета ставит сквады тарифа ДО продления., `test_squads_changed_after_grace_are_left_alone` — Сквады уже не оверлей (админ поменял, человек купил другой тариф) — продление их не трогает., `test_recurring_charge_order_counts_the_new_period_from_the_real_end` — Lava и Platega продлевают методом модели: починка идёт до него, как в самих шлюзах., `test_fractional_usage_limit_echo_is_recognised` — Ревью 2026-09-15: лимит приходил в подписку округлённым вниз — «расход 7,3 + 1» = 8 ГБ., `test_grace_squad_that_is_also_sold_does_not_trigger_a_false_repair` — Ревью 2026-09-15: сквад грейса — обычный продаваемый сервер, человек честно на нём., `test_server_added_by_a_purchase_stays_next_to_the_returned_ones` — Простая покупка добавляет свой сервер к сквадам подписки: {G, X} → свои серверы + X., `test_classic_renewal_price_counts_the_real_servers_not_the_grace_squad` — Цена считается до продления: по скваду грейса она выходила без своих серверов., `test_paid_on_old_code_the_next_renewal_returns_the_servers` — Жалоба №2: заплатил ещё на v4.11 — сквад грейса остался, дата уже не грейса., `test_grace_squad_that_a_tariff_sells_is_left_alone` — Сквад грейса входит в тариф — на нём можно быть честно, по скваду не узнать., `test_grace_squad_next_to_a_bought_server_is_not_recognised_without_the_date` — Серверы — не ровно сквад грейса: без даты оверлея это уже не эхо, трогать нельзя.
+  Функции: `test_tariff_renewal_returns_the_squad_and_limit_the_grace_overlay_overwrote` — Сценарий жалобы №2: «Продлить» в кабинете — только дни., `test_classic_renewal_returns_the_chosen_servers_and_their_limit` — Классика: серверы выбирал человек, лимит не из тарифа — вернуть можно только из сессии., `test_classic_renewal_keeps_the_returned_limit_without_traffic_reset` — Без сброса трафика при оплате (по умолчанию) лимит из сессии тоже возвращается., `test_second_grace_that_snapshotted_the_echo_does_not_become_the_source` — Не продлил сразу: у «даты грейса» выдан второй грейс, и его снимок уже с оверлеем., `test_cart_that_already_set_the_tariff_squads_still_counts_from_the_real_end` — Автопокупка из корзины кабинета ставит сквады тарифа ДО продления., `test_squads_changed_after_grace_are_left_alone` — Сквады уже не оверлей (админ поменял, человек купил другой тариф) — продление их не трогает., `test_recurring_charge_order_counts_the_new_period_from_the_real_end` — Lava и Platega продлевают методом модели: починка идёт до него, как в самих шлюзах., `test_fractional_usage_limit_echo_is_recognised` — Ревью 2026-09-15: лимит приходил в подписку округлённым вниз — «расход 7,3 + 1» = 8 ГБ., `test_grace_squad_that_is_also_sold_does_not_trigger_a_false_repair` — Ревью 2026-09-15: сквад грейса — обычный продаваемый сервер, человек честно на нём., `test_server_added_by_a_purchase_stays_next_to_the_returned_ones` — Простая покупка добавляет свой сервер к сквадам подписки: {G, X} → свои серверы + X., `test_classic_renewal_price_counts_the_real_servers_not_the_grace_squad` — Цена считается до продления: по скваду грейса она выходила без своих серверов., `test_paid_on_old_code_the_next_renewal_returns_the_servers` — Жалоба №2: заплатил ещё на v4.11 — сквад грейса остался, дата уже не грейса., `test_grace_squad_that_a_tariff_sells_is_left_alone` — Сквад грейса входит в тариф — на нём можно быть честно, по скваду не узнать., `test_grace_squad_next_to_a_bought_server_is_not_recognised_without_the_date` — Серверы — не ровно сквад грейса: без даты оверлея это уже не эхо, трогать нельзя.
 - `tests/crud/test_renewal_waits_for_panel_reset_before_dropping_topup.py` — Python-модуль
   Классы: нет
   Функции: `test_renewal_keeps_expired_topup_while_used_is_above_the_tariff_base`, `test_recurring_charge_entry_keeps_expired_topup_too` — Рекуррентные Lava/Platega продлевают мимо CRUD и зовут reconcile_tariff_traffic_limit., `test_renewal_drops_expired_topup_when_used_fits_the_tariff_base`, `test_renewal_drops_expired_topup_without_periodic_panel_reset` — NO_RESET: панель used не обнулит — ждать нечего, понижаем как раньше., `test_renewal_stops_waiting_after_forty_days` — Защита от вечного откладывания — тот же порог, что у ежедневной уборки., `test_review_explicit_same_tariff_renewal_preserves_deferred_package`, `test_review_daily_deferral_survives_renewal_with_stale_local_usage`, `test_panel_unavailable_retains_package_until_worker_can_check`, `test_confirmed_panel_reset_removes_expired_only_despite_stale_high_cache`, `test_reset_switch_and_unlimited_do_not_defer`
@@ -4118,6 +4370,9 @@
 - `tests/crud/test_today_metrics_local_day.py` — Python-модуль
   Классы: нет
   Функции: `test_new_users_today_counts_from_local_midnight`, `test_subscriptions_purchased_today_counts_from_local_midnight`
+- `tests/crud/test_total_spent_net_of_refunds.py` — Python-модуль
+  Классы: нет
+  Функции: `test_reversed_charge_is_excluded_from_total_spent`, `test_mark_reversed_tolerates_missing_charge`
 - `tests/crud/test_transactions_today_local_day.py` — Python-модуль
   Классы: нет
   Функции: `test_income_today_starts_at_local_midnight`, `test_transactions_count_today_starts_at_local_midnight`, `test_revenue_by_period_groups_by_local_calendar_day`, `test_revenue_by_period_for_one_day_is_today_only`
@@ -4146,9 +4401,15 @@
 ### tests/database
 
 - `tests/database/crud/`
+- `tests/database/test_account_handover_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `gates`, `test_password_login_racing_a_handover_is_refused`, `test_password_login_without_a_concurrent_change_carries_the_current_version`, `test_second_reset_with_the_same_link_waits_and_is_refused`, `test_reset_bumps_the_version_and_ends_purchase_logins`, `test_email_mark_migrations_on_postgres`
 - `tests/database/test_addon_cart_purchase_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_saved_addon_cart_postgres`
+- `tests/database/test_admin_add_traffic_lock_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `panel`, `test_admin_add_traffic_completes_while_accounting_preflight_takes_owner_lock`, `test_admin_add_traffic_rechecks_recurring_billing_under_owner_lock`
 - `tests/database/test_admin_buy_subscription_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_selected_tariff_trial_purchase_is_atomic`
@@ -4181,7 +4442,7 @@
   Функции: `test_anore_upgrade_bootstrap_and_downgrade_guard`
 - `tests/database/test_anore_payments_postgres.py` — Python-модуль
   Классы: нет
-  Функции: `payload`, `seed`, `service`, `test_concurrent_callbacks_credit_once`, `test_customer_fee_callback_and_poll_credit_only_invoice_once`, `test_concurrent_fee_callbacks_credit_once`, `test_missing_order_cannot_bind_unknown_invoice`, `test_invoice_resolves_payer_email_in_shared_creation`, `test_invalid_callback_cannot_credit`, `test_paid_never_reversed_and_sandbox_never_credits`, `test_financial_commit_failure_rolls_back_then_retry`, `test_guest_accepted_atomically_without_balance`, `test_missing_guest_never_falls_back_to_topup`, `test_status_failure_preserves_polling_gate`, `test_early_callback_sees_committed_guest_and_is_not_overwritten`, `test_real_postcommit_orchestration_continues_after_notification_failure`, `test_callback_races_polling_without_double_deposit`, `test_guest_replay_never_rewinds_status_or_paid_at`, `test_soft_deleted_user_is_not_credited`, `test_retry_after_starts_at_response_receipt`, `test_pending_invoice_follows_actual_account_merge`, `test_db_policy_rejects_before_remote_creation`, `test_enabled_submethods_are_sent_as_restricted_list`, `test_restricted_topup_rejected_in_core`, `test_guest_delivery_failure_preserves_durable_payment`, `test_sandbox_excluded_from_gateway_conversion_statistics`
+  Функции: `payload`, `seed`, `service`, `test_concurrent_callbacks_credit_once`, `test_customer_fee_callback_and_poll_credit_only_invoice_once`, `test_concurrent_fee_callbacks_credit_once`, `test_missing_order_cannot_bind_unknown_invoice`, `test_invoice_resolves_payer_email_in_shared_creation`, `test_invoice_sends_buyer_identity_in_shared_creation`, `test_invoice_identity_follows_live_setting` — ANORE_SEND_USER_IDENTITY читается при создании счёта: false — поля в запросе нет., `test_invalid_callback_cannot_credit`, `test_paid_never_reversed_and_sandbox_never_credits`, `test_financial_commit_failure_rolls_back_then_retry`, `test_guest_accepted_atomically_without_balance`, `test_missing_guest_never_falls_back_to_topup`, `test_status_failure_preserves_polling_gate`, `test_early_callback_sees_committed_guest_and_is_not_overwritten`, `test_real_postcommit_orchestration_continues_after_notification_failure`, `test_callback_races_polling_without_double_deposit`, `test_guest_replay_never_rewinds_status_or_paid_at`, `test_soft_deleted_user_is_not_credited`, `test_retry_after_starts_at_response_receipt`, `test_pending_invoice_follows_actual_account_merge`, `test_db_policy_rejects_before_remote_creation`, `test_enabled_submethods_are_sent_as_restricted_list`, `test_restricted_topup_rejected_in_core`, `test_guest_delivery_failure_preserves_durable_payment`, `test_sandbox_excluded_from_gateway_conversion_statistics`
 - `tests/database/test_antilopay_creation_failure_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_create_failure_classification`, `test_missing_legacy_invoice_is_backed_off_without_marking_paid`, `test_late_payment_survives_failed_create`, `test_create_refusal_cannot_erase_winning_paid_callback`, `test_not_found_retry_recovers_and_keeps_real_incidents_visible`
@@ -4196,7 +4457,10 @@
   Функции: `test_command_scope_journal`
 - `tests/database/test_cabinet_daily_resume_postgres.py` — Python-модуль
   Классы: нет
-  Функции: `test_trial_cannot_be_paid_through_resume`, `test_expired_daily_resume_and_retry`, `test_restricted_account_cannot_resume_but_can_pause`, `test_failure_does_not_take_money`, `test_concurrent_resume_charges_once`, `test_daily_resume_balance_cases`
+  Функции: `test_trial_cannot_be_paid_through_resume`, `test_expired_daily_resume_and_retry`, `test_restricted_account_cannot_resume_but_can_pause`, `test_failure_does_not_take_money`, `test_concurrent_resume_charges_once`, `test_daily_resume_balance_cases`, `test_promo_group_member_can_pause_and_resume` — The group discount is read after the accounting lock reloads the account., `test_resume_after_pause_outlived_paid_day_clears_pause`
+- `tests/database/test_cabinet_reduce_devices_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_managed_reduction_commits_before_panel_delivery`, `test_excess_devices_are_removed_after_limit_is_saved`, `test_reduction_cancels_recurring_payments_bound_to_the_old_price`
 - `tests/database/test_cabinet_renewal_operation_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_committed_renewal_replay_is_free`, `test_parallel_tabs_charge_once`, `test_legacy_cabinet_cart_cannot_charge_without_identity`, `test_renewal_receipt_migration_preserves_wallet`
@@ -4242,6 +4506,9 @@
 - `tests/database/test_classic_trial_checkout_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_classic_quick_trial_conversion`, `test_trial_daily_switch_is_atomic_and_resets_usage`
+- `tests/database/test_contest_attempt_races_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_parallel_answers_of_one_user_record_one_attempt`, `test_parallel_correct_answers_respect_max_winners`, `test_parallel_text_answers_to_one_pending_attempt_win_once`, `test_one_user_winning_parallel_rounds_gets_every_prize`, `test_days_prize_does_not_deadlock_with_recurring_payment`, `test_cabinet_days_prize_keeps_parallel_renewal`
 - `tests/database/test_daily_auto_purchase_atomic_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_daily_auto_activation_is_atomic`, `test_daily_activation_mixed_entries_debit_once`, `test_daily_manual_failure_rolls_back_before_retry`, `test_daily_trial_conversion_and_auto_overlap`, `test_daily_single_subscription_manual_and_auto_overlap`
@@ -4260,12 +4527,18 @@
 - `tests/database/test_device_cart_target_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_device_topup_keeps_selected_subscription`
+- `tests/database/test_device_purchase_holds_lock_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_parallel_purchase_waits_and_is_rejected_without_charge`
 - `tests/database/test_device_quote_proration_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_actual_cabinet_device_quote_prorates_remaining_days`
 - `tests/database/test_dpichecker_actions_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_new_action_gets_unique_key_and_submitting`, `test_found_by_kind_and_remote_id`, `test_delivery_is_claimed_once`, `test_counts_per_filter_follow_mine` — Счётчики у фильтров истории — по видам и типам проверок, с учётом «только мои»., `test_admin_names_for_history`, `test_list_filters_by_kind_type_and_admin`, `test_same_remote_id_allowed_across_kinds_but_not_within`
+- `tests/database/test_email_verify_single_use_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_second_request_with_the_same_link_waits_and_gets_nothing`
 - `tests/database/test_errors.py` — Python-модуль
   Классы: нет
   Функции: `test_bare_missing_greenlet_sqlalchemy_2_0`, `test_missing_greenlet_wrapped_in_statement_error_sqlalchemy_2_1`, `test_other_database_errors_are_not_missing_greenlet`
@@ -4365,6 +4638,9 @@
 - `tests/database/test_paid_reset_migration_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_reset_intent_migration_upgrade_downgrade_and_safety`
+- `tests/database/test_paid_trial_checkout_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `paid_trial`, `admin_notices` — Records trial notices only when the call matches the real method signature., `test_yookassa_paid_trial_webhook_notifies_admins`, `test_yookassa_paid_trial_is_completed_by_status_check`, `test_stars_paid_trial_notifies_admins`, `test_yookassa_payment_for_trial_that_no_longer_waits_is_credited_to_balance` — The draft was settled another way before the card payment arrived: the money goes to the balance., `test_yookassa_trial_activated_before_interruption_is_not_credited_again` — Activation and its payment were committed, but the processing mark was not: no balance credit on retry.
 - `tests/database/test_paid_trial_renewal_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_cabinet_trial_renewal_applies_paid_terms`, `test_trial_activation_then_tariff_purchase`, `test_expired_same_tariff_revival_applies_conversion_defaults`, `test_saved_tariff_trial_purchase_rolls_back_without_refund`
@@ -4473,6 +4749,9 @@
 - `tests/database/test_promocode_panel_failure_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_trial_provisioning_failure_releases_usage_and_allows_retry`, `test_existing_subscription_promo_survives_panel_rollback`, `test_failed_trial_cleanup_waits_for_concurrent_paid_conversion`, `test_trial_compensation_preserves_another_users_committed_activation`
+- `tests/database/test_provider_refund_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_concurrent_refund_notifications_debit_once`
 - `tests/database/test_purchase_keeps_bought_traffic_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_expired_managed_repurchase_keeps_packages_and_base`
@@ -4494,9 +4773,18 @@
 - `tests/database/test_referral_levels_schema_parity.py` — Python-модуль
   Классы: нет
   Функции: `both`, `test_reward_levels_columns_match`, `test_reward_levels_indexes_match` — Именно это и расходилось: create_all делает ix_..._id, миграция — не делала., `test_new_earning_columns_match`, `test_no_duplicate_tariff_foreign_key` — Миграция не должна вешать второй FK поверх созданного по модели., `test_column_shapes_match`, `test_threshold_columns_are_not_nullable` — Порог и флаг подсчёта читаются напрямую в расчёт награды., `test_downgrade_removes_everything_it_added` — Откат обязан возвращать базу к исходному виду., `test_upgrade_is_idempotent` — Повторный прогон на уже обновлённой базе не должен падать.
+- `tests/database/test_referral_withdrawal_migration_sqlite.py` — Python-модуль
+  Классы: нет
+  Функции: `fresh`, `before`, `upgraded`, `test_added_columns_and_indexes_match_fresh_install`, `test_upgrade_is_noop_on_fresh_install`, `test_pending_index_is_partial_on_sqlite`, `test_downgrade_removes_everything_it_added`, `test_newer_duplicate_pending_requests_are_rejected_and_index_created`, `test_rerun_returns_the_held_amount_of_a_rejected_duplicate`, `test_downgrade_returns_held_amounts_of_pending_requests`
+- `tests/database/test_referral_withdrawal_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `withdrawal_on`, `test_concurrent_approve_of_legacy_request_debits_once`, `test_reject_racing_approve_of_held_request_keeps_money_consistent`, `test_concurrent_create_holds_amount_once`, `test_second_pending_request_violates_unique_index`, `test_concurrent_reversals_debit_once`, `test_fresh_earnings_are_maturing_on_timestamptz`, `test_ledger_timeline_on_postgres`, `test_migration_matches_fresh_schema_and_rejects_newer_duplicates`, `test_merge_with_two_pending_requests_cancels_the_newer_and_returns_its_hold`, `test_decision_follows_a_request_moved_to_another_account` — Заявку перенесли на другой аккаунт, пока отказ ждал блокировку: удержание — новому владельцу.
 - `tests/database/test_referrer_attachment_race_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_two_referrers_have_one_winner`
+- `tests/database/test_refresh_rotation_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_concurrent_refresh_rotates_once`, `test_migration_0152_matches_the_models_on_postgres`
 - `tests/database/test_reissue_devices_postgres.py` — Python-модуль
   Классы: `Panel` (3 методов)
   Функции: `test_reissue_resets_selected_hwid_and_preserves_new_link`, `test_reissue_never_guesses_or_accepts_a_foreign_subscription`
@@ -4545,6 +4833,9 @@
 - `tests/database/test_subscription_link_refresh_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_url_refresh_invalidates_only_its_stale_crypto`, `test_cabinet_regenerates_crypto_for_the_changed_url`
+- `tests/database/test_subscription_lock_reread_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_extension_does_not_revive_subscription_disabled_while_waiting`, `test_extension_revives_subscription_the_caller_saw_disabled`, `test_referral_days_skip_subscription_disabled_while_waiting`, `test_contest_days_prize_skips_subscription_disabled_while_waiting`, `test_days_only_extension_follows_tariff_switched_while_waiting`, `test_extension_priced_against_old_tariff_is_refused`, `test_failed_cleanup_does_not_abort_the_callers_transaction`, `test_platega_charge_keeps_renewal_committed_while_waiting`
 - `tests/database/test_subscription_panel_disable.py` — Python-модуль
   Классы: `TestStatusRequests` (4 методов), `TestChannelCheckButton` (3 методов)
   Функции: `test_no_status_assignment_lifts_a_panel_disable` — Прямое присваивание статуса (покупка, продление, промокод, докупка) подписку не включает., `test_held_status_keeps_a_channel_pause_mark` — Удержанный статус — не смена статуса: метка паузы за канал от этого не стирается., `test_without_the_mark_status_changes_as_before`, `test_panel_disable_marks_the_subscription`, `test_other_disables_do_not_mark_and_do_not_drop_the_mark`, `test_reactivation_keeps_a_panel_disable`, `test_admin_activation_lifts_a_panel_disable`, `test_fresh_panel_snapshot_of_an_enabled_account_lifts_the_mark` — Включили в панели, а событие потерялось: сверка с панелью снимает отметку., `test_panel_event_does_not_lift_the_mark` — Событию нельзя верить на слово: оно бывает старше отключения., `test_snapshot_that_does_not_show_an_enabled_account_keeps_the_mark`
@@ -4614,6 +4905,9 @@
 - `tests/database/test_traffic_purchase_atomic_postgres.py` — Python-модуль
   Классы: нет
   Функции: `seed`, `stage_purchase`, `test_parallel_purchase_never_loses_quota_or_partially_charges`, `test_telegram_accounting_failure_preserves_language_after_rollback`
+- `tests/database/test_trial_used_at_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_parallel_trial_activations_grant_one_trial`, `test_parallel_payment_activations_activate_paid_trial_once`, `test_migration_matches_fresh_schema_and_backfills`
 - `tests/database/test_trial_warning_hours_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_trial_window_boundaries_and_repeat_cycle`, `test_third_wave_reaches_configured_day_on_postgres`
@@ -4626,6 +4920,9 @@
 - `tests/database/test_user_balance_lock_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_user_lock_blocks_second_session` — Пока одно зачисление держит строку пользователя, второе ждёт., `test_concurrent_topups_do_not_lose_money` — Два одновременных зачисления складываются, а не затирают друг друга., `test_lock_returns_fresh_values_not_the_cached_object` — Блокировка обязана отдавать значения из БД, а не из кеша сессии.
+- `tests/database/test_user_deleted_webhook_during_account_deletion_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_event_waiting_on_deleted_account_row_finishes_without_error`, `test_echo_of_own_deletion_does_not_wait_for_the_deleting_transaction`
 - `tests/database/test_user_panel_identity_backfill_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_migration_fills_user_account_only_when_unambiguous`
@@ -4669,7 +4966,7 @@
   Классы: нет
   Функции: нет
 - `tests/external/test_apple_iap.py` — Python-модуль
-  Классы: `TestAppleDependency` (1 методов), `TestSettings` (8 методов), `TestTransactionValidation` (3 методов), `TestAdapter` (2 методов), `TestSchemas` (4 методов), `TestTimestampParsing` (2 методов), `TestCabinetAppleIAPRoutes` (8 методов), `TestFulfillmentService` (6 методов), `TestAdapterFallback` (1 методов), `TestNotificationService` (7 методов), `TestAppleIAPRouting` (3 методов)
+  Классы: `TestAppleDependency` (1 методов), `TestSettings` (8 методов), `TestTransactionValidation` (3 методов), `TestAdapter` (2 методов), `TestSchemas` (4 методов), `TestTimestampParsing` (2 методов), `TestCabinetAppleIAPRoutes` (8 методов), `TestFulfillmentService` (6 методов), `TestAdapterFallback` (1 методов), `TestNotificationService` (8 методов), `TestAppleIAPRouting` (3 методов)
   Функции: `anyio_backend`
 - `tests/external/test_bschek_api.py` — Python-модуль
   Классы: нет
@@ -4680,6 +4977,9 @@
 - `tests/external/test_dpichecker_api.py` — Python-модуль
   Классы: нет
   Функции: `test_error_codes_come_from_body`, `test_rejected_inputs_are_kept`, `test_429_carries_retry_after`, `test_5xx_without_json_is_gateway`, `test_success_body_returned_as_is`, `test_idempotency_key_only_on_paid_post`, `test_key_sent_in_x_api_key_header`, `test_unknown_check_type_refused_before_network`, `test_methods_hit_expected_paths`, `test_wait_timeout_clamped_to_service_limit`, `test_cheremsha_joins_resources`, `test_long_poll_gets_its_own_longer_timeout`, `test_default_session_timeout_is_short`, `test_account_list_passes_only_given_filters`, `test_report_json_asks_json_format`, `test_deliveries_paged`
+- `tests/external/test_heleket_mismatch_log_redacted.py` — Python-модуль
+  Классы: нет
+  Функции: `heleket`, `test_signature_mismatch_logs_no_signature_at_warning`, `test_valid_signature_still_passes`, `test_signature_and_payload_keys_are_redacted_at_output`
 - `tests/external/test_remnawave_3_0_0.py` — Python-модуль
   Классы: нет
   Функции: `test_coerce_panel_user_id_accepts_ints_and_digit_strings`, `test_coerce_panel_user_id_rejects_everything_else` — Мусорный идентификатор обязан падать на границе клиента, а не уходить в панель:, `test_invalid_user_id_error_is_a_remnawave_api_error` — Вызывающий код ловит RemnaWaveAPIError — новый тип не должен пролетать мимо., `test_is_user_not_found_error_recognises_only_real_absence`, `test_is_user_not_found_error_never_true_for_invalid_local_id` — Битая ссылка в БД бота — это баг данных, а не «в панели нет пользователя»., `test_parsed_user_has_numeric_id_and_no_uuid_field` — 3.0.0 удалил ``uuid`` из UsersSchema — датакласс не должен его воскрешать., `test_get_user_by_id_uses_numeric_path`, `test_get_user_by_id_rejects_uuid_before_any_request`, `test_update_user_body_is_keyed_on_id_not_uuid` — UpdateUserCommand.RequestBodySchema в 3.0.0 не имеет поля ``uuid``: zod срежет, `test_update_user_coerces_digit_string_id_to_number`, `test_update_user_rejects_uuid_before_any_request`, `test_user_actions_are_addressed_by_numeric_id`, `test_resolve_user_sends_exactly_one_identifier`, `test_resolve_user_rejects_zero_or_multiple_identifiers` — Панель требует ровно одно поле — отсекаем локально, не тратя запрос на 400., `test_resolve_user_returns_none_when_panel_has_no_such_user`, `test_resolve_user_propagates_non_not_found_errors` — 400 — это отказ панели обработать запрос, а не «пользователя нет»:, `test_resolve_user_returns_none_on_empty_response_envelope`, `test_extend_user_expiration_sends_days_body`, `test_extend_user_expiration_requires_at_least_one_day` — days < 1 панель отвергнет валидацией — запрос не отправляем вовсе., `test_extend_user_expiration_rejects_uuid_before_any_request`, `test_remove_device_body_uses_numeric_user_id_not_user_uuid` — 2.8.0 переименовал ``userUuid`` -> ``userId`` в HWID-командах, 3.0.0 сделал его, `test_remove_device_coerces_digit_string_user_id`, `test_remove_device_with_uuid_fails_without_touching_panel` — Протухший uuid в БД бота: сообщаем о неудаче, но не шлём заведомо битый запрос., `test_reset_user_devices_uses_single_delete_all_call` — Раньше это был цикл из N удалений с эвристикой «успех, если упало меньше, `test_reset_user_devices_with_uuid_fails_without_touching_panel`, `test_get_user_devices_is_addressed_by_numeric_id`, `test_delete_user_returns_true_on_empty_body` — 3.0.0: DELETE отвечает 204 (синхронно) либо 202 (в очередь) — тела нет,, `test_empty_body_actions_return_true_without_reading_response` — Bulk-операции сквадов, удаление сквада и рестарт ноды выполняются в фоне:, `test_add_many_users_sends_numeric_ids`, `test_add_many_users_rejects_invalid_ids_before_request`, `test_bulk_squad_actions_skip_request_for_empty_id_list`, `test_restart_node_sends_force_restart_body_default_false`, `test_restart_node_forwards_force_restart_true`, `test_restart_all_nodes_sends_force_restart_body`, `test_users_page_stream_omits_cursor_on_first_page`, `test_users_page_stream_passes_cursor_when_given`, `test_users_page_stream_keeps_cursor_as_string` — Запрос коерсит курсор в число (z.coerce.number), а ответ отдаёт его строкой —, `test_users_page_stream_clamps_size_to_panel_contract` — Контракт панели (zod): size строго 1..1000, иначе 400 «Validation failed», `test_users_stream_follows_cursor_until_exhausted`, `test_users_stream_stops_when_next_cursor_is_null_even_if_has_more_true` — Defensive: a null nextCursor terminates the scan regardless of hasMore., `test_find_users_by_telegram_id_filters_in_query_string` — ``GET /api/users/by-telegram-id/{id}`` удалён — поиск живёт в query-фильтре, `test_find_users_by_email_filters_in_query_string` — ``GET /api/users/by-email/{email}`` удалён — тот же query-фильтр стрима., `test_find_users_passes_all_supported_filters`, `test_find_users_sends_no_filters_when_none_given`, `test_find_users_follows_cursor_and_honours_max_results`, `test_find_users_stops_early_once_max_results_reached`, `test_happ_encrypt_404_disables_panel_endpoint_and_falls_back` — 2.8.0 removed POST /api/system/tools/happ/encrypt → 404 must disable further, `test_happ_encrypt_non_404_error_keeps_endpoint_enabled` — A transient 5xx must NOT permanently disable happ-encrypt (only a 404 = removed)., `test_happ_api_fallback_caches_by_subscription_url` — The client is recreated per request — the crypt5 cache must live on the class, `test_happ_api_fallback_cooldown_after_failure` — A Happ API outage must not stall hot paths — one failure pauses further calls., `test_happ_api_fallback_rejects_unexpected_payload_per_url` — A non-happ:// body is a per-URL problem: never cached as a link, never retried,, `test_happ_api_fallback_4xx_does_not_poison_global_cooldown` — A 4xx rejection of one URL must not disable the fallback for everyone., `test_happ_api_fallback_429_arms_cooldown_not_per_url_ban` — 429 is service throttling: pause globally, but the URL must stay retryable., `test_enrich_uses_external_fallback_only_in_cryptolink_mode` — enrich runs on every get_user_by_*: subscription URLs must not go to the, `test_happ_api_fallback_disabled_by_setting` — HAPP_CRYPTOLINK_API_FALLBACK_ENABLED=false must skip the external service., `test_happ_local_encryption_roundtrip` — Локальное шифрование должно давать happ://crypt4/<base64>, расшифровываемый, `test_happ_local_encryption_real_key_single_rsa4096_block` — Со вшитым ключом Happ v4 (RSA-4096) шифртекст — один блок в 512 байт,, `test_happ_local_encryption_rejects_oversized_payload` — PKCS#1 v1.5 вмещает size_in_bytes()-11: слишком длинная ссылка -> None,, `test_happ_local_encryption_disabled_by_setting` — HAPP_CRYPTOLINK_LOCAL_ENCRYPTION_ENABLED=false должен пропустить локальный, `test_happ_local_encryption_stable_for_same_url` — Паддинг PKCS#1 v1.5 случайный, поэтому без кэша каждый вызов давал бы новую, `test_enrich_uses_local_encryption_without_network` — С локальным шифрованием enrich заполняет crypt-ссылку в любом режиме бота,, `test_delete_all_devices_reports_failure_when_devices_remain` — Панель может ответить 200, оставив устройства — это не успех., `test_delete_all_devices_reports_success_when_panel_is_empty`, `test_update_user_sends_null_tag_to_clear_it` — В контракте панели ``tag`` в PATCH — optional + nullable: не прислать = не, `test_update_user_leaves_tag_alone_when_not_given`
@@ -4739,6 +5039,12 @@
 - `tests/fixtures/local_day.py` — Python-модуль
   Классы: нет
   Функции: `use_timezone` — Переключить settings.TIMEZONE на ``name`` и вернуть саму зону., `zone_where_local_date_differs_from_utc` — Зона, в которой прямо сейчас другая календарная дата, чем в UTC., `reset_local_timezone_cache` — Сбросить кэш зоны после теста, чтобы подмена не утекла в соседей.
+- `tests/fixtures/memory_redis.py` — Python-модуль
+  Классы: `MemoryRedis` (11 методов)
+  Функции: `memory_redis` — Point the shared cache at a fresh MemoryRedis for the duration of a test.
+- `tests/fixtures/miniapp_seed.py` — Python-модуль
+  Классы: нет
+  Функции: `paid_tariff`, `daily_tariff`, `subscriber`, `subscription`, `load_user`, `transaction_count`, `miniapp_session` — SQLite с переданными строками; ``_authorize_miniapp_user`` отдаёт этого пользователя.
 - `tests/fixtures/paid_reset_panel.py` — Python-модуль
   Классы: `PaidResetPanelMixin` (5 методов)
   Функции: нет
@@ -4933,6 +5239,9 @@
 - `tests/handlers/test_addon_cart_resume.py` — Python-модуль
   Классы: нет
   Функции: `cart_service`, `test_topup_auto_purchases_addon_cart`, `test_topup_without_intent_leaves_addon_cart_alone` — Документирует старую поломку: корзина без флага — «нет свежего намерения»., `test_button_resumes_addon_cart_instead_of_corrupting_it`, `test_button_with_still_insufficient_balance_sends_back_to_topup`, `test_button_reports_failure_without_deleting_cart`, `test_devices_cart_uses_the_same_button_path`, `test_manual_resume_goes_through_dispatcher_as_manual`, `test_manual_success_text_has_no_word_automatically`, `test_every_addon_cart_in_code_carries_topup_intent`
+- `tests/handlers/test_addon_confirm_rechecks.py` — Python-модуль
+  Классы: нет
+  Функции: `classic_settings`, `traffic_env` — Stub everything after validation so a passed check is observable., `test_disabled_unlimited_topup_package_is_not_offered`, `test_traffic_switch_package_must_be_enabled`, `test_traffic_topup_rules_match_the_entry_menu`, `test_add_traffic_refuses_disabled_unlimited_package`, `test_add_traffic_refuses_trial_subscription`, `test_add_traffic_refuses_when_topup_is_disabled`, `test_traffic_switch_execute_refuses_disabled_unlimited_package`, `test_traffic_switch_execute_refuses_trial_subscription`, `test_traffic_switch_execute_refuses_fixed_traffic_mode`, `test_traffic_switch_execute_charges_current_price_not_callback_price`, `test_traffic_switch_confirm_refuses_negative_limit`, `devices_env`, `test_device_change_execute_refuses_count_above_maximum`, `test_device_change_execute_refuses_trial_subscription`, `test_device_change_confirm_refuses_trial_subscription`, `auto_env`, `test_saved_traffic_cart_is_dropped_when_topup_is_disabled`, `test_saved_traffic_cart_is_dropped_in_fixed_traffic_mode`
 - `tests/handlers/test_admin_access_lists_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_channel_buttons_preserve_operator_title_and_callbacks`, `test_blacklist_service_copy_preserves_unknown_payloads`, `test_channel_view_escapes_operator_fields_and_uses_account_language`, `test_blacklist_view_escapes_url_and_does_not_write_settings`, `test_blacklist_known_result_is_localized`, `test_blocked_users_menu_opens_with_localized_description`
@@ -4942,9 +5251,15 @@
 - `tests/handlers/test_admin_buy_subscription_context.py` — Python-модуль
   Классы: нет
   Функции: `case`, `invoke`, `test_explicit_subscription_retained`, `test_explicit_missing_or_foreign_never_falls_back`, `test_legacy_unpinned_uses_profile_subscription`, `test_tariff_mode_requires_tariff_before_pricing`, `test_selected_tariff_controls_period_buttons`, `test_removed_tariff_period_rejected_before_money`, `test_paid_extension_keeps_price_and_duration_and_uses_recipient_language`
+- `tests/handlers/test_admin_campaign_delete_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `test_delete_prompt_for_campaign_with_registrations_offers_to_disable`, `test_inactive_campaign_with_registrations_gets_only_back_button`, `test_confirmed_delete_keeps_campaign_with_registrations` — Кнопка подтверждения могла быть открыта до первой регистрации., `test_campaign_without_registrations_is_deleted`
 - `tests/handlers/test_admin_campaign_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_campaign_summary_and_server_buttons_use_language_and_keep_values`, `test_traffic_keeps_original_threshold_and_precision`, `test_invalid_campaign_name_has_localized_error_and_no_state_mutation`, `test_campaign_helpers_always_receive_viewer_language`, `test_campaign_tariff_name_is_escaped_without_translating_operator_content`, `test_tariff_edit_prompt_escapes_operator_name`
+- `tests/handlers/test_admin_daily_contest_prize.py` — Python-модуль
+  Классы: нет
+  Функции: `test_admin_editor_rejects_unusable_prize`, `test_admin_editor_saves_prize_and_shows_it_in_currency`, `test_admin_card_and_prompt_explain_balance_units`, `test_admin_editor_saves_new_prize_type_only_with_its_value`, `test_admin_editor_keeps_old_prize_when_value_for_new_type_is_invalid`, `test_admin_prompt_drops_a_new_type_left_from_an_abandoned_edit`, `test_admin_prize_display_shows_exact_kopeks`
 - `tests/handlers/test_admin_full_sync.py` — Python-модуль
   Классы: нет
   Функции: `test_full_sync_button_runs_shared_full_sync_and_reports_both_parts` — Панель — истина: полная синхронизация читает панель и серверы, в панель не пишет., `test_full_sync_button_refuses_a_second_run_while_one_is_in_progress`, `test_full_sync_button_reports_a_lost_race_instead_of_crashing`
@@ -5001,16 +5316,19 @@
   Функции: `test_all_tariff_screens_localize_and_keep_callback_contract`, `test_closed_validation_vocabulary_is_localized`, `test_format_period_uses_language_plural_rules`, `test_shared_formatters_keep_russian_defaults`, `test_tariff_and_promo_ui_has_no_untranslated_cyrillic_literals`, `test_promo_group_discount_periods_do_not_fall_back_to_another_language`
 - `tests/handlers/test_admin_tariff_panel_settings.py` — Python-модуль
   Классы: нет
-  Функции: `test_tariff_card_shows_panel_block_and_entry_point`, `test_settings_screen_lists_all_actions_and_current_values`, `test_toggle_gift_flips_flag`, `test_toggle_allow_topup_flips_flag`, `test_panel_tag_input_is_normalized_before_write`, `test_panel_tag_dash_clears`, `test_invalid_panel_tag_keeps_state_and_does_not_write`, `test_lava_input_and_dash_clear`, `test_display_order_accepts_non_negative_int_only`, `test_external_squad_list_marks_current_and_offers_none`, `test_set_external_squad_writes_and_schedules_sync`, `test_set_same_external_squad_does_not_resync`
+  Функции: `test_tariff_card_shows_panel_block_and_entry_point`, `test_settings_screen_lists_all_actions_and_current_values`, `test_toggle_gift_flips_flag`, `test_toggle_allow_topup_flips_flag`, `test_panel_tag_input_is_normalized_before_write`, `test_panel_tag_dash_clears`, `test_invalid_panel_tag_keeps_state_and_does_not_write`, `test_lava_input_and_dash_clear`, `test_display_order_accepts_non_negative_int_only`, `test_external_squad_list_marks_current_and_offers_none`, `test_external_squad_buttons_fit_telegram_callback_limit` — Telegram отклоняет всю клавиатуру, если хоть один callback_data длиннее 64 байт., `test_set_external_squad_accepts_full_squad_uuid`, `test_set_external_squad_writes_and_schedules_sync`, `test_set_same_external_squad_does_not_resync`
 - `tests/handlers/test_admin_tariff_server_limits.py` — Python-модуль
   Классы: нет
-  Функции: `test_card_summarizes_limits_and_has_entry`, `test_screen_lists_allowed_squads_with_limits`, `test_screen_lists_all_squads_when_tariff_allows_all`, `test_input_sets_limit_without_mutating_stored_dict`, `test_zero_removes_limit`, `test_invalid_input_keeps_state`
+  Функции: `test_card_summarizes_limits_and_has_entry`, `test_screen_lists_allowed_squads_with_limits`, `test_server_limit_buttons_fit_telegram_callback_limit` — Telegram отклоняет всю клавиатуру, если хоть один callback_data длиннее 64 байт., `test_server_limit_button_opens_editor_for_full_squad_uuid`, `test_screen_lists_all_squads_when_tariff_allows_all`, `test_input_sets_limit_without_mutating_stored_dict`, `test_zero_removes_limit`, `test_invalid_input_keeps_state`
 - `tests/handlers/test_admin_updates_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_update_status_uses_account_language_and_same_controls`, `test_release_description_preserves_author_text_and_escapes_markup`
 - `tests/handlers/test_admin_user_autopay_frozen_callback.py` — Python-модуль
   Классы: нет
   Функции: `test_autopay_rerenders_without_mutation`
+- `tests/handlers/test_admin_users_list_return_page.py` — Python-модуль
+  Классы: нет
+  Функции: `card_back` — Открывает карточку и запоминает, куда ведёт её кнопка «Назад»., `test_back_from_user_card_returns_to_the_list_page_it_was_opened_from`, `test_back_from_user_card_opened_on_first_page_keeps_plain_list`, `test_filtered_list_page_is_restored_only_for_its_own_list`, `test_remembered_page_past_the_end_renders_the_last_page`, `test_filtered_list_page_past_the_end_renders_the_last_page`
 - `tests/handlers/test_admin_users_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_blocked_keyboard_localizes_without_changing_actions`, `test_messages_empty_list_uses_requested_language`, `test_html_validation_keeps_decision_and_localizes_error`, `test_html_help_retains_literal_tag_examples`, `test_html_validation_default_language_remains_russian`, `test_admin_subscription_overview_uses_admin_language`, `test_restriction_reason_is_stored_verbatim_and_escaped_for_display`, `test_admin_balance_ui_preserves_signed_amount_and_ledger_description`
@@ -5077,6 +5395,9 @@
 - `tests/handlers/test_my_subscriptions_delete_uses_shared_service.py` — Python-модуль
   Классы: нет
   Функции: `handler_env`, `test_delete_delegates_to_shared_service`, `test_open_grace_is_reported_not_swallowed`
+- `tests/handlers/test_my_subscriptions_trial_not_deletable.py` — Python-модуль
+  Классы: нет
+  Функции: `deleter`, `test_expired_trial_card_has_no_delete_button`, `test_expired_regular_card_keeps_delete_button`, `test_trial_delete_execute_is_refused`, `test_trial_delete_confirm_is_refused`
 - `tests/handlers/test_nalogo_pending_callbacks.py` — Python-модуль
   Классы: нет
   Функции: `test_pending_receipt_button_roundtrip`, `test_legacy_truncated_callback_does_not_choose_a_receipt`, `test_ambiguous_pending_token_is_rejected`
@@ -5092,9 +5413,12 @@
 - `tests/handlers/test_page_html_is_telegram_safe.py` — Python-модуль
   Классы: нет
   Функции: `visible` — Все инфо-разделы показываются в боте., `test_faq_page_drops_unsupported_markup`, `test_privacy_policy_drops_unsupported_markup`, `test_public_offer_drops_unsupported_markup`, `test_service_rules_drop_unsupported_markup`, `test_allowed_formatting_survives` — Преобразование не должно съедать разметку, ради которой её и писали., `test_long_page_is_split_without_breaking_a_tag` — Нарезка идёт по преобразованному тексту, иначе тег рвётся посередине., `test_admin_privacy_preview_drops_unsupported_markup` — Экран «Текущий текст политики» показывает то же, что увидит пользователь., `test_admin_offer_preview_drops_unsupported_markup`, `test_registration_privacy_policy_drops_unsupported_markup`, `test_registration_privacy_policy_of_bare_tags_falls_back_to_default`, `test_registration_rules_drop_unsupported_markup`, `test_registration_rules_of_bare_tags_fall_back_to_default`, `test_registration_sends_rules_only_through_the_converter` — Любая новая отправка правил из start.py обязана идти через _rules_for_telegram.
+- `tests/handlers/test_paid_trial_payment_keyboard.py` — Python-модуль
+  Классы: нет
+  Функции: `no_direct_checkouts`, `test_top_up_entry_opens_balance_menu_before_back`, `test_top_up_entry_label_is_localized`, `test_direct_checkouts_and_balance_payment_are_kept`
 - `tests/handlers/test_payhot_recurrent.py` — Python-модуль
   Классы: нет
-  Функции: `context`, `test_stale_consent_never_pays`, `test_foreign_target_rejected_before_provider`, `test_unknown_retry_reuses_checkout`, `test_method_selection_bound_to_fsm_and_owned_target`, `test_consent_identifies_quoted_target_tariff_and_devices`, `test_foreign_method_target_never_quotes`, `test_flag_off_keeps_pending_cancel_visible`, `test_custom_period_strict_integer`, `test_all_locales_correct_consent_and_methods`, `test_new_tariff_goes_through_explicit_method_before_quote`, `test_tariff_menu_uses_actual_periods_not_provider_window`, `test_classic_menu_uses_configured_periods`, `test_owned_renewal_omits_device_override`, `test_restored_cart_wrong_token_cannot_start_method_selection`, `test_restored_purchase_requires_new_consent_and_binds_cart`, `test_restore_does_not_offer_ineligible_recurring`
+  Функции: `context`, `test_stale_consent_never_pays`, `test_foreign_target_rejected_before_provider`, `test_unknown_retry_reuses_checkout`, `test_method_selection_bound_to_fsm_and_owned_target`, `test_consent_identifies_quoted_target_tariff_and_devices`, `test_foreign_method_target_never_quotes`, `test_flag_off_keeps_pending_cancel_visible`, `test_custom_period_strict_integer`, `test_all_locales_correct_consent_and_methods`, `test_new_tariff_goes_through_explicit_method_before_quote`, `test_tariff_menu_uses_actual_periods_not_provider_window`, `test_classic_menu_uses_configured_periods`, `test_owned_renewal_omits_device_override`, `test_restored_cart_wrong_token_cannot_start_method_selection`, `test_restored_purchase_requires_new_consent_and_binds_cart`, `test_restore_does_not_offer_ineligible_recurring`, `test_status_reason_is_localized`
 - `tests/handlers/test_payment_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_restricted_topup_uses_account_language_and_escapes_reason`, `test_trial_invalid_payload_uses_provided_texts`, `test_status_validation_uses_account_language_before_payment_lookup`, `test_status_handler_without_injected_user_uses_telegram_language`, `test_guest_stars_invalid_payload_uses_account_language`, `test_paid_status_formats_amount_and_labels_in_callers_language`, `test_disabled_kassa_ai_submethod_uses_selected_language`
@@ -5142,7 +5466,7 @@
   Функции: `test_confirmation_reaches_payment_handler_in_every_state`, `test_filters_drop_messages_but_not_payment_confirmation`, `test_topup_is_credited_and_only_amount_prompt_is_closed`
 - `tests/handlers/test_start_invite_only.py` — Python-модуль
   Классы: нет
-  Функции: `test_registration_invite_payload_preserves_original_start_parameter`, `test_telegram_access_evaluation_forwards_identity_and_lock`, `test_create_user_with_registration_invite_commits_gift_atomically`, `test_invite_denial_includes_support_button_when_contact_is_configured`, `test_invite_denial_renders_without_button_when_contact_is_empty`, `test_pending_gift_drain_delegates_to_the_shared_claim_service` — Активация из FSM идёт через общий claim-сервис, а не через собственный запрос., `test_already_claimed_gift_is_reported_instead_of_ignored` — Ссылка, которую уже забрал другой человек, обязана отвечать, а не молчать.
+  Функции: `test_registration_invite_payload_preserves_original_start_parameter`, `test_telegram_access_evaluation_forwards_identity_and_lock`, `test_create_user_with_registration_invite_commits_gift_atomically`, `test_invite_denial_includes_support_button_when_contact_is_configured`, `test_invite_denial_takes_texts_and_button_from_user_locale` — Отказ и кнопка поддержки берутся из локали пользователя, а не из запасного текста в коде., `test_invite_denial_renders_without_button_when_contact_is_empty`, `test_pending_gift_drain_delegates_to_the_shared_claim_service` — Активация из FSM идёт через общий claim-сервис, а не через собственный запрос., `test_already_claimed_gift_is_reported_instead_of_ignored` — Ссылка, которую уже забрал другой человек, обязана отвечать, а не молчать.
 - `tests/handlers/test_start_menu_media.py` — Python-модуль
   Классы: нет
   Функции: `test_video_takes_precedence_over_logo`, `test_without_video_falls_back_to_logo`, `test_removed_video_returns_to_logo` — Удаление видео в кабинете сразу возвращает прежнее поведение., `test_long_caption_goes_to_plain_text` — Подпись длиннее лимита Telegram нельзя приложить ни к видео, ни к фото., `test_video_send_failure_still_delivers_menu` — Битый file_id не должен оставлять пользователя без меню., `test_video_used_even_when_logo_mode_disabled` — Видео — самостоятельная настройка, не зависит от ENABLE_LOGO_MODE., `test_answer_path_sends_video` — /start отвечает через message.answer — видео обязано работать и там., `test_answer_path_without_video_delegates_unchanged` — Без видео поведение обязано остаться ровно прежним (патченный answer)., `test_answer_path_falls_back_when_video_broken`, `test_answer_path_long_caption_delegates_to_text`
@@ -5236,9 +5560,15 @@
 - `tests/handlers/test_user_messages_list_refresh.py` — Python-модуль
   Классы: нет
   Функции: `test_render_list_edits_message_and_never_answers`, `test_delete_confirm_renders_via_helper_and_answers_once`
+- `tests/handlers/test_withdrawal_approval_flow.py` — Python-модуль
+  Классы: нет
+  Функции: `test_concurrent_bot_approve_debits_once`, `test_handlers_do_not_preload_the_request` — Предварительное чтение заявки оседало в identity map и маскировало конкурентное решение., `test_risky_request_shows_confirmation_button_instead_of_approving`, `test_confirmation_button_approves_with_confirm_risk`, `test_risk_button_fits_callback_limit_and_works_in_group_chat`, `test_risk_alert_fits_telegram_alert_limit`
 - `tests/handlers/test_withdrawal_group_card.py` — Python-модуль
   Классы: нет
   Функции: `approved`, `test_approve_in_group_leaves_only_the_next_action`, `test_approve_in_private_keeps_profile_and_navigation`
+- `tests/handlers/test_withdrawal_revoke_button.py` — Python-модуль
+  Классы: нет
+  Функции: `withdrawal_on`, `screen`, `test_owner_revokes_pending_request_and_gets_the_hold_back`, `test_foreign_request_cannot_be_revoked`, `test_revoke_callbacks_fit_the_limit_and_do_not_collide`
 
 ### tests/integration
 
@@ -5281,6 +5611,12 @@
 - `tests/middlewares/test_channel_checker_payload.py` — Python-модуль
   Классы: `TestPayloadFunctions` (7 методов)
   Функции: нет
+- `tests/middlewares/test_channel_checker_registration_bypass.py` — Python-модуль
+  Классы: нет
+  Функции: `test_bypass_is_limited_to_registration_handlers`, `test_menu_button_in_registration_state_is_gated`
+- `tests/middlewares/test_channel_reactivation_panel_enable.py` — Python-модуль
+  Классы: нет
+  Функции: `journal`, `test_middleware_lifts_only_channel_pause_and_commits_first`, `test_middleware_skips_deleted_user`, `test_middleware_does_not_enable_panel_when_reactivation_refused`, `test_join_event_enables_only_reactivated_after_commit`, `test_join_event_skips_deleted_user`
 - `tests/middlewares/test_chat_type_filter_group_callbacks.py` — Python-модуль
   Классы: нет
   Функции: `test_private_chat_passes_everything`, `test_group_messages_are_still_dropped`, `test_group_ticket_card_buttons_reach_handlers`, `test_fsm_and_menu_callbacks_stay_blocked_in_groups` — FSM-ввод в группе не работает (privacy mode), меню админки в общем чате не место., `test_every_button_of_the_group_card_is_allowed_in_groups` — Сторож: новая кнопка в групповой карточке без разрешения в фильтре — падение здесь, а не у оператора., `test_fsm_buttons_are_not_group_safe`
@@ -5320,6 +5656,15 @@
 - `tests/migrations/test_0147_tariff_copies_sqlite.py` — Python-модуль
   Классы: нет
   Функции: `test_upgrade_lets_copies_live_next_to_the_ordinary_subscription`, `test_upgrade_is_repeatable`, `test_downgrade_refuses_while_live_copies_exist`, `test_downgrade_restores_one_live_subscription_per_tariff`
+- `tests/migrations/test_0149_0150_email_marks_sqlite.py` — Python-модуль
+  Классы: нет
+  Функции: `test_auth_version_column_is_added_once_with_zero_for_existing_rows`, `test_marks_set_without_a_letter_are_cleared_and_others_kept`, `test_runs_without_purchases_table`
+- `tests/migrations/test_0151_users_trial_used_at.py` — Python-модуль
+  Классы: нет
+  Функции: `test_revision_chain`, `test_model_declares_the_column`, `test_sqlite_upgrade_backfills_and_matches_fresh_schema`, `test_backfill_keeps_an_existing_mark`
+- `tests/migrations/test_0152_session_token_lifecycle.py` — Python-модуль
+  Классы: нет
+  Функции: `test_0152_sqlite_upgrade_is_idempotent_and_reversible`, `test_0152_chains_after_0151`
 
 ### tests/services
 
@@ -5330,7 +5675,7 @@
 - `tests/services/panel_sync/`
 - `tests/services/reachability/`
 - `tests/services/test_account_merge_service.py` — Python-модуль
-  Классы: `TestComputeAuthMethods` (6 методов), `TestBuildSubscriptionPreview` (3 методов), `TestBuildUserPreview` (2 методов), `TestGetMergePreview` (4 методов), `TestExecuteMergeValidation` (6 методов), `TestExecuteMergeOAuthTransfer` (2 методов), `TestExecuteMergeTelegramTransfer` (2 методов), `TestExecuteMergeEmailTransfer` (2 методов), `TestExecuteMergeKeepsWhatThePagePromises` (11 методов), `TestExecuteMergeBalance` (3 методов), `TestExecuteMergePartnerStatus` (4 методов), `TestExecuteMergeReferralCommission` (2 методов), `TestExecuteMergeSecondaryDeleted` (3 методов), `TestExecuteMergeSubscription` (7 методов), `TestExecuteMergeSubscriptionMultiTariff` (2 методов), `TestExecuteMergeBulkUpdates` (1 методов), `TestExecuteMergeSelfReferralPrevention` (6 методов), `TestRemnawaveDeleteMode` (4 методов)
+  Классы: `TestComputeAuthMethods` (6 методов), `TestBuildSubscriptionPreview` (3 методов), `TestBuildUserPreview` (2 методов), `TestGetMergePreview` (4 методов), `TestExecuteMergeValidation` (6 методов), `TestExecuteMergeOAuthTransfer` (2 методов), `TestExecuteMergeTelegramTransfer` (2 методов), `TestExecuteMergeEmailTransfer` (2 методов), `TestExecuteMergeKeepsWhatThePagePromises` (12 методов), `TestExecuteMergeBalance` (3 методов), `TestExecuteMergePartnerStatus` (4 методов), `TestExecuteMergeReferralCommission` (2 методов), `TestExecuteMergeSecondaryDeleted` (3 методов), `TestExecuteMergeSubscription` (7 методов), `TestExecuteMergeSubscriptionMultiTariff` (2 методов), `TestExecuteMergeBulkUpdates` (1 методов), `TestExecuteMergeSelfReferralPrevention` (6 методов), `TestRemnawaveDeleteMode` (4 методов)
   Функции: нет
 - `tests/services/test_addon_cart_real_purchase.py` — Python-модуль
   Классы: нет
@@ -5338,6 +5683,9 @@
 - `tests/services/test_admin_chat_group_button_guard.py` — Python-модуль
   Классы: нет
   Функции: `test_strip_keeps_urls_and_allowed_actions_drops_the_rest`, `test_strip_returns_none_when_nothing_survives`, `service`, `test_group_chat_gets_only_safe_buttons_on_both_send_paths`, `test_group_chat_sends_without_keyboard_when_all_buttons_are_dead`, `test_private_admin_chat_keeps_the_keyboard_untouched`
+- `tests/services/test_admin_email_needs_confirmed_mailbox.py` — Python-модуль
+  Классы: нет
+  Функции: `admin_email`, `test_login_check_trusts_only_a_confirmed_mailbox`, `test_startup_grants_the_role_only_to_a_confirmed_mailbox`, `test_startup_removes_the_role_held_by_an_unconfirmed_mailbox`
 - `tests/services/test_admin_notification_hardening.py` — Python-модуль
   Классы: нет
   Функции: `test_redact_telegram_secrets`, `test_redact_telegram_secrets_handles_multiple_tokens`, `admin_service`, `test_send_message_retries_on_flood_control` — RetryAfter on attempt 1, success on attempt 2 → exactly one sleep, returns True., `test_send_message_respects_global_admin_switch`, `test_send_message_gives_up_after_three_flood_errors` — Three consecutive RetryAfter → two sleeps, third attempt returns False without sleeping., `test_send_message_caps_retry_after_at_30s` — retry_after=120 from Telegram must be clamped to 30s to avoid blocking the flush task., `webhook_service`, `test_node_event_coalescing_keeps_one_flush_task` — 7 concurrent enqueues land in one buffer with one scheduled flush task., `test_node_event_buffer_overflow_counts_dropped_events` — Past BUFFER_MAX, events are dropped but counted in overflow., `test_coalesced_summary_truncates_and_reports_overflow` — 50 unique nodes + 7 overflow → 40 lines + 'truncated' line + 'отброшено' line., `test_coalesced_summary_single_event_omits_count_suffix` — One event → header without '× N' suffix., `test_coalesced_summary_dedupes_by_name_and_address` — Same (name, address) repeated 5 times → 1 line, header shows × 5 total., `test_enqueue_tracks_flush_task_in_pending_set` — Active flush task is held in the strong-ref set; auto-removed after completion., `test_stop_drains_buffered_events` — Pending events in the coalesce window get flushed on stop()., `test_stop_is_idempotent_when_buffer_empty` — Calling stop() with no pending events sends nothing and doesn't crash., `test_enqueue_blocked_after_stop` — After stop() the service refuses new enqueues — no orphaned flush tasks., `test_send_message_logs_clamped_retry_after` — retry_after=120 → log includes both clamped value (30) and original (120)., `test_telegram_notifier_processor_redacts_token_in_traceback` — If a future aiogram leaks the bot token in exc str / traceback, it gets redacted.
@@ -5358,7 +5706,10 @@
   Функции: `test_guest_recovery_requires_live_payment_and_matching_purchase`, `test_guest_recovery_preserves_canonical_order_id_and_exact_kopeks`, `test_auto_check_skips_terminal_and_sandbox`, `test_disabled_provider_still_checks_existing_payments`, `test_manual_check_uses_local_order_identity`, `test_search_uses_both_order_and_provider_ids`, `test_admin_surfaces_label_sandbox_without_claiming_real_credit`
 - `tests/services/test_anore_service.py` — Python-модуль
   Классы: нет
-  Функции: `anore_http`, `test_create_signs_exact_wire_bytes_and_uses_ruble_units`, `test_get_uses_saved_id_and_snapshot_credentials`, `test_invoice_transmits_email_in_signed_json`, `test_errors_are_safe_and_creation_is_never_retried`, `test_invalid_responses_are_rejected`, `test_exact_ruble_conversion`, `test_invalid_money_rejected`, `test_invalid_local_amount_does_not_send`, `test_signature_is_over_raw_bytes_and_missing_secret_fails_closed`, `test_snapshot_does_not_expose_secrets_and_test_mode_is_explicit`, `test_chunked_json_is_read_completely`, `test_timeout_does_not_retry_create`, `test_response_preserves_fractional_kopeks_before_validation`
+  Функции: `anore_http`, `test_create_signs_exact_wire_bytes_and_uses_ruble_units`, `test_get_uses_saved_id_and_snapshot_credentials`, `test_invoice_transmits_email_in_signed_json`, `test_invoice_transmits_user_identity_in_signed_json`, `test_invoice_without_user_identity_omits_the_field`, `test_invalid_user_identity_is_not_sent`, `test_errors_are_safe_and_creation_is_never_retried`, `test_invalid_responses_are_rejected`, `test_exact_ruble_conversion`, `test_invalid_money_rejected`, `test_invalid_local_amount_does_not_send`, `test_signature_is_over_raw_bytes_and_missing_secret_fails_closed`, `test_snapshot_does_not_expose_secrets_and_test_mode_is_explicit`, `test_chunked_json_is_read_completely`, `test_timeout_does_not_retry_create`, `test_response_preserves_fractional_kopeks_before_validation`
+- `tests/services/test_anore_user_identity.py` — Python-модуль
+  Классы: нет
+  Функции: `test_account_identity`, `test_gift_buyer_account_wins_over_guest_contact`, `test_guest_email_contact_is_sent_as_stable_hash_not_as_email` — Почту гость не подтверждал: в Anore уходит хэш от неё, тот же, что userId в Platega., `test_guest_without_email_gets_opaque_purchase_id`, `test_no_buyer_and_no_purchase_sends_nothing`, `test_identity_setting_is_on_by_default_and_listed_with_anore`
 - `tests/services/test_anore_wiring.py` — Python-модуль
   Классы: нет
   Функции: `test_anore_public_options_follow_live_settings`, `test_anore_disabled_hides_all_topup_methods`, `test_guest_invoice_receives_metadata_before_provider_request`, `test_telegram_anore_amount_route_uses_its_database_session`, `test_cabinet_anore_rejects_hidden_option_before_provider`, `test_miniapp_status_checks_ownership_before_provider`, `test_anore_webhook_registered_when_configured_but_disabled`, `test_database_suboptions_all_disabled_hides_anore`, `test_telegram_uses_effective_minimum_for_amount`, `test_miniapp_lists_and_creates_effective_anore_options`, `test_miniapp_sandbox_paid_never_displays_paid`, `test_cabinet_latest_anore_queries_owner_scoped_model`, `test_cabinet_sandbox_status_never_claims_credit`
@@ -5401,12 +5752,21 @@
 - `tests/services/test_backup_covers_all_payments.py` — Python-модуль
   Классы: нет
   Функции: `test_every_payment_table_is_exported`, `test_export_list_has_no_phantom_payment_tables` — Обратная сторона: модель в списке, а таблицы уже нет., `test_payment_table_is_cleared_on_restore` — Восстановление «с заменой» должно чистить и таблицы платежей.
+- `tests/services/test_backup_log_file_confinement.py` — Python-модуль
+  Классы: нет
+  Функции: `app_root`, `test_log_file_from_admin_outside_app_dir_is_skipped`, `test_log_file_inside_app_dir_is_included`
+- `tests/services/test_backup_restore_safety.py` — Python-модуль
+  Классы: нет
+  Функции: `test_plain_pg_dump_is_accepted`, `test_meta_commands_are_rejected`, `test_copy_lookalikes_do_not_open_a_data_block`, `test_restrict_must_stand_alone`, `test_archive_member_outside_is_rejected`, `test_archive_member_inside_is_resolved`, `test_absolute_database_path_is_not_restored`, `test_parent_database_path_is_not_restored`, `test_psql_runs_without_psqlrc_and_stops_on_error`, `test_unsafe_dump_is_rejected_before_schema_is_dropped`
 - `tests/services/test_backup_schedule_skip.py` — Python-модуль
   Классы: нет
   Функции: `test_skips_all_missed_hourly_slots_in_one_step`, `test_skips_missed_15min_slots`, `test_future_next_run_advances_by_one_interval`
 - `tests/services/test_backup_scheduler.py` — Python-модуль
   Классы: нет
   Функции: `service`, `test_backup_time_interpreted_in_configured_timezone`, `test_backup_time_rolls_to_next_day_by_local_clock`, `test_utc_timezone_keeps_legacy_behavior`, `test_naive_reference_is_treated_as_utc` — Naive reference не должен интерпретироваться в системной зоне хоста —, `test_format_local_renders_next_run_in_configured_timezone` — Лог-время запуска выводится в settings.TIMEZONE (с меткой зоны), чтобы, `test_invalid_timezone_falls_back_to_utc`, `test_concurrent_starts_leave_exactly_one_loop` — РЕГРЕССИЯ #3030: 6 конкурентных start_auto_backup (холодный старт) не, `test_stop_without_running_task_is_noop`
+- `tests/services/test_backup_send_requires_encryption.py` — Python-модуль
+  Классы: нет
+  Функции: `service`, `backup_file`, `test_without_password_nothing_is_sent`, `test_encryption_failure_does_not_fall_back_to_plaintext`, `test_encrypted_archive_is_sent`
 - `tests/services/test_backup_service_list.py` — Python-модуль
   Классы: нет
   Функции: `backup_dir` — Isolated backup directory under pytest's tmp_path., `service` — A minimally-mocked BackupService bound to a temp backup dir., `test_get_backup_list_skips_empty_tar_gz` — Empty .tar.gz must not raise — it's marked corrupted and listing continues., `test_get_backup_list_recovers_other_files_when_one_is_empty` — One bad file doesn't poison the rest of the listing., `test_get_backup_list_handles_truncated_gzip` — Truncated/corrupted gzip → caught as known-corruption, not as bare Exception., `test_get_backup_list_handles_garbage_json` — Non-archive JSON backup with garbage content → corrupted entry, not crash., `test_get_backup_list_corrupted_entries_do_not_log_as_error` — Known corruption logs as warning, not error — TelegramNotifierProcessor
@@ -5425,6 +5785,9 @@
 - `tests/services/test_broadcast_bad_request_logging.py` — Python-модуль
   Классы: нет
   Функции: `test_bad_request_is_logged_once_per_cause_with_telegram_text`, `test_each_distinct_cause_gets_its_own_error_entry`, `test_blocked_users_are_still_counted_quietly` — «chat not found» — это не сбой рассылки, а ушедший пользователь: без error., `test_plain_text_broadcast_is_not_limited_to_media_caption`
+- `tests/services/test_broadcast_email_escaping.py` — Python-модуль
+  Классы: нет
+  Функции: `test_user_name_and_email_are_escaped_in_body`, `test_subject_strips_line_breaks_and_keeps_text`, `test_plain_values_render_unchanged`
 - `tests/services/test_broadcast_email_render.py` — Python-модуль
   Классы: нет
   Функции: `test_fragment_gets_branded_layout_with_recipient_and_unsubscribe`, `test_custom_layout_applies_to_broadcasts_too`, `test_full_document_is_sent_as_is_with_unsubscribe_placeholder`, `test_system_broadcast_has_no_unsubscribe_link`, `test_email_render_endpoint_matches_delivery`
@@ -5470,6 +5833,9 @@
 - `tests/services/test_cispay_wiring.py` — Python-модуль
   Классы: нет
   Функции: `configured`, `test_crypto_is_optin_and_not_in_default_options`, `test_explicit_methods_limit_options`, `test_effective_policy_respects_database_options_and_limits`, `test_default_is_explicit_fiat_and_card_minimum`, `test_guest_metadata_exists_before_create`, `test_telegram_accepts_effective_sbp_minimum`, `test_crypto_disabled_rejected_even_if_requested`, `test_guest_recovery_excludes_sandbox`, `test_sandbox_does_not_appear_as_credited_in_cabinet`, `test_non_ruble_config_cannot_create_new_payments`, `test_guest_cannot_bypass_database_group_restriction`, `test_crypto_only_configuration_requires_explicit_selection`
+- `tests/services/test_cloudpayments_fail_keeps_paid.py` — Python-модуль
+  Классы: нет
+  Функции: `test_fail_notification_keeps_paid_payment_completed`, `test_fail_notification_marks_pending_payment_failed`, `test_fail_notification_sees_pay_committed_after_first_read` — Pay commits between the handler's first read and its row lock., `test_payment_lock_reloads_row_loaded_before_the_lock`
 - `tests/services/test_combo_promocode.py` — Python-модуль
   Классы: нет
   Функции: `test_combo_applies_both_days_and_balance` — Оба эффекта применяются: подписка продлена И баланс пополнен., `test_combo_days_failure_prevents_balance_credit` — Нет подписки → блок дней падает ДО начисления баланса: add_user_balance, `test_single_balance_type_untouched` — Одиночный BALANCE-код по-прежнему только пополняет баланс., `test_cabinet_bonus_set_requires_at_least_one_component` — Кабинетная валидация: в наборе должна быть хотя бы одна составляющая., `test_webapi_bonus_set_requires_at_least_one_component`, `test_combo_grants_traffic` — Трафик из набора начисляется той же подписке, что и дни., `test_combo_without_traffic_does_not_touch_it` — traffic_gb=0 — начисления нет, старые коды ведут себя как прежде., `test_traffic_reactivates_limited_subscription` — Трафик чаще всего дарят тому, у кого он кончился, — подписка в LIMITED., `test_traffic_not_granted_on_unlimited_subscription` — Безлимит: Subscription.add_traffic ничего не делает — и обещать нечего., `test_target_subscription_picked_once_per_activation` — Дни и трафик обязаны попасть в ОДНУ подписку — выбор делается один раз., `test_traffic_only_applies_to_the_bonus_set_type` — Трафик — составляющая набора. Код другого типа его не раздаёт., `test_traffic_only_on_unlimited_does_not_burn_the_code` — Трафик — единственная составляющая, а подписка безлимитная: попытка не сгорает., `test_unlimited_subscription_keeps_other_bonuses` — Если в наборе есть что-то ещё — оно начисляется, а код не откатывается.
@@ -5482,6 +5848,9 @@
 - `tests/services/test_coupon_service.py` — Python-модуль
   Классы: нет
   Функции: `test_generated_token_matches_format_and_fits_start_param`, `test_generated_tokens_are_unique`, `test_is_coupon_token_rejects_wrong_shapes`, `test_invalid_format_never_touches_db`, `test_unknown_token_is_invalid`, `test_token_is_normalized_before_lookup`, `test_rejection_never_takes_the_row_lock` — Failed links must not hold FOR UPDATE for the rest of the /start handler., `test_redeemed_by_same_user_is_distinguishable`, `test_redeemed_by_other_user_is_uniform_invalid`, `test_revoked_coupon_is_uniform_invalid`, `test_expired_batch_raises_expired`, `test_missing_tariff_is_internal_error`, `test_concurrent_claim_lost_after_lock_is_rejected` — The locked re-read must re-check the status — a concurrent redemption may win., `test_success_claims_under_lock_and_flips_before_remnawave_sync`, `test_failed_remnawave_sync_aborts_redemption` — create_remnawave_user swallows API errors and returns None WITHOUT, `test_grant_failure_rolls_back_and_raises_internal`, `test_grant_extends_active_subscription`, `test_grant_replaces_expired_subscription`, `test_grant_creates_subscription_when_none_exists`, `test_grant_multi_tariff_looks_up_by_tariff`
+- `tests/services/test_cryptobot_mixed_renewal_rows.py` — Python-модуль
+  Классы: нет
+  Функции: `renewal_env` — Панель, уведомление админу и побочки после commit — заглушки, которые всё записывают., `test_mixed_renewal_writes_balance_row_and_provider_row`, `test_provider_only_renewal_keeps_single_provider_row`, `test_provider_renewal_fully_covered_by_balance_writes_single_balance_row`, `test_balance_renewal_keeps_single_row` — Кабинет, мини-приложение и бот передают BALANCE — одна строка на всю цену, как раньше., `test_debit_extension_and_both_rows_share_one_commit`, `test_failure_after_debit_leaves_nothing`, `test_side_effects_and_admin_notification_carry_full_amount_once` — Одно событие на продление: конкурс, конверсия и вебхуки видят полную сумму, как раньше., `test_admin_renewal_message_shows_renewal_amount` — Уведомление о продлении показывает сумму продления; без неё — сумму строки, как раньше., `test_cryptobot_webhook_links_invoice_to_provider_row` — Полный путь вебхука: счёт CryptoBot на недостающую сумму, остальное — с баланса., `test_income_counts_only_money_received_by_cryptobot` — Доход: пополнение 70 ₽ + 30 ₽ через CryptoBot. Раньше было 70 + 100: доплата считалась дважды., `test_sales_dashboard_revenue_matches_real_payments`, `test_referral_ledger_sees_balance_part_of_mixed_renewal` — Доплата из реферального дохода видна хронологии: свои деньги после неё к выводу не открываются.
 - `tests/services/test_daily_charge_reset_policy_guard.py` — Python-модуль
   Классы: нет
   Функции: `test_detector_still_sees_every_known_site` — Детектор не ослеп: каждое известное место суточной оплаты он находит сам., `test_every_daily_charge_site_asks_the_policy` — Каждое место суточной оплаты — найденное, а не перечисленное — спрашивает общее правило., `test_daily_charge_sync_never_hardcodes_reset` — Решение о сбросе приходит выражением, а не константой в вызове синхронизации.
@@ -5589,7 +5958,7 @@
   Функции: `test_gift_payment_paths_do_not_log_purchase_token_fragments`
 - `tests/services/test_gift_purchase_service.py` — Python-модуль
   Классы: нет
-  Функции: `test_is_gift_enabled_reflects_cabinet_gift_setting` — Missing or non-true CABINET_GIFT_ENABLED disables the service., `test_list_gift_offers_returns_empty_when_feature_disabled` — When CABINET_GIFT_ENABLED is missing or false, catalog is empty., `test_list_gift_offers_filters_and_orders_tariffs` — Catalog only contains active, show_in_gift tariffs with prices, ordered by display_order then id., `test_list_gift_offers_applies_sender_discounts_and_clamps` — Sender promo-group and promo-offer discounts are applied in quotes and clamped to >= 1 kopek., `test_quote_gift_purchase_success_and_errors` — quote_gift_purchase returns typed GiftQuote on valid selection and raises typed errors on invalid ones., `test_purchase_gift_from_balance_success_bot_mode` — Successful balance purchase: exact debit, GIFT_PAYMENT transaction, promo offer consumed, paid purchase created., `test_purchase_gift_from_balance_cabinet_recipient` — Cabinet mode with GiftRecipient persists recipient fields and custom transaction description., `test_purchase_gift_insufficient_balance_rolls_back` — Insufficient balance raises typed error and leaves DB untouched., `test_purchase_gift_restricted_user` — User with restriction_subscription cannot buy gifts., `test_purchase_gift_stale_expected_price_rejected` — If expected price does not match fresh price calculation, fail without debit., `test_idempotent_replay_and_conflict` — Repeating same idempotency key returns original result; changing input raises conflict., `test_replay_never_attaches_another_gifts_transaction` — Повтор обязан вернуть списание ИМЕННО этого подарка либо ничего.
+  Функции: `test_is_gift_enabled_reflects_cabinet_gift_setting` — Missing or non-true CABINET_GIFT_ENABLED disables the service., `test_list_gift_offers_returns_empty_when_feature_disabled` — When CABINET_GIFT_ENABLED is missing or false, catalog is empty., `test_list_gift_offers_filters_and_orders_tariffs` — Catalog only contains active, show_in_gift tariffs with prices, ordered by display_order then id., `test_list_gift_offers_applies_sender_discounts_and_clamps` — Sender promo-group and promo-offer discounts are applied in quotes and clamped to >= 1 kopek., `test_quote_gift_purchase_success_and_errors` — quote_gift_purchase returns typed GiftQuote on valid selection and raises typed errors on invalid ones., `test_gift_catalog_skips_daily_tariff_with_leftover_period_prices` — A daily tariff that kept period_prices is not offered for gifting and does not break the catalog., `test_purchase_gift_from_balance_success_bot_mode` — Successful balance purchase: exact debit, GIFT_PAYMENT transaction, promo offer consumed, paid purchase created., `test_purchase_gift_from_balance_cabinet_recipient` — Cabinet mode with GiftRecipient persists recipient fields and custom transaction description., `test_purchase_gift_insufficient_balance_rolls_back` — Insufficient balance raises typed error and leaves DB untouched., `test_purchase_gift_restricted_user` — User with restriction_subscription cannot buy gifts., `test_purchase_gift_stale_expected_price_rejected` — If expected price does not match fresh price calculation, fail without debit., `test_idempotent_replay_and_conflict` — Repeating same idempotency key returns original result; changing input raises conflict., `test_replay_never_attaches_another_gifts_transaction` — Повтор обязан вернуть списание ИМЕННО этого подарка либо ничего.
 - `tests/services/test_gift_selection_identity.py` — Python-модуль
   Классы: нет
   Функции: `test_period_selection_uses_its_own_checkout_and_preserves_newer_fsm`
@@ -5785,6 +6154,9 @@
 - `tests/services/test_paid_daily_reset_worker_budget.py` — Python-модуль
   Классы: нет
   Функции: `test_reset_recovery_wall_budget_preserves_expiry_queue_progress`
+- `tests/services/test_pal24_callback_confirmed_by_api.py` — Python-модуль
+  Классы: нет
+  Функции: `quiet_side_effects`, `test_success_postback_not_confirmed_by_api_is_not_credited`, `test_unsigned_bill_id_cannot_redirect_to_another_payment` — Подписанный InvId одного счёта и BillId другого — отказ, а не оплата второго., `test_confirmed_payment_is_credited_once`
 - `tests/services/test_pal24_service_adapter.py` — Python-модуль
   Классы: `StubPal24Client` (5 методов)
   Функции: `anyio_backend`, `test_create_bill_success`, `test_create_bill_requires_configuration`, `test_get_bill_payments`, `test_parse_callback_success`, `test_parse_callback_missing_fields`, `test_convert_to_kopeks_and_expiration`
@@ -5794,6 +6166,9 @@
 - `tests/services/test_panel_online.py` — Python-модуль
   Классы: нет
   Функции: `test_api_sorts_users_by_online_at_like_panel_table`, `test_collects_accounts_until_mark_is_older_than_window`, `test_never_connected_account_ends_the_list`, `test_pages_through_while_whole_page_is_online`, `test_page_limit_stops_runaway_listing`, `test_window_matches_panel_green_dot`, `test_user_is_connected_by_any_of_his_panel_keys`, `test_cached_between_calls_and_none_when_panel_fails`, `test_panel_failure_is_remembered_so_list_does_not_wait_again` — Панель лежит — список открывается сразу без отметок, а не ждёт таймаут на каждом открытии., `test_who_is_online_is_recounted_at_request_time_not_at_fetch_time` — Ответ панели живёт в кэше 20 секунд — «онлайн» за это время обязан гаснуть сам., `test_snapshot_gives_each_row_its_own_mark` — Строке списка нужна отметка, а не готовое «да/нет»: по ней кабинет сам гасит точку., `test_several_accounts_of_one_person_give_the_freshest_mark` — Мультитариф: у человека несколько аккаунтов панели — считается самый свежий.
+- `tests/services/test_panel_sync_unconfirmed_email.py` — Python-модуль
+  Классы: нет
+  Функции: `test_single_tariff_sync_does_not_hand_out_a_panel_account_by_an_unconfirmed_email`, `test_single_tariff_sync_still_links_a_confirmed_email`, `test_single_tariff_sync_keeps_the_users_own_panel_account` — Второй аккаунт панели с тем же адресом не заменяет аккаунт, уже связанный с пользователем., `test_multi_tariff_sync_imports_by_email_only_for_a_confirmed_address`, `test_multi_tariff_sync_relinks_own_subscription_for_an_unconfirmed_address` — Аккаунт пересоздан с новым id: своя подписка опознаётся по суффиксу имени и перепривязывается.
 - `tests/services/test_panel_to_bot_multi_sync_relink.py` — Python-модуль
   Классы: нет
   Функции: `test_recreated_account_is_relinked_to_the_existing_row`, `test_row_update_reads_the_payment_date_of_its_own_user` — Строка нашлась по id сразу: проход не должен падать на несуществующей переменной., `test_row_bound_to_a_live_account_is_never_relinked`, `test_unrelated_account_of_the_same_person_is_not_relinked`, `test_short_uuid_match_relinks`
@@ -5850,7 +6225,7 @@
   Функции: `test_stars_invoice_preserves_exact_price_payload_and_operator_description`, `test_known_recurring_errors_and_unknown_passthrough`, `test_cabinet_direct_invoices_keep_amount_and_payload`, `test_receipt_source_uses_admin_locale_and_custom_labels_are_preserved`, `test_monitoring_known_error_localized_unknown_preserved`, `test_recurring_handlers_show_localized_own_errors`, `test_stars_optional_language_uses_configured_default`
 - `tests/services/test_payment_service_cashera.py` — Python-модуль
   Классы: `StubCashera` (4 методов)
-  Функции: `test_create_sends_spec_payload_and_stores_payment`, `test_create_rejects_disabled_method_and_limits`, `test_blank_secret_means_disabled` — С пустым секретом вебхук подделал бы кто угодно — шлюз считается выключенным., `test_unknown_method_codes_are_dropped`, `test_paid_webhook_credits_once_and_replay_is_ignored`, `test_amount_or_currency_mismatch_is_not_credited`, `test_wrong_currency_is_mismatch`, `test_paid_without_amount_asks_for_retry` — Без подтверждённой суммы не зачисляем и отвечаем 5xx — Cashera повторит., `test_failed_status_is_final`, `test_refund_after_credit_debits_balance_once`, `test_chargeback_after_balance_was_spent_records_shortfall` — Отрицательного баланса нет: списываем сколько есть, недостачу — в платёж и тревогу., `test_foreign_and_test_events_are_acknowledged`, `test_api_check_credits_when_webhook_was_lost`, `test_normalize_payment_url`, `test_verify_webhook`, `test_verify_webhook_fails_closed_without_secret`, `test_client_retries_5xx_and_429_then_succeeds`, `test_client_does_not_retry_validation_errors`, `test_h2h_retries_until_requisites_are_ready`, `test_h2h_not_requested_when_off_or_unsupported` — mastercard и cryptobot у Cashera только ссылкой; при выключенной настройке — тоже., `test_h2h_failure_falls_back_to_link`
+  Функции: `test_create_sends_spec_payload_and_stores_payment`, `test_create_rejects_disabled_method_and_limits`, `test_blank_secret_means_disabled` — С пустым секретом вебхук подделал бы кто угодно — шлюз считается выключенным., `test_unknown_method_codes_are_dropped`, `test_paid_webhook_credits_once_and_replay_is_ignored`, `test_amount_or_currency_mismatch_is_not_credited`, `test_wrong_currency_is_mismatch`, `test_paid_without_amount_asks_for_retry` — Без подтверждённой суммы не зачисляем и отвечаем 5xx — Cashera повторит., `test_failed_status_is_final`, `test_refund_after_credit_debits_balance_once`, `test_refund_reverses_inviter_commission_from_that_payment` — Комиссия пригласившего ссылается на пополнение и сторнируется вместе с его возвратом., `test_chargeback_after_balance_was_spent_records_shortfall` — Отрицательного баланса нет: списываем сколько есть, недостачу — в платёж и тревогу., `test_foreign_and_test_events_are_acknowledged`, `test_api_check_credits_when_webhook_was_lost`, `test_normalize_payment_url`, `test_verify_webhook`, `test_verify_webhook_fails_closed_without_secret`, `test_client_retries_5xx_and_429_then_succeeds`, `test_client_does_not_retry_validation_errors`, `test_h2h_retries_until_requisites_are_ready`, `test_h2h_not_requested_when_off_or_unsupported` — mastercard и cryptobot у Cashera только ссылкой; при выключенной настройке — тоже., `test_h2h_failure_falls_back_to_link`
 - `tests/services/test_payment_service_cispay.py` — Python-модуль
   Классы: `Session` (3 методов)
   Функции: `payment`, `payload`, `service`, `creation`, `test_create_cispay_payment_success`, `test_create_cispay_payment_sbp_sub_method`, `test_create_cispay_payment_respects_amount_limits`, `test_create_cispay_payment_disabled`, `test_process_cispay_callback_paid_finalizes`, `test_process_cispay_callback_bad_amount_does_not_credit`, `test_process_cispay_callback_already_paid_is_idempotent`, `test_process_cispay_callback_terminal_cannot_bypass_validation`, `test_process_cispay_callback_missing_fields`, `test_process_cispay_callback_non_paid_status_updates`, `test_generic_method_falls_back_to_sbp_when_card_disabled`, `test_is_cispay_enabled_rejects_blank_credentials` — Пустая строка ключа не должна включать шлюз — иначе HMAC вебхука подделывается., `test_verify_webhook_signature_blank_key_fails_closed`, `test_verify_webhook_signature_valid`, `test_verify_webhook_signature_invalid`, `test_verify_webhook_signature_tampered_body`, `test_valid_late_payment_can_settle_unpaid_invoice`, `test_unpaid_refunded_invoice_cannot_be_credited_by_late_paid`, `test_capabilities_disable_creation_before_post`, `test_generic_method_uses_active_sbp_capability`, `test_email_only_customer_uses_stable_database_identity`, `test_generic_sbp_fallback_uses_sbp_minimum`
@@ -5920,6 +6295,9 @@
 - `tests/services/test_platega_subscription_service.py` — Python-модуль
   Классы: нет
   Функции: `test_create_subscription_posts_method_6`, `test_create_subscription_uses_v2_endpoint_when_configured`, `test_create_subscription_omits_description_when_not_provided`, `test_create_subscription_truncates_long_cyrillic_description`, `test_get_subscription_is_unversioned`, `test_list_subscriptions_builds_query_params`, `test_list_subscriptions_omits_none_params`, `test_cancel_subscription_posts_cancel`, `test_format_amount_integer_and_decimal`, `test_recurrent_gate`, `test_reconcile_unconfigured_platega_is_noop` — Неконфигурированный Platega (нет мерчанта/секрета) — no-op до БД., `test_reconcile_cancelled_sweep_runs_with_recurrent_flag_off` — Cancelled-свип (ретрай недошедших отмен) обязан работать и при, `test_reconcile_marks_stuck_pending_as_failed` — Safety net: a PENDING record that never got a platega_subscription_id back, `test_reconcile_recancels_remotely_active_cancelled_record` — Контрольный свип отменённых: локальный CANCELLED, но remote-статус, `test_reconcile_skips_cancelled_record_confirmed_remotely` — CANCELLED-запись, у которой remote-статус тоже cancelled, — свип не, `test_create_subscription_raises_actionable_error_on_val0001` — VAL_0001 с key=paymentMethod (формат запроса совпадает с доками) =, `test_create_subscription_transport_failure_returns_none` — Транспортный сбой (status=None) — прежний контракт: None, без исключения., `test_create_subscription_sends_payer_metadata` — СБП-подписка — тот же POST /transaction/process: metadata обязательна и здесь., `test_reconcile_throttles_repeat_polls_and_aborts_on_timeouts` — Повторный цикл сразу следом не опрашивает заново уже сверенные ACTIVE/CANCELLED, `test_cancelled_sweep_replays_paid_period_and_recovers_after_rollback` — Свип отменённых подписок доначисляет пропущенный оплаченный период и не, `test_cancelled_sweep_4xx_records_do_not_block_recancel` — Ответ 4xx по CANCELLED-записи — не транспортный сбой: такие записи не, `test_reconcile_prioritises_pending_and_due_charges_under_cap` — При лимите HTTP-вызовов на тик первыми сверяются PENDING и записи с
+- `tests/services/test_pricing_engine_unknown_period.py` — Python-модуль
+  Классы: нет
+  Функции: `test_pricing_rejects_period_missing_from_tariff`, `test_pricing_rejects_multi_day_period_of_daily_tariff`, `test_pricing_keeps_configured_periods_daily_day_and_custom_days`, `test_pricing_keeps_explicitly_free_period`
 - `tests/services/test_promo_group_assignment_lock_release.py` — Python-модуль
   Классы: нет
   Функции: `session`, `test_lock_released_when_nothing_spent`, `test_lock_released_when_no_group_matches`, `anyio_backend`
@@ -5938,9 +6316,15 @@
 - `tests/services/test_promocode_service.py` — Python-модуль
   Классы: нет
   Функции: `test_activate_promo_group_promocode_success` — Test successful activation of PROMO_GROUP type promocode, `test_activate_promo_group_user_already_has_group` — Test activation when user already has the promo group, `test_activate_promo_group_group_not_found` — Test activation when promo group doesn't exist (deleted/invalid), `test_activate_promo_group_assignment_error` — Test activation when promo group assignment fails, `test_activate_promo_group_assigned_by_value` — Test that assigned_by parameter is correctly set to 'promocode', `test_activate_promo_group_description_includes_group_name` — Test that result description includes promo group name, `test_promocode_data_includes_promo_group_id` — Test that returned promocode data includes promo_group_id, `test_activate_trial_promocode_uses_all_available_squads_when_tariff_has_no_restrictions`, `test_subscription_days_promo_keeps_trial_a_trial` — Bug #629889 (class): a days-promocode on a TRIAL must NOT flip is_trial., `test_subscription_days_promo_revives_expired_sub_in_multi_tariff` — A days-promo must revive an EXPIRED subscription in multi-tariff mode too., `test_activation_aborts_when_usage_slot_cannot_be_claimed` — F18/F17: the atomic conditional increment is the authoritative gate., `test_trial_promo_refunds_instead_of_fake_success_when_subscription_exists` — F15: a trial promo that can't create/extend must raise (refund), not fake success.
+- `tests/services/test_provider_refund_reversal.py` — Python-модуль
+  Классы: нет
+  Функции: `alert`, `test_cloudpayments_refund_debits_once_and_alerts`, `test_yookassa_refund_is_confirmed_by_api_and_spent_balance_is_a_shortfall`, `test_heleket_refund_paid_debits_once`, `test_routes_dispatch_refund_notifications`
 - `tests/services/test_purchase_register_handlers_lint.py` — Python-модуль
   Классы: нет
   Функции: `test_register_handlers_does_not_shadow_module_imports` — No name imported at module-level may also be bound inside register_handlers., `test_subscription_states_is_module_level_only` — Explicit narrow guard for the exact 2026-05-16 incident.
+- `tests/services/test_purchase_selection_servers.py` — Python-модуль
+  Классы: нет
+  Функции: `test_selection_rejects_server_outside_catalog`, `test_selection_rejects_unavailable_server_unless_already_connected`, `test_selection_rejects_more_servers_than_allowed_instead_of_truncating`, `test_new_classic_purchase_pricing_refuses_unsellable_server`
 - `tests/services/test_quick_amounts_disable.py` — Python-модуль
   Классы: нет
   Функции: `test_normalize_keeps_explicit_empty_list_as_disabled`, `test_normalize_none_means_defaults`, `test_normalize_dedup_and_sort_unchanged`, `test_effective_empty_list_disables_buttons`, `test_effective_none_falls_back_to_defaults`, `test_effective_custom_list_still_filtered_by_bounds`
@@ -5955,16 +6339,25 @@
   Функции: `test_not_found_by_status_404`, `test_not_found_by_error_code_without_404`, `test_a018_is_a_create_failure_not_absence` — 3.4.3: A018 = «Failed to create user» (500). Раньше код считал его «юзера нет», `test_404_for_another_entity_is_not_user_absence` — 404 у панели имеет 27 причин; чужой 404 (внешний сквад A182) не должен плодить дубли., `test_other_errors_are_not_not_found`, `test_plain_400_is_not_not_found` — 3.0.0: user-маршруты параметризованы ``z.coerce.number().positive()``, поэтому, `test_invalid_user_id_error_is_never_not_found` — ``RemnaWaveInvalidUserIdError`` — баг в данных бота (протухший UUID/None в, `test_coerce_panel_user_id_rejects_non_numeric_identifiers` — Мусорный идентификатор отсекается на границе клиента и не доходит до сети., `test_recreate_active_delegates_to_create_flow`, `test_recreate_trial_is_also_alive`, `test_recreate_skips_expired_status` — Истёкшую подписку не пересоздаём: админ удалил панель-юзера намеренно., `test_recreate_skips_active_status_with_past_end_date` — Статус ACTIVE, но end_date уже прошёл (scheduled job ещё не отработал) — не пересоздаём., `test_update_addresses_panel_by_numeric_id` — 3.0.0: гейт «обновлять или создавать» и сам PATCH идут по числовому, `test_update_skips_panel_when_no_panel_id` — Пустой ``remnawave_id`` — обновлять нечего: запроса в панель быть не должно, `test_update_recreates_deleted_panel_user`, `test_update_does_not_recreate_on_other_api_errors`, `test_update_does_not_recreate_on_invalid_panel_user_id` — Битый локальный идентификатор (клиент отсёк его до сети) — НЕ повод считать,, `test_update_does_not_recreate_on_plain_400` — Голая 400 VALIDATION от панели (3.0.0 отвечает так на непригодный id) тоже, `test_update_recreates_on_a063_without_404` — A063 без статуса 404 — тоже маркер «панель-юзера нет»: пересоздаём., `test_update_does_not_recreate_on_a039_fk_violation` — A039 — FK violation на externalSquadUuid (панель жива, стейловый сквад),, `test_update_does_not_recreate_for_expired_subscription` — Пуш DISABLED в удалённого панель-юзера: молча пропускаем, панель не засоряем., `test_multi_tariff_gate_updates_existing_panel_user_instead_of_creating_a_duplicate` — Multi-tariff: у подписки есть числовой ``remnawave_id`` → PATCH этого юзера., `test_multi_tariff_gate_ignores_the_legacy_uuid_and_creates_when_no_numeric_id` — Обратное направление: сама по себе легаси-колонка НЕ является привязкой., `test_multi_tariff_gate_does_not_create_on_invalid_local_panel_id` — Битый локальный id (клиент отбил его до сети) обязан пробросить исключение., `test_single_tariff_gate_updates_by_user_panel_id_without_searching` — Single-tariff: привязка живёт в ``users.remnawave_id``., `test_single_tariff_gate_falls_back_to_stream_search_before_creating` — Привязки нет → сперва ищем существующего юзера в панели, только потом создаём., `test_legacy_panel_uuid_column_is_read_only_by_the_two_modules_that_own_it`, `test_monitoring_update_happy_path_reaches_panel` — Регрессия: self._gb_to_bytes не существовал у MonitoringService — метод падал, `test_monitoring_update_recreates_deleted_panel_user`, `test_monitoring_update_does_not_recreate_on_other_api_errors`, `test_monitoring_update_does_not_recreate_on_invalid_panel_user_id` — Тот же контракт в рутинном синке: битый локальный id — не «юзера нет»., `test_monitoring_update_does_not_recreate_on_plain_400`, `test_monitoring_update_does_not_recreate_on_a018_create_failure` — 3.4.3: A018 = «Failed to create user» (500) — сбой записи, а не «юзера нет»., `test_multi_tariff_adopts_panel_user_by_short_uuid_instead_of_duplicating` — Гейт создания читает только remnawave_id; до бэкфила он пуст у всех строк., `test_multi_tariff_still_creates_when_panel_does_not_know_the_short_uuid` — Обратная сторона: подхват не должен блокировать законное создание., `test_transient_panel_failure_never_creates_a_duplicate` — Таймаут панели — это не «юзера нет»., `test_validation_adopts_panel_id_and_keeps_the_recovery_key`, `test_validation_cleans_only_when_the_panel_denies_the_short_uuid`, `test_validation_never_cleans_on_a_panel_error` — Таймаут — не доказательство отсутствия аккаунта., `test_adoption_does_not_swallow_a_non_404_panel_error` — Только 404 доказывает, что аккаунта нет., `test_update_adopts_panel_id_by_short_uuid_instead_of_giving_up` — Между 0104 и бэкфилом `remnawave_id` пуст у всех доапгрейдных строк., `test_update_still_gives_up_when_the_panel_does_not_know_the_short_uuid`, `test_update_gives_up_when_the_panel_is_unreachable` — Транзиент — не повод выдумать идентичность и записать её на строку., `test_single_mode_prefers_exact_keys_over_ambiguous_telegram_search` — Точный ключ обязан побеждать неоднозначный поиск по telegramId., `test_single_mode_uses_the_subscription_own_panel_id` — `subscriptions.remnawave_id` — тоже точный адрес, и в single-tariff его не спрашивали., `test_create_does_not_break_on_the_partial_unique_index` — Соседняя подписка уже держит этот панельный аккаунт — запись обязана уступить., `test_stale_panel_id_still_gets_rescued_by_short_uuid` — Протухший числовой id не должен отменять спасение по shortUuid., `test_short_uuid_adoption_respects_the_partial_unique_index` — Привязка по shortUuid обязана уступить, если аккаунт держит соседняя строка., `test_degraded_short_uuid_endpoint_does_not_abort_a_resolvable_sync` — Деградация точного ключа не должна ронять то, что решается другим ключом., `test_degraded_short_uuid_endpoint_still_refuses_to_create_a_duplicate` — Но если больше НИЧЕМ не опознали — создавать нельзя, надо честно упасть., `test_foreign_account_is_cleaned_not_re_anchored` — Несовпадение владельца обязано вести в очистку, а не в перепривязку., `test_short_uuid_rescue_refuses_a_foreign_account` — И сама перепривязка обязана проверять владельца., `test_ownership_mismatch_is_not_rescued_by_a_telegram_less_account` — Несовпадение владельца нельзя «спасать» аккаунтом без telegramId., `test_adoption_refuses_when_a_sibling_owns_the_account` — Занятый аккаунт — повод отменить операцию, а не только пропустить запись.
 - `tests/services/test_recurrent_amount_sync.py` — Python-модуль
   Классы: нет
-  Функции: `test_true_amount_includes_extra_devices` — Цена продления учитывает доп. устройства — это и есть «правильная» сумма., `test_matching_amount_keeps_bindings` — Совпадающая сумма — привязки не трогаем., `test_stale_bindings_of_both_providers_are_cancelled` — Подписка подорожала (докуплены устройства) — обе привязки гасятся., `test_sync_never_raises_on_missing_subscription` — Best-effort: докупка уже оплачена и не должна падать из-за рекуррента., `test_device_purchase_triggers_sync` — Докупка устройств вызывает согласование сумм из CRUD., `no_hotpay_consent_in_legacy_scenarios` — HOT Pay obligations are independent of these legacy scenarios; covered on PostgreSQL.
+  Функции: `test_true_amount_includes_extra_devices` — Цена продления учитывает доп. устройства — это и есть «правильная» сумма., `test_true_amount_of_daily_tariff_is_daily_price_per_charge_day` — Суточный тариф: шаг привязки (30 дней) — 30 суточных цен, а не period_prices., `test_matching_amount_keeps_bindings` — Совпадающая сумма — привязки не трогаем., `test_stale_bindings_of_both_providers_are_cancelled` — Подписка подорожала (докуплены устройства) — обе привязки гасятся., `test_sync_never_raises_on_missing_subscription` — Best-effort: докупка уже оплачена и не должна падать из-за рекуррента., `test_device_purchase_triggers_sync` — Докупка устройств вызывает согласование сумм из CRUD., `no_hotpay_consent_in_legacy_scenarios` — HOT Pay obligations are independent of these legacy scenarios; covered on PostgreSQL.
 - `tests/services/test_recurrent_device_checkout.py` — Python-модуль
   Классы: нет
   Функции: `test_provider_terms_use_selected_devices_and_actual_cadence`, `test_lava_product_cannot_undercharge_selected_devices`, `test_provider_setup_rejects_changed_consent`, `test_cabinet_forwards_device_consent`, `test_lava_rejects_invoice_amount_changed_after_consent`, `no_cispay_binding_in_legacy_unit_scenarios` — These scenarios have no CisPay consent; live-agreement guards use real PostgreSQL tests., `no_hotpay_consent_in_legacy_scenarios` — HOT Pay obligations are independent of these legacy scenarios; covered on PostgreSQL.
+- `tests/services/test_recurrent_terms_daily_tariff.py` — Python-модуль
+  Классы: нет
+  Функции: `test_lava_terms_for_daily_tariff_use_daily_price_per_charge_day`, `test_lava_terms_for_daily_tariff_reject_product_cheaper_than_daily_days`
 - `tests/services/test_recurrent_topup_period.py` — Python-модуль
   Классы: нет
   Функции: `test_quarterly_charge_uses_shortfall_once`
+- `tests/services/test_referral_commission_ledger.py` — Python-модуль
+  Классы: нет
+  Функции: `referral_on`, `test_credit_writes_money_transaction_and_linked_earning`, `test_credit_failure_leaves_neither_money_nor_earning`, `test_manual_topup_commission_references_the_deposit`, `test_disabled_program_grants_nothing_but_records_first_topup`, `test_test_payment_grants_nothing`, `test_level_rewards_are_not_granted_with_program_disabled`, `test_reversal_debits_up_to_balance_and_marks_earnings`, `test_disputed_deposit_reverses_commission_once`, `test_direct_provider_subscription_payment_can_be_disputed`, `test_only_external_payment_can_be_disputed`, `test_dispute_of_missing_or_foreign_payment_is_not_found`, `test_fresh_earnings_mature_before_withdrawal`, `test_admin_test_earning_is_not_withdrawable`
 - `tests/services/test_referral_commission_notifications.py` — Python-модуль
   Классы: нет
   Функции: `wired`, `test_registration_notice_uses_first_and_recurring_rates`, `test_registration_notice_uses_recurring_tier_rate`, `test_first_topup_notice_promises_recurring_rate`
+- `tests/services/test_referral_daily_bonus_cap.py` — Python-модуль
+  Классы: нет
+  Функции: `legacy_scheme`, `test_cap_off_by_default_keeps_bonuses`, `test_under_cap_pays_bonuses`, `test_over_cap_pays_commission_only`, `test_cap_counts_distinct_referees_in_last_day`
 - `tests/services/test_referral_days_target_choice.py` — Python-модуль
   Классы: нет
   Функции: `choice_on`, `test_chosen_subscription_wins_over_the_automatic_pick` — Автоподбор взял бы подписку с самым поздним сроком — выбор важнее., `test_without_the_setting_the_choice_is_ignored` — Выключенная настройка возвращает прежний автоподбор — целиком., `test_a_foreign_subscription_is_never_used` — Ссылка живёт в строке пользователя и переживает что угодно., `test_a_stale_choice_falls_back_instead_of_refusing` — Удалённая подписка не должна отменять награду., `test_the_rule_tariff_still_wins_over_the_choice` — Тариф в правиле — указание админа, куда дни обязаны лечь., `test_days_actually_land_in_the_chosen_subscription` — Сквозная проверка: не только выбор цели, но и само продление.
@@ -6010,6 +6403,15 @@
 - `tests/services/test_referral_user_choice.py` — Python-модуль
   Классы: `TestDefaultsAreOff` (4 методов), `TestRewardKindChoice` (5 методов), `TestLadderMatchesTheChoice` (3 методов)
   Функции: `wired`
+- `tests/services/test_referral_withdrawal_hold.py` — Python-модуль
+  Классы: нет
+  Функции: `withdrawal_on`, `test_pending_withdrawal_amount_cannot_be_spent`, `test_non_positive_amount_is_refused`, `test_amount_below_minimum_is_refused`, `test_amount_above_available_is_refused`, `test_second_pending_request_is_blocked_by_unique_index`, `test_reject_returns_held_amount`, `test_owner_cancel_returns_held_amount_once`, `test_approving_held_request_only_changes_status`, `test_legacy_request_without_hold_is_debited_on_approve`, `test_legacy_request_reject_has_nothing_to_return`, `test_legacy_request_is_not_approved_without_funds`, `test_referral_mode_available_is_min_of_wallet_and_entitlement`, `test_referral_mode_hold_is_not_subtracted_twice`, `test_wallet_mode_hold_is_not_subtracted_twice`, `test_wallet_mode_subtracts_legacy_pending_request`, `test_risky_request_needs_explicit_confirmation`, `test_request_below_threshold_or_with_gate_off_is_approved_directly`
+- `tests/services/test_referral_withdrawal_ledger.py` — Python-модуль
+  Классы: нет
+  Функции: `earning`, `tx`, `walk`, `clawback`, `clawback_restore`, `deposit`, `purchase`, `test_referral_income_spent_then_own_topup_is_not_withdrawable`, `test_own_money_is_spent_before_referral_income`, `test_spend_beyond_own_money_takes_the_oldest_referral_income`, `test_own_money_arriving_later_does_not_refill_referral_income`, `test_whole_spend_history_is_walked_in_order`, `test_hold_takes_referral_income_first_and_release_puts_back_the_same_lots`, `test_release_of_an_unknown_hold_counts_as_own_money`, `test_legacy_approval_debit_takes_referral_income_first`, `test_direct_provider_purchase_does_not_touch_the_wallet`, `test_purchase_from_wallet_is_a_debit_with_any_sign`, `test_provider_refund_is_a_debit`, `test_rollback_of_a_purchase_returns_what_it_took`, `test_other_balance_refunds_are_own_money`, `test_failed_checkout_refund_returns_what_the_purchase_took`, `test_admin_test_earning_can_be_spent_but_not_withdrawn`, `test_referral_reward_transactions_are_represented_by_earnings`, `test_other_referral_debit_takes_referral_income_first`, `test_clawback_of_spent_income_comes_from_own_money_and_later_income_stays_spent`, `test_clawback_of_spent_income_takes_later_referral_income`, `test_clawback_of_unspent_income_removes_only_that_income`, `test_reversed_income_leaves_at_reversal_even_without_a_clawback`, `test_restored_clawback_and_its_restore_cancel_out`, `test_debit_before_the_income_it_spent_is_carried_as_debt`, `test_debt_is_repaid_by_referral_income_first`, `test_unpaid_debt_is_reported`, `test_excluded_request_hold_is_skipped`, `test_referee_bonus_is_own_money`, `test_legacy_commission_deposit_is_not_counted_twice`, `test_maturity_follows_the_lots_that_remain`, `withdrawal_on`, `test_own_topup_after_spending_referral_income_cannot_be_withdrawn`, `test_referral_income_kept_while_own_money_was_spent_can_be_withdrawn`, `test_whole_wallet_mode_is_limited_only_by_the_balance`, `test_maturing_shows_the_referral_income_left_in_the_wallet`, `test_timeline_query_links_holds_and_skips_what_does_not_count`, `test_failed_checkout_does_not_turn_referral_income_into_own_money`
+- `tests/services/test_referral_withdrawal_reversal_flow.py` — Python-модуль
+  Классы: нет
+  Функции: `withdrawal_on`, `test_reversal_rejects_pending_request_and_takes_the_held_amount`, `test_auto_reject_notifies_user_and_admins`, `test_reversal_covered_by_balance_keeps_request_but_approve_refuses_it`, `test_approve_rechecks_a_legacy_request_after_reversal`, `test_any_pending_request_blocks_a_new_one`, `test_commission_from_disputed_payment_is_not_credited`, `test_repeated_dispute_reverses_commission_credited_after_the_first`, `test_restore_returns_clawed_back_commission_once`, `test_disputed_payment_keeps_its_reversal`, `test_force_cleanup_cancels_held_request_before_deleting_history`, `test_release_pending_holds_skips_requests_without_hold`
 - `tests/services/test_registration_access_service.py` — Python-модуль
   Классы: `FakeValidator` (2 методов)
   Функции: `reader`, `context`, `test_access_matrix`, `test_non_telegram_channel_cannot_create_or_revive_when_enabled`, `test_web_gift_claim_is_admitted_by_the_gift_token_it_carries` — The 64-char token the web claim requires is the same bearer invite the deep link wraps., `test_web_gift_claim_without_resolvable_gift_stays_denied`, `test_web_gift_claim_respects_disabled_gift_invites`, `test_active_user_does_not_touch_settings_or_validator`, `test_validator_error_is_fail_closed_for_new_user`, `test_gift_flag_is_forwarded_to_validator`, `test_invite_validator_protocol_stub_is_not_executable`
@@ -6049,6 +6451,9 @@
 - `tests/services/test_retired_payment_provider.py` — Python-модуль
   Классы: нет
   Функции: `test_removed_provider_is_not_offered_even_with_old_settings`, `test_removed_provider_has_no_webhook_but_neighbor_still_does`, `test_old_backup_config_is_hidden_without_hiding_other_providers`, `test_retired_payments_still_count_as_revenue`, `test_old_telegram_selection_cannot_create_payment`, `test_old_landing_selection_cannot_create_payment`
+- `tests/services/test_rollypay_webhook_timestamp_window.py` — Python-модуль
+  Классы: нет
+  Функции: `service`, `test_fresh_signed_webhook_is_accepted`, `test_millisecond_timestamp_is_accepted`, `test_replayed_or_future_webhook_is_rejected`, `test_non_numeric_timestamp_is_rejected`
 - `tests/services/test_runtime_settings_restart.py` — Python-модуль
   Классы: нет
   Функции: `test_cabinet_switches_remain_effective_after_loading_committed_db`, `test_disabling_smtp_closes_existing_queue_without_delivery`
@@ -6232,12 +6637,15 @@
 - `tests/services/test_trial_warning_hours.py` — Python-модуль
   Классы: нет
   Функции: `test_trial_query_uses_configured_warning_window`, `test_trial_warning_keeps_legacy_deduplication_and_retries_failed_delivery`, `test_trial_notice_does_not_claim_two_hours_when_twelve_remain`, `test_followup_query_includes_entire_configured_third_wave_day`, `test_trial_warning_uses_runtime_override_unless_env_pins_it`
+- `tests/services/test_tribute_currency_and_replay.py` — Python-модуль
+  Классы: нет
+  Функции: `service_on`, `test_non_rub_donation_is_not_credited`, `test_event_without_id_is_not_credited_again_after_a_day`
 - `tests/services/test_tribute_notification_localization.py` — Python-модуль
   Классы: нет
   Функции: `service`, `test_actual_notification_senders_keep_recipient_language_and_amount`, `test_existing_optional_sender_calls_and_disabled_notifications`, `test_handlers_capture_recipient_language_before_commit`
 - `tests/services/test_tribute_payment_not_lost.py` — Python-модуль
   Классы: нет
-  Функции: `service_on` — TributeService над тестовой сессией; уведомления и рефералка заглушены., `test_failure_before_commit_leaves_nothing_and_retry_credits_once`, `test_unknown_user_raises_alert_and_writes_nothing`, `test_alert_logger_is_not_silenced_as_payment_logger` — Логгеры tribute_service отрезаны от админ-чата, журнала ошибок и файлов — тревога идёт мимо этих фильтров., `test_failure_after_commit_answers_ok_and_is_not_credited_twice` — Деньги уже на балансе — 5xx тут опасен: повтор Tribute с синтетическим ключом, пришедший, `test_event_without_money_does_not_raise_payment_alert`
+  Функции: `service_on` — TributeService над тестовой сессией; уведомления и рефералка заглушены., `test_failure_before_commit_leaves_nothing_and_retry_credits_once`, `test_unknown_user_raises_alert_and_writes_nothing`, `test_alert_logger_is_not_silenced_as_payment_logger` — Логгеры tribute_service отрезаны от админ-чата, журнала ошибок и файлов — тревога идёт мимо этих фильтров., `test_failure_after_commit_answers_ok_and_is_not_credited_twice` — Деньги уже на балансе — повтор не нужен. Поэтому 200 и тревога, а не 5xx., `test_event_without_money_does_not_raise_payment_alert`
 - `tests/services/test_update_links_panel_identity.py` — Python-модуль
   Классы: нет
   Функции: `test_update_links_fresh_row_to_the_account_it_updated`, `test_update_leaves_row_unlinked_when_sibling_row_holds_the_account`, `test_link_is_noop_for_already_linked_row`
@@ -6256,9 +6664,15 @@
 - `tests/services/test_user_device_alias.py` — Python-модуль
   Классы: нет
   Функции: `test_normalize_alias_basic`, `test_normalize_alias_caps_at_max_length`, `test_normalize_alias_preserves_unicode`, `test_attach_aliases_to_devices_sets_local_name_when_match`, `test_attach_aliases_to_devices_handles_empty_aliases`, `test_attach_aliases_to_devices_handles_missing_hwid` — Device without hwid key — alias merge must not crash, just yield None., `test_attach_aliases_to_devices_is_in_place_mutation` — The helper mutates each dict for cheap downstream rendering., `test_attach_aliases_empty_alias_string_falls_back_to_none` — `''` in the alias dict is treated as 'not set' so renderers fall back., `test_set_alias_rejects_empty_input` — set_alias is the explicit setter — empty input must raise, not silently delete., `test_set_alias_executes_on_conflict_update_touching_updated_at` — The compiled statement must update both `alias` AND `updated_at`., `test_set_alias_with_commit_false_does_not_commit` — commit=False defers commit to caller (cabinet route session middleware)., `test_set_alias_with_commit_true_does_commit` — commit=True (default) commits — used by bot FSM handler that has no session middleware., `test_upsert_alias_with_empty_input_calls_delete` — Legacy upsert wrapper: empty/whitespace input → delete_alias path.
+- `tests/services/test_user_profile_admin_flag.py` — Python-модуль
+  Классы: нет
+  Функции: `env`, `test_untrusted_email_match_is_not_admin`, `test_trusted_email_match_is_admin`
 - `tests/services/test_user_revival_service.py` — Python-модуль
   Классы: нет
   Функции: `db`, `test_revive_flips_status_to_active`, `test_revive_preserves_balance_and_referral_state` — The cabinet revival path is NOT a wipe — value-bearing fields stay., `test_revive_never_commits_caller_owns_transaction` — Architect's call: revive_deleted_user must NEVER commit., `test_revive_raises_when_already_active` — Misuse-guard: revive must NEVER silently no-op on ACTIVE rows., `test_revive_raises_on_blocked_user` — A BLOCKED admin-action row is a separate domain — revival is wrong here.
+- `tests/services/test_wata_paid_notification_binding.py` — Python-модуль
+  Классы: нет
+  Функции: `quiet_side_effects`, `test_foreign_paid_notification_is_not_credited`, `test_matching_paid_notification_is_credited_once`
 - `tests/services/test_webhook_bandwidth_threshold.py` — Python-модуль
   Классы: нет
   Функции: `test_percent_comes_from_last_triggered_threshold`, `test_legacy_threshold_percent_field_still_accepted`, `test_zero_last_triggered_threshold_is_not_a_percent` — 0 — «порог ещё не срабатывал»; показывать «0%» нельзя, берём запасное значение.
@@ -6271,9 +6685,18 @@
 - `tests/services/test_webhook_user_deleted_clears_panel_disable.py` — Python-модуль
   Классы: нет
   Функции: `test_user_deleted_clears_panel_disable_and_expires`, `test_user_deleted_without_resolved_subscription_clears_matched_panel_disable` — Мультитариф: событие сопоставилось с подпиской только по панельному id.
+- `tests/services/test_webhook_user_deleted_vanished_row.py` — Python-модуль
+  Классы: нет
+  Функции: `test_own_panel_deletion_echo_is_dropped_before_user_lookup` — Эхо собственного удаления не ищет пользователя и не ждёт его блокировку., `test_row_deleted_while_waiting_for_lock_is_treated_as_missing_user` — Строку удалили, пока хук ждал блокировку: это «пользователя нет», а не ошибка., `test_row_deleted_while_waiting_for_lock_follows_identity_to_survivor` — Если идентичность перешла к другому аккаунту, обработчик получает его.
 - `tests/services/test_webhook_user_modified_fields.py` — Python-модуль
   Классы: нет
   Функции: `service`, `test_panel_date_wins_for_a_live_subscription`, `test_disabled_subscription_does_not_get_its_days_back` — Обнуление админом: старая дата из панели вернула бы списанные дни., `test_panel_disabled_disables_the_subscription`, `test_webhook_never_declares_a_subscription_expired` — Истечение объявляет мониторинг: у него буфер и уведомления., `test_traffic_limit_and_nested_usage_are_synced` — Расширенная схема панели прячет расход в userTraffic, плоского поля там нет., `test_device_limit_is_never_taken_from_a_webhook` — Лимит устройств задаёт тариф в боте., `test_a_link_that_fails_validation_is_not_stored`, `test_a_valid_link_replaces_the_stored_one`, `test_every_event_stamps_the_subscription` — Метка защищает свежие данные от затирания медленным полным проходом., `test_open_grace_freezes_the_billing_fields`
+- `tests/services/test_wheel_balance_spin_transaction.py` — Python-модуль
+  Классы: нет
+  Функции: `wheel_env`, `test_balance_paid_spin_writes_one_debit_row_in_spin_commit`, `test_balance_bonus_prize_is_credited_after_debit_row`, `test_spin_with_insufficient_balance_writes_nothing`, `test_balance_shortfall_found_under_lock_writes_nothing` — Предварительная проверка прошла, а под блокировкой денег уже не хватает., `test_failure_after_debit_rolls_back_debit_row`, `test_spin_debit_does_not_change_income_expenses_or_sales`, `test_spin_debit_renders_as_debit_in_user_history`, `test_referral_ledger_sees_spin_debit_and_not_a_rollback`, `test_real_stars_spin_does_not_touch_balance`
+- `tests/services/test_wheel_days_prize_extension.py` — Python-модуль
+  Классы: нет
+  Функции: `test_prize_days_count_from_end_date_committed_after_the_spin_loaded_it`, `test_expired_subscription_is_revived_by_prize_days`, `test_disabled_subscription_gets_prize_on_balance`
 - `tests/services/test_wheel_rtp.py` — Python-модуль
   Классы: нет
   Функции: `prize`, `distribution`, `test_auto_prize_expected_payout_matches_configured_budget`, `test_manual_probability_consumes_expected_payout_before_auto_prizes`, `test_infeasible_high_target_caps_probability_and_warns`, `test_no_zero_value_sector_warns_instead_of_claiming_target`, `test_manual_budget_excess_keeps_manual_chance_but_disables_auto_payout`, `test_multiple_zero_sectors_share_residual_probability`, `test_zero_probability_sector_cannot_win_at_random_zero`, `test_manual_only_tables_keep_relative_weights_and_report_normalization`, `test_valid_manual_override_is_unchanged`, `test_zero_only_table_reports_unreachable_positive_budget`
@@ -6361,7 +6784,7 @@
   Функции: `test_replaced_grace_squad_recovers_without_new_entitlement`, `test_natural_panel_expiry_after_lost_commit`
 - `tests/services/panel_sync/test_identity.py` — Python-модуль
   Классы: нет
-  Функции: `test_exact_subscription_id_wins_in_multi_tariff`, `test_single_tariff_uses_the_user_level_id`, `test_stale_id_is_not_trusted_and_search_continues` — Панель ответила 404 на записанный id — связь протухла, ищем дальше., `test_short_uuid_is_checked_before_telegram` — У человека может быть несколько аккаунтов — неточный ключ берёт первый попавшийся., `test_email_is_the_last_resort`, `test_transient_error_on_short_uuid_forbids_guessing` — Точный ключ остался непроверенным: создавать нового нельзя, честно падаем., `test_transient_error_on_short_uuid_is_forgiven_when_another_key_identifies` — Если опознали по telegram — падать не из-за чего., `test_invalid_local_id_is_a_data_bug_and_is_raised` — Непригодный идентификатор бота — не «аккаунта нет»; уход в создание плодил бы дубли., `test_multi_tariff_filters_inexact_matches_by_subscription_suffix`, `test_multi_tariff_without_short_id_does_not_guess` — Без суффикса неточный ключ выбрал бы чужую подписку того же человека., `test_pinned_identity_never_falls_back_to_the_user_account` — Подменять личность выбранной подписки пользовательским id нельзя., `test_nothing_found_returns_an_empty_identity`
+  Функции: `test_exact_subscription_id_wins_in_multi_tariff`, `test_single_tariff_uses_the_user_level_id`, `test_stale_id_is_not_trusted_and_search_continues` — Панель ответила 404 на записанный id — связь протухла, ищем дальше., `test_short_uuid_is_checked_before_telegram` — У человека может быть несколько аккаунтов — неточный ключ берёт первый попавшийся., `test_email_is_the_last_resort`, `test_unconfirmed_email_does_not_pick_a_panel_account` — Аккаунт панели с этой почтой достаётся только тому, кто подтвердил адрес., `test_unconfirmed_email_still_finds_the_account_the_bot_created_for_this_user` — Ответ панели на создание потерялся: свой аккаунт опознаётся по имени, которое даёт ему бот., `test_unconfirmed_email_trusts_the_account_name_only_with_a_bot_issued_id` — Имя, собранное из того, что задаёт сам пользователь, своего аккаунта не доказывает., `test_unconfirmed_email_in_multi_tariff_picks_only_by_subscription_suffix` — В мультитарифе аккаунт выбирается по суффиксу подписки в имени — это и есть свой аккаунт., `test_confirmed_email_still_finds_the_panel_account`, `test_transient_error_on_short_uuid_forbids_guessing` — Точный ключ остался непроверенным: создавать нового нельзя, честно падаем., `test_transient_error_on_short_uuid_is_forgiven_when_another_key_identifies` — Если опознали по telegram — падать не из-за чего., `test_invalid_local_id_is_a_data_bug_and_is_raised` — Непригодный идентификатор бота — не «аккаунта нет»; уход в создание плодил бы дубли., `test_multi_tariff_filters_inexact_matches_by_subscription_suffix`, `test_multi_tariff_without_short_id_does_not_guess` — Без суффикса неточный ключ выбрал бы чужую подписку того же человека., `test_pinned_identity_never_falls_back_to_the_user_account` — Подменять личность выбранной подписки пользовательским id нельзя., `test_nothing_found_returns_an_empty_identity`
 - `tests/services/panel_sync/test_liveness.py` — Python-модуль
   Классы: нет
   Функции: `test_active_subscription_of_an_active_user_is_live`, `test_trial_counts_as_live`, `test_blocked_user_is_never_live` — Блокировка обязана доезжать до панели: иначе синхронизация снимает бан., `test_deleted_user_is_never_live`, `test_expired_by_date_is_not_live_even_with_active_column`, `test_disabled_and_limited_columns_are_not_live`, `test_missing_end_date_is_not_live`, `test_naive_end_date_is_read_as_utc` — В базах до TIMESTAMPTZ дата приходит наивной — считаем её UTC, а не локальной., `test_user_without_status_attribute_is_treated_as_active` — Часть вызывающих отдаёт облегчённый объект без статуса — синк не роняем., `test_matches_actual_status_of_the_model` — Правило обязано совпадать с Subscription.actual_status — иначе разъедутся снова., `test_is_subscription_expired_matches_actual_status_of_the_model` — Вебхук и импорт отличают «истекла» от «отключена» этим же правилом — оно обязано совпадать с моделью., `test_is_subscription_expired_takes_an_explicit_clock`
@@ -6571,7 +6994,7 @@
   Функции: `test_normalizes_the_production_shape` — ЕДИНСТВЕННАЯ форма, которая реально сюда приходит: {userId, nodeUuid, total}., `test_also_tolerates_the_raw_3_0_0_keys` — Сырые ключи панели {id, totalBytes} — запас на случай, если сюда однажды, `test_accepts_the_already_normalised_shape`, `test_falls_back_to_the_requested_node_uuid`, `test_skips_non_dict_entries_and_tolerates_missing_fields`, `test_non_numeric_totals_do_not_raise`, `test_empty_input`
 - `tests/utils/test_payment_button_config.py` — Python-модуль
   Классы: нет
-  Функции: `display_cache`, `test_yookassa_override_keeps_card_and_sbp_distinguishable`, `test_saved_order_groups_yookassa_before_stars_without_changing_callbacks`
+  Функции: `display_cache`, `test_yookassa_override_keeps_card_and_sbp_distinguishable`, `test_saved_order_groups_yookassa_before_stars_without_changing_callbacks`, `platega_and_lava_sbp`, `test_sub_method_buttons_follow_saved_provider_order`, `test_payment_methods_text_follows_saved_provider_order`
 - `tests/utils/test_pricing_utils.py` — Python-модуль
   Классы: `TestCalculatePricePerMonth` (4 методов), `TestBuildDynamicValues` (2 методов)
   Функции: нет
@@ -6580,7 +7003,7 @@
   Функции: `test_takes_scheme_and_host_from_proxy_headers`, `test_without_proxy_headers_link_is_unchanged`, `test_first_value_of_chained_headers_and_host_fallback`, `test_unknown_scheme_in_header_is_not_trusted`
 - `tests/utils/test_redis_client.py` — Python-модуль
   Классы: нет
-  Функции: `from_url` — Вызовы ``BlockingConnectionPool.from_url`` — через него фабрика строит пул., `test_factory_disables_maintenance_notifications`, `test_factory_defaults_to_settings_url_and_keeps_explicit_kwargs`, `test_factory_skips_config_on_old_redis_py` — redis-py без модуля maint_notifications: лишний kwarg уронил бы from_url., `test_factory_sizes_pool_from_settings_and_keeps_explicit_override` — «MaxConnectionsError: Too many connections»: у redis-py 8 пул по умолчанию на 100,, `test_every_redis_client_in_app_goes_through_factory` — Сторож: прямой ``from_url``/``Redis(`` в app/ вернул бы шум и обошёл общие настройки.
+  Функции: `from_url` — Вызовы ``BlockingConnectionPool.from_url`` — через него фабрика строит пул., `test_factory_disables_maintenance_notifications`, `test_factory_defaults_to_settings_url_and_keeps_explicit_kwargs`, `test_factory_skips_config_on_old_redis_py` — redis-py без модуля maint_notifications: лишний kwarg уронил бы from_url., `test_factory_sizes_pool_from_settings_and_keeps_explicit_override` — «MaxConnectionsError: Too many connections»: у redis-py 8 пул по умолчанию на 100,, `test_every_redis_client_in_app_goes_through_factory` — Сторож: прямой ``from_url``/``Redis(`` в app/ вернул бы шум и обошёл общие настройки., `test_factory_passes_redis_password_when_url_has_none` — REDIS_PASSWORD из .env включает AUTH, не требуя переписывать REDIS_URL., `test_factory_keeps_password_from_url`, `test_factory_without_password_sends_no_auth`
 - `tests/utils/test_remnawave_auto_sync.py` — Python-модуль
   Классы: нет
   Функции: `test_parse_daily_time_list`, `test_calculate_next_run_same_day_in_configured_timezone` — REMNAWAVE_AUTO_SYNC_TIMES — локальное время оператора (.env.example так и обещает: «по МСК»),, `test_calculate_next_run_rollover_in_configured_timezone`, `test_perform_sync_rebuilds_service_on_each_run`
@@ -6623,21 +7046,66 @@
 - `tests/utils/test_ticket_text.py` — Python-модуль
   Классы: нет
   Функции: `test_short_ticket_stays_on_one_page`, `test_long_message_is_fully_visible_across_pages`, `test_no_page_exceeds_telegram_limit`, `test_split_never_breaks_html_entities`, `test_long_header_still_leaves_room_for_content`, `test_every_page_repeats_header`, `test_empty_ticket_returns_header_page`, `test_preview_marks_cut_text`, `test_bot_limit_matches_cabinet_and_webapi` — Ровно это расхождение и породило баг: бот резал 500, кабинет принимал 4000.
+- `tests/utils/test_token_replay_cache_fail_closed.py` — Python-модуль
+  Классы: нет
+  Функции: `test_unavailable_redis_counts_as_replay`, `test_redis_error_counts_as_replay`, `test_first_use_passes_and_second_is_replay`
 - `tests/utils/test_validators_basic.py` — Python-модуль
   Классы: нет
   Функции: `test_validate_email_handles_expected_patterns` — Проверяем типичные корректные и некорректные адреса., `test_validate_phone_strips_formatting_and_checks_pattern` — Телефон должен соответствовать стандарту E.164 после очистки., `test_validate_telegram_username_enforces_length` — Telegram-логин должен быть 5-32 символов и содержать допустимые символы., `test_validate_amount_returns_float_within_bounds` — Числа должны конвертироваться с уважением к диапазону., `test_validate_positive_integer_enforces_upper_bound` — Положительное целое число выходит за пределы — возвращаем None., `test_validate_traffic_amount_supports_units` — Валидатор трафика распознаёт разные единицы измерения и особые значения., `test_validate_subscription_period_accepts_reasonable_range` — Диапазон допустимой длительности от 1 до 3650 дней., `test_validate_uuid_detects_standard_format` — UUID должен соответствовать HEX шаблону версии 4/5., `test_validate_url_recognises_https_links` — Валидатор URL допускает http/https ссылки и отклоняет произвольные строки., `test_validate_html_tags_rejects_unknown_tags` — Неизвестные HTML теги должны приводить к отказу., `test_validate_html_structure_detects_wrong_nesting` — Неправильная вложенность тегов должна сообщаться пользователю., `test_fix_html_tags_repairs_missing_quotes` — Автоисправление должно добавлять кавычки у ссылок., `test_validate_rules_content_detects_structure_error` — При нарушении структуры должны вернуться сообщение и отсутствие подсказки., `test_validate_rules_content_accepts_supported_markup` — Корректный HTML должен проходить проверку без сообщений.
 
 ### tests/webapi
 
+- `tests/webapi/test_api_key_failure_throttle.py` — Python-модуль
+  Классы: нет
+  Функции: `test_repeated_wrong_keys_lock_the_address`, `test_oauth_authorize_is_rate_limited_per_ip`
+- `tests/webapi/test_backup_routes_paths.py` — Python-модуль
+  Классы: нет
+  Функции: `backup_dir`, `sibling_file`, `test_download_rejects_sibling_directory`, `test_download_does_not_reveal_existence_outside` — Путь наружу отклоняется до проверки существования: ответ не зависит от файла., `test_download_rejects_backup_dir_itself`, `test_download_serves_file_inside`, `test_restore_rejects_sibling_directory`, `test_delete_rejects_sibling_directory`
 - `tests/webapi/test_ban_notification_schema.py` — Python-модуль
   Классы: нет
   Функции: `test_typed_ban_notification_types_are_accepted`, `test_unknown_typed_ban_notification_is_rejected`, `test_invalid_numeric_values_are_rejected`, `test_invalid_typed_ban_template_uses_fallback`, `test_unknown_typed_ban_type_returns_safe_error`, `test_external_values_are_escaped_before_html_send` — Имя ноды и тип сети приходят снаружи и уезжают в сообщение с parse_mode=HTML., `test_typed_ban_reason_is_escaped` — Причина бана тоже приходит снаружи — экранируем., `test_warning_text_is_escaped` — Текст предупреждения приходит по API и не должен ломать разметку., `test_revoke_uses_its_own_template` — revoke — это сброс ключей, а не бан: текст должен отличаться от punishment., `test_unexpected_error_returns_500_not_typeerror` — Неожиданная ошибка обязана превращаться в 500, а не в TypeError.
+- `tests/webapi/test_bootstrap_token_stays_revoked.py` — Python-модуль
+  Классы: нет
+  Функции: `test_deleted_bootstrap_token_is_not_recreated`, `test_revoked_bootstrap_token_stays_revoked_after_restart`, `test_bootstrap_token_is_seeded_once`, `test_websocket_key_sources`, `test_websocket_query_string_key_is_ignored`, `test_verify_never_reads_the_query_string`
 - `tests/webapi/test_broadcast_list_nullable_text.py` — Python-модуль
   Классы: нет
   Функции: `test_row_without_text_serializes` — Email-рассылка без текста отдаётся как есть, а не ломает сериализацию., `test_one_empty_row_does_not_break_the_whole_list` — Соседние рассылки обязаны доехать до ответа вместе с пустой., `test_list_endpoint_returns_rows_with_null_text` — Сам маршрут отвечает 200, а не 500, когда в выборку попала пустая строка.
+- `tests/webapi/test_campaign_delete_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `test_campaign_with_registrations_is_not_deleted`, `test_campaign_without_registrations_is_deleted`, `test_unknown_campaign_is_not_found`
+- `tests/webapi/test_contest_template_prize_validation.py` — Python-модуль
+  Классы: нет
+  Функции: `test_patch_rejects_prize_the_contest_cannot_pay`, `test_patch_saves_valid_prize_pair`, `test_patch_without_prize_fields_does_not_check_the_stored_prize`
+- `tests/webapi/test_deposit_user_id_type.py` — Python-модуль
+  Классы: нет
+  Функции: `credit`, `test_ambiguous_number_is_refused_in_auto_mode`, `test_explicit_id_type_picks_that_user`, `test_unambiguous_auto_lookup_still_works`
 - `tests/webapi/test_list_total_counts_rows.py` — Python-модуль
   Классы: нет
   Функции: `test_users_total_counts_everyone_without_filters`, `test_users_total_matches_the_filter`, `test_paging_by_total_reaches_the_oldest_account` — Клиент листает `while offset < total` — он обязан дойти до самых старых записей., `test_transactions_total_counts_everyone_without_filters`, `test_subscription_events_total_counts_everyone_without_filters`, `test_referrers_total_counts_everyone_without_search`, `test_no_counter_loses_its_table` — Сторож на весь `app/`: счётчик страницы обязан считать по колонке.
+- `tests/webapi/test_miniapp_blocked_user_gates.py` — Python-модуль
+  Классы: нет
+  Функции: `tariffs_mode`, `test_miniapp_blocked_user_cannot_use_self_parsed_routes`, `test_miniapp_blacklisted_user_is_refused`, `test_miniapp_maintenance_admits_only_admins`, `test_miniapp_maintenance_status_stays_reachable`, `test_miniapp_required_channel_is_enforced`, `test_miniapp_purchase_restriction_applies_to_paid_changes`
+- `tests/webapi/test_miniapp_classic_blocked_in_tariffs_mode.py` — Python-модуль
+  Классы: нет
+  Функции: `tariffs_mode`, `test_miniapp_classic_purchase_is_closed_in_tariffs_mode`
+- `tests/webapi/test_miniapp_classic_purchase_tariff_subscription.py` — Python-модуль
+  Классы: нет
+  Функции: `classic_mode`, `test_miniapp_classic_purchase_rejects_tariff_subscription`
+- `tests/webapi/test_miniapp_payment_status_ownership_first.py` — Python-модуль
+  Классы: нет
+  Функции: `test_foreign_payment_is_not_synced_with_provider`, `test_foreign_wata_link_id_is_not_synced`, `test_own_payment_is_synced`, `test_request_is_capped`, `test_duplicate_entries_are_resolved_once`
+- `tests/webapi/test_miniapp_renewal_daily_tariff.py` — Python-модуль
+  Классы: нет
+  Функции: `tariffs_mode`, `test_miniapp_daily_tariff_is_not_renewed_by_period`, `test_miniapp_daily_tariff_renewal_options_are_empty`, `test_miniapp_renewal_period_must_belong_to_tariff`, `test_miniapp_unpriced_trial_tariff_is_not_renewed` — Активный триальный тариф без цен не превращается в платную подписку даром., `test_miniapp_renewal_options_list_tariff_periods`
+- `tests/webapi/test_miniapp_servers_tariff_guard.py` — Python-модуль
+  Классы: нет
+  Функции: `tariffs_mode`, `test_miniapp_servers_rejects_tariff_subscription`, `test_miniapp_servers_rejects_trial_subscription`, `test_miniapp_traffic_rejects_tariff_subscription`, `test_miniapp_devices_rejects_trial_subscription`, `test_miniapp_devices_charge_above_tariff_limit_and_queue_panel_retry`
+- `tests/webapi/test_miniapp_tariff_period_validation.py` — Python-модуль
+  Классы: нет
+  Функции: `tariffs_mode`, `test_miniapp_tariff_period_must_be_offered`, `test_miniapp_tariff_offered_period_is_priced` — Предложенный период доходит до цены: без денег — 402, а не бесплатная выдача., `test_miniapp_tariff_custom_days_within_range_are_offered`
+- `tests/webapi/test_miniapp_trial_gate.py` — Python-модуль
+  Классы: нет
+  Функции: `trial_enabled`, `test_miniapp_trial_closed_by_trial_mark_without_subscriptions`, `test_miniapp_trial_reopened_by_admin_reset`, `test_miniapp_trial_available_for_new_user`
 - `tests/webapi/test_miniapp_zero_price_traffic_package.py` — Python-модуль
   Классы: нет
   Функции: `tariffs_mode`, `test_zero_price_package_is_not_offered` — Список докупки в Mini App не показывает пакет без цены., `test_zero_price_package_cannot_be_bought` — Купить пакет без цены нельзя — иначе это бесплатный трафик.
@@ -6656,6 +7124,9 @@
 - `tests/webapi/test_user_notify_endpoint.py` — Python-модуль
   Классы: нет
   Функции: `email_service`, `test_email_goes_to_verified_address`, `test_unverified_email_is_skipped`, `test_plain_text_is_escaped_in_email`, `test_blank_text_is_rejected`
+- `tests/webapi/test_web_api_allowed_origins.py` — Python-модуль
+  Классы: нет
+  Функции: `test_allowed_origins_parsing`, `test_empty_setting_keeps_only_cabinet_origins`, `test_explicit_wildcard_still_allows_any_origin`
 
 ### tests/webserver
 
@@ -6665,15 +7136,24 @@
 - `tests/webserver/test_apple_iap_webhook.py` — Python-модуль
   Классы: нет
   Функции: `test_apple_iap_webhook_rejects_unsupported_media_type`, `test_apple_iap_webhook_rejects_body_larger_than_256kb`, `test_apple_iap_webhook_maps_invalid_signature_to_403`, `test_apple_iap_webhook_maps_configuration_error_to_503`, `test_apple_iap_webhook_returns_ok_for_processed_notification`
+- `tests/webserver/test_body_limit.py` — Python-модуль
+  Классы: нет
+  Функции: `test_declared_oversized_body_gets_413_before_auth_and_unread`, `test_chunked_oversized_body_is_cut_off_with_413_before_auth`, `test_small_body_reaches_the_route`, `test_unified_app_caps_bodies_on_every_route`, `test_upload_routes_keep_room_for_their_file_limits`, `test_read_body_limited_refuses_declared_length_without_reading`, `test_read_body_limited_stops_streamed_body_at_limit`, `test_read_body_limited_returns_body_within_limit`, `full_app` — Unified app with the Web API and the cabinet mounted., `test_every_file_upload_route_has_an_upload_budget`, `test_webapi_media_upload_with_key_accepts_five_mib`, `test_webapi_upload_without_valid_key_keeps_default_budget`, `test_small_webapi_upload_skips_key_check_in_middleware`, `test_cabinet_video_budget_needs_a_cabinet_access_token`, `test_news_article_at_schema_limit_fits_its_budget`
 - `tests/webserver/test_cashera_webhook.py` — Python-модуль
   Классы: `DummyBot`
   Функции: `test_foreign_credentials_get_401_and_are_not_processed`, `test_processed_event_gets_200`, `test_retryable_failure_gets_500`, `test_route_is_not_registered_without_credentials`
 - `tests/webserver/test_cispay_current_webhook.py` — Python-модуль
   Классы: нет
   Функции: `test_current_webhook_envelope`
+- `tests/webserver/test_cloudpayments_currency_and_check.py` — Python-модуль
+  Классы: нет
+  Функции: `cloudpayments_on`, `test_foreign_currency_is_refused_at_check_and_not_credited_at_pay` — Порт repro_cloudpayments_currency.py: UZS по рублёвому счёту., `test_pay_from_another_account_is_not_credited`, `test_check_refuses_unknown_invoice_and_wrong_amount`, `test_rub_payment_by_owner_is_checked_and_credited_once`
 - `tests/webserver/test_cloudpayments_webhook_auth.py` — Python-модуль
   Классы: нет
   Функции: `cloudpayments_configured`, `process_mock`, `test_blank_credentials_mount_no_endpoint` — Ровно конфиг из `.env.example`: ключи есть, но пустые, платёжка выключена., `test_unsigned_pay_notification_is_rejected`, `test_wrong_signature_is_rejected`, `test_secret_cleared_at_runtime_fails_closed` — Маршрут смонтирован при старте, потом секрет стёрли из админки., `test_signed_pay_notification_is_processed`, `test_pay_for_unknown_invoice_credits_nothing` — Уведомление о счёте, которого мы не выставляли, не создаёт платёж.
+- `tests/webserver/test_docs_self_hosted.py` — Python-модуль
+  Классы: нет
+  Функции: `test_docs_pages_use_local_assets`, `test_assets_are_served`, `test_assets_are_not_served_when_docs_are_disabled`
 - `tests/webserver/test_dpichecker_webhook.py` — Python-модуль
   Классы: `FakeService` (3 методов)
   Функции: `test_good_signature_dispatches_event`, `test_bad_signature_rejected_after_one_secret_refresh`, `test_rotated_secret_accepted_after_refresh`, `test_missing_signature_401`, `test_empty_body_400`, `test_oversized_body_413`
@@ -6707,12 +7187,21 @@
 - `tests/webserver/test_platega_webhook_blank_credentials.py` — Python-модуль
   Классы: нет
   Функции: `platega_as_in_env_example`, `recorded`, `test_platega_rejects_headerless_callback_when_credentials_are_empty`, `test_control_configured_platega_accepts_correct_headers`
+- `tests/webserver/test_public_health_minimal.py` — Python-модуль
+  Классы: нет
+  Функции: `unified_app`, `test_webapi_health_without_key_returns_status_only`, `test_webapi_health_with_key_returns_details`, `test_unified_health_without_key_returns_status_only`, `test_unified_health_with_key_reports_derived_webhook_secret`, `test_telegram_webhook_health_without_key_returns_status_only`, `test_payment_webhooks_health_without_key_returns_status_only`, `test_api_key_check_without_key_skips_database`, `test_api_key_check_treats_database_error_as_anonymous`, `test_api_key_check_accepts_bearer_token`, `test_webapi_health_serializes_through_route`, `test_apple_iap_health_without_key_returns_status_only`
 - `tests/webserver/test_remnawave_webhook.py` — Python-модуль
   Классы: нет
   Функции: `reset_remnawave_webhook_settings`, `test_remnawave_webhook_accepts_event_without_scope`, `test_remnawave_webhook_rejects_payload_without_event`, `test_intentional_panel_deletion_guard_marks_and_detects` — Verify that mark + is_intentional round-trip works correctly., `test_intentional_panel_deletion_guard_respects_hard_cap` — Verify that the guard stops accepting entries after hitting the cap.
+- `tests/webserver/test_remnawave_webhook_replay.py` — Python-модуль
+  Классы: нет
+  Функции: `redis`, `test_replayed_event_is_applied_once`, `test_event_older_than_window_is_skipped`, `test_distinct_events_are_both_applied`, `test_without_redis_events_are_still_processed`
 - `tests/webserver/test_riopay_webhook_blank_secret.py` — Python-модуль
   Классы: нет
   Функции: `riopay_as_in_env_example`, `test_riopay_rejects_signature_made_with_empty_key`, `test_control_configured_riopay_checks_signature`
+- `tests/webserver/test_security_headers.py` — Python-модуль
+  Классы: нет
+  Функции: `test_default_headers`, `test_route_headers_are_not_overridden`, `test_miniapp_can_be_framed_by_telegram_web` — Telegram Web открывает мини-приложение во фрейме web.telegram.org., `test_unified_app_sends_security_headers`
 - `tests/webserver/test_tabpay_webhook.py` — Python-модуль
   Классы: `DummyBot`
   Функции: `tabpay_settings`, `test_valid_signature_acks_200_and_processes`, `test_response_does_not_wait_for_slow_processing` — Обработка уходит в фон: 200 отдаётся, не дожидаясь зачисления., `test_invalid_signature_is_rejected_without_processing` — Товар не выдаётся: обработчик не вызывается вовсе., `test_stale_timestamp_is_rejected` — Перехваченный вебхук нельзя переиграть позже: метка вне окна., `test_reserialized_body_breaks_signature` — Подпись обязана считаться по сырым байтам: пробелы меняют результат., `test_legacy_v1_signature_is_not_accepted` — Принимаем только v2: подпись от одного тела не проходит., `test_broken_json_with_valid_signature_is_rejected`, `test_route_absent_without_credentials` — Ненастроенный провайдер не должен держать открытый эндпоинт.
@@ -6725,6 +7214,12 @@
 - `tests/webserver/test_unified_app.py` — Python-модуль
   Классы: нет
   Функции: `test_unified_app_health_reports_features`, `test_unified_app_apple_iap_only_mounts_only_apple_cabinet_routes`, `test_unified_app_health_path_without_admin`, `test_unified_app_docs_disabled`, `test_unified_app_docs_enabled_with_alias`
+- `tests/webserver/test_upload_reads_bounded.py` — Python-модуль
+  Классы: нет
+  Функции: `test_cabinet_media_upload_reads_at_most_limit_plus_one`, `test_branding_logo_upload_reads_at_most_limit_plus_one`, `test_webapi_media_upload_reads_at_most_limit_plus_one`, `test_dpichecker_webhook_refuses_declared_oversize_before_reading`, `test_remnawave_webhook_refuses_declared_oversize_before_reading`
+- `tests/webserver/test_uploads_static_scope.py` — Python-модуль
+  Классы: нет
+  Функции: `test_only_media_subdirectories_are_served`
 - `tests/webserver/test_webhook_bg_tasks_drain.py` — Python-модуль
   Классы: нет
   Функции: `test_spawned_task_is_held_until_it_finishes` — Ссылка на задачу живёт, пока та работает, и снимается после., `test_drain_waits_for_unfinished_processing` — Дренаж не отпускает остановку, пока платёж дорабатывается., `test_drain_returns_immediately_without_tasks` — Пустой набор — выкат не задерживается., `test_drain_gives_up_by_timeout_and_shouts` — Застрявшая задача не держит выкат вечно, но и не уходит молча., `test_drain_is_registered_before_the_other_shutdowns` — Дренаж обязан идти раньше остановки telegram-процессора и БД., `test_webhook_acks_before_processing_finishes` — Ответ 200 уходит НЕ дожидаясь обработки платежа.

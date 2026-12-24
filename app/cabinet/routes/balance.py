@@ -109,7 +109,8 @@ async def get_transactions(
         # Determine sign based on transaction type
         # Credits (positive): DEPOSIT, REFERRAL_REWARD, REFUND, POLL_REWARD
         # Debits (negative): SUBSCRIPTION_PAYMENT, WITHDRAWAL, GIFT_PAYMENT
-        is_debit = t.type in ['subscription_payment', 'withdrawal', 'gift_payment']
+        # Negative amount of a credit type is a debit too (commission reversal, provider refund).
+        is_debit = t.type in ['subscription_payment', 'withdrawal', 'gift_payment'] or t.amount_kopeks < 0
         amount_kopeks = -abs(t.amount_kopeks) if is_debit else abs(t.amount_kopeks)
 
         items.append(

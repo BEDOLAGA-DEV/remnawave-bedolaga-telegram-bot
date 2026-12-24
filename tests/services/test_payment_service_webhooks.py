@@ -582,6 +582,7 @@ async def test_process_heleket_webhook_success(monkeypatch: pytest.MonkeyPatch) 
     assert bot.sent_messages
     assert admin_calls
     referral_stub.process_referral_topup.assert_awaited_once()
+    assert referral_stub.process_referral_topup.await_args.kwargs['source_transaction_id'] == 321
 
 
 @pytest.mark.anyio('asyncio')
@@ -699,6 +700,10 @@ async def test_process_yookassa_webhook_success(monkeypatch: pytest.MonkeyPatch)
     assert user.balance_kopeks == 10000
     assert bot.sent_messages
     assert admin_calls
+    referral_mock.process_referral_topup.assert_awaited_once()
+    referral_kwargs = referral_mock.process_referral_topup.await_args.kwargs
+    assert referral_kwargs['source_transaction_id'] == 999
+    assert referral_kwargs['is_test_payment'] is False
 
 
 @pytest.mark.anyio('asyncio')
@@ -1274,7 +1279,10 @@ async def test_process_yookassa_webhook_skip_ip_credits_when_confirmed(monkeypat
 async def test_process_pal24_callback_success(monkeypatch: pytest.MonkeyPatch) -> None:
     bot = DummyBot()
     service = _make_service(bot)
-    service.pal24_service = SimpleNamespace(is_configured=True)
+    # Постбэк подтверждается статусом счёта в API Pal24.
+    service.pal24_service = SimpleNamespace(
+        is_configured=True, get_bill_status=AsyncMock(return_value={'success': True, 'status': 'SUCCESS'})
+    )
     fake_session = FakeSession()
     payment = SimpleNamespace(
         id=1,

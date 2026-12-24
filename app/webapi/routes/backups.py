@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, HTTPException, Query, Security, UploadFile,
 from fastapi.responses import FileResponse
 
 from app.services.backup_service import backup_service
+from app.webserver.body_limit import MAX_BACKUP_UPLOAD_BYTES
 
 from ..background.backup_tasks import backup_task_manager
 from ..dependencies import require_api_token
@@ -25,6 +26,20 @@ from ..schemas.backups import (
 
 
 router = APIRouter()
+
+
+def _resolve_backup_path(filename: str) -> Path:
+    """Путь к файлу внутри каталога бекапов или 403.
+
+    Принадлежность проверяется по компонентам пути (``is_relative_to``), а не
+    префиксом строки: иначе соседний ``backups_old`` проходил как «свой». Проверка
+    идёт до обращения к файлу, чтобы ответ не выдавал, существует ли он снаружи.
+    """
+    backup_dir_resolved = backup_service.backup_dir.resolve()
+    resolved_path = (backup_service.backup_dir / filename).resolve()
+    if resolved_path == backup_dir_resolved or not resolved_path.is_relative_to(backup_dir_resolved):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, 'Access denied')
+    return resolved_path
 
 
 def _parse_datetime(value: str | None) -> datetime | None:
@@ -178,7 +193,7 @@ async def download_backup(
     filename: str,
     _: Any = Security(require_api_token),
 ) -> FileResponse:
-    backup_path = backup_service.backup_dir / filename
+    backup_path = _resolve_backup_path(filename)
 
     if not backup_path.exists():
         raise HTTPException(status.HTTP_404_NOT_FOUND, 'Backup file not found')
@@ -186,14 +201,9 @@ async def download_backup(
     if not backup_path.is_file():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, 'Invalid backup path')
 
-    resolved_path = backup_path.resolve()
-    backup_dir_resolved = backup_service.backup_dir.resolve()
-    if not str(resolved_path).startswith(str(backup_dir_resolved)):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, 'Access denied')
-
     return FileResponse(
         path=str(backup_path),
-        filename=filename,
+        filename=backup_path.name,
         media_type='application/octet-stream',
     )
 
@@ -208,15 +218,10 @@ async def restore_backup(
     payload: BackupRestoreRequest,
     _: Any = Security(require_api_token),
 ) -> BackupRestoreResponse:
-    backup_path = backup_service.backup_dir / filename
+    backup_path = _resolve_backup_path(filename)
 
     if not backup_path.exists():
         raise HTTPException(status.HTTP_404_NOT_FOUND, 'Backup file not found')
-
-    resolved_path = backup_path.resolve()
-    backup_dir_resolved = backup_service.backup_dir.resolve()
-    if not str(resolved_path).startswith(str(backup_dir_resolved)):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, 'Access denied')
 
     success, message = await backup_service.restore_backup(str(backup_path), clear_existing=payload.clear_existing)
 
@@ -247,15 +252,15 @@ async def upload_and_restore_backup(
     if not any(safe_filename.endswith(ext) for ext in allowed_extensions):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f'Invalid file type. Allowed: {", ".join(allowed_extensions)}')
 
-    temp_path = backup_service.backup_dir / f'uploaded_{safe_filename}'
-
-    resolved_path = temp_path.resolve()
-    backup_dir_resolved = backup_service.backup_dir.resolve()
-    if not str(resolved_path).startswith(str(backup_dir_resolved)):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, 'Invalid file path')
+    temp_path = _resolve_backup_path(f'uploaded_{safe_filename}')
 
     try:
-        content = await file.read()
+        content = await file.read(MAX_BACKUP_UPLOAD_BYTES + 1)
+        if len(content) > MAX_BACKUP_UPLOAD_BYTES:
+            raise HTTPException(
+                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                f'Backup file too large. Maximum size: {MAX_BACKUP_UPLOAD_BYTES // (1024 * 1024)} MB',
+            )
         with open(temp_path, 'wb') as f:
             f.write(content)
 
@@ -283,12 +288,7 @@ async def delete_backup(
     filename: str,
     _: Any = Security(require_api_token),
 ) -> BackupDeleteResponse:
-    backup_path = backup_service.backup_dir / filename
-
-    resolved_path = backup_path.resolve()
-    backup_dir_resolved = backup_service.backup_dir.resolve()
-    if not str(resolved_path).startswith(str(backup_dir_resolved)):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, 'Access denied')
+    _resolve_backup_path(filename)
 
     success, message = await backup_service.delete_backup(filename)
 

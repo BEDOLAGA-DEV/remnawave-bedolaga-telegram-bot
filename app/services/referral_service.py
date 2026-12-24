@@ -1,5 +1,6 @@
 import html
 import json
+from datetime import UTC, datetime, timedelta
 
 import redis.asyncio as aioredis
 import structlog
@@ -8,7 +9,12 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database.crud.referral import create_referral_earning, get_commission_payment_count, get_user_campaign_id
+from app.database.crud.referral import (
+    create_referral_earning,
+    get_commission_payment_count,
+    get_user_campaign_id,
+    not_referee_directed,
+)
 from app.database.crud.user import add_user_balance, get_user_by_id
 from app.database.models import ReferralEarning, TransactionType, User
 from app.localization.texts import Texts, get_texts
@@ -16,6 +22,7 @@ from app.services.notification_delivery_service import (
     NotificationType,
     notification_delivery_service,
 )
+from app.services.referral_commission_ledger import credit_referral_commission
 from app.utils.redis_client import create_redis
 from app.utils.user_utils import get_effective_referral_commission_percent
 
@@ -485,6 +492,41 @@ async def clear_pending_campaign(telegram_id: int) -> None:
         pass
 
 
+async def _is_daily_first_topup_bonus_cap_reached(db: AsyncSession, referrer_id: int) -> bool:
+    """Per-referrer cap on first-top-up rewards within the last 24 hours.
+
+    Sockpuppet farms (one person, many accounts behind their own link) turn
+    every fixed first-top-up bonus into credit worth more than the deposit.
+    ``REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP`` limits how many referees may
+    trigger it per referrer per rolling day; 0 disables the cap. Counted from
+    the referrer's ``referral_first_topup`` earnings, the record every scheme
+    writes for this reward.
+    """
+    cap = settings.REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP
+    if cap <= 0:
+        return False
+    since = datetime.now(UTC) - timedelta(days=1)
+    awarded = await db.scalar(
+        select(func.count(func.distinct(ReferralEarning.referral_id))).where(
+            ReferralEarning.user_id == referrer_id,
+            ReferralEarning.reason == 'referral_first_topup',
+            ReferralEarning.created_at >= since,
+            ReferralEarning.level == 1,  # direct referees; deeper levels are not this referrer's farm
+            # Mirrored rows (the referrer's own reward as someone's referee) are not their referrals.
+            not_referee_directed(),
+        )
+    )
+    if (awarded or 0) < cap:
+        return False
+    logger.warning(
+        'Дневной лимит бонусов за первое пополнение рефералов исчерпан, бонус не начислен',
+        referrer_id=referrer_id,
+        awarded_last_24h=awarded,
+        cap=cap,
+    )
+    return True
+
+
 async def _is_commission_limit_reached(db: AsyncSession, referrer_id: int, referral_id: int) -> bool:
     """Проверяет, исчерпан ли лимит комиссионных платежей для пары реферер-реферал."""
     if settings.REFERRAL_MAX_COMMISSION_PAYMENTS <= 0:
@@ -940,7 +982,14 @@ async def _notify_level_outcome(bot, db: AsyncSession, referee, outcome, *, even
     )
 
 
-async def _process_topup_levels(db: AsyncSession, user, topup_amount_kopeks: int, bot: Bot = None) -> bool:
+async def _process_topup_levels(
+    db: AsyncSession,
+    user,
+    topup_amount_kopeks: int,
+    bot: Bot = None,
+    *,
+    source_transaction_id: int | None = None,
+) -> bool:
     """Пополнение реферала в многоуровневой схеме.
 
     Порог ``REFERRAL_MINIMUM_TOPUP_KOPEKS`` и флаг ``has_made_first_topup``
@@ -988,7 +1037,17 @@ async def _process_topup_levels(db: AsyncSession, user, topup_amount_kopeks: int
             logger.error('Ошибка удаления записи ожидания', error=error)
 
     event = RewardEvent.FIRST_TOPUP if is_first else RewardEvent.REPEAT_TOPUP
-    outcomes = await award_referral_rewards(db, user, event=event, topup_amount_kopeks=topup_amount_kopeks, bot=bot)
+    if is_first and user.referred_by_id and await _is_daily_first_topup_bonus_cap_reached(db, user.referred_by_id):
+        # Over the daily cap the top-up earns only the every-top-up rewards.
+        event = RewardEvent.REPEAT_TOPUP
+    outcomes = await award_referral_rewards(
+        db,
+        user,
+        event=event,
+        topup_amount_kopeks=topup_amount_kopeks,
+        bot=bot,
+        source_transaction_id=source_transaction_id,
+    )
 
     for outcome in outcomes:
         try:
@@ -1009,8 +1068,67 @@ async def _process_topup_levels(db: AsyncSession, user, topup_amount_kopeks: int
     return True
 
 
-async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_kopeks: int, bot: Bot = None):
+async def _mark_first_topup_without_rewards(db: AsyncSession, user_id: int, topup_amount_kopeks: int) -> None:
+    """Реальное первое пополнение реферала при выключенной программе.
+
+    Наград нет, но флаг «первое пополнение» ставится, как и с наградами: иначе после
+    включения программы следующее пополнение засчиталось бы первым и принесло бонус
+    за то, что уже было. Для нереферала флаг ставят сами платёжные пути.
+    """
+    if topup_amount_kopeks < settings.REFERRAL_MINIMUM_TOPUP_KOPEKS:
+        return
+    from sqlalchemy import update as _update
+
+    claim = await db.execute(
+        _update(User)
+        .where(User.id == user_id, User.referred_by_id.is_not(None), User.has_made_first_topup.is_(False))
+        .values(has_made_first_topup=True)
+    )
+    if (claim.rowcount or 0) > 0:
+        await db.commit()
+
+
+async def process_referral_topup(
+    db: AsyncSession,
+    user_id: int,
+    topup_amount_kopeks: int,
+    bot: Bot = None,
+    *,
+    source_transaction_id: int | None = None,
+    is_test_payment: bool = False,
+):
+    """Реферальные награды с пополнения ``user_id``.
+
+    ``source_transaction_id`` — транзакция этого внешнего платежа (DEPOSIT, а у прямой
+    покупки подписки через провайдера — SUBSCRIPTION_PAYMENT): начисления ссылаются
+    на неё, и по ней комиссия сторнируется при возврате или оспаривании платежа.
+    ``is_test_payment`` — провайдер пометил платёж тестовым: наград нет.
+    При выключенной реферальной программе награды тоже не начисляются, как и с
+    платежа, который админ уже пометил оспоренным.
+    """
     try:
+        if is_test_payment or not settings.is_referral_program_enabled():
+            logger.info(
+                'Реферальные награды с пополнения не начисляются',
+                user_id=user_id,
+                source_transaction_id=source_transaction_id,
+                is_test_payment=is_test_payment,
+                referral_program_enabled=settings.is_referral_program_enabled(),
+            )
+            if not is_test_payment:
+                await _mark_first_topup_without_rewards(db, user_id, topup_amount_kopeks)
+            return True
+
+        from app.services.referral_commission_ledger import is_payment_disputed
+
+        if await is_payment_disputed(db, source_transaction_id):
+            logger.warning(
+                'Платёж оспорен, реферальные награды не начисляются',
+                user_id=user_id,
+                source_transaction_id=source_transaction_id,
+            )
+            return True
+
         user = await get_user_by_id(db, user_id)
         if not user or not user.referred_by_id:
             logger.debug('Пользователь не является рефералом, пропуск комиссии', user_id=user_id)
@@ -1027,7 +1145,9 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
         referee_texts = get_texts(getattr(user, 'language', None))
 
         if settings.is_referral_levels_scheme():
-            return await _process_topup_levels(db, user, topup_amount_kopeks, bot)
+            return await _process_topup_levels(
+                db, user, topup_amount_kopeks, bot, source_transaction_id=source_transaction_id
+            )
 
         campaign_id = await get_user_campaign_id(db, user.id)
         prior_reward_payments = await get_referral_reward_payment_count(db, referrer.id, user.id)
@@ -1051,6 +1171,7 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
         if commission_percent > 0:
             commission_amount = int(topup_amount_kopeks * commission_percent / 100)
 
+        pay_first_topup_bonus = False
         if not user.has_made_first_topup:
             if not qualifies_for_first_bonus:
                 logger.info(
@@ -1063,25 +1184,18 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
                     return True
 
                 if commission_amount > 0:
-                    balance_ok = await add_user_balance(
+                    balance_ok = await credit_referral_commission(
                         db,
-                        referrer,
-                        commission_amount,
-                        f'Комиссия {commission_percent}% с пополнения {user.full_name}',
-                        transaction_type=TransactionType.REFERRAL_REWARD,
-                        bot=bot,
+                        recipient=referrer,
+                        referral_id=user.id,
+                        amount_kopeks=commission_amount,
+                        description=f'Комиссия {commission_percent}% с пополнения {user.full_name}',
+                        reason='referral_commission_topup',
+                        campaign_id=campaign_id,
+                        source_transaction_id=source_transaction_id,
                     )
 
                     if balance_ok:
-                        await create_referral_earning(
-                            db=db,
-                            user_id=referrer.id,
-                            referral_id=user.id,
-                            amount_kopeks=commission_amount,
-                            reason='referral_commission_topup',
-                            campaign_id=campaign_id,
-                        )
-
                         logger.info(
                             '💰 Комиссия с пополнения: получил ₽ (до первого бонуса)',
                             telegram_id=referrer.telegram_id,
@@ -1128,6 +1242,11 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
             except Exception as e:
                 logger.error('Ошибка удаления записи ожидания', error=e)
 
+            # Over the per-referrer daily cap the first top-up still counts as
+            # first (has_made_first_topup), but only the commission is paid.
+            pay_first_topup_bonus = not await _is_daily_first_topup_bonus_cap_reached(db, referrer.id)
+
+        if pay_first_topup_bonus:
             if settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS > 0:
                 bonus_ok = await add_user_balance(
                     db,
@@ -1166,25 +1285,18 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
             inviter_bonus = settings.REFERRAL_INVITER_BONUS_KOPEKS + commission_amount
 
             if inviter_bonus > 0:
-                balance_ok = await add_user_balance(
+                balance_ok = await credit_referral_commission(
                     db,
-                    referrer,
-                    inviter_bonus,
-                    f'Бонус за первое пополнение реферала {user.full_name}',
-                    transaction_type=TransactionType.REFERRAL_REWARD,
-                    bot=bot,
+                    recipient=referrer,
+                    referral_id=user.id,
+                    amount_kopeks=inviter_bonus,
+                    description=f'Бонус за первое пополнение реферала {user.full_name}',
+                    reason='referral_first_topup',
+                    campaign_id=campaign_id,
+                    source_transaction_id=source_transaction_id,
                 )
 
                 if balance_ok:
-                    await create_referral_earning(
-                        db=db,
-                        user_id=referrer.id,
-                        referral_id=user.id,
-                        amount_kopeks=inviter_bonus,
-                        reason='referral_first_topup',
-                        campaign_id=campaign_id,
-                    )
-
                     referrer_id = referrer.telegram_id or referrer.email or f'user#{referrer.id}'
                     logger.info(
                         '💰 Реферер получил бонус ₽', referrer_id=referrer_id, inviter_bonus=inviter_bonus / 100
@@ -1239,25 +1351,18 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
             if await _is_commission_limit_reached(db, referrer.id, user.id):
                 return True
 
-            balance_ok = await add_user_balance(
+            balance_ok = await credit_referral_commission(
                 db,
-                referrer,
-                commission_amount,
-                f'Комиссия {commission_percent}% с пополнения {user.full_name}',
-                transaction_type=TransactionType.REFERRAL_REWARD,
-                bot=bot,
+                recipient=referrer,
+                referral_id=user.id,
+                amount_kopeks=commission_amount,
+                description=f'Комиссия {commission_percent}% с пополнения {user.full_name}',
+                reason='referral_commission_topup',
+                campaign_id=campaign_id,
+                source_transaction_id=source_transaction_id,
             )
 
             if balance_ok:
-                await create_referral_earning(
-                    db=db,
-                    user_id=referrer.id,
-                    referral_id=user.id,
-                    amount_kopeks=commission_amount,
-                    reason='referral_commission_topup',
-                    campaign_id=campaign_id,
-                )
-
                 referrer_id = referrer.telegram_id or referrer.email or f'user#{referrer.id}'
                 logger.info(
                     '💰 Комиссия с пополнения: получил ₽',

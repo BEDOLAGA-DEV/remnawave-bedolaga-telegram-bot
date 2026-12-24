@@ -512,9 +512,14 @@ class MiniAppPaymentStatusQuery(BaseModel):
     started_at: str | None = Field(default=None, alias='startedAt')
 
 
+# Каждая запись может синхронизировать платёж с API провайдера: длинный список
+# превращал один запрос в тысячи исходящих вызовов к кассе.
+MAX_PAYMENT_STATUS_QUERIES = 10
+
+
 class MiniAppPaymentStatusRequest(BaseModel):
     init_data: str = Field(..., alias='initData')
-    payments: list[MiniAppPaymentStatusQuery] = Field(default_factory=list)
+    payments: list[MiniAppPaymentStatusQuery] = Field(default_factory=list, max_length=MAX_PAYMENT_STATUS_QUERIES)
 
 
 class MiniAppPaymentStatusResult(BaseModel):

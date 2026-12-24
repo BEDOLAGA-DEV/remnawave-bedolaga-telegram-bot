@@ -1,6 +1,7 @@
 """JWT token handling for cabinet authentication."""
 
 import hashlib
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -28,6 +29,38 @@ def _token_fingerprint(token: str | None) -> str:
 
 JWT_ALGORITHM = 'HS256'
 
+#: Версия входов (``users.cabinet_auth_version``), с которой выдан токен. Токен годен,
+#: пока она совпадает с текущей: сброс пароля и переход аккаунта к владельцу ящика
+#: увеличивают версию, и всё выданное раньше перестаёт действовать. У токенов,
+#: выданных до появления версии, её нет — они считаются выданными с нулевой.
+AUTH_VERSION_CLAIM = 'cv'
+
+#: Чем открыт вход: 'telegram', 'oauth', 'email', 'auto_login', 'merge'.
+AUTH_METHOD_CLAIM = 'am'
+
+#: Входы, открытые не почтой: Telegram и соцсеть, привязанная к аккаунту.
+IDENTITY_AUTH_METHODS: frozenset[str] = frozenset({'telegram', 'oauth'})
+
+
+def token_auth_version(payload: dict[str, Any] | None) -> int:
+    value = (payload or {}).get(AUTH_VERSION_CLAIM, 0)
+    return value if isinstance(value, int) and not isinstance(value, bool) else -1
+
+
+def current_auth_version(user: object) -> int:
+    value = getattr(user, 'cabinet_auth_version', 0)
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def token_matches_auth_version(payload: dict[str, Any] | None, user: object) -> bool:
+    """Токен выдан с текущей версией входов пользователя."""
+    return token_auth_version(payload) == current_auth_version(user)
+
+
+def token_auth_method(payload: dict[str, Any] | None) -> str | None:
+    value = (payload or {}).get(AUTH_METHOD_CLAIM)
+    return value if isinstance(value, str) else None
+
 
 def create_access_token(
     user_id: int,
@@ -36,6 +69,8 @@ def create_access_token(
     permissions: list[str] | None = None,
     roles: list[str] | None = None,
     role_level: int = 0,
+    auth_version: int = 0,
+    auth_method: str | None = None,
 ) -> str:
     """
     Create a short-lived access token.
@@ -46,6 +81,8 @@ def create_access_token(
         permissions: RBAC permission strings to embed in token
         roles: Role names to embed in token
         role_level: Maximum role level (0 = no special level)
+        auth_version: ``users.cabinet_auth_version`` at issue time
+        auth_method: How the session was opened (see ``AUTH_METHOD_CLAIM``)
 
     Returns:
         Encoded JWT access token
@@ -58,7 +95,10 @@ def create_access_token(
         'type': 'access',
         'exp': expires,
         'iat': datetime.now(UTC),
+        AUTH_VERSION_CLAIM: auth_version,
     }
+    if auth_method:
+        payload[AUTH_METHOD_CLAIM] = auth_method
 
     # Добавляем telegram_id только если он есть
     if telegram_id is not None:
@@ -76,25 +116,41 @@ def create_access_token(
     return jwt.encode(payload, secret, algorithm=JWT_ALGORITHM)
 
 
-def create_refresh_token(user_id: int) -> str:
+def create_refresh_token(
+    user_id: int,
+    *,
+    auth_version: int = 0,
+    auth_method: str | None = None,
+    expires_at: datetime | None = None,
+) -> str:
     """
     Create a long-lived refresh token.
 
     Args:
         user_id: Database user ID
+        auth_version: ``users.cabinet_auth_version`` at issue time
+        auth_method: How the session was opened; access tokens minted from this
+            refresh token carry it on
+        expires_at: Absolute expiry; rotation passes the session's own so that
+            refreshing never extends a login
 
     Returns:
         Encoded JWT refresh token
     """
-    expire_days = settings.get_cabinet_refresh_token_expire_days()
-    expires = datetime.now(UTC) + timedelta(days=expire_days)
+    if expires_at is None:
+        expires_at = datetime.now(UTC) + timedelta(days=settings.get_cabinet_refresh_token_expire_days())
 
     payload = {
         'sub': str(user_id),
         'type': 'refresh',
-        'exp': expires,
+        'exp': expires_at,
         'iat': datetime.now(UTC),
+        AUTH_VERSION_CLAIM: auth_version,
+        # Unique per token: two rotations in the same second must not collide.
+        'jti': secrets.token_urlsafe(16),
     }
+    if auth_method:
+        payload[AUTH_METHOD_CLAIM] = auth_method
 
     secret = settings.get_cabinet_jwt_secret()
     return jwt.encode(payload, secret, algorithm=JWT_ALGORITHM)
@@ -153,7 +209,7 @@ def get_token_payload(token: str, expected_type: str = 'access') -> dict[str, An
     return payload
 
 
-def create_auto_login_token(user_id: int, ttl_hours: int = 72) -> str:
+def create_auto_login_token(user_id: int, ttl_hours: int = 72, *, auth_version: int = 0) -> str:
     """Short-lived JWT for auto-login from guest purchase success page."""
     expires = datetime.now(UTC) + timedelta(hours=ttl_hours)
     payload = {
@@ -161,6 +217,7 @@ def create_auto_login_token(user_id: int, ttl_hours: int = 72) -> str:
         'type': 'auto_login',
         'exp': expires,
         'iat': datetime.now(UTC),
+        AUTH_VERSION_CLAIM: auth_version,
     }
     return jwt.encode(payload, settings.get_cabinet_jwt_secret(), algorithm=JWT_ALGORITHM)
 

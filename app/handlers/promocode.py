@@ -223,11 +223,31 @@ async def handle_promo_subscription_select(
         await callback.answer(texts.t('PROMOCODE_INVALID_SELECTION'), show_alert=True)
         return
 
+    from app.utils.promo_rate_limiter import promo_limiter, validate_promo_format
+
+    # The code comes from callback_data, which the client controls: same checks as typed input.
+    if not validate_promo_format(code):
+        await callback.answer(texts.t('PROMOCODE_INVALID_SELECTION'), show_alert=True)
+        return
+
+    if promo_limiter.is_blocked(callback.from_user.id):
+        cooldown = promo_limiter.get_block_cooldown(callback.from_user.id)
+        await callback.answer(
+            texts.t('PROMO_RATE_LIMITED').format(cooldown=cooldown),
+            show_alert=True,
+        )
+        return
+
+    if not promo_limiter.can_activate(callback.from_user.id):
+        await callback.answer(
+            texts.t('PROMO_DAILY_LIMIT'),
+            show_alert=True,
+        )
+        return
+
     result = await activate_promocode_for_registration(db, db_user.id, code, callback.bot, subscription_id=sub_id)
 
     if result['success']:
-        from app.utils.promo_rate_limiter import promo_limiter
-
         promo_limiter.record_activation(callback.from_user.id)
         if callback.message:
             await callback.message.edit_text(
@@ -235,6 +255,9 @@ async def handle_promo_subscription_select(
                 reply_markup=get_back_keyboard(db_user.language),
             )
     else:
+        if result.get('error') == 'not_found':
+            promo_limiter.record_failed_attempt(callback.from_user.id)
+            promo_limiter.cleanup()
         error_text = texts.PROMOCODE_INVALID
         if result.get('error') == 'subscription_not_found':
             error_text = texts.t('PROMOCODE_SUBSCRIPTION_NOT_FOUND')

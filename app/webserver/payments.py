@@ -23,6 +23,7 @@ from app.external.wata_webhook import WataWebhookHandler
 from app.services.pal24_service import Pal24Service
 from app.services.payment_service import PaymentService
 from app.services.tribute_service import TributeService
+from app.webapi.dependencies import has_valid_api_token
 
 
 logger = structlog.get_logger(__name__)
@@ -654,6 +655,7 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 'payment.succeeded',
                 'payment.waiting_for_capture',
                 'payment.canceled',
+                'refund.succeeded',
             }:
                 return JSONResponse({'status': 'ok', 'ignored': event_type})
 
@@ -661,7 +663,9 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 success = await _process_payment_service_callback(
                     payment_service,
                     webhook_data,
-                    'process_yookassa_webhook',
+                    'process_yookassa_refund_webhook'
+                    if event_type == 'refund.succeeded'
+                    else 'process_yookassa_webhook',
                 )
                 if success:
                     return JSONResponse({'status': 'ok'})
@@ -1047,9 +1051,19 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 if not _cloudpayments_signature_valid(request, raw_body):
                     return JSONResponse({'code': 13})
 
-                # Разрешаем платёж
-                logger.info('CloudPayments check webhook: allowing payment, returning code=0')
-                return JSONResponse({'code': 0})
+                form_data = await request.form()
+                webhook_data = cloudpayments_service.parse_webhook_data(dict(form_data))
+                code = await _process_payment_service_callback(
+                    payment_service,
+                    webhook_data,
+                    'check_cloudpayments_payment',
+                )
+                logger.info(
+                    'CloudPayments check webhook answered',
+                    invoice_id=webhook_data.get('invoice_id'),
+                    code=code,
+                )
+                return JSONResponse({'code': int(code)})
             except Exception as e:
                 logger.exception('CloudPayments check webhook error', e=e)
                 # В случае ошибки отклоняем платёж (fail-closed)
@@ -1107,6 +1121,29 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
 
             return JSONResponse({'code': 0})
 
+        # CloudPayments Refund webhook (возврат по оплате)
+        @router.post(settings.CLOUDPAYMENTS_WEBHOOK_PATH + '/refund')
+        async def cloudpayments_refund_webhook(request: Request) -> JSONResponse:
+            """Refund webhook - возврат: списываем возвращённую сумму с баланса."""
+            raw_body = await request.body()
+
+            if not _cloudpayments_signature_valid(request, raw_body):
+                return JSONResponse({'code': 13})
+
+            try:
+                form_data = await request.form()
+                webhook_data = cloudpayments_service.parse_webhook_data(dict(form_data))
+            except Exception as error:
+                logger.error('CloudPayments refund webhook parse error', error=error)
+                return JSONResponse({'code': 13})
+
+            processed = await _process_payment_service_callback(
+                payment_service,
+                webhook_data,
+                'process_cloudpayments_refund_webhook',
+            )
+            return JSONResponse({'code': 0 if processed else 13})
+
         # Универсальный endpoint для всех webhooks
         @router.post(settings.CLOUDPAYMENTS_WEBHOOK_PATH)
         async def cloudpayments_webhook(request: Request) -> JSONResponse:
@@ -1142,7 +1179,17 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 # Pay notification имеет Reason="Approved" или AuthCode
                 # Check notification НЕ имеет этих полей
                 is_pay_notification = bool(reason or auth_code)
+                is_refund_notification = str(webhook_data.get('operation_type') or '').lower() == 'refund' or bool(
+                    webhook_data.get('payment_transaction_id')
+                )
 
+                if is_refund_notification:
+                    processed = await _process_payment_service_callback(
+                        payment_service,
+                        webhook_data,
+                        'process_cloudpayments_refund_webhook',
+                    )
+                    return JSONResponse({'code': 0 if processed else 13})
                 if status_value in ('Declined', 'Cancelled'):
                     # Неуспешная оплата (Fail notification)
                     await _process_payment_service_callback(
@@ -1163,14 +1210,24 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                         webhook_data,
                         'process_cloudpayments_pay_webhook',
                     )
-                else:
-                    # Check notification или другой тип - просто разрешаем (code=0)
-                    # Check приходит ДО оплаты для валидации, не зачисляем баланс
+                elif webhook_data.get('invoice_id'):
+                    # Check приходит ДО оплаты: сверяем счёт, сумму, валюту и владельца,
+                    # баланс не зачисляем.
+                    code = await _process_payment_service_callback(
+                        payment_service,
+                        webhook_data,
+                        'check_cloudpayments_payment',
+                    )
                     logger.info(
-                        'CloudPayments Check/other notification: allowing (code=0), NOT crediting balance',
+                        'CloudPayments Check notification answered, NOT crediting balance',
                         status_value=status_value,
-                        reason=reason,
-                        auth_code=auth_code,
+                        code=code,
+                    )
+                    return JSONResponse({'code': int(code)})
+                else:
+                    logger.info(
+                        'CloudPayments notification without InvoiceId: acknowledged, NOT crediting balance',
+                        status_value=status_value,
                     )
 
                 return JSONResponse({'code': 0})
@@ -1205,8 +1262,9 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
 
         @router.post(settings.FREEKASSA_WEBHOOK_PATH)
         async def freekassa_webhook(request: Request) -> Response:
-            client_ip = request.headers.get('X-Forwarded-For', '').split(',')[0].strip() or (
-                request.client.host if request.client else '127.0.0.1'
+            client_ip = yookassa_webhook_module.resolve_webhook_sender_ip(
+                request.client.host if request.client else None,
+                request.headers,
             )
 
             # Получаем данные формы
@@ -2134,7 +2192,10 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
     if routes_registered:
 
         @router.get('/health/payment-webhooks')
-        async def payment_webhooks_health() -> JSONResponse:
+        async def payment_webhooks_health(request: Request) -> JSONResponse:
+            # Список включённых платёжек — только по ключу Web API.
+            if not await has_valid_api_token(request):
+                return JSONResponse({'status': 'ok'})
             return JSONResponse(
                 {
                     'status': 'ok',

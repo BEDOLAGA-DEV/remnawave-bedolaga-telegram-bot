@@ -48,6 +48,19 @@ def _resolve_target_chat_id() -> int:
     )
 
 
+# Telegram Bot API upload caps: 50 MB on api.telegram.org, 2000 MB on a local
+# Bot API server (TELEGRAM_API_URL). Bigger files fail in Telegram anyway.
+_CLOUD_BOT_API_UPLOAD_BYTES = 50 * 1024 * 1024
+_LOCAL_BOT_API_UPLOAD_BYTES = 2000 * 1024 * 1024
+
+
+def max_media_upload_bytes() -> int:
+    """Largest file the Web API accepts for upload to Telegram."""
+    if settings.get_telegram_api_url():
+        return _LOCAL_BOT_API_UPLOAD_BYTES
+    return _CLOUD_BOT_API_UPLOAD_BYTES
+
+
 def _build_media_url(request: Request, file_id: str) -> str:
     return public_url(request, request.url_for('download_media', file_id=file_id))
 
@@ -64,9 +77,15 @@ async def upload_media(
     if media_type_normalized not in ALLOWED_MEDIA_TYPES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, 'Unsupported media type')
 
-    file_bytes = await file.read()
+    max_bytes = max_media_upload_bytes()
+    file_bytes = await file.read(max_bytes + 1)
     if not file_bytes:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, 'File is empty')
+    if len(file_bytes) > max_bytes:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f'File too large. Maximum size: {max_bytes // (1024 * 1024)} MB',
+        )
 
     target_chat_id = _resolve_target_chat_id()
     upload = BufferedInputFile(file_bytes, filename=file.filename or 'upload')

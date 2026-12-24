@@ -14,7 +14,7 @@ from app.database.models import (
     WithdrawalRequest,
     WithdrawalRequestStatus,
 )
-from app.services.referral_withdrawal_service import referral_withdrawal_service
+from app.services.referral_withdrawal_service import RISK_CONFIRMATION_REQUIRED, referral_withdrawal_service
 
 from ..dependencies import get_cabinet_db, require_permission
 from ..schemas.withdrawals import (
@@ -109,6 +109,12 @@ async def list_withdrawals(
                 admin_comment=w.admin_comment,
                 created_at=w.created_at,
                 processed_at=w.processed_at,
+                is_amount_held=w.is_amount_held,
+                is_hold_released=w.is_hold_released,
+                requires_risk_confirmation=(
+                    w.status == WithdrawalRequestStatus.PENDING.value
+                    and referral_withdrawal_service.requires_risk_confirmation(w)
+                ),
             )
         )
 
@@ -150,7 +156,7 @@ async def get_withdrawal_detail(
     )
     total_earnings = await db.execute(
         select(func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0)).where(
-            ReferralEarning.user_id == withdrawal.user_id
+            ReferralEarning.user_id == withdrawal.user_id, ReferralEarning.reversed_at.is_(None)
         )
     )
 
@@ -173,6 +179,13 @@ async def get_withdrawal_detail(
         total_earnings_kopeks=total_earnings.scalar() or 0,
         created_at=withdrawal.created_at,
         processed_at=withdrawal.processed_at,
+        is_amount_held=withdrawal.is_amount_held,
+        is_hold_released=withdrawal.is_hold_released,
+        requires_risk_confirmation=(
+            withdrawal.status == WithdrawalRequestStatus.PENDING.value
+            and referral_withdrawal_service.requires_risk_confirmation(withdrawal)
+        ),
+        risk_confirm_threshold=referral_withdrawal_service.risk_confirm_threshold(),
     )
 
 
@@ -183,13 +196,34 @@ async def approve_withdrawal(
     admin: User = Depends(require_permission('withdrawals:approve')),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
-    """Approve a withdrawal request."""
+    """Approve a withdrawal request.
+
+    A request with risk_score at or above REFERRAL_WITHDRAWAL_RISK_CONFIRM_THRESHOLD
+    needs ``confirm_risk: true``; without it the answer is 409 with
+    ``detail.code == 'risk_confirmation_required'``.
+    """
     success, error = await referral_withdrawal_service.approve_request(
         db,
         request_id=withdrawal_id,
         admin_id=admin.id,
         comment=request.comment,
+        confirm_risk=request.confirm_risk,
     )
+
+    if not success and error == RISK_CONFIRMATION_REQUIRED:
+        withdrawal = await db.get(WithdrawalRequest, withdrawal_id)
+        risk_score = int(withdrawal.risk_score or 0) if withdrawal else 0
+        # Кабинет без диалога подтверждения покажет ``message`` как текст ошибки:
+        # он должен объяснять админу, что делать дальше.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                'code': RISK_CONFIRMATION_REQUIRED,
+                'message': f'Высокий риск ({risk_score}). Подтвердите одобрение в боте или обновите кабинет',
+                'risk_score': risk_score,
+                'threshold': referral_withdrawal_service.risk_confirm_threshold(),
+            },
+        )
 
     if not success:
         raise HTTPException(
@@ -261,6 +295,12 @@ async def reject_withdrawal(
                 formatted_amount = settings.format_price(withdrawal.amount_kopeks)
                 comment_text = f'\nПричина: {request.comment}' if request.comment else ''
                 tg_message = f'❌ Ваш запрос на вывод {formatted_amount} отклонён.{comment_text}'
+                if withdrawal.is_hold_released:
+                    from app.localization.texts import get_texts
+
+                    tg_message += '\n\n' + get_texts(user.language).t('REFERRAL_WITHDRAWAL_HOLD_RELEASED').format(
+                        amount=formatted_amount
+                    )
                 bot = create_bot()
                 try:
                     await notification_delivery_service.notify_withdrawal_rejected(

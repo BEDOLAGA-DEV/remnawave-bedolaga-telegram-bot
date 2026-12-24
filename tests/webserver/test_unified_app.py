@@ -60,8 +60,13 @@ async def test_unified_app_health_reports_features(monkeypatch: pytest.MonkeyPat
     # FastAPI lifespan заменил deprecated @app.on_event — startup/shutdown
     # хуки регистрируются через async-контекст. router.startup()/shutdown()
     # legacy on_event'ов больше не существуют.
+    # Подробности health отдаёт только по ключу Web API.
+    from app.webserver import unified_app as unified_app_module
+
+    monkeypatch.setattr(unified_app_module, 'has_valid_api_token', AsyncMock(return_value=True))
+
     async with app.router.lifespan_context(app):
-        response = await health_route.endpoint()  # type: ignore[func-returns-value]
+        response = await health_route.endpoint(SimpleNamespace(headers={}))  # type: ignore[func-returns-value]
 
     payload = json.loads(response.body.decode('utf-8'))  # type: ignore[attr-defined]
 

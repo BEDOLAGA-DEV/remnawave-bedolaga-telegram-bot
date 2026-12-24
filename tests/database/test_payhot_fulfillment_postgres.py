@@ -37,7 +37,7 @@ async def test_legacy_commits_and_receipt_are_atomic_and_concurrent_once(postgre
     async with postgres_sessions(postgres_database, list(Base.metadata.sorted_tables), count=3) as sessions:
         pid = await seed(sessions[0])
 
-        async def referral(db, user_id, amount, bot=None, notify=True):
+        async def referral(db, user_id, amount, bot=None, notify=True, **_kwargs):
             user = await db.get(User, user_id)
             user.balance_kopeks += 123
             await db.commit()
@@ -60,7 +60,7 @@ async def test_referral_partial_commit_rolls_back_and_retry_has_no_duplicate(pos
     async with postgres_sessions(postgres_database, list(Base.metadata.sorted_tables), count=1) as (db,):
         pid = await seed(db)
 
-        async def broken(stage, user_id, amount, bot=None, notify=True):
+        async def broken(stage, user_id, amount, bot=None, notify=True, **_kwargs):
             user = await stage.get(User, user_id)
             user.balance_kopeks += 123
             await stage.commit()
@@ -78,7 +78,7 @@ async def test_referral_partial_commit_rolls_back_and_retry_has_no_duplicate(pos
         assert (await db.get(PayHotPayment, pid, populate_existing=True)).fulfillment_state['state'] == 'pending'
         cart.assert_not_called()
 
-        async def recovered(stage, user_id, amount, bot=None, notify=True):
+        async def recovered(stage, user_id, amount, bot=None, notify=True, **_kwargs):
             user = await stage.get(User, user_id)
             user.balance_kopeks += 123
             await stage.commit()
@@ -179,7 +179,7 @@ async def test_days_notice_is_localized_and_sent_after_atomic_receipt(postgres_d
         notice = AsyncMock()
         monkeypatch.setattr('app.services.referral_service.send_referral_notification', notice)
 
-        async def award(stage, user_id, amount, bot=None):
+        async def award(stage, user_id, amount, bot=None, **_kwargs):
             assert bot is None
             notice.assert_not_called()
             stage.add(

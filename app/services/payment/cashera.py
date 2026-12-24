@@ -407,12 +407,26 @@ class CasheraPaymentMixin:
                 commit=False,
             )
 
+        # Комиссии пригласивших с этого пополнения сторнируются в том же commit.
+        if payment.transaction_id:
+            from app.services.referral_commission_ledger import (
+                REVERSAL_REASON_PAYMENT_REFUND,
+                reverse_referral_commissions,
+            )
+
+            await reverse_referral_commissions(db, payment.transaction_id, reason=REVERSAL_REASON_PAYMENT_REFUND)
+
         reversal['debited_kopeks'] = debit
         reversal['shortfall_kopeks'] = shortfall
         reversal['balance_before'] = old_balance
         metadata['reversal'] = reversal
         payment.metadata_json = metadata
         await db.commit()
+
+        if payment.transaction_id:
+            from app.services.referral_withdrawal_service import referral_withdrawal_service
+
+            await referral_withdrawal_service.notify_remembered_auto_rejections(db)
 
         alert_logger.error(
             f'Cashera: {kind.lower()} по зачисленному платежу — баланс списан',
@@ -534,7 +548,9 @@ class CasheraPaymentMixin:
         try:
             from app.services.referral_service import process_referral_topup
 
-            await process_referral_topup(db, user.id, payment.amount_kopeks, getattr(self, 'bot', None))
+            await process_referral_topup(
+                db, user.id, payment.amount_kopeks, getattr(self, 'bot', None), source_transaction_id=transaction.id
+            )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения Cashera', error=error)
 

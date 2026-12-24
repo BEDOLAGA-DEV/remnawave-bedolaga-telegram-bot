@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.crud.campaign import (
+    count_campaign_registrations,
     create_campaign,
     delete_campaign,
     get_campaign_by_id,
@@ -141,6 +142,16 @@ async def delete_campaign_endpoint(
     campaign = await get_campaign_by_id(db, campaign_id)
     if not campaign:
         raise HTTPException(status.HTTP_404_NOT_FOUND, 'Campaign not found')
+
+    # Registrations go away with the campaign (ON DELETE CASCADE), and they are
+    # what marks a user as already attributed: without them the user could claim
+    # another campaign's bonus. Same rule as the cabinet route.
+    registrations = await count_campaign_registrations(db, campaign.id)
+    if registrations > 0:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f'Cannot delete campaign with {registrations} registrations. Deactivate it instead.',
+        )
 
     await delete_campaign(db, campaign)
 

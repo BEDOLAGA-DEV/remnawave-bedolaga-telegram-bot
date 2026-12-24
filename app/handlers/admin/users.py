@@ -1,5 +1,6 @@
 import html
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -106,6 +107,38 @@ USER_FILTER_CONFIGS: dict[UserFilterType, UserFilterConfig] = {
         order_param='',  # использует специальный метод
     ),
 }
+
+# Страница списка, с которой открыли карточку пользователя: «Назад» из карточки
+# возвращает на неё, а не на первую страницу. Хранится в данных FSM вместе с
+# префиксом пагинации, чтобы страница одного списка не открылась в другом.
+_USERS_LIST_RETURN_KEY = 'admin_users_list_return'
+
+
+async def _remember_users_list_page(state: FSMContext, list_prefix: str, page: int) -> None:
+    await state.update_data({_USERS_LIST_RETURN_KEY: {'list': list_prefix, 'page': page}})
+
+
+async def _load_users_page(fetch: Callable[[int], Awaitable[dict[str, Any]]], page: int) -> dict[str, Any]:
+    """Страница списка, а если она опустела (список сократился), — его последняя страница.
+
+    Запомненная страница и стрелки пагинации могут указывать за конец списка:
+    пока админ был в карточке, пользователи могли уйти из фильтра.
+    """
+    users_data = await fetch(page)
+    total_pages = users_data.get('total_pages') or 0
+    if not users_data.get('users') and page > 1 and total_pages >= 1:
+        users_data = await fetch(total_pages)
+    return users_data
+
+
+async def _users_list_return_callback(state: FSMContext, list_prefix: str, list_callback: str) -> str:
+    """Куда ведёт «Назад» из карточки: на запомненную страницу этого списка или в его начало."""
+    remembered = (await state.get_data()).get(_USERS_LIST_RETURN_KEY)
+    if isinstance(remembered, dict) and remembered.get('list') == list_prefix:
+        page = remembered.get('page')
+        if isinstance(page, int) and page > 1:
+            return f'{list_prefix}_page_{page}'
+    return list_callback
 
 
 def _get_user_status_emoji(user: User) -> str:
@@ -219,11 +252,18 @@ async def _show_users_list_filtered(
 
     # Получаем данные в зависимости от типа фильтра
     if filter_type == UserFilterType.CAMPAIGN:
-        users_data = await user_service.get_users_by_campaign_page(db, page=page, limit=10)
+        users_data = await _load_users_page(
+            lambda page_number: user_service.get_users_by_campaign_page(db, page=page_number, limit=10), page
+        )
         extra_data = users_data.get('campaigns', {})
     else:
-        kwargs = {'db': db, 'page': page, 'limit': 10, config.order_param: True}
-        users_data = await user_service.get_users_page(**kwargs)
+        users_data = await _load_users_page(
+            lambda page_number: user_service.get_users_page(
+                db=db, page=page_number, limit=10, **{config.order_param: True}
+            ),
+            page,
+        )
+    page = users_data.get('current_page', page)
 
     users = users_data.get('users', [])
 
@@ -232,6 +272,8 @@ async def _show_users_list_filtered(
         await callback.message.edit_text(config_empty_message, reply_markup=get_admin_users_keyboard(db_user.language))
         await callback.answer()
         return
+
+    await _remember_users_list_page(state, config.pagination_prefix, users_data.get('current_page', page))
 
     # Формируем текст заголовка
     text = texts.t('ADMIN_USERS_LIST_000').format(value1=config_title, value2=page, value3=users_data['total_pages'])
@@ -317,7 +359,10 @@ async def show_users_list(
     await state.set_state(None)
 
     user_service = UserService()
-    users_data = await user_service.get_users_page(db, page=page, limit=10)
+    users_data = await _load_users_page(
+        lambda page_number: user_service.get_users_page(db, page=page_number, limit=10), page
+    )
+    page = users_data.get('current_page', page)
 
     if not users_data['users']:
         await callback.message.edit_text(
@@ -326,6 +371,8 @@ async def show_users_list(
         )
         await callback.answer()
         return
+
+    await _remember_users_list_page(state, 'admin_users_list', users_data['current_page'])
 
     text = texts.t('ADMIN_USERS_LIST_004').format(value1=page, value2=users_data['total_pages'])
     text += texts.t('ADMIN_USERS_LIST_001')
@@ -422,12 +469,16 @@ async def show_users_ready_to_renew(
     )
 
     user_service = UserService()
-    users_data = await user_service.get_users_ready_to_renew(
-        db,
-        min_balance_kopeks=threshold,
-        page=page,
-        limit=10,
+    users_data = await _load_users_page(
+        lambda page_number: user_service.get_users_ready_to_renew(
+            db,
+            min_balance_kopeks=threshold,
+            page=page_number,
+            limit=10,
+        ),
+        page,
     )
+    page = users_data.get('current_page', page)
 
     amount_text = settings.format_price(threshold)
     header = texts.t('ADMIN_USERS_FILTER_RENEW_READY_TITLE')
@@ -441,6 +492,8 @@ async def show_users_ready_to_renew(
         )
         await callback.answer()
         return
+
+    await _remember_users_list_page(state, 'admin_users_ready_to_renew_list', users_data.get('current_page', page))
 
     text = f'{header}\n\n{description}\n\n'
     text += texts.t('ADMIN_USERS_LIST_001')
@@ -543,12 +596,16 @@ async def show_potential_customers(
     monthly_price = PERIOD_PRICES.get(30, 99000)
 
     user_service = UserService()
-    users_data = await user_service.get_potential_customers(
-        db,
-        min_balance_kopeks=monthly_price,
-        page=page,
-        limit=10,
+    users_data = await _load_users_page(
+        lambda page_number: user_service.get_potential_customers(
+            db,
+            min_balance_kopeks=monthly_price,
+            page=page_number,
+            limit=10,
+        ),
+        page,
     )
+    page = users_data.get('current_page', page)
 
     amount_text = settings.format_price(monthly_price)
     header = texts.t('ADMIN_USERS_FILTER_POTENTIAL_CUSTOMERS_TITLE')
@@ -562,6 +619,8 @@ async def show_potential_customers(
         )
         await callback.answer()
         return
+
+    await _remember_users_list_page(state, 'admin_users_potential_customers_list', users_data.get('current_page', page))
 
     text = f'{header}\n\n{description}\n\n'
     text += texts.t('ADMIN_USERS_LIST_001')
@@ -1494,14 +1553,20 @@ async def show_user_management(callback: types.CallbackQuery, db_user: User, db:
 
     # Проверяем состояние, чтобы определить, откуда пришел пользователь
     current_state = await state.get_state()
+    list_prefix = 'admin_users_list'
     if current_state == AdminStates.viewing_user_from_balance_list:
         back_callback = 'admin_users_balance_filter'
+        list_prefix = 'admin_users_balance_list'
     elif current_state == AdminStates.viewing_user_from_campaign_list:
         back_callback = 'admin_users_campaign_filter'
+        list_prefix = 'admin_users_campaign_list'
     elif current_state == AdminStates.viewing_user_from_ready_to_renew_list:
         back_callback = 'admin_users_ready_to_renew_filter'
+        list_prefix = 'admin_users_ready_to_renew_list'
     elif current_state == AdminStates.viewing_user_from_potential_customers_list:
         back_callback = 'admin_users_potential_customers_filter'
+        list_prefix = 'admin_users_potential_customers_list'
+    back_callback = await _users_list_return_callback(state, list_prefix, back_callback)
 
     # Базовая клавиатура профиля
     kb = get_user_management_keyboard(user.id, user.status, db_user.language, back_callback)

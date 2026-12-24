@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -7,6 +8,7 @@ import structlog
 
 from app.config import CLASSIC_PERIOD_PRICES, PERIOD_PRICES, settings
 from app.database.crud.server_squad import get_server_squads_by_uuids
+from app.services.tariff_period_validation import TariffPeriodError
 from app.utils.pricing_utils import calculate_months_from_days, calculate_period_device_cost
 from app.utils.promo_offer import get_user_active_promo_discount_percent
 
@@ -22,6 +24,15 @@ logger = structlog.get_logger(__name__)
 
 class TariffSwitchPricingUnavailableError(ValueError):
     """A periodic tariff has no configured price for switching."""
+
+
+class ServerSelectionError(ValueError):
+    """A newly selected server cannot be sold: missing, unavailable, full or not allowed."""
+
+    def __init__(self, squad_uuid: str, status: str):
+        self.squad_uuid = squad_uuid
+        self.status = status
+        super().__init__(f'Server {squad_uuid} cannot be selected: {status}')
 
 
 @dataclass(frozen=True)
@@ -635,17 +646,26 @@ class PricingEngine:
         months = calculate_months_from_days(period_days)
 
         # --- Base price ---
+        # Неизвестный период — не «бесплатный»: раньше отсутствующая цена
+        # превращалась в 0, и тариф продавался даром на любой срок. Суточный
+        # тариф оплачивается только за день.
         is_daily = getattr(tariff, 'is_daily', False)
-        if is_daily and period_days <= 1:
+        if is_daily:
+            if period_days != 1:
+                raise TariffPeriodError('daily_tariff_period', 'Daily tariffs are billed per day only')
             base_price = int(getattr(tariff, 'daily_price_kopeks', 0) or 0)
         else:
             period_prices: dict = tariff.period_prices or {}
-            base_price = int(period_prices.get(str(period_days), 0) or 0)
+            configured_price = period_prices.get(str(period_days))
+            base_price = int(configured_price or 0)
+            custom_price = None
             if base_price == 0 and hasattr(tariff, 'get_price_for_custom_days'):
                 if hasattr(tariff, 'can_purchase_custom_days') and tariff.can_purchase_custom_days():
                     custom_price = tariff.get_price_for_custom_days(period_days)
                     if custom_price is not None:
                         base_price = int(custom_price)
+            if configured_price is None and custom_price is None:
+                raise TariffPeriodError('period_unavailable', 'Selected period is not available for this tariff')
 
         # --- Extra devices (monthly rate prorated to exact days) ---
         extra_devices = 0 if tariff.device_limit == 0 else max(0, (device_limit or 0) - (tariff.device_limit or 0))
@@ -758,6 +778,7 @@ class PricingEngine:
         *,
         purchased_traffic_gb: int = 0,
         user: User | None = None,
+        kept_squads: Collection[str] | None = None,
     ) -> RenewalPricing:
         """Core classic-mode pricing logic (raw params, no Subscription needed).
 
@@ -806,6 +827,13 @@ class PricingEngine:
             db,
             promo_group_id=promo_group_id,
         )
+        if kept_squads is not None:
+            # Новая покупка: подключать можно только продаваемые серверы. Уже
+            # подключённые (kept_squads) остаются, даже если сервер с тех пор
+            # переполнен или закрыт, — продление не должно из-за этого ломаться.
+            for detail in server_details:
+                if detail.get('status') != 'available' and detail.get('uuid') not in kept_squads:
+                    raise ServerSelectionError(str(detail.get('uuid')), str(detail.get('status')))
         discounted_servers_per_month = self.apply_discount(servers_price_per_month, servers_pct)
         servers_price = discounted_servers_per_month * months
 
@@ -932,11 +960,16 @@ class PricingEngine:
         device_limit: int,
         *,
         user: User | None = None,
+        kept_squads: Collection[str] | None = None,
     ) -> RenewalPricing:
         """Calculate price for a NEW classic (non-tariff) subscription.
 
         Like calculate_renewal_price but without requiring an existing
         Subscription object. purchased_traffic_gb is always 0.
+
+        When ``kept_squads`` is given, every server outside it must be
+        available, not full and allowed for the user's promo group, otherwise
+        :class:`ServerSelectionError` is raised.
         """
         return await self._calculate_classic_core(
             db,
@@ -946,6 +979,7 @@ class PricingEngine:
             device_limit,
             purchased_traffic_gb=0,
             user=user,
+            kept_squads=kept_squads,
         )
 
     @staticmethod

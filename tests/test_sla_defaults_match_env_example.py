@@ -45,7 +45,14 @@ def _coerce(raw: str, field_type: type):
     return field_type(raw)
 
 
-@pytest.mark.parametrize('name', SLA_FIELDS + WITHDRAWAL_REMINDER_FIELDS)
+# Созревание начислений и порог подтверждения риска заявки на вывод.
+WITHDRAWAL_SAFETY_FIELDS = (
+    'REFERRAL_WITHDRAWAL_EARNING_HOLD_DAYS',
+    'REFERRAL_WITHDRAWAL_RISK_CONFIRM_THRESHOLD',
+)
+
+
+@pytest.mark.parametrize('name', SLA_FIELDS + WITHDRAWAL_REMINDER_FIELDS + WITHDRAWAL_SAFETY_FIELDS)
 def test_code_default_matches_env_example(name):
     field = Settings.model_fields[name]
     expected = _coerce(_env_example_value(name), field.annotation)

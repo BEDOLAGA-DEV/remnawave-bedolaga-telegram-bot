@@ -54,6 +54,24 @@ def _title_from_key(key: str) -> str:
     return ' '.join(part.capitalize() for part in parts)
 
 
+def mask_url_credentials(value: str, *, mask_query: bool = True) -> str:
+    """Скрыть логин и пароль (и query, если ``mask_query``) в URL, оставив схему, хост и путь."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    try:
+        parts = urlsplit(value)
+        has_userinfo = '@' in parts.netloc
+        host = parts.netloc.rsplit('@', 1)[-1]
+    except ValueError:
+        return BotConfigurationService.SECRET_MASK
+    hide_query = mask_query and bool(parts.query)
+    if not has_userinfo and not hide_query:
+        return value
+    netloc = f'***@{host}' if has_userinfo else host
+    query = '***' if hide_query else parts.query
+    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+
+
 def _truncate(value: str, max_len: int = 60) -> str:
     value = value.strip()
     if len(value) <= max_len:
@@ -115,6 +133,10 @@ class BotConfigurationService:
 
     READ_ONLY_KEYS: set[str] = set()
     PLAIN_TEXT_KEYS: set[str] = set()
+    # Секреты, которых не выдаёт имя: ссылки-подписки с ключом в пути и ИНН.
+    EXTRA_SECRET_KEYS: frozenset[str] = frozenset(
+        {'BSCHEK_REFERENCE_SUBSCRIPTION', 'DPICHECKER_REFERENCE_SUBSCRIPTION', 'NALOGO_INN'}
+    )
 
     # Placeholder returned to clients in place of a secret's real value. When this
     # exact sentinel comes back on an update, the write is skipped so the stored
@@ -131,6 +153,8 @@ class BotConfigurationService:
         """
         if key in cls.PLAIN_TEXT_KEYS:
             return False
+        if key in cls.EXTRA_SECRET_KEYS:
+            return True
         return any(keyword in key.upper() for keyword in ('TOKEN', 'SECRET', 'PASSWORD', 'PASSPHRASE', 'KEY'))
 
     @classmethod
@@ -145,9 +169,18 @@ class BotConfigurationService:
 
     @classmethod
     def mask_secret_value(cls, key: str, value: Any) -> Any:
-        """Return ``SECRET_MASK`` for a set secret string value, otherwise the value unchanged."""
+        """Return ``SECRET_MASK`` for a set secret string value, otherwise the value unchanged.
+
+        URL values keep scheme, host and path but lose credentials: DATABASE_URL/REDIS_URL
+        carry passwords, proxy URLs carry logins. Infrastructure URLs also lose the query
+        string (postback URLs carry tokens there); product links keep it.
+        """
         if cls.is_masked_secret(key, value):
             return cls.SECRET_MASK
+        if isinstance(value, str) and '://' in value:
+            from app.services.settings_access_policy import is_critical_setting
+
+            return mask_url_credentials(value, mask_query=is_critical_setting(key))
         return value
 
     CATEGORY_TITLES: dict[str, str] = {
@@ -792,6 +825,15 @@ class BotConfigurationService:
             'но не отменяет действующие автоплатежи: отключайте их в карточке подписки.',
             'dependencies': 'CISPAY_ENABLED, CISPAY_SBP_ENABLED, CISPAY_SHOP_ID, CISPAY_API_KEY',
         },
+        'ANORE_SEND_USER_IDENTITY': {
+            'description': 'Передавать в счёт Anore идентификатор покупателя (user_identity).',
+            'format': 'Булево значение (да/нет).',
+            'example': 'true',
+            'warning': 'Пользователь с Telegram передаётся по telegram_id, а его Anore сопоставляет между '
+            'всеми магазинами. Аккаунт без Telegram передаётся подтверждённой почтой или внутренним id, '
+            'гость — хэшем. Выключение убирает поле из новых счетов.',
+            'dependencies': 'ANORE_ENABLED',
+        },
         'SUPPORT_ADMIN_TICKET_NOTIFICATIONS_ENABLED': {
             'description': 'Сообщать администраторам в Telegram о новых тикетах и ответах пользователей.',
             'format': 'Булево значение (да/нет).',
@@ -1249,6 +1291,16 @@ class BotConfigurationService:
             'warning': 'Слишком низкое значение может вызвать частые напоминания, слишком высокое — ухудшить SLA.',
             'dependencies': 'SUPPORT_TICKET_SLA_ENABLED, SUPPORT_TICKET_SLA_REMINDER_COOLDOWN_MINUTES',
         },
+        'REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP': {
+            'description': (
+                'Сколько рефералов одного пригласившего за скользящие сутки получают бонус за первое '
+                'пополнение. Сверх лимита начисляется только комиссия.'
+            ),
+            'format': 'Целое число; 0 — без лимита.',
+            'example': '5',
+            'warning': 'Защищает от ферм фейковых аккаунтов по собственной ссылке; честным партнёрам нужен запас.',
+            'dependencies': 'REFERRAL_FIRST_TOPUP_BONUS_KOPEKS, REFERRAL_INVITER_BONUS_KOPEKS',
+        },
         'REFERRAL_WITHDRAWAL_REMINDER_ENABLED': {
             'description': (
                 'Повторно напоминать админам о заявках на вывод, которые ждут решения (аналог SLA тикетов).'
@@ -1280,6 +1332,26 @@ class BotConfigurationService:
             'example': '300',
             'warning': 'Применяется на следующем круге проверки, перезапуск не нужен.',
             'dependencies': 'REFERRAL_WITHDRAWAL_REMINDER_ENABLED',
+        },
+        'REFERRAL_WITHDRAWAL_EARNING_HOLD_DAYS': {
+            'description': (
+                'Созревание комиссии: к выводу доступны только реферальные начисления старше указанного числа дней. '
+                'Тратить начисления на подписку можно сразу.'
+            ),
+            'format': 'Целое число от 0 до 365 (дни). 0 — начисления доступны к выводу сразу.',
+            'example': '14',
+            'warning': 'Пользователь видит сумму «созревает» отдельной строкой; на уже созданные заявки не влияет.',
+            'dependencies': 'REFERRAL_WITHDRAWAL_ENABLED',
+        },
+        'REFERRAL_WITHDRAWAL_RISK_CONFIRM_THRESHOLD': {
+            'description': (
+                'Порог оценки риска заявки на вывод (0-100): заявку с оценкой не ниже порога админ одобряет '
+                'только с явным подтверждением «одобрить несмотря на риск».'
+            ),
+            'format': 'Целое число от 0 до 100. 0 — подтверждение не требуется.',
+            'example': '70',
+            'warning': 'Оценка берётся из анализа на момент создания заявки — та же, что видна в карточке.',
+            'dependencies': 'REFERRAL_WITHDRAWAL_ENABLED',
         },
         'USER_REMINDERS_CHECK_INTERVAL_MINUTES': {
             'description': 'Как часто бот отправляет пользователям напоминания в Telegram.',

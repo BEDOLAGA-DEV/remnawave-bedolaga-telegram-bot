@@ -22,9 +22,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException, status
+from starlette.requests import Request
 
 from app.cabinet.routes import promocode as promocode_route
 from app.database.models import User
+
+
+def _http_request() -> Request:
+    return Request({'type': 'http', 'method': 'POST', 'headers': [], 'client': ('203.0.113.7', 40000)})
 
 
 def _patch_service(monkeypatch, result: dict) -> None:
@@ -43,7 +48,6 @@ def _patch_service(monkeypatch, result: dict) -> None:
         'not_first_purchase',
         'daily_limit',
         'user_not_found',
-        'expired',
         'not_found',
     ],
 )
@@ -55,7 +59,9 @@ async def test_activate_returns_structured_error_code(monkeypatch, error_code):
     user = User(id=1, telegram_id=123)
 
     with pytest.raises(HTTPException) as exc_info:
-        await promocode_route.activate_promocode(request=request, user=user, db=AsyncMock())
+        await promocode_route.activate_promocode(
+            request=request, http_request=_http_request(), user=user, db=AsyncMock()
+        )
 
     assert exc_info.value.status_code == status.HTTP_400_BAD_REQUEST
     assert isinstance(exc_info.value.detail, dict)
@@ -71,6 +77,24 @@ async def test_unknown_error_code_falls_back_to_server_error(monkeypatch):
     user = User(id=1, telegram_id=123)
 
     with pytest.raises(HTTPException) as exc_info:
-        await promocode_route.activate_promocode(request=request, user=user, db=AsyncMock())
+        await promocode_route.activate_promocode(
+            request=request, http_request=_http_request(), user=user, db=AsyncMock()
+        )
 
     assert exc_info.value.detail['code'] == 'something_new'
+
+
+@pytest.mark.parametrize('error_code', ['not_found', 'expired', 'inactive', 'not_yet_valid', 'used'])
+async def test_promocode_lookup_errors_share_one_code(monkeypatch, error_code):
+    """Missing, expired, inactive, not yet valid and used-up codes look the same to the client."""
+    _patch_service(monkeypatch, {'success': False, 'error': error_code})
+
+    request = promocode_route.PromocodeActivateRequest(code='SPRING2026')
+    user = User(id=1, telegram_id=123)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await promocode_route.activate_promocode(
+            request=request, http_request=_http_request(), user=user, db=AsyncMock()
+        )
+
+    assert exc_info.value.detail['code'] == 'not_found'
