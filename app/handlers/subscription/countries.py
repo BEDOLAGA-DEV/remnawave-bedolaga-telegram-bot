@@ -665,7 +665,6 @@ async def handle_add_country_to_subscription(
 
     country_uuid = callback.data.split('_')[1]
     data = await state.get_data()
-    logger.info('🔍 Данные состояния', data=data)
 
     selected_countries = data.get('countries', [])
     countries = await _get_available_countries(db_user.promo_group_id, language=db_user.language)

@@ -38,6 +38,7 @@ from app.keyboards.inline import (
 )
 from app.localization.loader import DEFAULT_LANGUAGE
 from app.localization.texts import get_default_rules, get_privacy_policy, get_rules, get_texts
+from app.logging_safety import redact_link_tokens
 from app.middlewares.channel_checker import (
     delete_pending_payload_from_redis,
     get_pending_payload_from_redis,
@@ -538,7 +539,7 @@ async def _redeem_pending_coupon(
     except Exception:
         logger.exception(
             'Failed to redeem coupon deep link',
-            token_prefix=(coupon_token or '')[:5],
+            token_length=len(coupon_token or ''),
         )
         try:
             await answer_func(_COUPON_ERROR_TEXTS['internal'], parse_mode=ParseMode.HTML)
@@ -557,7 +558,7 @@ async def _redeem_pending_coupon(
     except Exception:
         logger.exception(
             'Coupon redeemed but the confirmation message failed to send',
-            token_prefix=(coupon_token or '')[:5],
+            token_length=len(coupon_token or ''),
             user_id=user.id,
         )
 
@@ -1011,7 +1012,7 @@ async def handle_potential_referral_code(message: types.Message, state: FSMConte
     current_state = await state.get_state()
     logger.info(
         '🔍 REFERRAL/PROMO CHECK: Проверка сообщения в состоянии',
-        message_text=message.text,
+        text_length=len(message.text or ''),
         current_state=current_state,
     )
 
@@ -1210,7 +1211,8 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             data['pending_start_payload'] = redis_payload
             state_needs_update = True
             logger.info(
-                '📦 START: Payload восстановлен из Redis (fallback)', pending_start_payload=pending_start_payload
+                '📦 START: Payload восстановлен из Redis (fallback)',
+                pending_start_payload=redact_link_tokens(pending_start_payload),
             )
             # НЕ удаляем Redis payload здесь - удаление только после успешной регистрации
 
@@ -1242,8 +1244,8 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             start_parameter = pending_start_payload
             logger.info(
                 '📦 START: pending_start_payload — кампания первого касания, приоритет над новым аргументом',
-                pending_start_payload=pending_start_payload,
-                message_arg=msg_start_arg,
+                pending_start_payload=redact_link_tokens(pending_start_payload),
+                message_arg=redact_link_tokens(msg_start_arg),
             )
         else:
             start_parameter = msg_start_arg
@@ -1251,7 +1253,9 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
         start_parameter = msg_start_arg
     elif pending_start_payload:
         start_parameter = pending_start_payload
-        logger.info('📦 START: Используем сохраненный payload', pending_start_payload=pending_start_payload)
+        logger.info(
+            '📦 START: Используем сохраненный payload', pending_start_payload=redact_link_tokens(pending_start_payload)
+        )
 
     if state_needs_update:
         await state.set_data(data)
@@ -1318,7 +1322,7 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             if await get_coupon_by_token(db, coupon_token) is not None:
                 logger.info(
                     'Coupon deep link detected',
-                    token_prefix=coupon_token[:5],
+                    token_length=len(coupon_token),
                     telegram_id=message.from_user.id,
                 )
                 # Redeemed via _redeem_pending_coupon(): immediately below for
@@ -2144,7 +2148,7 @@ async def process_privacy_policy_accept(callback: types.CallbackQuery, state: FS
 
 
 async def process_referral_code_input(message: types.Message, state: FSMContext, db: AsyncSession):
-    logger.info('🎫 REFERRAL/PROMO: Обработка кода', message_text=message.text)
+    logger.info('🎫 REFERRAL/PROMO: Обработка кода', text_length=len(message.text or ''))
 
     data = await state.get_data() or {}
     language = data.get('language', DEFAULT_LANGUAGE)
@@ -2198,7 +2202,7 @@ async def process_referral_code_input(message: types.Message, state: FSMContext,
     promo_limiter.cleanup()
 
     await message.answer(texts.t('REFERRAL_OR_PROMO_CODE_INVALID'))
-    logger.info('❌ Неверный код (ни реферальный, ни промокод)', code=code)
+    logger.info('❌ Неверный код (ни реферальный, ни промокод)', code_length=len(code))
     return
 
 
@@ -3048,11 +3052,14 @@ async def required_sub_channel_check(
                 state_data['pending_start_payload'] = redis_payload
                 logger.info(
                     '📦 CHANNEL CHECK: Payload восстановлен из Redis (fallback)',
-                    pending_start_payload=pending_start_payload,
+                    pending_start_payload=redact_link_tokens(pending_start_payload),
                 )
 
         if pending_start_payload:
-            logger.info('📦 CHANNEL CHECK: Найден сохраненный payload', pending_start_payload=pending_start_payload)
+            logger.info(
+                '📦 CHANNEL CHECK: Найден сохраненный payload',
+                pending_start_payload=redact_link_tokens(pending_start_payload),
+            )
 
         user = db_user
         if not user:
@@ -3077,7 +3084,7 @@ async def required_sub_channel_check(
             # НЕ удаляем payload - пользователь может попробовать снова после подписки
             logger.info(
                 'CHANNEL CHECK: Подписка не подтверждена, payload сохранён для следующей попытки',
-                pending_start_payload=pending_start_payload,
+                pending_start_payload=redact_link_tokens(pending_start_payload),
             )
             return await query.answer(
                 texts.t('CHANNEL_SUBSCRIBE_REQUIRED_ALERT'),
@@ -3130,7 +3137,7 @@ async def required_sub_channel_check(
                     state_data['referral_code'] = pending_start_payload
                     logger.info(
                         '🎯 CHANNEL CHECK: Payload интерпретирован как реферальный код',
-                        pending_start_payload=pending_start_payload,
+                        pending_start_payload=redact_link_tokens(pending_start_payload),
                     )
             else:
                 logger.info(

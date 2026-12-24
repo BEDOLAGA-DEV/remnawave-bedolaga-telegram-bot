@@ -10,6 +10,7 @@ from aiogram.fsm.context import FSMContext
 from app.config import settings
 from app.database.models import User
 from app.localization.texts import get_texts
+from app.logging_safety import redact_callback_data
 
 
 logger = structlog.get_logger(__name__)
@@ -91,7 +92,7 @@ def error_handler(func: Callable) -> Callable:
                     )
                     logger.warning(
                         '🕐 Игнорируем устаревший callback',
-                        event_data=event.data,
+                        event_data=redact_callback_data(event.data),
                         user_info=user_info,
                         __name__=func.__name__,
                     )

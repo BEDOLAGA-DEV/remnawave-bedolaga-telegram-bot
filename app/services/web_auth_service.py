@@ -65,7 +65,7 @@ async def create_web_auth_token(
         logger.error('Failed to store web auth token in Redis')
         raise RuntimeError('Failed to create web auth token')
 
-    logger.debug('Web auth token created', token_prefix=token[:8])
+    logger.debug('Web auth token created', token_length=len(token))
     return token, poll_secret
 
 
@@ -96,11 +96,11 @@ async def link_web_auth_token(token: str, telegram_id: int, user_id: int) -> boo
     data: Any = await cache.getdel(key)
 
     if not data or not isinstance(data, dict):
-        logger.warning('Web auth token not found or expired', token_prefix=token[:8])
+        logger.warning('Web auth token not found or expired', token_length=len(token))
         return False
 
     if data.get('status') != 'pending':
-        logger.warning('Web auth token already used', token_prefix=token[:8])
+        logger.warning('Web auth token already used', token_length=len(token))
         return False
 
     # Update token with user info
@@ -112,7 +112,7 @@ async def link_web_auth_token(token: str, telegram_id: int, user_id: int) -> boo
     # Re-store with reduced TTL (only needs to survive the poll window)
     await cache.set(key, data, expire=WEB_AUTH_LINKED_TTL)
 
-    logger.info('Web auth token linked', token_prefix=token[:8], telegram_id=telegram_id)
+    logger.info('Web auth token linked', token_length=len(token), telegram_id=telegram_id)
     return True
 
 

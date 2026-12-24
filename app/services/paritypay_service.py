@@ -338,7 +338,7 @@ class ParityPayService:
             expected = hmac.new(secret.encode('utf-8'), payload.encode('utf-8'), hashlib.sha256).hexdigest()
 
             if not hmac.compare_digest(expected, received.lower()):
-                logger.warning('ParityPay callback: invalid signature', received_prefix=received[:8])
+                logger.warning('ParityPay callback: invalid signature')
                 return False
             return True
         except Exception as error:

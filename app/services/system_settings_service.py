@@ -1854,6 +1854,8 @@ class BotConfigurationService:
                 return cleaned
             if cls.is_secret_key(key):
                 return cls.SECRET_MASK
+            # Прокси, база и постбэки: адрес показываем, логин с паролем — нет.
+            cleaned = cls.mask_secret_value(key, cleaned)
             items = cls._split_comma_values(cleaned)
             if items:
                 return ', '.join(items)
@@ -2442,7 +2444,11 @@ class BotConfigurationService:
             try:
                 parsed_value = cls.deserialize_value(key, raw_value)
             except Exception as error:
-                logger.error('Не удалось применить настройку', key=key, error=error)
+                logger.error(
+                    'Не удалось применить настройку',
+                    key=key,
+                    error=type(error).__name__ if cls.is_secret_key(key) else error,
+                )
                 continue
 
             cls._overrides_raw[key] = raw_value
@@ -2785,7 +2791,14 @@ class BotConfigurationService:
                 except Exception as error:
                     logger.error('Не удалось обновить конфигурацию сервиса автосинхронизации RemnaWave', error=error)
         except Exception as error:
-            logger.error('Не удалось применить значение', key=key, setting_value=value, error=error)
+            # Текст ошибки может содержать само значение, поэтому для секрета пишем только её тип.
+            secret = cls.is_secret_key(key)
+            logger.error(
+                'Не удалось применить значение',
+                key=key,
+                setting_value=cls.SECRET_MASK if secret else cls.mask_secret_value(key, value),
+                error=type(error).__name__ if secret else error,
+            )
 
     @staticmethod
     async def _sync_default_web_api_token() -> None:

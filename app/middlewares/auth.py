@@ -13,6 +13,7 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 from app.config import settings
 from app.database.crud.user import get_user_by_telegram_id
 from app.database.database import AsyncSessionLocal
+from app.logging_safety import redact_callback_data
 from app.services.remnawave_service import RemnaWaveService
 from app.states import RegistrationStates
 from app.utils.check_reg_process import is_registration_process
@@ -288,7 +289,7 @@ class AuthMiddleware(BaseMiddleware):
                 logger.error('Ошибка соединения с БД в AuthMiddleware', conn_err=conn_err)
                 logger.error('Event type', event_type=type(event))
                 if hasattr(event, 'data'):
-                    logger.error('Callback data', event_data=event.data)
+                    logger.error('Callback data', event_data=redact_callback_data(event.data))
                 raise
             except TelegramForbiddenError:
                 # User blocked the bot — normal, not an error
@@ -307,7 +308,7 @@ class AuthMiddleware(BaseMiddleware):
                 logger.error('Ошибка в AuthMiddleware', error=e)
                 logger.error('Event type', event_type=type(event))
                 if hasattr(event, 'data'):
-                    logger.error('Callback data', event_data=event.data)
+                    logger.error('Callback data', event_data=redact_callback_data(event.data))
                 try:
                     await db.rollback()
                 except (InterfaceError, OperationalError):

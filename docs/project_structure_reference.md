@@ -108,7 +108,7 @@
   Функции: нет
 - `app/logging_safety.py` — Python-модуль
   Классы: нет
-  Функции: `redact_text`, `safe_exception_summary`, `safe_value` — Copy containers so nested exceptions cannot fall back to credential-bearing repr., `safe_event`, `safe_traceback` — Keep frames, causes and exception groups, without HTTP request metadata., `sanitize_log_event`, `render_safe_exception`
+  Функции: `redact_link_tokens` — Аргумент /start или callback data без токенов; префикс остаётся, чтобы лог был понятен., `incoming_message_fields` — Что из входящего сообщения можно записать в лог., `redact_text`, `safe_exception_summary`, `safe_value` — Copy containers so nested exceptions cannot fall back to credential-bearing repr., `safe_event`, `safe_traceback` — Keep frames, causes and exception groups, without HTTP request metadata., `sanitize_log_event`, `render_safe_exception`
 - `app/middlewares/`
 - `app/referral_levels.py` — Python-модуль
   Классы: нет
@@ -5275,6 +5275,9 @@
 - `tests/external/test_wata_webhook.py` — Python-модуль
   Классы: `DummyPaymentService` (1 методов), `StubPublicKeyProvider` (2 методов)
   Функции: `anyio_backend`, `test_verify_signature_success`, `test_verify_signature_fails_with_invalid_signature`, `test_verify_signature_fails_without_public_key`
+- `tests/external/test_webhook_signature_logs.py` — Python-модуль
+  Классы: нет
+  Функции: `test_cryptobot_logs_neither_signature_nor_token`, `test_cloudpayments_logs_no_signature`, `test_lava_logs_no_signature`
 - `tests/external/test_yookassa_webhook.py` — Python-модуль
   Классы: `DummyDB` (1 методов)
   Функции: `configure_settings`, `test_resolve_webhook_client_ip_trust_rules`, `test_resolve_webhook_client_ip_prefers_last_forwarded_candidate`, `test_resolve_webhook_client_ip_accepts_allowed_last_forwarded_candidate`, `test_resolve_webhook_client_ip_skips_trusted_proxy_hops`, `test_resolve_webhook_client_ip_trusted_public_proxy`, `test_resolve_webhook_client_ip_ignores_cf_connecting_ip_behind_local_proxy` — Cf-Connecting-Ip за локальным прокси приходит от клиента как есть и не читается., `test_resolve_webhook_client_ip_trusts_cf_connecting_ip_only_from_cloudflare_peer`, `test_resolve_webhook_client_ip_walks_cloudflare_then_local_proxy_chain` — Cloudflare → Caddy → бот: Caddy дописывает адрес узла Cloudflare, тот доверенный хоп., `test_resolve_webhook_client_ip_uses_x_real_ip_only_without_forwarded_for`, `test_resolve_webhook_client_ip_returns_none_when_no_candidates`, `test_handle_webhook_success`, `test_handle_webhook_rejects_cf_connecting_ip_alone_behind_local_peer` — Peer — loopback (тестовый сервер), Cf-Connecting-Ip без X-Forwarded-For: заголовок, `test_handle_webhook_with_optional_signature`, `test_handle_webhook_accepts_canceled_event`, `test_handle_webhook_rejects_non_yookassa_ip_by_default`, `test_handle_webhook_skip_ip_check_bypasses_ip_gate`
@@ -5885,6 +5888,9 @@
 - `tests/middlewares/test_invite_only_admin_recovery.py` — Python-модуль
   Классы: нет
   Функции: `test_blocked_env_admin_still_reaches_the_bot` — BLOCKED is set automatically when a user mutes the bot — it must not lock the owner out., `test_refresh_remnawave_description_uses_numeric_panel_id`
+- `tests/middlewares/test_logging_privacy.py` — Python-модуль
+  Классы: нет
+  Функции: `test_text_typed_into_a_form_is_not_logged`, `test_command_inside_a_form_is_logged_without_arguments`, `test_password_that_looks_like_a_path_is_not_a_command`, `test_repeated_setting_value_without_a_state_is_not_logged` — После сохранения настройки бот принимает новое значение и без состояния FSM., `test_unknown_state_is_treated_as_an_open_form`, `test_plain_text_outside_forms_is_still_logged`, `test_start_token_is_masked`, `test_web_login_button_token_is_masked`, `test_ordinary_payloads_stay_readable`
 - `tests/middlewares/test_maintenance_expected_errors.py` — Python-модуль
   Классы: нет
   Функции: `test_stale_callback_logged_quietly`, `test_blocked_bot_logged_quietly`, `test_unexpected_bad_request_stays_error`
@@ -6804,6 +6810,9 @@
 - `tests/services/test_system_settings_env_priority.py` — Python-модуль
   Классы: нет
   Функции: `test_env_override_prevents_set_value`, `test_env_override_prevents_reset_value`, `test_initialize_skips_db_value_for_env_override`, `test_set_value_applies_without_env_override`
+- `tests/services/test_system_settings_secret_logs.py` — Python-модуль
+  Классы: нет
+  Функции: `test_failed_apply_does_not_log_the_secret`, `test_proxy_credentials_are_hidden_in_human_format`, `test_settings_history_masks_secrets`
 - `tests/services/test_tabpay_client.py` — Python-модуль
   Классы: `RecordingService` (2 методов)
   Функции: `anyio_backend`, `test_create_payment_request_shape`, `test_create_payment_omits_empty_optionals` — Необязательные поля не должны уходить как null — спека их просто не ждёт., `test_create_payment_truncates_to_api_limits` — orderId 1-64 символа, description до 255 — обрезаем на своей стороне., `test_create_payment_rejects_response_without_pay_url` — Без payUrl платёж бесполезен: покупателя некуда вести., `test_create_payment_rejects_response_without_id`, `test_get_payment_by_id_and_by_order_id`, `test_headers_carry_api_key`, `test_base_url_falls_back_and_strips_slash`, `test_error_message_formats` — При ошибках валидации message — массив со всеми проблемами сразу., `test_request_returns_none_on_404_when_allowed`, `test_request_raises_on_404_when_not_allowed`, `test_request_raises_api_error_with_message`, `test_connection_error_becomes_network_error` — Исход неизвестен — вызывающий обязан отличать это от отказа API., `test_timeout_becomes_network_error`

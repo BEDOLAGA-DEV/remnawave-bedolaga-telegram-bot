@@ -15,13 +15,84 @@ import httpx
 # payload: тела вебхуков и запросов целиком — в них подписи, токены и персональные данные.
 _SENSITIVE_KEY = re.compile(
     r'^(?:authorization|proxy.authorization|x.secret|x.merchantid|expected|sign|payload'
-    r'|.*(?:api.?key|token|password|secret|signature))$',
+    r'|.*(?:api.?key|token|password|secret|signature|hmac))$',
     re.IGNORECASE,
 )
 # Defense for already interpolated header dictionaries / exception repr strings.
 _HEADER_VALUE = re.compile(
     r"""(?i)(['"]?(?:authorization|proxy-authorization|x-secret|x-merchantid|api[_-]?key)['"]?\s*[:=]\s*)(['"])(.*?)\2"""
 )
+
+
+# Токены в ссылках и кнопках: по ним забирают подарок, купон или входят в кабинет.
+_LINK_TOKEN = re.compile(r'(?i)(?<![a-z0-9])(giftclaim|gift|coupon|webauth|guest_purchase)([_-])[a-z0-9_-]{12,}')
+_EVENT_NAME = re.compile(r'[a-z]+(?:_[a-z]+)+')
+_WEBHOOK_LOG_FIELDS = (
+    'id',
+    'name',
+    'event',
+    'type',
+    'status',
+    'operation_type',
+    'transaction_id',
+    'payment_transaction_id',
+    'payment_id',
+    'invoice_id',
+    'donation_request_id',
+    'amount',
+    'currency',
+)
+_CONFIRM_TOKEN = re.compile(r'(?i)(webauth_confirm:)\S+')
+_BOT_COMMAND = re.compile(r'/[A-Za-z0-9_]{1,32}(?:@\w+)?(?=\s|$)')
+
+
+def redact_callback_data(value: str | None) -> str | None:
+    """Callback data: токен носит только кнопка входа в кабинет, в остальных — номера тарифов и партий."""
+    return _CONFIRM_TOKEN.sub(r'\1[REDACTED]', value) if value else value
+
+
+def webhook_fields(data: Any) -> dict[str, Any]:
+    """Что записать о вебхуке: номера, статус, сумма и имена полей — без email, карты и имён."""
+    if not isinstance(data, Mapping):
+        return {'body_type': type(data).__name__}
+    fields: dict[str, Any] = {'field_names': sorted(map(str, data))}
+    for source in (data, data.get('payload'), data.get('object')):
+        if not isinstance(source, Mapping):
+            continue
+        for key in _WEBHOOK_LOG_FIELDS:
+            value = source.get(key)
+            # name у Tribute — имя события; у других провайдеров там может быть имя плательщика.
+            if key == 'name' and not _EVENT_NAME.fullmatch(str(value)):
+                continue
+            if value is not None and isinstance(value, (str, int, float)):
+                fields.setdefault(f'webhook_{key}', value)
+    return fields
+
+
+def redact_link_tokens(value: str | None) -> str | None:
+    """Аргумент /start без токенов; префикс остаётся, чтобы лог был понятен."""
+    if not value:
+        return value
+    return _LINK_TOKEN.sub(r'\1\2[REDACTED]', value)
+
+
+def incoming_message_fields(message: Any, *, form_open: bool) -> dict[str, Any]:
+    """Что из входящего сообщения можно записать в лог.
+
+    Пока открыта форма (анкета, email, ключ провайдера в админке), текст — это данные
+    пользователя: пишем только тип и длину. Команду внутри формы видно без аргументов.
+    """
+    text = message.text or message.caption or ''
+    content_type = getattr(message.content_type, 'value', message.content_type)
+    if not text:
+        return {'content_type': content_type}
+    if form_open:
+        fields = {'content_type': content_type, 'text_length': len(text)}
+        command = _BOT_COMMAND.match(text)
+        if command and message.text:
+            fields['command'] = command[0]
+        return fields
+    return {'text': redact_link_tokens(text)}
 
 
 def redact_text(text: str) -> str:

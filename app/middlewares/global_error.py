@@ -12,6 +12,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton
 from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.config import settings
+from app.logging_safety import redact_callback_data
 from app.services.startup_notification_service import _get_error_recommendations
 from app.utils.rich_admin import RICH_TEXT_LIMIT, rich_footer_now, rich_traceback_details, try_send_rich_admin_message
 from app.utils.telegram_delivery import BOT_BLOCKED_PHRASE, CHAT_NOT_FOUND_PHRASE, USER_DEACTIVATED_PHRASE
@@ -110,7 +111,7 @@ class GlobalErrorMiddleware(BaseMiddleware):
             user_info = self._get_user_info(event)
             logger.warning(
                 '[GlobalErrorMiddleware] Игнорируем устаревший callback',
-                event_data=event.data,
+                event_data=redact_callback_data(event.data),
                 user_info=user_info,
             )
         else:

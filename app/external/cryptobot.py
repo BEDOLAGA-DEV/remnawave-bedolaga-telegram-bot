@@ -154,12 +154,8 @@ class CryptoBotService:
 
             logger.error(
                 'Неверная подпись CryptoBot webhook',
-                received_signature=signature,
-                expected_raw=expected,
-                expected_reserialized=expected_reserialized,
+                signature_length=len(signature or ''),
                 body_length=len(body),
-                token_length=len(token),
-                token_prefix=token[:4] + '...',
             )
             return False
 

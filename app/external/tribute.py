@@ -6,6 +6,7 @@ from typing import Any
 import structlog
 
 from app.config import settings
+from app.logging_safety import webhook_fields
 
 
 logger = structlog.get_logger(__name__)
@@ -67,7 +68,7 @@ class TributeService:
             if isinstance(payload_or_data, str):
                 try:
                     webhook_data = json.loads(payload_or_data)
-                    logger.info('📊 Распарсенные данные', webhook_data=webhook_data)
+                    logger.info('📊 Распарсенные данные', **webhook_fields(webhook_data))
                 except json.JSONDecodeError as e:
                     logger.error('❌ Ошибка парсинга JSON', error=e)
                     return None
@@ -141,9 +142,7 @@ class TributeService:
                 logger.error(
                     '❌ Не найден telegram_user_id в webhook данных',
                     trb_user_id=trb_user_id,
-                )
-                logger.error(
-                    '🔍 Полные данные для отладки', dumps=json.dumps(webhook_data, ensure_ascii=False, indent=2)
+                    **webhook_fields(webhook_data),
                 )
                 return None
 
@@ -177,8 +176,7 @@ class TributeService:
             return result
 
         except Exception as e:
-            logger.error('❌ Ошибка обработки Tribute webhook', error=e, exc_info=True)
-            logger.error('🔍 Webhook data для отладки', dumps=json.dumps(webhook_data, ensure_ascii=False, indent=2))
+            logger.error('❌ Ошибка обработки Tribute webhook', error=e, exc_info=True, **webhook_fields(webhook_data))
             return None
 
     async def get_payment_status(self, payment_id: str) -> dict[str, Any] | None:

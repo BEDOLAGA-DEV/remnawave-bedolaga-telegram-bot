@@ -254,11 +254,7 @@ class DonutService:
             ]
             expected = self._hmac_hex(self._build_signature_string(parts))
             if not hmac.compare_digest(expected.lower(), received.lower()):
-                logger.warning(
-                    'Donut callback: invalid signature',
-                    expected_prefix=expected[:8],
-                    received_prefix=received[:8],
-                )
+                logger.warning('Donut callback: invalid signature', transaction_id=payload.get('transaction_id'))
                 return False
             return True
         except Exception as error:

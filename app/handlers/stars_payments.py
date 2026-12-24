@@ -11,6 +11,7 @@ from app.database.crud.user import get_user_by_telegram_id
 from app.external.telegram_stars import TelegramStarsService
 from app.localization.loader import DEFAULT_LANGUAGE
 from app.localization.texts import Texts, get_texts
+from app.logging_safety import redact_link_tokens
 from app.services.payment_service import PaymentService
 from app.states import BalanceStates
 
@@ -401,7 +402,7 @@ async def _handle_guest_purchase_payment(
     try:
         purchase_token = payload[len('guest_purchase_') :]
         if not purchase_token or not _PURCHASE_TOKEN_RE.match(purchase_token):
-            logger.error('Invalid purchase_token format in guest_purchase payload', payload=payload)
+            logger.error('Invalid purchase_token format in guest_purchase payload', payload=redact_link_tokens(payload))
             await message.answer(texts.t('STARS_GIFT_INVALID_PAYMENT'))
             return
 
@@ -451,7 +452,7 @@ async def _handle_guest_purchase_payment(
                 purchase_id=existing.id if existing else None,
             )
         else:
-            logger.error('try_fulfill_guest_purchase returned None for Stars gift', payload=payload)
+            logger.error('try_fulfill_guest_purchase returned None for Stars gift', payload=redact_link_tokens(payload))
             await message.answer(texts.t('STARS_GIFT_PROCESSING_ERROR'))
 
     except Exception as e:
@@ -469,13 +470,13 @@ async def handle_pre_checkout_query(query: types.PreCheckoutQuery):
             '📋 Pre-checkout query',
             from_user_id=query.from_user.id,
             total_amount=query.total_amount,
-            invoice_payload=query.invoice_payload,
+            invoice_payload=redact_link_tokens(query.invoice_payload),
         )
 
         allowed_prefixes = ('balance_', 'admin_stars_test_', 'simple_sub_', 'wheel_spin_', 'trial_', 'guest_purchase_')
 
         if not query.invoice_payload or not query.invoice_payload.startswith(allowed_prefixes):
-            logger.warning('Невалидный payload', invoice_payload=query.invoice_payload)
+            logger.warning('Невалидный payload', invoice_payload=redact_link_tokens(query.invoice_payload))
             await query.answer(
                 ok=False,
                 error_message=texts.t('STARS_PRECHECK_INVALID_PAYLOAD'),
@@ -525,7 +526,7 @@ async def handle_successful_payment(message: types.Message, db: AsyncSession, st
             '💳 Успешный Stars платеж',
             user_id=user_id,
             total_amount=payment.total_amount,
-            invoice_payload=payment.invoice_payload,
+            invoice_payload=redact_link_tokens(payment.invoice_payload),
             telegram_payment_charge_id=payment.telegram_payment_charge_id,
         )
 
