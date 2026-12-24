@@ -241,7 +241,8 @@ async def test_commission_after_partial_refund_credits_the_rest_and_later_refund
         await record_source_refund(db, deposit_id, 10_000)
         await db.commit()
 
-        assert await _credit(db, deposit_id) is True
+        credit = await _credit(db, deposit_id)
+        assert credit and credit.credited_kopeks == 2_000  # о зачисленном остатке и сообщают
         assert await _earnings(db) == [(1_000, True), (2_000, False)]
         assert await db.scalar(select(User.balance_kopeks).where(User.id == 2)) == 2_000
 
@@ -264,7 +265,8 @@ async def test_commission_after_full_refund_is_refused_and_bonus_gate_says_why(p
         await record_source_refund(db, deposit_id, 30_000)
         await db.commit()
 
-        assert await _credit(db, deposit_id) is False
+        credit = await _credit(db, deposit_id)
+        assert not credit and credit.refused == 'refunded'  # ожидаемый отказ, не ошибка
         assert await _earnings(db) == []
         assert await db.scalar(select(User.balance_kopeks).where(User.id == 2)) == 0
         deposit = await db.get(Transaction, deposit_id)
@@ -280,7 +282,7 @@ async def test_split_rows_of_a_partial_refund_count_as_one_payment(postgres_data
 
     async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
         deposit_id = await _seed_referral(db)
-        assert await _credit(db, deposit_id) is True
+        assert await _credit(db, deposit_id)
         share = await record_source_refund(db, deposit_id, 10_000)
         await reverse_referral_commissions(db, deposit_id, reason=REVERSAL_REASON_PAYMENT_REFUND, share=share)
         await db.commit()
@@ -387,3 +389,69 @@ async def test_migration_0158_backfills_only_reconstructible_full_refunds(postgr
         assert refunded[ids['heleket']] == 10_000  # весь счёт, а не списанные 4000
         assert refunded[ids['yookassa']] == 0  # сумму возврата по REFUND не восстановить
         assert refunded[ids['untouched']] == 0
+
+
+# --- Уведомления и бонус приглашённому после возврата -----------------------------------
+
+
+def _legacy_scheme(monkeypatch, **overrides):
+    from app.config import settings
+
+    values = {
+        'REFERRAL_PROGRAM_ENABLED': True,
+        'REFERRAL_REWARD_SCHEME': 'legacy',
+        'REFERRAL_COMMISSION_PERCENT': 10,
+        'REFERRAL_FIRST_PAYMENT_COMMISSION_PERCENT': None,
+        'REFERRAL_RECURRING_COMMISSION_TIERS': '',
+        'REFERRAL_MINIMUM_TOPUP_KOPEKS': 1_000,
+        'REFERRAL_FIRST_TOPUP_BONUS_KOPEKS': 5_000,
+        'REFERRAL_INVITER_BONUS_KOPEKS': 0,
+        'REFERRAL_MAX_COMMISSION_PAYMENTS': 0,
+    }
+    values.update(overrides)
+    for key, value in values.items():
+        monkeypatch.setattr(settings, key, value, raising=False)
+
+
+async def _first_topup(db, monkeypatch, refunded_kopeks):
+    from app.services import referral_service
+
+    deposit_id = await _seed_referral(db)
+    payer = await db.get(User, 1)
+    payer.referred_by_id = 2
+    await db.commit()
+    await record_source_refund(db, deposit_id, refunded_kopeks)
+    await db.commit()
+
+    notify = AsyncMock()
+    log = MagicMock()
+    monkeypatch.setattr(referral_service, 'send_referral_notification', notify)
+    monkeypatch.setattr(referral_service, 'logger', log)
+    bot = MagicMock()
+    await referral_service.process_referral_topup(db, 1, 30_000, bot, source_transaction_id=deposit_id)
+    await db.rollback()
+    return notify, log
+
+
+async def test_notification_quotes_the_credited_remainder_after_partial_refund(postgres_database, monkeypatch):
+    _legacy_scheme(monkeypatch)
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
+        notify, log = await _first_topup(db, monkeypatch, 10_000)
+
+        inviter_amounts = [call.kwargs['bonus_kopeks'] for call in notify.await_args_list if call.args[1] is not None]
+        # Комиссия 10% с 30 000 = 3000; треть платежа возвращена — зачислено и сообщено 2000.
+        assert 2_000 in inviter_amounts and 3_000 not in inviter_amounts
+        assert await db.scalar(select(User.balance_kopeks).where(User.id == 2)) == 2_000
+        log.error.assert_not_called()
+
+
+async def test_full_refund_before_credit_refuses_both_bonuses_without_error_logs(postgres_database, monkeypatch):
+    _legacy_scheme(monkeypatch)
+    async with postgres_sessions(postgres_database, TABLES, count=1) as (db,):
+        notify, log = await _first_topup(db, monkeypatch, 30_000)
+
+        assert await db.scalar(select(User.balance_kopeks).where(User.id == 2)) == 0
+        # Бонус приглашённому за возвращённое пополнение не зачислен.
+        assert await db.scalar(select(User.balance_kopeks).where(User.id == 1)) == 30_000
+        notify.assert_not_awaited()
+        log.error.assert_not_called()

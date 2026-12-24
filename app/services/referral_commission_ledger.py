@@ -120,6 +120,42 @@ class SourcePaymentRefundedError(RuntimeError):
     """Платёж-источник возвращён целиком: награду с него не начисляем."""
 
 
+REFUSED_DISPUTED = 'disputed'
+REFUSED_REFUNDED = 'refunded'
+
+
+@dataclass(frozen=True)
+class CommissionCredit:
+    """Итог зачисления награды. Истинен, если деньги зачислены.
+
+    ``credited_kopeks`` — сколько реально зачислено (после частичного возврата —
+    остаток); уведомления и счётчики берут эту сумму, а не запрошенную.
+    ``refused`` — ожидаемый отказ (платёж оспорен или возвращён целиком): это не
+    ошибка, вызывающий не пишет её в журнал ошибок.
+    """
+
+    credited_kopeks: int = 0
+    refused: str | None = None
+
+    def __bool__(self) -> bool:
+        return self.credited_kopeks > 0
+
+
+async def is_payment_fully_refunded(db: AsyncSession, transaction_id: int | None) -> bool:
+    """Платёж-источник возвращён целиком (без блокировки)."""
+    if transaction_id is None:
+        return False
+    row = (
+        await db.execute(
+            select(Transaction.amount_kopeks, Transaction.refunded_kopeks).where(Transaction.id == transaction_id)
+        )
+    ).first()
+    if row is None:
+        return False
+    original = abs(int(row.amount_kopeks or 0))
+    return original > 0 and int(row.refunded_kopeks or 0) >= original
+
+
 async def credit_referral_commission(
     db: AsyncSession,
     *,
@@ -131,12 +167,12 @@ async def credit_referral_commission(
     campaign_id: int | None,
     source_transaction_id: int | None,
     level: int = 1,
-) -> bool:
+) -> CommissionCredit:
     """Зачисляет реферальную награду деньгами и пишет строку ledger'а одним commit.
 
-    Возвращает ``False``, если зачислить не удалось: тогда откатывается всё —
-    ни денег, ни строки. С оспоренного или целиком возвращённого платежа-источника
-    не начисляется (тоже ``False``). Если платёж уже частично возвращён
+    Возвращает ``CommissionCredit``: ложный, если зачислить не удалось — тогда
+    откатывается всё, ни денег, ни строки. С оспоренного или целиком возвращённого
+    платежа-источника не начисляется (``refused``). Если платёж уже частично возвращён
     (``refunded_kopeks``), зачисляется только остаток награды, а возвращённая доля
     пишется сразу сторнированной строкой: последующие частичные возвраты считают
     долю от всей награды и не сторнируют её второй раз. События транзакции уходят
@@ -147,7 +183,7 @@ async def credit_referral_commission(
     from app.database.crud.user import lock_user_for_update
 
     if amount_kopeks <= 0:
-        return False
+        return CommissionCredit()
 
     reward_kopeks = amount_kopeks
     refunded_part = 0
@@ -230,7 +266,7 @@ async def credit_referral_commission(
             source_transaction_id=source_transaction_id,
         )
         await db.rollback()
-        return False
+        return CommissionCredit(refused=REFUSED_REFUNDED)
     except SourcePaymentDisputedError:
         logger.warning(
             'Платёж-источник оспорен, реферальная награда не начислена',
@@ -239,7 +275,7 @@ async def credit_referral_commission(
             source_transaction_id=source_transaction_id,
         )
         await db.rollback()
-        return False
+        return CommissionCredit(refused=REFUSED_DISPUTED)
     except Exception as error:
         logger.error(
             'Не удалось зачислить реферальную награду, изменения откатаны',
@@ -250,7 +286,7 @@ async def credit_referral_commission(
             exc_info=True,
         )
         await db.rollback()
-        return False
+        return CommissionCredit()
 
     await emit_transaction_side_effects(
         db,
@@ -260,7 +296,7 @@ async def credit_referral_commission(
         type=TransactionType.REFERRAL_REWARD,
         description=description,
     )
-    return True
+    return CommissionCredit(credited_kopeks=amount_kopeks)
 
 
 @dataclass
