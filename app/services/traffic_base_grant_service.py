@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.database.models import TrafficAccountingState, TrafficBaseGrantIntent
 from app.services.traffic_accounting import AccountingConflict, Allowance, refresh_base
-from app.services.traffic_accounting_schedule import next_base_refresh
+from app.services.traffic_accounting_schedule import PAID_PERIOD_STRATEGY, next_base_refresh
 from app.services.traffic_accounting_store import _aware, load_account, save_account
 
 
@@ -52,13 +52,22 @@ async def stage_paid_base_grant(db, subscription, *, operation_key: str, reset_b
     strategy = get_business_reset_strategy(tariff)
     moment = datetime.now(UTC)
     anchor, next_anchor = calendar_anchors(strategy, state, subscription)
+    timezone = ZoneInfo(state.calendar_timezone)
     expiry = next_base_refresh(
         strategy,
         now=moment,
         anchor=anchor,
         next_anchor=next_anchor,
-        timezone=ZoneInfo(state.calendar_timezone),
+        timezone=timezone,
     )
+    if not reset_base and strategy == PAID_PERIOD_STRATEGY:
+        from app.services.traffic_paid_period import unissued_cycle_start
+
+        # Оплата начала новый цикл (продление истёкшей подписки, в том числе
+        # рекуррентным списанием): база цикла новая, остаток прошлого не переносится.
+        # Иначе грант перекрыл бы срок обновления, который подтянул
+        # align_managed_paid_period_refresh, и новая база не пришла бы до следующей границы.
+        reset_base = unissued_cycle_start(state, subscription, now=moment, timezone=timezone) is not None
     intent = TrafficBaseGrantIntent(
         subscription_id=subscription.id,
         operation_key=operation_key,

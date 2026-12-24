@@ -588,6 +588,10 @@ class PlategaPaymentMixin:
             subscription.extend_subscription(record.charge_days)
             # Условия тарифа на новый период: база тарифа + активные докупки.
             await reconcile_tariff_traffic_limit(db, subscription)
+            # Как CRUD-продление с paid_period: подтянуть обновление управляемой квоты к новому циклу.
+            from app.services.traffic_paid_period import align_managed_paid_period_refresh
+
+            await align_managed_paid_period_refresh(db, subscription, now=datetime.now(UTC))
 
             # Списание по локально ОТМЕНЁННОЙ записи = удалённая отмена не
             # прошла (сбой Platega в момент cancel). Деньги взяты — продлеваем

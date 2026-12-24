@@ -1012,6 +1012,10 @@ class CasheraPaymentMixin:
             await undo_grace_overlay_echo(db, subscription)
             subscription.extend_subscription(record.charge_days)
             await reconcile_tariff_traffic_limit(db, subscription)
+            # Как CRUD-продление с paid_period: подтянуть обновление управляемой квоты к новому циклу.
+            from app.services.traffic_paid_period import align_managed_paid_period_refresh
+
+            await align_managed_paid_period_refresh(db, subscription, now=datetime.now(UTC))
 
             # Списание по локально отменённой записи: деньги взяты — продлеваем, но
             # запись не воскрешаем и повторяем удалённую отмену.

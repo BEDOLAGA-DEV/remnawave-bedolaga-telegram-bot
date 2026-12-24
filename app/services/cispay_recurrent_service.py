@@ -329,6 +329,10 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
                 )
             else:
                 target.extend_subscription(snapshot['period_days'])
+                # Как CRUD-продление с paid_period: подтянуть обновление управляемой квоты к новому циклу.
+                from app.services.traffic_paid_period import align_managed_paid_period_refresh
+
+                await align_managed_paid_period_refresh(db, target, now=datetime.now(UTC))
             agreement.expected_end_date = target.end_date
             target.autopay_enabled = False
             user.has_had_paid_subscription = True
