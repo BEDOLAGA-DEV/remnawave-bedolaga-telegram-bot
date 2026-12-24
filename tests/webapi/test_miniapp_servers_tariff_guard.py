@@ -139,4 +139,15 @@ async def test_miniapp_devices_charge_above_tariff_limit_and_queue_panel_retry(m
         assert (await db.get(User, USER_ID)).balance_kopeks < 500_000
         assert await transaction_count(db) == 1
 
-    assert enqueue == [{'subscription_id': SUBSCRIPTION_ID, 'user_id': USER_ID, 'action': 'update'}]
+    # У пользователя ещё нет аккаунта в панели: повтор создаст его; новое оплаченное
+    # изменение начинает счёт попыток заново.
+    assert enqueue == [
+        {
+            'subscription_id': SUBSCRIPTION_ID,
+            'user_id': USER_ID,
+            'action': 'create',
+            'reset_traffic': False,
+            'reset_reason': None,
+            'reset_attempts': True,
+        }
+    ]
