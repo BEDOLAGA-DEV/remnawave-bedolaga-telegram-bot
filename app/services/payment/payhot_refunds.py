@@ -34,6 +34,23 @@ alert_logger = structlog.get_logger('app.payment_refund_alert')
 REFUND_STATUSES = ('refunded', 'partially_refunded')
 
 
+class PayHotRefundNotConfirmed(RuntimeError):
+    """``payment.refunded`` пришёл, а платёж по API ещё не возвращён: ответ не-200, HOT Pay повторит."""
+
+
+def require_refund_confirmed(event_type: str | None, remote: dict[str, Any] | None, **context: object) -> None:
+    """``payment.refunded`` без возврата в каноническом платеже не подтверждается молча."""
+    if event_type != 'payment.refunded':
+        return
+    status = (remote or {}).get('status') if isinstance(remote, dict) else None
+    if status in REFUND_STATUSES:
+        return
+    structlog.get_logger(__name__).warning(
+        'HOT Pay: уведомление о возврате, а платёж по API не возвращён — ждём повтора', status=status, **context
+    )
+    raise PayHotRefundNotConfirmed(str(status))
+
+
 @dataclass(frozen=True)
 class PayHotRefundOutcome:
     source_transaction_id: int
@@ -71,8 +88,8 @@ async def apply_payhot_refund(
         return None
     reported = reported_refund_kopeks(data, amount_kopeks)
     if reported is None:
-        alert_logger.warning(
-            'HOT Pay: частичный возврат без суммы, награды не пересчитаны',
+        alert_logger.error(
+            'HOT Pay: частичный возврат без суммы — деньги и награды не тронуты, разобрать вручную',
             source_transaction_id=source_transaction_id,
             refund_key=refund_key,
         )

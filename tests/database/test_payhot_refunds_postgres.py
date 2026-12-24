@@ -249,17 +249,18 @@ async def test_recurring_charge_refund(postgres_database, monkeypatch, matched):
         assert (await db.get(PayHotChargeAttempt, attempt_id, populate_existing=True)).status == 'REFUND_REVIEW'
 
 
-def test_refund_payment_of_another_charge_is_rejected():
-    from app.services.payhot_recurrent_service import _verified_refund_payment
+def test_refund_payment_is_bound_by_the_signed_event_not_by_an_undocumented_field():
+    """GET /payments/{id} is not documented to return recurring_charge_id: the binding is the event's payment id."""
+    from app.services.payhot_recurrent_service import PayHotRefundNotVerified, _verified_refund_payment
 
-    payment = {'recurring_charge_id': 'other', 'amount_minor': '10000', 'currency': 'RUB'}
+    payment = {'id': CHARGE_PAYMENT, 'amount_minor': '10000', 'currency': 'RUB', 'status': 'refunded'}
+    assert _verified_refund_payment(payment, CHARGE_PAYMENT, attempt_amount=10000)
     with pytest.raises(ValueError):
-        _verified_refund_payment(payment, 'charge-1', attempt_amount=10000)
+        _verified_refund_payment({**payment, 'id': 'other'}, CHARGE_PAYMENT, attempt_amount=10000)
     with pytest.raises(ValueError):
-        _verified_refund_payment(
-            {**payment, 'recurring_charge_id': 'charge-1', 'amount_minor': '1'}, 'charge-1', attempt_amount=10000
-        )
-    assert _verified_refund_payment({**payment, 'recurring_charge_id': 'charge-1'}, 'charge-1', attempt_amount=10000)
+        _verified_refund_payment({**payment, 'amount_minor': '1'}, CHARGE_PAYMENT, attempt_amount=10000)
+    with pytest.raises(PayHotRefundNotVerified):  # GET still says succeeded: retry, not acknowledge
+        _verified_refund_payment({**payment, 'status': 'succeeded'}, CHARGE_PAYMENT, attempt_amount=10000)
 
 
 def test_reported_refund_amount_parsing():

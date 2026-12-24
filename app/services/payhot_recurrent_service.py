@@ -29,6 +29,8 @@ from app.services.payhot_service import PayHotAPIError, _https_url, _identifier,
 
 
 logger = structlog.get_logger(__name__)
+# Админ-тревоги возвратов: журнал ошибок и админ-чат.
+refund_alert_logger = structlog.get_logger('app.payment_refund_alert')
 recurrent_api = PayHotRecurrentAPI()
 TERMINAL_AGREEMENTS = ('CANCELLED', 'FAILED')
 
@@ -294,7 +296,7 @@ async def accept_enrollment_payment(db, payment_id, data, *, bot=None):
     refund_outcome = None
     try:
         if isinstance(data, dict) and data.get('status') in ('refunded', 'partially_refunded'):
-            await _lock_refunded_source(db, payment.transaction_id)
+            await _lock_refunded_source(db, PayHotPayment, payment_id)
         user, target, agreement = await _lock_target(db, agreement_id)
         payment = await db.scalar(
             select(PayHotPayment)
@@ -489,7 +491,7 @@ async def create_payhot_agreement(db, agreement_id, *, bot=None):
     return agreement_state(agreement, payment)
 
 
-async def refresh_payhot_enrollment(db, agreement_id, *, bot=None):
+async def refresh_payhot_enrollment(db, agreement_id, *, bot=None, event_type=None):
     agreement = await db.get(PayHotAgreement, agreement_id)
     payment = (
         await db.get(PayHotPayment, agreement.first_payment_id) if agreement and agreement.first_payment_id else None
@@ -501,14 +503,24 @@ async def refresh_payhot_enrollment(db, agreement_id, *, bot=None):
     config, remote_id, payment_id = _config(agreement), payment.payhot_payment_id, payment.id
     await db.commit()
     remote = await payhot_service.get_payment(remote_id, config=config)
+    from app.services.payment.payhot_refunds import require_refund_confirmed
+
+    require_refund_confirmed(event_type, remote.get('payment'), enrollment_payment_id=payment_id)
     await accept_enrollment_payment(db, payment_id, remote['payment'], bot=bot)
     return None
 
 
-async def _lock_refunded_source(db, transaction_id):
-    """Refund: the source payment row before the owner (Transaction → User), as disputes do."""
+async def _lock_refunded_source(db, model, row_id):
+    """Refund: the source payment row before the owner (Transaction → User), as disputes do.
+
+    The link is read fresh from the database right before locking: an identity-map
+    copy could predate the grant and leave the source unlocked until after the user.
+    """
     from app.services.payment_refund_share import lock_source_for_refund
 
+    transaction_id = await db.scalar(
+        select(model.transaction_id).where(model.id == row_id).execution_options(populate_existing=True)
+    )
     await lock_source_for_refund(db, transaction_id)
 
 
@@ -547,7 +559,7 @@ async def accept_recurring_charge(db, attempt_id, data, *, refunded=False, refun
     refund_outcome = None
     try:
         if refunded:
-            await _lock_refunded_source(db, attempt.transaction_id)
+            await _lock_refunded_source(db, PayHotChargeAttempt, attempt_id)
         user, target, agreement = await _lock_target(db, agreement_id)
         attempt = await db.scalar(
             select(PayHotChargeAttempt)
@@ -634,28 +646,90 @@ async def process_payhot_recurring_callback(db, payload, *, bot=None):
     if payload.get('environment') not in (None, 'production'):
         raise ValueError('PayHot environment mismatch')
     await db.commit()
-    canonical = await recurrent_api.get_recurring_charge(charge_id, config=config)
     refunded = payload.get('event_type') == 'payment.refunded'
-    refund_payment = None
-    if refunded and data.get('object') == 'payment':
-        # The refunded amount lives on the payment of this charge, not on the charge.
-        remote = await payhot_service.get_payment(data['id'], config=config)
-        refund_payment = _verified_refund_payment(remote.get('payment'), charge_id, attempt_amount=attempt_amount)
-    return await accept_recurring_charge(
-        db, attempt_id, canonical['recurring_charge'], refunded=refunded, refund_payment=refund_payment, bot=bot
-    )
+    if refunded:
+        # Step 1, independent of any API call: the signed event already names this
+        # charge (data.recurring_charge_id / merchant reference matched above), so stop
+        # the agreement and commit before the amount is known.
+        await stop_refunded_charge(db, attempt_id)
+        # Step 2: the refunded amount lives on the payment (GET /payments/{data.id},
+        # status + refunded_amount_minor, docs.pay.hot/overview/sandbox/results.md).
+        try:
+            remote = await payhot_service.get_payment(data['id'], config=config)
+            refund_payment = _verified_refund_payment(remote.get('payment'), data['id'], attempt_amount=attempt_amount)
+            canonical = await recurrent_api.get_recurring_charge(charge_id, config=config)
+            return await accept_recurring_charge(
+                db, attempt_id, canonical['recurring_charge'], refunded=True, refund_payment=refund_payment, bot=bot
+            )
+        except Exception as error:
+            await db.rollback()
+            refund_alert_logger.error(
+                'HOT Pay: возврат автоплатежа — автоплатёж остановлен, сумму возврата проверить не удалось, '
+                'HOT Pay повторит уведомление; при последней попытке разобрать вручную',
+                attempt_id=attempt_id,
+                payhot_payment_id=data.get('id'),
+                error_type=type(error).__name__,
+            )
+            raise PayHotRefundNotVerified(str(error)) from error
+    canonical = await recurrent_api.get_recurring_charge(charge_id, config=config)
+    return await accept_recurring_charge(db, attempt_id, canonical['recurring_charge'], bot=bot)
 
 
-def _verified_refund_payment(payment, charge_id, *, attempt_amount):
-    """Canonical payment of the refunded charge: same charge, principal and currency."""
-    if not isinstance(payment, dict):
+class PayHotRefundNotVerified(RuntimeError):
+    """Refund amount could not be verified yet: answer non-200 so HOT Pay retries."""
+
+
+async def stop_refunded_charge(db, attempt_id):
+    """Refunded recurring charge: stop the agreement and commit, before any money step.
+
+    Locks agreement → attempt, the same relative order as ``accept_recurring_charge``.
+    Repeating it changes nothing.
+    """
+    try:
+        agreement_id = await db.scalar(
+            select(PayHotChargeAttempt.agreement_id).where(PayHotChargeAttempt.id == attempt_id)
+        )
+        agreement = await db.scalar(
+            select(PayHotAgreement)
+            .where(PayHotAgreement.id == agreement_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        attempt = await db.scalar(
+            select(PayHotChargeAttempt)
+            .where(PayHotChargeAttempt.id == attempt_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if agreement is None or attempt is None:
+            raise ValueError('Unknown PayHot recurring charge')
+        await _block_refunded_reset(db, f'payhot:charge:{attempt.id}')
+        attempt.status = 'REFUND_REVIEW'
+        agreement.status, agreement.reason, agreement.next_charge_at = 'REVIEW', 'refund_review', None
+        attempt.updated_at = agreement.updated_at = datetime.now(UTC)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+
+
+def _verified_refund_payment(payment, payment_id, *, attempt_amount):
+    """Canonical payment named by the signed refund event: same id, principal, currency.
+
+    ``recurring_charge_id`` is not required here: GET /payments/{id} is not documented
+    to return it. The binding to the charge comes from the signed event. A payment that
+    is not refunded yet (GET still ``succeeded``) is retried, not acknowledged.
+    """
+    from app.services.payment.payhot_refunds import REFUND_STATUSES
+
+    if not isinstance(payment, dict) or payment.get('id') != payment_id:
         raise ValueError('Invalid PayHot refund payment')
-    if payment.get('recurring_charge_id') != charge_id:
-        raise ValueError('PayHot refund payment belongs to another charge')
     if payment.get('currency') != 'RUB' or payment.get('amount_minor') != str(attempt_amount):
         raise ValueError('PayHot refund payment principal mismatch')
     if payment.get('environment') not in (None, 'production'):
         raise ValueError('PayHot environment mismatch')
+    if payment.get('status') not in REFUND_STATUSES:
+        raise PayHotRefundNotVerified('PayHot payment is not refunded yet')
     return payment
 
 
