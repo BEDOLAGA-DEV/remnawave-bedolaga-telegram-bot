@@ -46,6 +46,17 @@ def get_business_reset_strategy(tariff=None) -> str:
     return get_traffic_reset_strategy(tariff).value
 
 
+def default_reset_strategies() -> tuple[str, str]:
+    """(календарь бота, стратегия панели) по общей настройке — без лога.
+
+    Для фоновых сверок, которые спрашивают каждую минуту: ``get_traffic_reset_strategy``
+    пишет info на каждый вызов.
+    """
+    mode = (settings.DEFAULT_TRAFFIC_RESET_STRATEGY or 'NO_RESET').upper()
+    panel = _STRATEGY_BY_MODE.get(mode, 'NO_RESET')
+    return (PAID_PERIOD_MODE if mode == PAID_PERIOD_MODE else panel), panel
+
+
 def counter_resets_periodically(tariff=None) -> bool:
     """Обнулится ли счётчик used сам по календарю — панелью или ботом.
 

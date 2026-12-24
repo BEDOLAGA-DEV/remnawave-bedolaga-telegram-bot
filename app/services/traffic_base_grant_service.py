@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.database.models import TrafficAccountingState, TrafficBaseGrantIntent
 from app.services.traffic_accounting import AccountingConflict, Allowance, refresh_base
-from app.services.traffic_accounting_schedule import next_base_refresh
+from app.services.traffic_accounting_schedule import PAID_PERIOD_STRATEGY, next_base_refresh
 from app.services.traffic_accounting_store import _aware, load_account, save_account
 
 
@@ -52,13 +52,22 @@ async def stage_paid_base_grant(db, subscription, *, operation_key: str, reset_b
     strategy = get_business_reset_strategy(tariff)
     moment = datetime.now(UTC)
     anchor, next_anchor = calendar_anchors(strategy, state, subscription)
+    timezone = ZoneInfo(state.calendar_timezone)
     expiry = next_base_refresh(
         strategy,
         now=moment,
         anchor=anchor,
         next_anchor=next_anchor,
-        timezone=ZoneInfo(state.calendar_timezone),
+        timezone=timezone,
     )
+    if not reset_base and strategy == PAID_PERIOD_STRATEGY:
+        from app.services.traffic_paid_period import unissued_cycle_start
+
+        # Оплата начала новый цикл (продление истёкшей подписки, в том числе
+        # рекуррентным списанием): база цикла новая, остаток прошлого не переносится.
+        # Иначе грант перекрыл бы срок обновления, который подтянул
+        # align_managed_paid_period_refresh, и новая база не пришла бы до следующей границы.
+        reset_base = unissued_cycle_start(state, subscription, now=moment, timezone=timezone) is not None
     intent = TrafficBaseGrantIntent(
         subscription_id=subscription.id,
         operation_key=operation_key,
@@ -92,6 +101,47 @@ async def stage_paid_base_grant(db, subscription, *, operation_key: str, reset_b
     return intent
 
 
+async def _follow_current_calendar(db, subscription, state, intent) -> None:
+    """Intent staged before a reset strategy change follows the strategy in force now.
+
+    The intent froze ``business_strategy``/``expires_at`` at payment time. If the
+    default strategy (or the tariff's own mode) changed before delivery, applying
+    the frozen values would restore the old calendar on this subscription. The
+    expiry is recomputed from the payment moment with the current strategy.
+    """
+    if intent.target_unlimited:
+        return
+    from app.database.models import Tariff
+    from app.services.panel_sync.traffic_strategy import get_business_reset_strategy
+    from app.services.traffic_accounting_service import calendar_anchors
+
+    tariff = await db.get(Tariff, subscription.tariff_id) if subscription.tariff_id else None
+    strategy = get_business_reset_strategy(tariff)
+    if strategy == intent.business_strategy:
+        return
+    anchor, next_anchor = calendar_anchors(strategy, state, subscription)
+    expiry = next_base_refresh(
+        strategy,
+        now=_aware(intent.requested_at),
+        anchor=anchor,
+        next_anchor=next_anchor,
+        timezone=ZoneInfo(state.calendar_timezone),
+    )
+    intent.business_strategy = strategy
+    intent.expires_at = expiry or datetime.max.replace(tzinfo=UTC)
+    if not intent.reset_base and strategy == PAID_PERIOD_STRATEGY:
+        from app.services.traffic_paid_period import unissued_cycle_start
+
+        # Same rule as at staging: a paid period that started a new cycle gets a
+        # fresh base, not the previous cycle's remainder.
+        intent.reset_base = (
+            unissued_cycle_start(
+                state, subscription, now=_aware(intent.requested_at), timezone=ZoneInfo(state.calendar_timezone)
+            )
+            is not None
+        )
+
+
 async def apply_pending_base_grants_locked(db, subscription, panel, *, now=None):
     """Fresh usage first; never resurrect an old grant after a newer base operation."""
     from app.services.traffic_accounting_service import reconcile_account_locked, transition_to_unlimited_locked
@@ -118,6 +168,8 @@ async def apply_pending_base_grants_locked(db, subscription, panel, *, now=None)
         newer_operation = state.last_base_operation_at is not None and _aware(intent.requested_at) <= _aware(
             state.last_base_operation_at
         )
+        if intent.tariff_id == subscription.tariff_id:
+            await _follow_current_calendar(db, subscription, state, intent)
         if (
             intent.tariff_id != subscription.tariff_id
             or intent.target_unlimited != current_unlimited

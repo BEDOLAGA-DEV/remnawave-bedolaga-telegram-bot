@@ -470,6 +470,7 @@ async def reconcile_account_locked(db, subscription, panel, *, now=None, refresh
         account, panel, now=moment, exclude_usage=state.grace_excluded or state.phase == 'unlimited'
     )
     upcoming = None
+    refreshed = False
     if (
         refresh_calendar
         and state.phase == 'ready'
@@ -486,13 +487,26 @@ async def reconcile_account_locked(db, subscription, panel, *, now=None, refresh
             next_anchor=next_anchor,
             timezone=ZoneInfo(state.calendar_timezone),
         )
-        if upcoming is None:
+        if upcoming is None and state.business_strategy != 'NO_RESET':
             raise AccountingConflict('Scheduled base refresh has no calendar boundary')
-        account = refresh_base(
-            account, Allowance(f'base:calendar:{upcoming.isoformat()}', _base_bytes(subscription), upcoming)
-        )
+        # NO_RESET with a refresh still scheduled: the reset strategy was switched
+        # off after this boundary was planned (traffic_reset_strategy_change).
+        # The running cycle ends at its boundary with one last base that never
+        # expires. Its key has its own namespace: ``base:calendar:{boundary}`` is
+        # the key of the base issued FOR this boundary (expiring at it), and reusing
+        # it with another expiry is a conflict on every retry.
+        if upcoming is None:
+            allowance = Allowance(
+                f'base:calendar-final:{boundary.isoformat()}',
+                _base_bytes(subscription),
+                datetime.max.replace(tzinfo=UTC),
+            )
+        else:
+            allowance = Allowance(f'base:calendar:{upcoming.isoformat()}', _base_bytes(subscription), upcoming)
+        account = refresh_base(account, allowance)
+        refreshed = True
     await save_account(db, subscription.id, account, expected_revision=state.revision)
-    if upcoming is not None:
+    if refreshed:
         state.next_refresh_at = upcoming
         state.base_budget_bytes = _base_bytes(subscription)
         state.last_base_operation_at = moment

@@ -676,6 +676,8 @@ class BotConfigurationService:
             ChoiceOption('DAY', '📅 Ежедневно'),
             ChoiceOption('WEEK', '🗓 Еженедельно'),
             ChoiceOption('MONTH', '📆 Ежемесячно'),
+            ChoiceOption('MONTH_ROLLING', '🔄 Ежемесячно от даты создания'),
+            ChoiceOption('MONTH_PAID_PERIOD', '💳 Ежемесячно от начала оплаченного периода'),
         ],
         'SUPPORT_SYSTEM_MODE': [
             ChoiceOption('tickets', '🎫 Только тикеты'),
@@ -2635,8 +2637,10 @@ class BotConfigurationService:
             logger.info('Настройка сохранена в БД, но не применена: значение задаётся через окружение', key=key)
             cls._overrides_raw.pop(key, None)
         else:
+            cls._before_apply(key)
             cls._overrides_raw[key] = raw_value
             cls._apply_to_settings(key, value)
+            cls._after_apply(key)
 
         if key in {'WEB_API_DEFAULT_TOKEN', 'WEB_API_DEFAULT_TOKEN_NAME'}:
             await cls._sync_default_web_api_token()
@@ -2645,6 +2649,28 @@ class BotConfigurationService:
             from app.database.crud.tariff import load_period_prices_from_db
 
             await load_period_prices_from_db(db)
+
+    @classmethod
+    def _before_apply(cls, key: str) -> None:
+        """До того, как значение попадёт в память: закрыть то, что от него зависит."""
+        if key == 'DEFAULT_TRAFFIC_RESET_STRATEGY':
+            from app.services import traffic_reset_strategy_change
+
+            # Сканирование классических сбросов не берёт подписки по общей
+            # стратегии, пока сверка не применила к ним новое значение.
+            traffic_reset_strategy_change.mark_unsettled()
+
+    @classmethod
+    def _after_apply(cls, key: str) -> None:
+        """После применения: разбудить фоновую сверку.
+
+        Саму работу делает идемпотентная сверка воркера учёта трафика, а не этот
+        вызов: при ``commit=False`` транзакция вызывающего ещё не закоммичена.
+        """
+        if key == 'DEFAULT_TRAFFIC_RESET_STRATEGY':
+            from app.services import traffic_reset_strategy_change
+
+            traffic_reset_strategy_change.kick()
 
     @classmethod
     async def reset_value(
@@ -2674,7 +2700,9 @@ class BotConfigurationService:
             logger.info('Настройка сброшена в БД, используется значение из окружения', key=key)
         else:
             original = cls.get_original_value(key)
+            cls._before_apply(key)
             cls._apply_to_settings(key, original)
+            cls._after_apply(key)
 
         if key in {'WEB_API_DEFAULT_TOKEN', 'WEB_API_DEFAULT_TOKEN_NAME'}:
             await cls._sync_default_web_api_token()

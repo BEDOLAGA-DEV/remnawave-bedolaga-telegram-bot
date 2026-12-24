@@ -6441,7 +6441,7 @@
   "ADMIN_PRICE_UI_021": "🔄 Скидати трафік при оплаті",
   "ADMIN_PRICE_UI_022": "🔄 Скидати трафік при зміні тарифу",
   "ADMIN_PRICE_UI_023": "🗓 Стратегія скидання трафіку",
-  "ADMIN_PRICE_UI_024": "Доступні значення: DAY, WEEK, MONTH, NEVER.",
+  "ADMIN_PRICE_UI_024": "Доступні значення: NO_RESET, DAY, WEEK, MONTH, MONTH_ROLLING, MONTH_PAID_PERIOD.",
   "ADMIN_PRICE_UI_025": "⚙️ Режим вибору трафіку",
   "ADMIN_PRICE_UI_026": "Визначає, чи користувачі вибирають пакети, чи отримують фіксований ліміт.",
   "ADMIN_PRICE_UI_027": "📏 Фіксований ліміт трафіку (ГБ)",

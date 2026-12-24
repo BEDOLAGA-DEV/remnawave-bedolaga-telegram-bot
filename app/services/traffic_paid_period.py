@@ -57,6 +57,7 @@ __all__ = [
     'process_paid_period_resets',
     'reset_due',
     'restart_paid_period',
+    'unissued_cycle_start',
 ]
 
 #: Аккаунт, созданный чуть позже начала периода, сброса не требует.
@@ -92,19 +93,41 @@ async def align_managed_paid_period_refresh(db, subscription, *, now: datetime) 
     if state is None or state.phase != 'ready' or state.business_strategy != PAID_PERIOD_STRATEGY:
         return
     anchor, pending = paid_period_anchors(subscription)
+    timezone = ZoneInfo(state.calendar_timezone)
     due = anchor if anchor >= now - timedelta(seconds=1) else None
+    if due is None:
+        # Цикл начался после последней выдачи базы (перезапуск рекуррентным
+        # списанием, отложенная граница): база этого цикла должна сейчас.
+        due = unissued_cycle_start(state, subscription, now=now, timezone=timezone)
     if due is None:
         due = next_base_refresh(
             PAID_PERIOD_STRATEGY,
             now=now,
             anchor=anchor,
             next_anchor=pending,
-            timezone=ZoneInfo(state.calendar_timezone),
+            timezone=timezone,
         )
     current = _aware(state.next_refresh_at)
     if current is None or due < current:
         state.next_refresh_at = due
         await db.flush()
+
+
+def unissued_cycle_start(state, subscription, *, now: datetime, timezone: ZoneInfo) -> datetime | None:
+    """Начало текущего цикла, если базу этого цикла управляемый учёт ещё не выдавал.
+
+    Опора — ``last_base_operation_at``: каждая выдача базы (граница календаря,
+    оплаченный грант, смена тарифа, миграция) её двигает. Цикл, начавшийся
+    позже, — новый оплаченный период (возврат доступа, перезапуск) или
+    граница, до которой воркер ещё не дошёл; в обоих случаях база в нём новая,
+    а не остаток прежнего цикла. None — база цикла уже выдана или опоры нет.
+    """
+    last_base = _aware(getattr(state, 'last_base_operation_at', None))
+    if last_base is None:
+        return None
+    anchor, pending = paid_period_anchors(subscription)
+    boundary = last_paid_period_boundary(now=now, anchor=anchor, next_anchor=pending, timezone=timezone)
+    return boundary if last_base < boundary <= now else None
 
 
 def reset_due(panel, boundary: datetime) -> bool | None:
@@ -117,6 +140,15 @@ def reset_due(panel, boundary: datetime) -> bool | None:
     return reference < boundary - _FRESH_ACCOUNT_TOLERANCE
 
 
+def _inherited_mode_ready() -> bool:
+    """Общая стратегия — MONTH_PAID_PERIOD, и сверка уже сняла устаревшие отметки."""
+    from app.services.traffic_reset_strategy_change import inherited_paid_period_ready
+
+    return (settings.DEFAULT_TRAFFIC_RESET_STRATEGY or '').upper() == PAID_PERIOD_STRATEGY and (
+        inherited_paid_period_ready()
+    )
+
+
 def _paid_period_mode_condition():
     """SQL: подписка в режиме MONTH_PAID_PERIOD (свой режим тарифа или общий по умолчанию)."""
     from sqlalchemy import and_, or_
@@ -124,7 +156,7 @@ def _paid_period_mode_condition():
     from app.database.models import Tariff
 
     condition = Tariff.traffic_reset_mode == PAID_PERIOD_STRATEGY
-    if (settings.DEFAULT_TRAFFIC_RESET_STRATEGY or '').upper() == PAID_PERIOD_STRATEGY:
+    if _inherited_mode_ready():
         # Подписка без тарифа (классический режим) живёт по общей настройке.
         condition = or_(condition, Tariff.id.is_(None), Tariff.traffic_reset_mode.is_(None))
     return and_(condition, or_(Tariff.id.is_(None), Tariff.is_daily.is_(False)))
@@ -148,6 +180,7 @@ def is_reset_candidate(subscription, user, tariff, now: datetime) -> bool:
         and not subscription.grace_session_open
         and not (tariff is not None and getattr(tariff, 'is_daily', False))
         and get_business_reset_strategy(tariff) == PAID_PERIOD_STRATEGY
+        and (getattr(tariff, 'traffic_reset_mode', None) is not None or _inherited_mode_ready())
     )
 
 
