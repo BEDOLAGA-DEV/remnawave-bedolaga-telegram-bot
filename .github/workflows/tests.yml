@@ -1,8 +1,9 @@
 name: Tests
 
 on:
+  # Ветки проверяет их PR: запуск ещё и на push дублировал его и отменялся с письмом о сбое.
   push:
-    branches: ['**']
+    branches: [main, dev]
   pull_request:
     branches: ['**']
 

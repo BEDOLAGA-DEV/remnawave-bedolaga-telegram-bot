@@ -57,6 +57,7 @@ class RaffleService:
         try:
             await self._task
         except asyncio.CancelledError:
+            # Задачу отменили мы сами.
             pass
         self._task = None
 
