@@ -1529,7 +1529,7 @@
   Классы: нет
   Функции: `get_merge_preview` — Возвращает превью данных обоих аккаунтов для подтверждения мержа., `flush_remnawave_deletions` — Удаляет (или деактивирует как fallback) пользователей RemnaWave., `execute_merge` — Выполняет атомарный мерж двух аккаунтов. Caller отвечает за commit/rollback.
 - `app/services/admin_notification_service.py` — Python-модуль
-  Классы: `NotificationCategory`, `AdminNotificationService` (55 методов)
+  Классы: `NotificationCategory`, `AdminNotificationService` (56 методов)
   Функции: нет
 - `app/services/anore_service.py` — Python-модуль
   Классы: `AnoreAPIError` (1 методов), `AnoreConfig` (1 методов), `AnoreService` (5 методов)
@@ -1926,7 +1926,7 @@
   Классы: `RemnaWaveAutoSyncStatus`, `FullSyncAlreadyRunning` (1 методов), `RemnaWaveAutoSyncService` (12 методов)
   Функции: `is_full_sync_running`, `perform_full_sync` — Полная синхронизация — одна для бота, кабинета и расписания., `sync_servers_from_panel` — Сквады панели → серверы бота; кеш стран сбрасывается.
 - `app/services/remnawave_webhook_service.py` — Python-модуль
-  Классы: `RemnaWaveWebhookService` (51 методов)
+  Классы: `RemnaWaveWebhookService` (53 методов)
   Функции: нет
 - `app/services/reporting_service.py` — Python-модуль
   Классы: `ReportingServiceError`, `ReportPeriod`, `ReportPeriodRange`, `ReportingService` (22 методов)
@@ -2020,7 +2020,7 @@
   Функции: `observe_usage` — Settle the next sample, then expire remainders; never create a debt., `refresh_base` — Replace the base allowance once per period/operation, preserving packages., `migrate_preserving_available` — Bootstrap a finite account without increasing or reducing available bytes.
 - `app/services/traffic_accounting_delivery.py` — Python-модуль
   Классы: нет
-  Функции: `deliver_account_projection` — Commit fresh usage and disable ownership before any external PATCH.
+  Функции: `reset_counter_once` — Reset the panel counter for a committed calendar refresh, at most once., `deliver_account_projection` — Commit fresh usage and disable ownership before any external PATCH.
 - `app/services/traffic_accounting_lifecycle.py` — Python-модуль
   Классы: нет
   Функции: `try_enable_managed_account` — Return (handled, confirmed_active); unknown quota never falls to enable., `checkpoint_managed_deletion` — Suspend recovery and commit the final fresh sample before DELETE., `retire_managed_account` — Retire paid rights during the existing destructive subscription cleanup.
@@ -2029,22 +2029,25 @@
   Функции: `ensure_account_recreated` — Create disabled under a durable unique username; recover ambiguous POSTs.
 - `app/services/traffic_accounting_schedule.py` — Python-модуль
   Классы: нет
-  Функции: `next_base_refresh` — Next boundary strictly after now, without drifting a month-end anchor.
+  Функции: `last_paid_period_boundary` — Latest cycle start at or before now (the anchor itself included)., `next_paid_period_boundary` — Next cycle start strictly after now; an earlier next-period start wins., `next_base_refresh` — Next boundary strictly after now, without drifting a month-end anchor.
 - `app/services/traffic_accounting_service.py` — Python-модуль
   Классы: `CounterSnapshot`, `AccountingAccountMissing`
-  Функции: `read_counters`, `settle_snapshot`, `traffic_accounting_summary` — Read the last settled balances without locking, committing or panel IO., `lock_accounting_subscription` — User → grace advisory lease → Subscription; caller retains transaction., `require_limited_grace_topup` — Validate paid recovery under the existing User/grace/Subscription lease., `ensure_managed_account` — Durable, resumable preflight BEFORE opening the money transaction., `reconcile_account_locked` — Settle a fresh GET; expire grants; issue at most one current calendar base., `grant_purchase_locked` — Charge and purchase must commit in the same caller-owned transaction., `revoke_purchase_locked` — Revoke only the selected package remainder, retaining its tombstone., `refresh_paid_base_locked` — Explicit paid/admin reset replaces only base, never purchased packages., `transition_to_unlimited_locked` — Explicit purchase of unlimited quota retires balances, retaining history., `refresh_managed_account` — Fresh locked panel observation and projection; caller owns commit., `change_managed_tariff_locked` — Admin switch retires old packages; resize preserves already spent base., `schedule_projection_after_commit` — Bounded immediate delivery; outer rollback discards in-memory callbacks., `stop_projection_tasks` — Drain then cancel immediate deliveries before grace/database shutdown., `prepare_grace_accounting` — Included in grace's durable PENDING/RESTORING checkpoint transaction., `finish_grace_accounting` — Advance the watermark through confirmed grace exit; never debit overlay., `restore_managed_grace` — Grace gateway restores current paid projection, never its old raw ceiling., `stage_authorized_activation` — Persist authorized admin activation or paid daily resume before commit.
+  Функции: `read_counters`, `settle_snapshot`, `traffic_accounting_summary` — Read the last settled balances without locking, committing or panel IO., `lock_accounting_subscription` — User → grace advisory lease → Subscription; caller retains transaction., `require_limited_grace_topup` — Validate paid recovery under the existing User/grace/Subscription lease., `ensure_managed_account` — Durable, resumable preflight BEFORE opening the money transaction., `calendar_anchors` — Anchor pair for next_base_refresh: the panel epoch, or the paid period., `reconcile_account_locked` — Settle a fresh GET; expire grants; issue at most one current calendar base., `grant_purchase_locked` — Charge and purchase must commit in the same caller-owned transaction., `revoke_purchase_locked` — Revoke only the selected package remainder, retaining its tombstone., `refresh_paid_base_locked` — Explicit paid/admin reset replaces only base, never purchased packages., `transition_to_unlimited_locked` — Explicit purchase of unlimited quota retires balances, retaining history., `refresh_managed_account` — Fresh locked panel observation and projection; caller owns commit., `change_managed_tariff_locked` — Admin switch retires old packages; resize preserves already spent base., `schedule_projection_after_commit` — Bounded immediate delivery; outer rollback discards in-memory callbacks., `stop_projection_tasks` — Drain then cancel immediate deliveries before grace/database shutdown., `prepare_grace_accounting` — Included in grace's durable PENDING/RESTORING checkpoint transaction., `finish_grace_accounting` — Advance the watermark through confirmed grace exit; never debit overlay., `restore_managed_grace` — Grace gateway restores current paid projection, never its old raw ceiling., `stage_authorized_activation` — Persist authorized admin activation or paid daily resume before commit.
 - `app/services/traffic_accounting_store.py` — Python-модуль
   Классы: нет
   Функции: `load_account`, `initialize_account`, `save_account`
 - `app/services/traffic_accounting_sync.py` — Python-модуль
   Классы: нет
-  Функции: `stage_managed_sync` — Join requested fields before commit; retries recompute their latest values.
+  Функции: `stage_managed_sync` — Join requested fields before commit; retries recompute their latest values., `managed_quota_drift` — Quota fields someone changed in the panel since the bot's last projection.
 - `app/services/traffic_accounting_worker.py` — Python-модуль
-  Классы: `TrafficAccountingWorker` (10 методов)
+  Классы: `TrafficAccountingWorker` (12 методов)
   Функции: нет
 - `app/services/traffic_base_grant_service.py` — Python-модуль
   Классы: нет
   Функции: `stage_paid_base_grant` — Called only for an explicit paid/reset decision, inside its money transaction., `apply_pending_base_grants_locked` — Fresh usage first; never resurrect an old grant after a newer base operation.
+- `app/services/traffic_cycle_anchor.py` — Python-модуль
+  Классы: нет
+  Функции: `paid_period_anchors` — (якорь текущего цикла, начало следующего оплаченного периода или None)., `advance_paid_period` — Сдвинуть якоря при ОПЛАЧЕННОМ продлении. Бонусные дни сюда не приходят., `restart_paid_period` — Оплаченный срок начинается заново с ``now`` (замена, оплаченная смена тарифа).
 - `app/services/traffic_monitoring_service.py` — Python-модуль
   Классы: `TrafficViolation`, `TrafficMonitoringServiceV2` (35 методов), `TrafficMonitoringSchedulerV2` (9 методов), `TrafficMonitoringService` (6 методов), `TrafficMonitoringScheduler` (9 методов)
   Функции: нет
@@ -2054,6 +2057,9 @@
 - `app/services/traffic_package_usage.py` — Python-модуль
   Классы: нет
   Функции: `read_panel_used_gb`
+- `app/services/traffic_paid_period.py` — Python-модуль
+  Классы: `PaidPeriodResetScan` (3 методов)
+  Функции: `align_managed_paid_period_refresh` — Подтянуть ближе уже запланированное обновление управляемой квоты., `reset_due` — Нужен ли сброс счётчика для границы; None — панель не сообщает отметку сброса., `is_reset_candidate` — Те же условия, что у выборки кандидатов, — для повторной проверки под блокировкой., `process_paid_period_resets` — Классический учёт: обнулить счётчик панели на границах MONTH_PAID_PERIOD.
 - `app/services/traffic_purchase_service.py` — Python-модуль
   Классы: нет
   Функции: `add_subscription_traffic`, `prepare_traffic_purchase` — Call before any monetary mutation or row locks in the caller transaction., `finish_traffic_purchase` — Run best-effort hooks only after the atomic purchase has committed., `prepare_user_tariff_switch` — Settle packaged traffic before a user switch mutates its nominal rights., `lock_daily_accounting_subscription` — Serialize daily state decisions with migration and grace before charging., `stage_daily_resume_grant` — Persist the reset decision in the same transaction as the new paid day.
@@ -2219,10 +2225,10 @@
   Функции: `resolve_panel_user_tag` — Тег для панельного аккаунта подписки.
 - `app/services/panel_sync/traffic_strategy.py` — Python-модуль
   Классы: нет
-  Функции: `get_traffic_reset_strategy` — Стратегия сброса трафика: настройка тарифа, иначе общая из конфига.
+  Функции: `get_business_reset_strategy` — Календарь, по которому бот обновляет базовую квоту., `counter_resets_periodically` — Обнулится ли счётчик used сам по календарю — панелью или ботом., `get_traffic_reset_strategy` — Стратегия сброса трафика: настройка тарифа, иначе общая из конфига.
 - `app/services/panel_sync/writer.py` — Python-модуль
   Классы: `DeviceLimitReconciliationError`, `PanelWriteResult`
-  Функции: `write_panel_user_with_squad_recovery` — Recover a rejected write only when a fresh catalog proves stale squads., `push_subscription` — Отправить состояние подписки в панель., `patch_panel_account` — Обновить карточку аккаунта в панели, не трогая состояние подписки., `rotate_subscription_link` — Выдать подписке новую ссылку: прежняя перестаёт работать, устройства сброшены., `patch_panel_squads` — Переназначить аккаунту сквады тарифа., `patch_managed_traffic` — Accounting coordinator's narrow write, under its shared database lease., `reset_managed_devices_once` — Explicit action only; retrying quota delivery must not evict new devices., `write_managed_payload_locked` — Delivery-only write after the coordinator committed its quota intent., `create_managed_replacement`
+  Функции: `write_panel_user_with_squad_recovery` — Recover a rejected write only when a fresh catalog proves stale squads., `push_subscription` — Отправить состояние подписки в панель., `patch_panel_account` — Обновить карточку аккаунта в панели, не трогая состояние подписки., `rotate_subscription_link` — Выдать подписке новую ссылку: прежняя перестаёт работать, устройства сброшены., `patch_panel_squads` — Переназначить аккаунту сквады тарифа., `patch_managed_traffic` — Accounting coordinator's narrow write, under its shared database lease., `reset_panel_traffic_counter` — Обнулить счётчик used в панели по границе цикла, который ведёт бот., `reset_managed_devices_once` — Explicit action only; retrying quota delivery must not evict new devices., `write_managed_payload_locked` — Delivery-only write after the coordinator committed its quota intent., `create_managed_replacement`
 
 #### app/services/payment
 
@@ -3534,6 +3540,12 @@
 - `migrations/alembic/versions/0153_raffles.py` — Python-модуль
   Классы: нет
   Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0154_traffic_counter_reset_marker.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0155_subscription_traffic_cycle_anchor.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
 
 ## scripts
 
@@ -3807,6 +3819,9 @@
 - `tests/cabinet/test_admin_legal_pages_routes.py` — Python-модуль
   Классы: нет
   Функции: `test_admin_legal_pages_routes_registered`, `test_legal_responses_expose_env_lock_flag`, `test_set_display_mode_commits`, `test_set_display_mode_env_locked_conflict`, `test_set_display_mode_env_locked_same_value_allowed`, `test_require_language_rejects_unknown`
+- `tests/cabinet/test_admin_managed_traffic_usage.py` — Python-модуль
+  Классы: нет
+  Функции: `test_admin_card_reports_accounting_usage_for_managed`, `test_admin_card_reports_accounting_usage_while_migrating` — A migrating subscription whose accounting state is ready already shows the bot's usage.
 - `tests/cabinet/test_admin_overpay_certificate_routes.py` — Python-модуль
   Классы: нет
   Функции: `p12_bytes`, `stubbed_service`, `test_admin_overpay_certificate_routes_registered`, `test_upload_certificate_commits`, `test_upload_certificate_env_locked_warning`, `test_upload_certificate_invalid_returns_422`, `test_upload_certificate_oversize_returns_413`, `test_delete_certificate_commits`
@@ -4384,6 +4399,9 @@
 - `tests/contracts/test_local_day_guard.py` — Python-модуль
   Классы: нет
   Функции: `find_violations`, `test_known_utc_sites_still_exist` — Список исключений не должен пережить переименование: каждая функция обязана существовать., `test_detector_sees_every_idiom` — Сторож не ослеп: на синтетическом примере находит все пять идиом., `test_app_has_no_hand_made_utc_days`
+- `tests/contracts/test_paid_term_moves_traffic_cycle_anchor.py` — Python-модуль
+  Классы: нет
+  Функции: `collect_offenders`, `test_every_paid_term_moves_the_traffic_cycle_anchor`, `test_known_exceptions_still_exist`, `test_detector_sees_the_paths_from_the_review` — Самопроверка: без помощника эти функции попали бы в нарушители., `test_detector_flags_a_bare_assignment`
 - `tests/contracts/test_projection_reads_grace_marker_after_snapshot.py` — Python-модуль
   Классы: нет
   Функции: `test_every_projection_reads_the_grace_marker_after_the_panel_snapshot`
@@ -4437,6 +4455,9 @@
 - `tests/crud/test_extend_expired_keeps_tariff_traffic_limit.py` — Python-модуль
   Классы: нет
   Функции: `test_expired_tariff_renewal_keeps_tariff_limit_when_fixed_limit_is_zero`, `test_expired_tariff_renewal_ignores_fixed_limit_value` — И ненулевая глобальная настройка тарифу не указ: у тарифа свой лимит., `test_expired_unlimited_tariff_stays_unlimited`, `test_unlimited_tariff_renewal_drops_a_leftover_limit` — Жалоба 2026-09-15: грейс оставил в подписке лимит «расход + 1 ГБ» (103 ГБ), `test_expired_renewal_keeps_active_topup_on_top_of_tariff_base`, `test_expired_renewal_drops_expired_topup_and_returns_to_tariff_base`, `test_expired_renewal_heals_zeroed_limit_in_selectable_mode` — Подписка, которой прошлый баг уже выдал безлимит, при продлении возвращается к тарифу., `test_custom_traffic_tariff_keeps_the_chosen_base`, `test_custom_traffic_tariff_falls_back_to_tariff_default_when_base_is_lost`, `test_classic_expired_renewal_still_takes_the_fixed_limit` — Без тарифа базовый лимит по-прежнему из настройки фиксированного режима., `test_active_tariff_renewal_keeps_tariff_base_plus_active_topup`, `test_active_tariff_renewal_heals_zeroed_limit` — Продление ещё живой подписки тоже возвращает лимит тарифа — иначе тот, кто, `test_expired_renewal_with_reset_off_heals_zeroed_limit`, `test_active_renewal_heals_zeroed_limit_but_keeps_active_topup`, `test_active_renewal_of_unlimited_tariff_stays_unlimited`, `test_classic_active_renewal_keeps_its_limit` — Классическая подписка тарифа не имеет — её лимит продление не пересобирает., `test_reset_off_expired_renewal_keeps_the_limit`
+- `tests/crud/test_extend_moves_paid_period_anchor.py` — Python-модуль
+  Классы: нет
+  Функции: `test_early_renewal_starts_next_cycle_at_previous_end`, `test_renewal_after_expiry_restarts_cycle_now`, `test_shortening_keeps_anchors`, `test_bonus_days_never_move_the_anchor` — Referral, promo, wheel, contest and admin days: no early renewal, no extra base., `test_free_tariff_switch_keeps_the_cycle` — A switch that does not reset usage (free) grants no fresh base., `test_paid_tariff_switch_with_reset_restarts_the_cycle`, `test_recurring_model_extension_moves_the_anchor` — Lava, Platega, Cashera and CisPay extend through the model method.
 - `tests/crud/test_free_tariff_day_reset.py` — Python-модуль
   Классы: нет
   Функции: `test_is_free_paid_periodic`, `test_is_free_zero_periodic`, `test_is_free_mixed_is_not_free`, `test_is_free_empty_prices_not_free`, `test_is_free_daily_zero`, `test_is_free_daily_paid`, `test_paid_sub_carries_days`, `test_free_source_does_not_carry`, `test_trial_does_not_carry_by_default`, `test_trial_carries_only_when_add_on_and_reset_off`, `test_reset_free_days_overrides_trial_add` — Ядро фикса: TARIFF_SWITCH_RESET_FREE_DAYS=true перебивает, `test_carry_trial_helper_matrix`, `test_is_free_source_tariff_true`, `test_is_free_source_tariff_false_for_paid`, `test_is_free_source_tariff_handles_missing`, `test_is_free_source_tariff_safe_on_error` — Любая ошибка lookup → False (переносим дни как раньше, смена не падает).
@@ -4989,7 +5010,7 @@
   Функции: `test_rejected_prefill_then_exact_retry_creates_exact_pending_invoice`
 - `tests/database/test_traffic_accounting_postgres.py` — Python-модуль
   Классы: нет
-  Функции: `seed`, `test_concurrent_stale_writer_cannot_restore_consumed_bytes`, `test_migration_does_not_touch_existing_quota_and_prevents_lossy_downgrade`
+  Функции: `seed`, `test_concurrent_stale_writer_cannot_restore_consumed_bytes`, `test_migration_does_not_touch_existing_quota_and_prevents_lossy_downgrade`, `test_paid_period_anchor_migration_is_idempotent`
 - `tests/database/test_traffic_accounting_repurchase_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_repurchase_after_cleanup`
@@ -5005,6 +5026,9 @@
 - `tests/database/test_traffic_expiry_races_postgres.py` — Python-модуль
   Классы: нет
   Функции: `isolate_external_effects`, `seed`, `test_stale_second_worker_does_not_remove_active_package`, `test_expiration_cannot_overwrite_concurrent_topup`, `test_rescheduled_candidate_is_not_expired_from_stale_snapshot`, `test_deferred_expiration_releases_lock_without_changing_packages`, `test_cancelled_expiration_releases_lock`, `test_failed_subscription_does_not_abort_remaining_batch`, `test_expiration_refreshes_cached_totals_after_completed_topup`, `test_panel_rollback_keeps_expiry_and_enqueues_retry`
+- `tests/database/test_traffic_paid_period_scan_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_panel_read_holds_no_row_locks_and_marker_is_durable`
 - `tests/database/test_traffic_purchase_atomic_postgres.py` — Python-модуль
   Классы: нет
   Функции: `seed`, `stage_purchase`, `test_parallel_purchase_never_loses_quota_or_partially_charges`, `test_telegram_accounting_failure_preserves_language_after_rollback`
@@ -6174,6 +6198,9 @@
 - `tests/services/test_managed_daily_resume.py` — Python-модуль
   Классы: нет
   Функции: `test_managed_daily_resume_atomic`, `test_paid_daily_resume_reopens_disabled_panel_without_regranting_by_default`
+- `tests/services/test_managed_quota_override_notice.py` — Python-модуль
+  Классы: нет
+  Функции: `test_drift_detects_manual_limit_and_strategy`, `test_drift_ignored_while_the_bot_has_undelivered_changes`, `test_manual_quota_change_warns_and_notifies_admins_once`, `test_admin_notification_text_names_where_to_change`
 - `tests/services/test_managed_traffic_reset_hooks.py` — Python-модуль
   Классы: нет
   Функции: `test_managed_reset_webhook_does_not_zero_usage_or_reactivate`, `test_managed_daily_intent_confirms_base_grant_without_physical_reset`, `test_paid_managed_reset_is_atomic_and_same_confirmation_charges_once`, `test_managed_admin_sync_never_calls_physical_reset`, `test_open_grace_rejects_admin_mutation_before_panel_read`, `test_old_admin_confirmation_cannot_regrant_after_another_switch`, `test_rejected_admin_switch_does_not_cancel_recurring`, `test_open_grace_rejects_paid_reset_before_charge`, `test_managed_status_webhook_uses_fresh_quota_ownership`, `no_cispay_binding_in_legacy_unit_scenarios` — These scenarios have no CisPay consent; live-agreement guards use real PostgreSQL tests.
@@ -6690,6 +6717,9 @@
 - `tests/services/test_traffic_accounting_callbacks.py` — Python-модуль
   Классы: нет
   Функции: `test_projection_waits_for_outer_commit_and_rollback_discards_callbacks`, `test_stop_drains_inflight_projection_tasks`
+- `tests/services/test_traffic_accounting_counter_reset.py` — Python-модуль
+  Классы: `ResettablePanel` (2 методов)
+  Функции: `test_observe_usage_accepts_counter_drop_after_reset` — A reset zeroes only the resettable counter; lifetime settles the bytes., `seed`, `test_calendar_refresh_resets_counter_once_and_projects_remaining`, `test_lost_commit_after_reset_does_not_reset_twice`, `test_no_reset_without_calendar_refresh`
 - `tests/services/test_traffic_accounting_lifecycle.py` — Python-модуль
   Классы: нет
   Функции: `seed`, `test_generic_enable_does_not_open_exhausted_managed_account`, `test_generic_enable_keeps_nonquota_admin_disable`, `test_planned_delete_commits_last_usage_before_external_delete`, `test_explicit_admin_activation_survives_nonquota_panel_disable`, `test_delivery_marks_only_first_quota_exhaustion_as_grace_candidate`, `test_usage_exhausted_between_delivery_reads_marks_grace_candidate`, `test_explicit_activation_rollback_cannot_unban_account`, `test_cleanup_retires_ledger_and_pending_grants_without_erasing_history`, `test_telegram_admin_activation_stages_durable_intent`, `test_cabinet_admin_activation_stages_durable_intent`, `test_managed_admin_cannot_forge_usage_or_partially_change_limit`, `test_managed_admin_limit_change_stages_resize_without_reset`, `test_admin_classic_trial_purchase_stages_unlimited_conversion_atomically`, `test_admin_revoke_retires_only_selected_package_remaining`
@@ -6732,6 +6762,12 @@
 - `tests/services/test_traffic_package_usage.py` — Python-модуль
   Классы: нет
   Функции: `test_usage_reader_selects_account_and_preserves_transaction`
+- `tests/services/test_traffic_paid_period.py` — Python-модуль
+  Классы: `LegacyPanel` (3 методов)
+  Функции: `at`, `test_cycle_follows_the_day_of_payment` — Paid on 9 Nov for 360 days: refresh on 9 Dec, 9 Jan, ... at the payment time., `test_no_refresh_on_the_day_of_payment_itself`, `test_month_end_anchor_clamps_without_drifting`, `test_last_boundary_with_month_end_anchor`, `test_local_timezone_keeps_wall_clock_day`, `test_next_paid_period_start_interrupts_the_cycle` — Early renewal: the new cycle starts when the next paid period starts., `test_next_base_refresh_dispatches_paid_period`, `subscription`, `test_anchor_falls_back_to_start_date`, `test_early_renewal_schedules_next_period_start`, `test_second_early_renewal_keeps_the_earlier_period_start`, `test_renewal_after_next_period_started_promotes_it`, `test_expired_subscription_restarts_cycle_when_access_resumes`, `test_tariff_change_restarts_cycle`, `panel`, `test_reset_due_only_before_boundary`, `test_fresh_account_needs_no_reset`, `test_unknown_reset_marker_is_not_a_reset_decision`, `test_legacy_reset_happens_once_per_boundary_even_after_lost_response`, `test_legacy_reset_skips_managed_and_other_modes`, `test_managed_paid_period_refresh_follows_subscription_anchor`, `test_panel_gets_no_reset_while_the_bot_keeps_the_calendar`, `test_bot_admin_lists_the_mode`, `test_managed_refresh_is_only_pulled_earlier`
+- `tests/services/test_traffic_paid_period_scan.py` — Python-модуль
+  Классы: `CountingFactory` (2 методов), `Panel` (3 методов)
+  Функции: `at`, `test_monthly_boundary_just_before_the_next_paid_period_is_skipped` — 30 days from 1 Feb end on 3 Mar; the 1 Mar boundary would refresh twice in two days., `test_boundary_well_before_the_next_paid_period_is_kept`, `scan_db`, `test_panel_is_read_with_no_session_open_and_reset_applied`, `test_scan_is_bounded_and_continues_after_its_cursor`, `test_scan_stops_at_its_time_budget`, `test_unneeded_reset_is_marked_so_the_panel_is_not_asked_again`, `test_worker_runs_the_reset_scan_as_its_own_task`, `test_first_scan_after_enabling_only_records_the_boundary`, `test_switching_a_tariff_to_the_mode_forgets_old_markers`, `test_change_between_panel_read_and_lock_cancels_the_reset`, `test_global_default_covers_subscriptions_without_a_tariff`, `test_paid_period_counts_as_a_resetting_mode`, `test_daily_service_defers_a_limit_drop_until_the_paid_period_reset`
 - `tests/services/test_traffic_purchase_atomic.py` — Python-модуль
   Классы: нет
   Функции: `test_managed_topup_requires_snapshot_before_any_mutation`, `test_debit_and_grant_roll_back_together`, `test_successful_grant_remains_uncommitted_until_caller_commits`, `test_prepare_migrates_before_lease_then_reads_snapshot`, `test_purchase_commits_debit_package_and_ledger_together`, `test_topup_reactivation_preserves_managed_administrative_disable`, `test_telegram_topup_queues_panel_retry_when_sync_fails` — Отказ панели сервис возвращает как None: оплаченный трафик всё равно должен уйти в очередь повтора.
