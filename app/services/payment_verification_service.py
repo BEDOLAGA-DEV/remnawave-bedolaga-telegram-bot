@@ -263,6 +263,7 @@ class AutoPaymentVerificationService:
 
     def __init__(self) -> None:
         self._task: asyncio.Task[None] | None = None
+        self._reversal_task: asyncio.Task[None] | None = None
         self._payment_service: PaymentService | None = None
 
     def set_payment_service(self, payment_service: PaymentService) -> None:
@@ -273,6 +274,7 @@ class AutoPaymentVerificationService:
 
     async def start(self) -> None:
         await self.stop()
+        self._start_reversal_checks()
 
         if not settings.is_payment_verification_auto_check_enabled():
             logger.info('Автопроверка пополнений отключена настройками')
@@ -297,7 +299,41 @@ class AutoPaymentVerificationService:
             display_names=display_names,
         )
 
+    def _start_reversal_checks(self) -> None:
+        """Перепроверка неподтверждённых возвратов Overpay — независимо от автопроверки.
+
+        Overpay повторы вебхука не документирует, поэтому бот сам повторяет проверку
+        возврата по расписанию в платеже; это не опция, а часть обработки возврата.
+        """
+        if not self._payment_service or not settings.is_overpay_enabled():
+            return
+        self._reversal_task = asyncio.create_task(self._reversal_check_loop())
+
+    async def _reversal_check_loop(self) -> None:
+        from app.services.payment.overpay import retry_overpay_reversal_checks
+
+        try:
+            while True:
+                try:
+                    async with AsyncSessionLocal() as session:
+                        await retry_overpay_reversal_checks(session, self._payment_service)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    logger.warning('Перепроверка возвратов Overpay не удалась', error=str(error))
+                await asyncio.sleep(REVERSAL_CHECK_INTERVAL_SECONDS)
+        except asyncio.CancelledError:
+            raise
+
     async def stop(self) -> None:
+        reversal_task = self._reversal_task
+        if reversal_task and not reversal_task.done():
+            reversal_task.cancel()
+            try:
+                await reversal_task
+            except asyncio.CancelledError:
+                pass
+        self._reversal_task = None
         if self._task and not self._task.done():
             self._task.cancel()
             try:
@@ -334,16 +370,6 @@ class AutoPaymentVerificationService:
             return
 
         async with AsyncSessionLocal() as session:
-            if PaymentMethod.OVERPAY in methods:
-                # Overpay повторы вебхука не документирует: неподтверждённые API уведомления
-                # о возврате бот перепроверяет сам, по расписанию в платеже.
-                try:
-                    from app.services.payment.overpay import retry_overpay_reversal_checks
-
-                    await retry_overpay_reversal_checks(session, self._payment_service)
-                except Exception as error:
-                    await session.rollback()
-                    logger.warning('Перепроверка возвратов Overpay не удалась', error=str(error))
             try:
                 pending = await list_recent_pending_payments(session)
                 candidates = [record for record in pending if record.method in methods and not record.is_paid]
@@ -419,6 +445,9 @@ class AutoPaymentVerificationService:
                     await session.rollback()
                 raise
 
+
+# Шаг перепроверки возвратов Overpay: минимальная пауза расписания — 5 минут.
+REVERSAL_CHECK_INTERVAL_SECONDS = 60
 
 auto_payment_verification_service = AutoPaymentVerificationService()
 

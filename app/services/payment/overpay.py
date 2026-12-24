@@ -48,23 +48,40 @@ OVERPAY_REVERSAL_STATUSES = frozenset({'refunded', 'chargeback', 'representment'
 OVERPAY_PENDING_REVERSAL_STATUSES = frozenset({'chargeback', 'representment', 'refund_in_progress', 'reversed'})
 
 # Неподтверждённое API уведомление о возврате: проверка повторяется ботом (Overpay
-# повторы вебхука не документирует) — 5 мин, 10, 20, … до 8 попыток (~21 ч).
+# повторы вебхука не документирует). Паузы 5, 10, 20, 40, 80, 160, 320 мин: 8 попыток
+# за ~10,6 ч. После последней проверка останавливается; новый вебхук того же заказа
+# начинает новую серию не чаще раза в час — поддельный «refunded» или долгий сбой API
+# не отключают настоящий возврат навсегда.
 REVERSAL_CHECK_KEY = 'overpay_reversal_check'
 REVERSAL_CHECK_BASE_DELAY = timedelta(minutes=5)
 REVERSAL_CHECK_MAX_ATTEMPTS = 8
+REVERSAL_CHECK_RESTART_AFTER = timedelta(hours=1)
 
 
-def _reversal_check_not_due(payment: Any) -> bool:
+def _parse_moment(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _reversal_check_not_due(payment: Any, *, from_webhook: bool = False) -> bool:
+    """Проверка заказа запланирована на потом — API сейчас не спрашиваем.
+
+    Серия попыток исчерпана: из автопроверки — больше не проверяем; новый вебхук
+    начинает новую серию, если с остановки прошёл час.
+    """
     check = (getattr(payment, 'metadata_json', None) or {}).get(REVERSAL_CHECK_KEY) or {}
-    next_at = check.get('next_at')
     if not check:
         return False
-    if next_at is None:
-        return True  # попытки исчерпаны — разбор вручную
-    try:
-        return datetime.fromisoformat(next_at) > datetime.now(UTC)
-    except ValueError:
-        return False
+    now = datetime.now(UTC)
+    next_at = _parse_moment(check.get('next_at'))
+    if next_at is not None:
+        return next_at > now
+    gave_up_at = _parse_moment(check.get('gave_up_at'))
+    if not from_webhook:
+        return True
+    return gave_up_at is not None and now - gave_up_at < REVERSAL_CHECK_RESTART_AFTER
 
 
 async def retry_overpay_reversal_checks(db: AsyncSession, service: Any, *, limit: int = 50) -> int:
@@ -73,11 +90,14 @@ async def retry_overpay_reversal_checks(db: AsyncSession, service: Any, *, limit
 
     from app.database.models import OverpayPayment
 
+    # Только подошедшие по времени (ISO-метки в UTC сравниваются как строки), по сроку:
+    # ожидающие строки не вытесняют более новые.
+    next_at = OverpayPayment.metadata_json[REVERSAL_CHECK_KEY]['next_at'].as_string()
     rows = (
         await db.execute(
             select(OverpayPayment.id, OverpayPayment.metadata_json)
-            .where(OverpayPayment.metadata_json[REVERSAL_CHECK_KEY]['next_at'].as_string().is_not(None))
-            .order_by(OverpayPayment.id)
+            .where(next_at.is_not(None), next_at <= datetime.now(UTC).isoformat())
+            .order_by(next_at, OverpayPayment.id)
             .limit(limit)
         )
     ).all()
@@ -89,7 +109,9 @@ async def retry_overpay_reversal_checks(db: AsyncSession, service: Any, *, limit
             continue
         checked += 1
         try:
-            await service._apply_overpay_reversal(db, payment, webhook_status=check.get('status') or 'refunded')
+            await service._apply_overpay_reversal(
+                db, payment, webhook_status=check.get('status') or 'refunded', from_webhook=False
+            )
         except Exception as error:
             await db.rollback()
             logger.warning('Overpay: повторная проверка возврата не удалась', payment_id=payment_id, error=str(error))
@@ -421,7 +443,9 @@ class OverpayPaymentMixin:
             logger.exception('Overpay webhook: ошибка обработки', error=e)
             return False
 
-    async def _apply_overpay_reversal(self, db: AsyncSession, payment: Any, *, webhook_status: str) -> bool:
+    async def _apply_overpay_reversal(
+        self, db: AsyncSession, payment: Any, *, webhook_status: str, from_webhook: bool = True
+    ) -> bool:
         """Возврат/чарджбэк по вебхуку — только после подтверждения через API Overpay.
 
         API недоступен или не подтверждает (всё ещё ``charged``) — деньги, комиссия и
@@ -436,16 +460,16 @@ class OverpayPaymentMixin:
         from app.services.payment.provider_reversals import (
             Reversal,
             after_reversal_commit,
-            alert_unverified,
             apply_reversal,
             lock_payment_source,
             mark_review,
         )
 
         overpay_crud = import_module('app.database.crud.overpay')
-        if _reversal_check_not_due(payment):
+        if _reversal_check_not_due(payment, from_webhook=from_webhook):
             # Проверка этого заказа уже запланирована: API и админов не дёргаем на каждый повтор.
-            return False
+            # Это обработано (повторит сам бот) — не сбой.
+            return True
         try:
             remote = await overpay_service.get_payment(payment.order_id)
             order = remote if isinstance(remote, dict) and remote.get('status') else None
@@ -457,12 +481,12 @@ class OverpayPaymentMixin:
             await self._schedule_reversal_check(
                 db, payment.id, webhook_status, order_id=payment.order_id, error_type=type(error).__name__
             )
-            return False
+            return True
         if remote_status not in OVERPAY_REVERSAL_STATUSES:
             await self._schedule_reversal_check(
                 db, payment.id, webhook_status, order_id=payment.order_id, api_status=remote_status
             )
-            return False
+            return True
 
         cumulative = None
         if remote_status == 'refunded':
@@ -473,8 +497,11 @@ class OverpayPaymentMixin:
             except (InvalidOperation, ValueError):
                 cumulative = None
             if currency != (payment.currency or 'RUB').upper() or (raw_refunded and cumulative is None):
-                alert_unverified('overpay', status=webhook_status, order_id=payment.order_id, api_status=remote_status)
-                return False
+                # Несходящаяся валюта или сумма — по тому же расписанию: тревога первая и последняя.
+                await self._schedule_reversal_check(
+                    db, payment.id, webhook_status, order_id=payment.order_id, api_status=remote_status, mismatch=True
+                )
+                return True
         try:
             await lock_payment_source(db, OverpayPayment, payment.id)
             locked = await overpay_crud.get_overpay_payment_by_id_for_update(db, payment.id)
@@ -521,14 +548,16 @@ class OverpayPaymentMixin:
                 await db.rollback()
                 return
             check = dict((locked.metadata_json or {}).get(REVERSAL_CHECK_KEY) or {})
+            if check.get('gave_up_at') and check.get('next_at') is None:
+                check = {}  # новая серия после остановки (новый вебхук спустя час)
             attempts = int(check.get('attempts') or 0) + 1
             gave_up = attempts >= REVERSAL_CHECK_MAX_ATTEMPTS
+            now = datetime.now(UTC)
             check.update(
                 status=webhook_status,
                 attempts=attempts,
-                next_at=None
-                if gave_up
-                else (datetime.now(UTC) + REVERSAL_CHECK_BASE_DELAY * 2 ** (attempts - 1)).isoformat(),
+                next_at=None if gave_up else (now + REVERSAL_CHECK_BASE_DELAY * 2 ** (attempts - 1)).isoformat(),
+                gave_up_at=now.isoformat() if gave_up else None,
             )
             locked.metadata_json = {**(locked.metadata_json or {}), REVERSAL_CHECK_KEY: check}
             await db.commit()
