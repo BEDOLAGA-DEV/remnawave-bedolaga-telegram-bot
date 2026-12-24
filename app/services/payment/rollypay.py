@@ -371,7 +371,7 @@ class RollyPayPaymentMixin:
                     locked,
                     provider='rollypay',
                     status=status,
-                    event_key=event_key_from(payload, 'refund_request_id', 'refund_id', 'event_id'),
+                    event_key=event_key_from(payload, 'refund_request_id', 'refund_id'),
                     order_id=locked.order_id,
                 )
             locked.status = status

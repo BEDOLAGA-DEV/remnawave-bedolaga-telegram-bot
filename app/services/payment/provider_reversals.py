@@ -51,6 +51,7 @@ KIND_UNVERIFIED = 'unverified'
 KIND_ANOMALY = 'anomaly'
 KIND_AFTER_REPORTED_REFUND = 'after_reported_refund'
 KIND_FAILED = 'failed'
+KIND_BEFORE_ACTIVATION = 'before_activation'
 
 _ALERT_KEYS = {
     KIND_DEBITED: 'PAYMENT_REVERSAL_ALERT_DEBITED',
@@ -64,6 +65,7 @@ _ALERT_KEYS = {
     KIND_ANOMALY: 'PAYMENT_REVERSAL_ALERT_ANOMALY',
     KIND_AFTER_REPORTED_REFUND: 'PAYMENT_REVERSAL_ALERT_AFTER_REPORTED_REFUND',
     KIND_FAILED: 'PAYMENT_REVERSAL_ALERT_FAILED',
+    KIND_BEFORE_ACTIVATION: 'PAYMENT_REVERSAL_ALERT_BEFORE_ACTIVATION',
 }
 
 
@@ -276,6 +278,7 @@ async def _guest_reversal(
         if source_id is None:
             # Ещё не активирована: наград нет, доля записана в покупку.
             outcome.context['before_activation'] = True
+            outcome.kind = KIND_BEFORE_ACTIVATION
             return
         from app.services.payment_refund_share import lock_source_for_refund, reverse_rewards_for_refund
 
@@ -349,6 +352,10 @@ def mark_review(
     if marker in seen:
         return None
     seen.append(marker)
+    if status not in seen:
+        # Статус пишется всегда: по нему видно, что такой возврат уже сообщён (RollyPay:
+        # предупреждение на последующем чарджбэке), а повтор без id не тревожит второй раз.
+        seen.append(status)
     state['reviewed'] = seen
     if money_returned and not getattr(payment, 'is_paid', False) and getattr(payment, 'transaction_id', None) is None:
         # Возврат до зачисления: поздний «оплачен» деньги уже не зачислит.

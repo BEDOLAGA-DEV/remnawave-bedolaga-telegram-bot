@@ -7283,5 +7283,6 @@
   "PAYMENT_REVERSAL_ALERT_UNVERIFIED": "Refund or chargeback not confirmed by the provider API: money and rewards untouched, the check will be repeated — review manually if it stays unconfirmed",
   "PAYMENT_REVERSAL_ALERT_ANOMALY": "Provider refund or chargeback not applied: the operation is already recorded or the top-up is missing — money and rewards untouched, review manually",
   "PAYMENT_REVERSAL_ALERT_AFTER_REPORTED_REFUND": "Chargeback after an already reported refund: the rest of the payment was debited, commission and tickets reversed — the bot does not know that refund amount, do not debit it again manually",
-  "PAYMENT_REVERSAL_ALERT_FAILED": "Refund or chargeback was not processed because of an error: money and rewards untouched, processing will be retried — review manually if the error persists"
+  "PAYMENT_REVERSAL_ALERT_FAILED": "Refund or chargeback was not processed because of an error: money and rewards untouched, processing will be retried — review manually if the error persists",
+  "PAYMENT_REVERSAL_ALERT_BEFORE_ACTIVATION": "Landing purchase refunded before activation: nothing has been awarded for it yet, the refunded share is recorded on the purchase. The buyer can still activate the purchase — review it manually"
 }

@@ -282,6 +282,22 @@ async def accrue_facts(
             picked = pick_threshold(thresholds, payable)
             if picked is None:
                 return None
+    elif facts.guest_purchase_id is not None:
+        # Подарок: остаток перечитывается под блокировкой строки покупки — той же, что берёт
+        # возврат (FOR UPDATE): возврат либо уже учтён здесь, либо пересчитает начисление.
+        query = select(GuestPurchase.amount_kopeks, GuestPurchase.refunded_kopeks).where(
+            GuestPurchase.id == facts.guest_purchase_id
+        )
+        if lock:
+            query = query.with_for_update(read=True)
+        row = (await db.execute(query)).first()
+        if row is None:
+            return None
+        payable = max(0, abs(int(row.amount_kopeks or 0)) - int(row.refunded_kopeks or 0))
+        if payable < facts.amount_kopeks:
+            picked = pick_threshold(thresholds, payable)
+            if picked is None:
+                return None
 
     if in_accrual_gap(raffle.accrual_gaps, facts.paid_at):
         # Розыгрыш был снят с публикации без догонки (решение владельца №17).
