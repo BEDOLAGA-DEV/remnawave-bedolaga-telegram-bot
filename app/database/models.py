@@ -5966,7 +5966,7 @@ class SubscriptionRenewalOperation(Base):
 #
 # Розыгрыши призов за реальные платежи. Спека:
 # .claude/specs/2026-12-24-raffle-module-spec.md. Модели совпадают с миграцией
-# 0155_raffles: свежая база ставится через create_all + stamp head.
+# 0153_raffles: свежая база ставится через create_all + stamp head.
 
 
 class Raffle(Base):

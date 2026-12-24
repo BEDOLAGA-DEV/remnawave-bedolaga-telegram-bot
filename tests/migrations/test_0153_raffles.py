@@ -1,4 +1,4 @@
-"""Миграция 0155: свежая установка (create_all) и обновлённая приходят к одной схеме.
+"""Миграция 0153: свежая установка (create_all) и обновлённая приходят к одной схеме.
 
 Плюс идемпотентность (повторный upgrade) и обратимость. Частичные уникальные
 индексы побед проверяются по условию WHERE в SQLite.
@@ -32,7 +32,7 @@ TABLES = [
 
 
 def _migration():
-    return importlib.import_module('migrations.alembic.versions.0155_raffles')
+    return importlib.import_module('migrations.alembic.versions.0153_raffles')
 
 
 def _referenced(conn) -> None:
@@ -114,4 +114,4 @@ def test_downgrade_and_reupgrade(tmp_path):
 
 def test_revision_chain():
     migration = _migration()
-    assert (migration.revision, migration.down_revision) == ('0155', '0152')
+    assert (migration.revision, migration.down_revision) == ('0153', '0152')
