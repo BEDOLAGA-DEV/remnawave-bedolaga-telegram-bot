@@ -25,11 +25,12 @@ from app.database.models import (
     User,
 )
 from app.services.payment.payhot import PayHotPaymentMixin
-from tests.database.test_payhot_payments_postgres import remote as topup_remote
-from tests.database.test_payhot_payments_postgres import seed as seed_topup
-from tests.database.test_payhot_recurrent_acceptance_postgres import MANDATE_ID
-from tests.database.test_payhot_recurrent_acceptance_postgres import remote as enrollment_remote
-from tests.database.test_payhot_recurrent_acceptance_postgres import seed as seed_recurring
+from tests.database.test_payhot_payments_postgres import remote as topup_remote, seed as seed_topup
+from tests.database.test_payhot_recurrent_acceptance_postgres import (
+    MANDATE_ID,
+    remote as enrollment_remote,
+    seed as seed_recurring,
+)
 from tests.fixtures.postgres_db import postgres_sessions
 
 

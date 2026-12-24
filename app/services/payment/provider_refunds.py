@@ -69,8 +69,11 @@ async def apply_provider_refund(
     """
     from app.database.crud.transaction import create_transaction, get_transaction_by_external_id
     from app.database.crud.user import get_user_by_id, lock_user_for_update
+    from app.services.payment_refund_share import lock_source_for_refund
 
     refund_kopeks = max(int(refund_kopeks), 0)
+    # Платёж-источник — раньше плательщика (порядок Transaction → User).
+    await lock_source_for_refund(db, source_transaction_id)
 
     existing = await get_transaction_by_external_id(db, refund_external_id, payment_method)
     if existing is not None:

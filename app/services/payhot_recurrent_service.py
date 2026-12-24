@@ -293,6 +293,8 @@ async def accept_enrollment_payment(db, payment_id, data, *, bot=None):
     tx = None
     refund_outcome = None
     try:
+        if isinstance(data, dict) and data.get('status') in ('refunded', 'partially_refunded'):
+            await _lock_refunded_source(db, payment.transaction_id)
         user, target, agreement = await _lock_target(db, agreement_id)
         payment = await db.scalar(
             select(PayHotPayment)
@@ -503,12 +505,20 @@ async def refresh_payhot_enrollment(db, agreement_id, *, bot=None):
     return None
 
 
+async def _lock_refunded_source(db, transaction_id):
+    """Refund: the source payment row before the owner (Transaction → User), as disputes do."""
+    from app.services.payment_refund_share import lock_source_for_refund
+
+    await lock_source_for_refund(db, transaction_id)
+
+
 async def _apply_refund(db, transaction_id, data, amount_kopeks, refund_key):
     """Refund of a period paid by HOT Pay: reverse rewards; debit only a balance credit.
 
     A period granted directly (SUBSCRIPTION_PAYMENT) never reached the balance, so the
     balance stays; a charge credited to the balance (DEPOSIT, subscription changed)
-    is debited like other providers' refunds. The user row is already locked.
+    is debited like other providers' refunds. The source row and then the user row
+    are already locked.
     """
     if transaction_id is None or not isinstance(data, dict):
         return None
@@ -536,6 +546,8 @@ async def accept_recurring_charge(db, attempt_id, data, *, refunded=False, refun
     tx = None
     refund_outcome = None
     try:
+        if refunded:
+            await _lock_refunded_source(db, attempt.transaction_id)
         user, target, agreement = await _lock_target(db, agreement_id)
         attempt = await db.scalar(
             select(PayHotChargeAttempt)

@@ -108,6 +108,7 @@ async def test_handlers_capture_recipient_language_before_commit(service, monkey
 
     reverse = AsyncMock()
     monkeypatch.setattr(payment_refund_share, 'reverse_rewards_for_refund', reverse)
+    monkeypatch.setattr(payment_refund_share, 'lock_source_for_refund', AsyncMock())
     create = AsyncMock()
     monkeypatch.setattr(tribute_service, 'create_transaction', create)
     from app.database.crud import user as user_crud

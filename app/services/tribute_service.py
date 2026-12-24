@@ -347,9 +347,13 @@ class TributeService:
                     )
                     break
 
-                # Lock user row to prevent concurrent balance race conditions
+                # Платёж-источник — раньше плательщика (порядок Transaction → User).
                 from app.database.crud.user import lock_user_for_update
+                from app.services.payment_refund_share import lock_source_for_refund
 
+                deposit = await get_transaction_by_external_id(session, f'donation_{payment_id}', PaymentMethod.TRIBUTE)
+                if deposit is not None and deposit.user_id == user.id:
+                    await lock_source_for_refund(session, deposit.id)
                 user = await lock_user_for_update(session, user)
                 await create_transaction(
                     db=session,
@@ -366,7 +370,6 @@ class TributeService:
                     user.balance_kopeks -= amount_kopeks
 
                 # Комиссии пригласивших с возвращённого пополнения сторнируются в том же commit.
-                deposit = await get_transaction_by_external_id(session, f'donation_{payment_id}', PaymentMethod.TRIBUTE)
                 if deposit is not None and deposit.user_id == user.id:
                     # Доля — по сумме возврата из события; билеты розыгрышей — в том же commit.
                     from app.services.payment_refund_share import reverse_rewards_for_refund

@@ -229,6 +229,7 @@ async def test_refund_success_debits_balance_and_marks_transaction_refunded(
     mark_refunded = AsyncMock()
     reverse = AsyncMock()
     monkeypatch.setattr('app.services.payment_refund_share.reverse_rewards_for_refund', reverse)
+    monkeypatch.setattr('app.services.payment_refund_share.lock_source_for_refund', AsyncMock())
     monkeypatch.setattr(
         'app.services.apple_iap.get_apple_transaction_by_transaction_id_for_update', AsyncMock(return_value=apple_txn)
     )

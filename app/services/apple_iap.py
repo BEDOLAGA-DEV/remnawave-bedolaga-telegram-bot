@@ -814,6 +814,10 @@ class AppleIAPNotificationService:
         if apple_txn.environment == 'Sandbox' and settings.get_apple_iap_environment() == 'Production':
             return 'sandbox_ignored'
 
+        from app.services.payment_refund_share import lock_source_for_refund
+
+        # Платёж-источник — раньше плательщика (порядок Transaction → User).
+        await lock_source_for_refund(db, apple_txn.transaction_id_fk)
         user = await lock_user_for_pricing(db, apple_txn.user_id)
         refund_amount = min(apple_txn.amount_kopeks, user.balance_kopeks)
         if refund_amount < apple_txn.amount_kopeks:
@@ -882,7 +886,10 @@ class AppleIAPNotificationService:
             return 'sandbox_ignored'
 
         from app.database.crud.user import add_user_balance, get_user_by_id
+        from app.services.payment_refund_share import lock_source_for_refund
 
+        # Платёж-источник — раньше плательщика (порядок Transaction → User).
+        await lock_source_for_refund(db, apple_txn.transaction_id_fk)
         user = await get_user_by_id(db, apple_txn.user_id)
         if not user:
             return 'user_not_found'

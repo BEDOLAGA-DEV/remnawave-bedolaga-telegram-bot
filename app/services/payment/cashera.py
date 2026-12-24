@@ -387,7 +387,10 @@ class CasheraPaymentMixin:
             return
 
         from app.database.crud.user import lock_user_for_update
+        from app.services.payment_refund_share import lock_source_for_refund
 
+        # Платёж-источник — раньше плательщика (порядок Transaction → User).
+        await lock_source_for_refund(db, payment.transaction_id)
         user = await lock_user_for_update(db, user)
         debit = min(max(user.balance_kopeks, 0), payment.amount_kopeks)
         shortfall = payment.amount_kopeks - debit

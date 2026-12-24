@@ -13,8 +13,8 @@
 * Оплата подписки напрямую (SUBSCRIPTION_PAYMENT) — деньги на баланс не
   приходили, баланс не трогается; сторнируются только доля комиссий и билеты.
 
-Без commit. Вызывающий уже держит плательщика (User) ``FOR UPDATE``; после commit
-вызывает ``after_payhot_refund_commit``.
+Без commit. Вызывающий уже взял строку платежа-источника (``lock_source_for_refund``),
+затем плательщика (User); после commit вызывает ``after_payhot_refund_commit``.
 """
 
 from __future__ import annotations

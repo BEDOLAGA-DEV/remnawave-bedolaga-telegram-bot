@@ -232,6 +232,11 @@ class PayHotPaymentMixin:
             owner_id = payment.user_id
             metadata = dict(payment.metadata_json or {})
             guest = metadata.get('purpose') == 'guest_purchase' or 'purchase_token' in metadata
+            if isinstance(data, dict) and data.get('status') in ('refunded', 'partially_refunded'):
+                from app.services.payment_refund_share import lock_source_for_refund
+
+                # Возврат: платёж-источник — раньше плательщика (порядок Transaction → User).
+                await lock_source_for_refund(db, payment.transaction_id)
             user = None
             if owner_id is not None and not guest:
                 user = await db.scalar(

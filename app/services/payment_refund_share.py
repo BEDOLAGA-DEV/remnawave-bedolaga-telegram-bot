@@ -10,8 +10,12 @@
 * билеты розыгрышей пересчитываются по остатку платежа (обработчик
   ``raffle.annul`` читает ``refunded_kopeks``).
 
-Всё — в транзакции вызывающего, без commit. Порядок блокировок вызывающего:
-плательщик (User) → строка платежа (``FOR NO KEY UPDATE``) → получатели комиссий.
+Всё — в транзакции вызывающего, без commit. Порядок блокировок: строка платежа
+(``FOR NO KEY UPDATE``, ``lock_source_for_refund``) → плательщик (User) → получатели
+комиссий — как у пометки «оспорено». Начисление билетов, комиссии и «надгробия»
+держат строку платежа и пишут строки с FK на плательщика (KEY SHARE), поэтому
+плательщик, взятый ``FOR UPDATE`` раньше платежа, дал бы взаимоблокировку.
+Путь возврата обязан вызвать ``lock_source_for_refund`` до блокировки плательщика.
 Повтор уведомления о том же возврате сюда не доходит: идемпотентность держит
 вызывающий (id возврата, статус платежа).
 """
@@ -46,6 +50,13 @@ class RefundShare:
         if self.is_full:
             return amount_kopeks
         return amount_kopeks * max(self.refunded_kopeks, 0) // self.original_kopeks
+
+
+async def lock_source_for_refund(db: AsyncSession, source_transaction_id: int | None) -> Transaction | None:
+    """Первая блокировка пути возврата: строка платежа-источника, до плательщика."""
+    if source_transaction_id is None:
+        return None
+    return await _lock_source(db, source_transaction_id)
 
 
 async def _lock_source(db: AsyncSession, source_transaction_id: int) -> Transaction | None:
