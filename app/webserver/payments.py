@@ -166,6 +166,63 @@ async def _process_payment_service_callback(
                 pass
 
 
+def _alert_platega_reversal_failure(payload) -> None:
+    """Platega повторяет доставку при ошибке (docs.platega.com); сбой сторно — тревога админам."""
+    status_value = str((payload or {}).get('status') or '').upper() if isinstance(payload, dict) else ''
+    if status_value in {'CHARGEBACKED', 'PARTIALLY_REFUNDED'}:
+        from app.services.payment.provider_reversals import alert_failed
+
+        alert_failed('platega', status=status_value)
+
+
+def _is_reversal_event(provider: str, payload: dict) -> bool:
+    """Уведомление о возврате/чарджбэке — его обрабатываем сразу, а не фоном после 200."""
+    if not isinstance(payload, dict):
+        return False
+    status_value = str(payload.get('status') or '')
+    if provider == 'antilopay':
+        return payload.get('type') == 'refund' or status_value.upper() in {'CHARGEBACK', 'REVERSED'}
+    if provider == 'rollypay':
+        from app.services.payment.rollypay import ROLLYPAY_CHARGEBACK_EVENTS, ROLLYPAY_REFUND_EVENTS
+
+        return payload.get('event_type') in ROLLYPAY_CHARGEBACK_EVENTS | ROLLYPAY_REFUND_EVENTS or status_value in {
+            'chargeback',
+            'refunded',
+        }
+    if provider == 'overpay':
+        from app.services.payment.overpay import OVERPAY_REVERSAL_STATUSES
+
+        return status_value in OVERPAY_REVERSAL_STATUSES
+    if provider == 'etoplatezhi':
+        from app.services.payment.etoplatezhi import ETOPLATEZHI_REVERSAL_STATUSES
+
+        payment = payload.get('payment') if isinstance(payload.get('payment'), dict) else {}
+        return payment.get('status') in ETOPLATEZHI_REVERSAL_STATUSES
+    if provider in {'tabpay', 'paritypay'}:
+        return status_value.strip().upper() == 'REFUNDED'
+    return False
+
+
+async def _process_reversal_event(payment_service, payload: dict, method_name: str, provider: str) -> JSONResponse:
+    """Возврат/чарджбэк — синхронно; сбой — не-200 (шлюз повторит) и тревога админам.
+
+    Шлюзы повторяют доставку при не-2xx (TabPay, ParityPay, RollyPay, Antilopay,
+    Etoplatezhi, Platega, CisPay — по их документации). Overpay повторы не
+    документирует: его неподтверждённый возврат повторяет сам бот (автопроверка).
+    """
+    try:
+        success = await _process_payment_service_callback(payment_service, payload, method_name)
+    except Exception as error:
+        logger.exception('Обработка возврата у провайдера упала', provider=provider, error=error)
+        success = False
+    if success:
+        return JSONResponse({'status': True}, status_code=status.HTTP_200_OK)
+    from app.services.payment.provider_reversals import alert_failed
+
+    alert_failed(provider, status=str(payload.get('status') or payload.get('event_type') or ''))
+    return JSONResponse({'status': False}, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 def _mulenpay_amount_to_kopeks(value: object) -> int | None:
     """Convert a provider amount to exact kopeks without float rounding."""
     try:
@@ -975,12 +1032,14 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                     transaction_id=transaction_id,
                     payload_keys=sorted(payload) if isinstance(payload, dict) else None,
                 )
+                _alert_platega_reversal_failure(payload)
                 return JSONResponse(
                     {'status': 'error', 'reason': 'not_processed'},
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
             except Exception as e:
                 logger.exception('Platega webhook processing error', e=e)
+                _alert_platega_reversal_failure(payload)
                 return JSONResponse(
                     {'status': 'error', 'reason': 'not_processed'},
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -1555,6 +1614,8 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.warning('RollyPay webhook: invalid signature')
                 return JSONResponse({'status': False}, status_code=status.HTTP_403_FORBIDDEN)
 
+            if _is_reversal_event('rollypay', payload):
+                return await _process_reversal_event(payment_service, payload, 'process_rollypay_webhook', 'rollypay')
             try:
                 success = await _process_payment_service_callback(
                     payment_service,
@@ -1630,6 +1691,8 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 except StopAsyncIteration:
                     pass
 
+            if _is_reversal_event('overpay', payload):
+                return await _process_reversal_event(payment_service, payload, 'process_overpay_webhook', 'overpay')
             try:
                 success = await _process_payment_service_callback(
                     payment_service,
@@ -1726,6 +1789,11 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.warning('Etoplatezhi webhook: invalid signature')
                 return JSONResponse({'status': False}, status_code=status.HTTP_400_BAD_REQUEST)
 
+            if _is_reversal_event('etoplatezhi', payload):
+                return await _process_reversal_event(
+                    payment_service, payload, 'process_etoplatezhi_callback', 'etoplatezhi'
+                )
+
             # ACK instantly, process in background. Under callback bursts the
             # synchronous processing made EtoPlatezhi's client time out
             # (499/408) before we responded, triggering retries. The processor
@@ -1782,6 +1850,10 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.warning('Antilopay webhook: invalid signature')
                 return JSONResponse({'status': False}, status_code=status.HTTP_400_BAD_REQUEST)
 
+            if _is_reversal_event('antilopay', payload):
+                return await _process_reversal_event(
+                    payment_service, payload, 'process_antilopay_callback', 'antilopay'
+                )
             try:
                 success = await _process_payment_service_callback(
                     payment_service,
@@ -2047,6 +2119,11 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.warning('ParityPay webhook: invalid signature')
                 return JSONResponse({'status': 'error'}, status_code=status.HTTP_400_BAD_REQUEST)
 
+            if _is_reversal_event('paritypay', payload):
+                return await _process_reversal_event(
+                    payment_service, payload, 'process_paritypay_callback', 'paritypay'
+                )
+
             # Провайдер ждёт HTTP 200 как подтверждение доставки и иначе повторяет
             # до пяти раз. Подтверждаем сразу после проверки подписи, зачисление
             # доделываем фоном: обработчик берёт свою сессию БД и блокирует строку
@@ -2121,6 +2198,9 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
             # доставки безопасны. Потерянное фоном зачисление подхватит сверка
             # по API (SUPPORTED_AUTO_CHECK_METHODS), а drain_webhook_bg_tasks
             # не даёт задаче пропасть при остановке процесса.
+            if _is_reversal_event('tabpay', payload):
+                return await _process_reversal_event(payment_service, payload, 'process_tabpay_callback', 'tabpay')
+
             async def _process_tabpay_bg() -> None:
                 try:
                     success = await _process_payment_service_callback(
