@@ -7184,6 +7184,7 @@
   "RAFFLE_CARD_PROFILE_INCOMPLETE": "⚠️ پرسشنامه را پر کنید و قوانین را بپذیرید، وگرنه بلیت‌ها در قرعه‌کشی شرکت نمی‌کنند",
   "RAFFLE_CARD_PROFILE_AT_HANDOVER": "ℹ️ برای تحویل جایزه به پرسشنامه نیاز است",
   "RAFFLE_CARD_FROZEN": "🔢 شماره‌های قرعه‌کشی: {count}\nهش تصویر: <code>{hash}</code>",
+  "RAFFLE_CARD_TICKET_LIMIT": "🔢 سقف بلیت برای هر شرکت‌کننده: <b>{limit}</b>",
   "RAFFLE_BUTTON_MY_TICKETS": "🎫 بلیت‌های من",
   "RAFFLE_BUTTON_PROFILE": "📝 پرسشنامه",
   "RAFFLE_BUTTON_TOPUP": "💳 افزایش موجودی",

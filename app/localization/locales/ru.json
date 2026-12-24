@@ -7184,6 +7184,7 @@
   "RAFFLE_CARD_PROFILE_INCOMPLETE": "⚠️ Заполните анкету и примите правила, иначе билеты не попадут в розыгрыш",
   "RAFFLE_CARD_PROFILE_AT_HANDOVER": "ℹ️ Анкета понадобится для вручения приза",
   "RAFFLE_CARD_FROZEN": "🔢 Номеров в эфире: {count}\nХэш снимка: <code>{hash}</code>",
+  "RAFFLE_CARD_TICKET_LIMIT": "🔢 Лимит билетов на участника: <b>{limit}</b>",
   "RAFFLE_BUTTON_MY_TICKETS": "🎫 Мои билеты",
   "RAFFLE_BUTTON_PROFILE": "📝 Анкета",
   "RAFFLE_BUTTON_TOPUP": "💳 Пополнить баланс",

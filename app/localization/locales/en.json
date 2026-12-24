@@ -7184,6 +7184,7 @@
   "RAFFLE_CARD_PROFILE_INCOMPLETE": "⚠️ Fill in the profile and accept the rules, otherwise your tickets will not enter the draw",
   "RAFFLE_CARD_PROFILE_AT_HANDOVER": "ℹ️ The profile is needed to hand over a prize",
   "RAFFLE_CARD_FROZEN": "🔢 Numbers in the draw: {count}\nSnapshot hash: <code>{hash}</code>",
+  "RAFFLE_CARD_TICKET_LIMIT": "🔢 Ticket limit per participant: <b>{limit}</b>",
   "RAFFLE_BUTTON_MY_TICKETS": "🎫 My tickets",
   "RAFFLE_BUTTON_PROFILE": "📝 Profile",
   "RAFFLE_BUTTON_TOPUP": "💳 Top up balance",

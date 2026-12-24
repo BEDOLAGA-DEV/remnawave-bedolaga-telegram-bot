@@ -7184,6 +7184,7 @@
   "RAFFLE_CARD_PROFILE_INCOMPLETE": "⚠️ 请完善资料并接受规则，否则抽奖券不会参与开奖",
   "RAFFLE_CARD_PROFILE_AT_HANDOVER": "ℹ️ 领奖时需要填写资料",
   "RAFFLE_CARD_FROZEN": "🔢 参与开奖号码：{count}\n快照哈希：<code>{hash}</code>",
+  "RAFFLE_CARD_TICKET_LIMIT": "🔢 每位参与者的抽奖券上限：<b>{limit}</b>",
   "RAFFLE_BUTTON_MY_TICKETS": "🎫 我的抽奖券",
   "RAFFLE_BUTTON_PROFILE": "📝 资料",
   "RAFFLE_BUTTON_TOPUP": "💳 充值余额",

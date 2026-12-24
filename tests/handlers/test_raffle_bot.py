@@ -284,6 +284,7 @@ def _raffle(**overrides):
         title_i18n={'ru': 'Новогодний'},
         profile_mode='before_draw',
         banner_media_path=None,
+        max_tickets_per_user=None,
     )
     base.update(overrides)
     return SimpleNamespace(**base)
@@ -307,6 +308,23 @@ def test_card_text_renders_in_every_language(lang):
     text = handlers.build_card_text(get_texts(lang), raffle, card, lang)
     assert '&lt;розыгрыш&gt;' in text
     assert 'a' * 64 in text and '42' in text
+
+
+@pytest.mark.parametrize('lang', ['ru', 'en', 'ua', 'zh', 'fa'])
+@pytest.mark.parametrize('limit', [None, 7])
+def test_card_shows_the_ticket_limit_only_when_it_is_set(lang, limit):
+    from app.localization.texts import get_texts
+
+    texts = get_texts(lang)
+    card = {
+        'title': 'R',
+        'prizes': [],
+        'thresholds': [],
+        'my_tickets_summary': {'total': 0, 'active': 0, 'pending_profile': 0, 'won': 0},
+        'profile': {'mode': 'none', 'complete': False},
+    }
+    text = handlers.build_card_text(texts, _raffle(max_tickets_per_user=limit), card, lang)
+    assert (texts.t('RAFFLE_CARD_TICKET_LIMIT').format(limit=7) in text) is (limit == 7)
 
 
 def test_tickets_text_shows_numbers_and_pending_codes():
