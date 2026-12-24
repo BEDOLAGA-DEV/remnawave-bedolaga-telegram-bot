@@ -187,6 +187,7 @@ class HeleketPaymentMixin:
             refund_external_id=f'heleket_refund:{payment.uuid}',
             refund_kopeks=payment.amount_kopeks,
             description=f'Возврат платежа Heleket {payment.order_id}',
+            source_transaction_id=payment.transaction_id,
         )
         await db.commit()
 

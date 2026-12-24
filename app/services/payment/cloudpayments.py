@@ -539,6 +539,7 @@ class CloudPaymentsPaymentMixin:
             refund_external_id=f'cp_refund:{refund_operation_id}',
             refund_kopeks=refund_kopeks,
             description=f'Возврат платежа CloudPayments {payment.invoice_id}',
+            source_transaction_id=payment.transaction_id,
         )
         if result.applied:
             payment.status = 'refunded'

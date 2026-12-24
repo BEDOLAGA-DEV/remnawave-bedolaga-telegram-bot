@@ -1702,6 +1702,7 @@ class YooKassaPaymentMixin:
             refund_external_id=f'yk_refund:{refund_id}',
             refund_kopeks=min(refund_kopeks, payment.amount_kopeks),
             description=f'Возврат платежа YooKassa {payment.yookassa_payment_id}',
+            source_transaction_id=payment.transaction_id,
         )
         await db.commit()
 
