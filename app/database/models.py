@@ -5986,7 +5986,7 @@ class SubscriptionRenewalOperation(Base):
 #
 # Розыгрыши призов за реальные платежи. Спека:
 # .claude/specs/2026-12-24-raffle-module-spec.md. Модели совпадают с миграцией
-# 0153_raffles: свежая база ставится через create_all + stamp head.
+# 0153_raffles и 0156_raffle_owner_decisions: свежая база ставится через create_all + stamp head.
 
 
 class Raffle(Base):
@@ -6025,6 +6025,15 @@ class Raffle(Base):
     exclude_admins = Column(Boolean, nullable=False, default=True, server_default=text('true'))
     auto_freeze_minutes_before_draw = Column(Integer, nullable=True, default=30)
     publish_numbers_after_draw = Column(Boolean, nullable=False, default=False, server_default=text('false'))
+    # Автосписания провайдеров (рекуррент) дают билеты — настройка розыгрыша (решение владельца №2).
+    count_recurrent_payments = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    # Лимит билетов на человека в розыгрыше; NULL — без лимита (решение №18).
+    max_tickets_per_user = Column(Integer, nullable=True)
+    # Когда розыгрыш сняли с публикации; при обратной публикации админ решает,
+    # догонять ли платежи за время выключения (решение №17).
+    unpublished_at = Column(AwareDateTime(), nullable=True)
+    # Окна [start, end) без начисления: выключение без догонки. Список пар ISO-строк.
+    accrual_gaps = Column(JSON, nullable=True)
     frozen_at = Column(AwareDateTime(), nullable=True)
     frozen_by_user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
     snapshot_hash = Column(String(64), nullable=True)
@@ -6236,20 +6245,86 @@ class RaffleWinner(Base):
 
 
 class RaffleParticipantProfile(Base):
-    """Анкета участника (ПДн). Одна на пользователя, общая для всех розыгрышей."""
+    """Анкета участника (ПДн). Одна на пользователя, общая для всех розыгрышей.
+
+    Поля ФИО, телефон, ник и WhatsApp хранятся зашифрованными (``enc1:`` + Fernet,
+    ``app/services/raffle/pii.py``). Читать их только через ``pii.view``.
+    ``*_search_hash`` — HMAC нормализованного значения для точного поиска в админке.
+    """
 
     __tablename__ = 'raffle_participant_profiles'
+    __table_args__ = (
+        Index('ix_raffle_profiles_phone_hash', 'phone_search_hash'),
+        Index('ix_raffle_profiles_whatsapp_hash', 'whatsapp_search_hash'),
+        Index('ix_raffle_profiles_last_name_hash', 'last_name_search_hash'),
+    )
 
     user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
-    last_name = Column(String(64), nullable=True)
-    first_name = Column(String(64), nullable=True)
-    middle_name = Column(String(64), nullable=True)
-    phone = Column(String(16), nullable=True)
-    telegram_username = Column(String(32), nullable=True)
-    whatsapp = Column(String(16), nullable=True)
+    last_name = Column(String(512), nullable=True)
+    first_name = Column(String(512), nullable=True)
+    middle_name = Column(String(512), nullable=True)
+    phone = Column(String(512), nullable=True)
+    telegram_username = Column(String(512), nullable=True)
+    whatsapp = Column(String(512), nullable=True)
     preferred_contact = Column(String(16), nullable=True)
+    # Отпечаток ключа, которым зашифрована строка; NULL — старая открытая запись.
+    pii_key_id = Column(String(16), nullable=True)
+    # Отпечаток ключа поиска, которым посчитаны *_search_hash.
+    search_key_id = Column(String(16), nullable=True)
+    phone_search_hash = Column(String(64), nullable=True)
+    whatsapp_search_hash = Column(String(64), nullable=True)
+    last_name_search_hash = Column(String(64), nullable=True)
     pd_consent_at = Column(AwareDateTime(), nullable=True)
     pd_consent_source = Column(String(32), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    updated_at = Column(
+        AwareDateTime(), nullable=False, default=func.now(), onupdate=func.now(), server_default=func.now()
+    )
+
+
+class AdminTestPayment(Base):
+    """Метка тестового платежа админа (создаётся вместе со счётом): билетов розыгрышей нет."""
+
+    __tablename__ = 'admin_test_payments'
+    __table_args__ = (Index('ix_admin_test_payments_user_method', 'user_id', 'method'),)
+
+    id = Column(Integer, primary_key=True)
+    method = Column(String(32), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    # id строки провайдера (yookassa_payments.id и т. п.); NULL — сопоставление по окну.
+    local_payment_id = Column(Integer, nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    expires_at = Column(AwareDateTime(), nullable=False)
+
+
+class RafflePiiKey(Base):
+    """Ключи анкет, сгенерированные ботом (см. ``app/services/raffle/pii.py``).
+
+    Строка ``id = 1`` создаётся при первой надобности, если ключа нет в окружении
+    (``ON CONFLICT DO NOTHING`` — гонка даёт один ключ), и шифрует. Остальные
+    строки — только для расшифровки (ключи из восстановленных бэкапов).
+    Восстановление строки не перезаписывает. Ключи не логируются и не отдаются через API.
+    """
+
+    __tablename__ = 'raffle_pii_keys'
+    __table_args__ = (UniqueConstraint('encryption_key', name='uq_raffle_pii_keys_encryption_key'),)
+
+    id = Column(Integer, primary_key=True, autoincrement=False)
+    encryption_key = Column(String(64), nullable=False)
+    search_key = Column(String(64), nullable=False)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+
+
+class RafflePdConsentPage(Base):
+    """Текст согласия на обработку ПДн для анкеты розыгрыша (юридическая страница, по языкам)."""
+
+    __tablename__ = 'raffle_pd_consent_pages'
+    __table_args__ = (UniqueConstraint('language', name='uq_raffle_pd_consent_pages_language'),)
+
+    id = Column(Integer, primary_key=True)
+    language = Column(String(10), nullable=False)
+    content = Column(Text, nullable=False)
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text('true'))
     created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
     updated_at = Column(
         AwareDateTime(), nullable=False, default=func.now(), onupdate=func.now(), server_default=func.now()

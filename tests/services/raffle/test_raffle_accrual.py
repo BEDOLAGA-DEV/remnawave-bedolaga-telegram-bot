@@ -222,7 +222,8 @@ async def test_gift_gives_tickets_to_buyer_only(monkeypatch):
         assert await _tickets(db, raffle.id, user_id=2) == 0
 
 
-async def test_payment_after_freeze_is_late_without_tickets(monkeypatch):
+async def test_payment_after_freeze_burns_its_tickets(monkeypatch):
+    """Решение владельца №7 (утро): билеты позднего платежа сгорают, а не теряются молча."""
     async with raffle_db(monkeypatch) as db:
         db.add(user(1))
         raffle = await make_raffle(db)
@@ -230,10 +231,12 @@ async def test_payment_after_freeze_is_late_without_tickets(monkeypatch):
         await db.commit()
         tx = await make_tx(db, 1, 100_000)
         outcomes = await accrual.accrue_transaction(db, tx.id)
-        assert outcomes and outcomes[0].late and outcomes[0].tickets_count == 0
+        assert outcomes and outcomes[0].late and outcomes[0].tickets_count == 5
+        assert outcomes[0].ticket_status == 'burned'
         award = await db.scalar(select(RafflePaymentAward))
-        assert award.status == 'late'
-        assert await _tickets(db) == 0
+        assert (award.status, award.tickets_count) == ('late', 5)
+        statuses = (await db.execute(select(RaffleTicket.status))).scalars().all()
+        assert statuses == ['burned'] * 5
 
 
 def test_fast_path_hook_never_raises_and_skips_non_candidates(monkeypatch):

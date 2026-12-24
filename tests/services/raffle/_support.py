@@ -7,8 +7,14 @@ from datetime import UTC, datetime, timedelta
 
 from app.database.models import (
     AdminRole,
+    AdminTestPayment,
+    CryptoBotPayment,
+    FreekassaPayment,
     GuestPurchase,
+    KassaAiPayment,
     LegalConsent,
+    MulenPayPayment,
+    Pal24Payment,
     Raffle,
     RaffleAnnulRequest,
     RaffleDrawEntry,
@@ -18,13 +24,17 @@ from app.database.models import (
     RaffleParticipantProfile,
     RaffleParticipation,
     RafflePaymentAward,
+    RafflePdConsentPage,
+    RafflePiiKey,
     RafflePrize,
     RaffleThreshold,
     RaffleTicket,
     RaffleWinner,
+    RioPayPayment,
     Transaction,
     User,
     UserRole,
+    YooKassaPayment,
 )
 from app.services.raffle.queue import default_rules
 from tests.fixtures.sqlite_memory import memory_session
@@ -50,6 +60,16 @@ TABLES = [
     RaffleNotificationRule.__table__,
     RaffleNotificationLog.__table__,
     RaffleAnnulRequest.__table__,
+    RafflePdConsentPage.__table__,
+    YooKassaPayment.__table__,
+    RafflePiiKey.__table__,
+    AdminTestPayment.__table__,
+    MulenPayPayment.__table__,
+    Pal24Payment.__table__,
+    CryptoBotPayment.__table__,
+    FreekassaPayment.__table__,
+    KassaAiPayment.__table__,
+    RioPayPayment.__table__,
 ]
 
 NOW = datetime.now(UTC).replace(microsecond=0)

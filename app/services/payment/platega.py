@@ -16,6 +16,7 @@ from app.database.models import PaymentMethod, Subscription, TransactionType
 from app.localization.texts import get_texts
 from app.services.payment.payer_identity import PayerIdentity, resolve_user_payer
 from app.services.platega_service import PlategaService
+from app.services.raffle.classifier import PLATEGA_FIRST_CHARGE_DESCRIPTION
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -604,6 +605,9 @@ class PlategaPaymentMixin:
             if not was_cancelled:
                 record.status = 'ACTIVE'
             record.last_charge_at = datetime.now(UTC)
+            # Первое списание подписки подтверждает сам пользователь, следующие — автосписания;
+            # описание различает их для розыгрышей (count_recurrent_payments).
+            is_first_charge = (record.charges_success or 0) == 0
             record.charges_success += 1
             record.next_charge_at = _parse_next_charge(fields.next_charge_at)
 
@@ -612,7 +616,7 @@ class PlategaPaymentMixin:
                 user_id=record.user_id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 amount_kopeks=record.amount_kopeks,
-                description='СБП-автопродление Platega',
+                description=PLATEGA_FIRST_CHARGE_DESCRIPTION if is_first_charge else 'СБП-автопродление Platega',
                 payment_method=PaymentMethod.PLATEGA,
                 external_id=charge_id,
                 commit=False,

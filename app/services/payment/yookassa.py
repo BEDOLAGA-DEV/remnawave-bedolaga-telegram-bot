@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
+from app.services.raffle.classifier import YOOKASSA_RECURRENT_DESCRIPTION_PREFIX
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -652,6 +653,10 @@ class YooKassaPaymentMixin:
                 if is_simple_subscription
                 else f'Оплата пробной подписки через YooKassa: {payment_description}'
                 if is_trial_payment
+                # Автопополнение сохранённой картой: metadata из вебхука (purpose), не из
+                # локальной строки — признак для розыгрышей (count_recurrent_payments).
+                else f'{YOOKASSA_RECURRENT_DESCRIPTION_PREFIX}{payment_description}'
+                if is_recurrent_topup
                 else f'Пополнение через YooKassa: {payment_description}'
             )
 
@@ -1236,6 +1241,13 @@ class YooKassaPaymentMixin:
                     user_id=payment.user_id,
                     amount_rubles=payment.amount_kopeks / 100,
                 )
+
+            if transaction is not None and transaction.type == TransactionType.SUBSCRIPTION_PAYMENT.value:
+                # Прямая покупка подписки или триала идёт без emit_transaction_side_effects:
+                # быстрый путь розыгрыша вызывается отдельно (идемпотентен по ключу платежа).
+                from app.services.raffle.accrual import notify_real_payment
+
+                notify_real_payment(transaction)
 
             # Сохраняем привязанный метод оплаты для рекуррентных платежей
             if settings.YOOKASSA_RECURRENT_ENABLED and event_object:

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from app.database.crud.transaction import REAL_PAYMENT_METHODS
@@ -97,14 +97,38 @@ def transaction_is_candidate(transaction: Any) -> bool:
         return False
     if getattr(transaction, 'disputed_at', None) is not None:
         return False
+    if is_reissued_credit(transaction):
+        return False
     return transaction_paid_at(transaction) is not None
 
 
-def gift_is_candidate(purchase: Any) -> bool:
+# Повторное зачисление тех же денег, а не новый платёж: отмена возврата Apple
+# пишет ещё одну строку apple_iap без external_id (``AppleIAPService`` REFUND_REVERSED),
+# а билеты исходной покупки восстанавливает ``safe_restore_for_transaction``.
+# Настоящая покупка Apple всегда несёт external_id (transactionId).
+REISSUED_CREDIT_METHODS: tuple[str, ...] = ('apple_iap',)
+
+
+def is_reissued_credit(transaction: Any) -> bool:
+    return getattr(transaction, 'payment_method', None) in REISSUED_CREDIT_METHODS and not getattr(
+        transaction, 'external_id', None
+    )
+
+
+def reissued_credit_clause():
+    from sqlalchemy import and_
+
+    from app.database.models import Transaction
+
+    return and_(Transaction.payment_method.in_(REISSUED_CREDIT_METHODS), Transaction.external_id.is_(None))
+
+
+def gift_is_candidate(purchase: Any, buyer_user_id: int | None = None) -> bool:
+    """``buyer_user_id`` — покупатель, найденный по контакту (иначе ``purchase.buyer_user_id``)."""
     if not getattr(purchase, 'is_gift', False):
         return False
-    if getattr(purchase, 'buyer_user_id', None) is None:
-        # Анонимный покупатель с лендинга: билетов нет (решение владельца №3).
+    if (buyer_user_id or getattr(purchase, 'buyer_user_id', None)) is None:
+        # Анонимный покупатель без аккаунта: билетов нет (решение владельца №3).
         return False
     if getattr(purchase, 'status', None) not in ELIGIBLE_GIFT_STATUSES:
         return False
@@ -127,13 +151,13 @@ def facts_from_transaction(transaction: Any) -> PaymentFacts | None:
     )
 
 
-def facts_from_guest_gift(purchase: Any) -> PaymentFacts | None:
-    if not gift_is_candidate(purchase):
+def facts_from_guest_gift(purchase: Any, buyer_user_id: int | None = None) -> PaymentFacts | None:
+    if not gift_is_candidate(purchase, buyer_user_id):
         return None
     return PaymentFacts(
         source_kind=SOURCE_GUEST_GIFT,
         source_key=guest_gift_source_key(purchase),
-        user_id=purchase.buyer_user_id,
+        user_id=buyer_user_id or purchase.buyer_user_id,
         amount_kopeks=abs(int(purchase.amount_kopeks)),
         paid_at=purchase.paid_at,
         payment_method=resolve_gift_method(purchase.payment_method),
@@ -152,6 +176,104 @@ def pick_threshold(thresholds: Iterable[tuple[int, int]], amount_kopeks: int) ->
 def in_accrual_window(starts_at: datetime, ends_at: datetime, paid_at: datetime) -> bool:
     """Полуинтервал ``[start, end)``: платёж ровно в ``end`` не считается."""
     return starts_at <= paid_at < ends_at
+
+
+# Как отличить автосписание провайдера от платежа, который пользователь сделал сам
+# (решение владельца №2). Транзакция признака не хранит, поэтому платёжный код пишет
+# его в описание или внешний ключ (проверено по документации провайдеров 24.12):
+#   CisPay   — external_id ``cisrec:*``; в вебхуке типа события нет (api.cispay.app/openapi.json),
+#              первый платёж подписки отличаем сами: у соглашения ещё нет учтённых списаний →
+#              описание CISPAY_FIRST_CHARGE_DESCRIPTION;
+#   HOT Pay  — ``data.origin = recurring`` (docs.pay.hot/webhooks.md) → external_id
+#              ``payhot:charge:*``; первый платёж ``payhot:first:*``;
+#   Platega  — в колбэке первое списание подписки не отличается (docs.platega.io «Колбэки»),
+#              отличаем по charges_success == 0 → PLATEGA_FIRST_CHARGE_DESCRIPTION;
+#   Lava     — то же по charges_success (документация dev.lava.ru не описывает поле);
+#   Cashera  — то же (docs.cashera.cash/subscriptions: флага в вебхуке нет);
+#   YooKassa — в объекте платежа признака нет (yookassa.ru, recurring-payments), только наши
+#              metadata ``purpose = recurrent_topup``, которые YooKassa возвращает в вебхуке:
+#              описание YOOKASSA_RECURRENT_DESCRIPTION_PREFIX и строка yookassa_payments;
+#   Tribute  — событие ``recurrent_donation`` (wiki.tribute.tg «Вебхуки») → описание
+#              TRIBUTE_RECURRENT_DESCRIPTION_PREFIX.
+PLATEGA_RECURRENT_DESCRIPTION = 'СБП-автопродление Platega'
+PLATEGA_FIRST_CHARGE_DESCRIPTION = 'СБП-подписка Platega: первый платёж'
+LAVA_RECURRENT_DESCRIPTION = 'Автопродление Lava'
+LAVA_FIRST_CHARGE_DESCRIPTION = 'Подписка Lava: первый платёж'
+CASHERA_RECURRENT_DESCRIPTION_PREFIX = 'Автопродление '
+CASHERA_FIRST_CHARGE_DESCRIPTION_PREFIX = 'Первый платёж подписки '
+CISPAY_FIRST_CHARGE_DESCRIPTION = 'CisPay: первый платёж подписки'
+YOOKASSA_RECURRENT_DESCRIPTION_PREFIX = 'Автопополнение сохранённой картой YooKassa: '
+TRIBUTE_RECURRENT_DESCRIPTION_PREFIX = 'Автоплатёж Tribute: '
+
+
+def recurrent_transaction_clause():
+    """SQL-условие «транзакция — автосписание провайдера» (для ``transactions``)."""
+    from sqlalchemy import and_, exists, func, or_
+
+    from app.database.models import PaymentMethod, Transaction, YooKassaPayment
+
+    # NULL в описании или ключе дал бы NULL всего условия, и «NOT условие» в сверке
+    # отбросило бы обычный платёж: сравниваем с пустой строкой вместо NULL.
+    description = func.coalesce(Transaction.description, '')
+    external_id = func.coalesce(Transaction.external_id, '')
+    subscription = Transaction.type == TransactionType.SUBSCRIPTION_PAYMENT.value
+    return or_(
+        and_(external_id.like('cisrec:%'), description != CISPAY_FIRST_CHARGE_DESCRIPTION),
+        external_id.like('payhot:charge:%'),
+        and_(
+            subscription,
+            Transaction.payment_method == PaymentMethod.PLATEGA.value,
+            description == PLATEGA_RECURRENT_DESCRIPTION,
+        ),
+        and_(
+            subscription,
+            Transaction.payment_method == PaymentMethod.LAVA.value,
+            description == LAVA_RECURRENT_DESCRIPTION,
+        ),
+        and_(
+            subscription,
+            Transaction.payment_method == PaymentMethod.CASHERA.value,
+            description.like(f'{CASHERA_RECURRENT_DESCRIPTION_PREFIX}%'),
+        ),
+        and_(
+            Transaction.payment_method == PaymentMethod.TRIBUTE.value,
+            description.like(f'{TRIBUTE_RECURRENT_DESCRIPTION_PREFIX}%'),
+        ),
+        and_(
+            Transaction.payment_method == PaymentMethod.YOOKASSA.value,
+            or_(
+                description.like(f'{YOOKASSA_RECURRENT_DESCRIPTION_PREFIX}%'),
+                exists().where(
+                    YooKassaPayment.transaction_id == Transaction.id,
+                    YooKassaPayment.metadata_json['purpose'].as_string() == 'recurrent_topup',
+                ),
+            ),
+        ),
+    )
+
+
+def parse_gaps(gaps: Any) -> list[tuple[datetime, datetime]]:
+    """``accrual_gaps`` розыгрыша → список ``[start, end)`` (битые записи пропускаются)."""
+    result: list[tuple[datetime, datetime]] = []
+    for item in gaps or ():
+        try:
+            start, end = (datetime.fromisoformat(str(value)) for value in item)
+        except (TypeError, ValueError):
+            continue
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=UTC)
+        if end.tzinfo is None:
+            end = end.replace(tzinfo=UTC)
+        if end > start:
+            result.append((start, end))
+    return result
+
+
+def in_accrual_gap(gaps: Any, paid_at: datetime) -> bool:
+    """Платёж попал в окно, когда розыгрыш был выключен без догонки (решение владельца №17)."""
+    if paid_at.tzinfo is None:
+        paid_at = paid_at.replace(tzinfo=UTC)
+    return any(start <= paid_at < end for start, end in parse_gaps(gaps))
 
 
 def method_excluded(excluded: Sequence[str] | None, method: str | None) -> bool:

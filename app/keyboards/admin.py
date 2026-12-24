@@ -2,6 +2,7 @@ from typing import Any
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from app.config import settings
 from app.localization.texts import get_texts
 
 
@@ -12,6 +13,14 @@ def _t(texts, key: str, default: str) -> str:
 
 def get_admin_main_keyboard(language: str = 'ru') -> InlineKeyboardMarkup:
     texts = get_texts(language)
+    promo_row = [
+        InlineKeyboardButton(
+            text=_t(texts, 'ADMIN_MAIN_PROMO_STATS', '💰 Промокоды/Статистика'),
+            callback_data='admin_submenu_promo',
+        ),
+    ]
+    if settings.RAFFLES_ENABLED:
+        promo_row.append(InlineKeyboardButton(text=texts.t('ADMIN_MAIN_RAFFLES'), callback_data='admin_raffles'))
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -35,12 +44,7 @@ def get_admin_main_keyboard(language: str = 'ru') -> InlineKeyboardMarkup:
                     callback_data='admin_pricing',
                 ),
             ],
-            [
-                InlineKeyboardButton(
-                    text=_t(texts, 'ADMIN_MAIN_PROMO_STATS', '💰 Промокоды/Статистика'),
-                    callback_data='admin_submenu_promo',
-                ),
-            ],
+            promo_row,
             [
                 InlineKeyboardButton(
                     text=_t(texts, 'ADMIN_MAIN_SUPPORT', '🛟 Поддержка'),

@@ -954,6 +954,10 @@ async def fulfill_purchase(
     return purchase
 
 
+# Не шлюзы и ключи отображения: по префиксу строки не подбираются.
+_NON_PREFIX_METHODS = frozenset({PaymentMethod.MANUAL, PaymentMethod.BALANCE, PaymentMethod.PLATEGA_RECURRENT})
+
+
 def _resolve_base_payment_method(method_str: str | None) -> str:
     """Resolve base payment method string by stripping sub-option suffixes.
 
@@ -968,14 +972,18 @@ def _resolve_base_payment_method(method_str: str | None) -> str:
         return method_str
     except ValueError:
         pass
-    # Strip sub-option suffix
-    if '_' in method_str:
-        base = method_str.rsplit('_', 1)[0]
-        try:
-            PaymentMethod(base)
-            return base
-        except ValueError:
-            pass
+    # Strip sub-option suffixes: the longest enum value that prefixes the string
+    # ('payhot_sbp_qr' → 'payhot', 'kassa_ai_card' → 'kassa_ai'). A gateway payment
+    # with an unrecognised sub-option must still be recorded under its provider —
+    # stored as 'balance' it would vanish from revenue and raffle tickets.
+    # manual/balance/platega_recurrent never match by prefix (_NON_PREFIX_METHODS).
+    candidates = [
+        member.value
+        for member in PaymentMethod
+        if member not in _NON_PREFIX_METHODS and method_str.startswith(f'{member.value}_')
+    ]
+    if candidates:
+        return max(candidates, key=len)
     return method_str
 
 

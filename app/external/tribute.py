@@ -96,6 +96,10 @@ class TributeService:
                 telegram_user_id = data.get('telegram_user_id')
                 trb_user_id = data.get('trb_user_id')
 
+            # Автосписание подписки на донат приходит событием recurrent_donation
+            # (period monthly/quarterly/yearly); первый платёж — new_donation (period once
+            # или период подписки), его пользователь подтверждает сам.
+            recurrent = webhook_data.get('name') == 'recurrent_donation'
             if not payment_id and 'name' in webhook_data:
                 event_name = webhook_data.get('name')
                 data = webhook_data.get('payload', {})
@@ -166,6 +170,7 @@ class TributeService:
                 'external_id': f'donation_{payment_id}',
                 'payment_system': 'tribute',
                 'currency': str(currency).strip().upper() if currency else None,
+                'recurrent': recurrent,
             }
 
             logger.info('✅ Tribute webhook обработан успешно', result=result)

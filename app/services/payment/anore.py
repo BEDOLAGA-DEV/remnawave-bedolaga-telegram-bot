@@ -431,6 +431,10 @@ class AnorePaymentMixin:
 
             purchase = await db.get(GuestPurchase, target_id)
             if purchase.is_gift:
+                # Розыгрыши: подарок, оплаченный провайдером, даёт билеты покупателю (commit уже сделан).
+                from app.services.raffle.accrual import notify_guest_gift
+
+                notify_guest_gift(purchase.id)
                 if purchase.buyer:
                     try:
                         await _create_nalogo_receipt_for_purchase(db, purchase, purchase.buyer)

@@ -45,6 +45,7 @@ from app.handlers.admin import (
     promocodes as admin_promocodes,
     public_offer as admin_public_offer,
     quick_amounts as admin_quick_amounts,
+    raffles as admin_raffles,
     referral_levels as admin_referral_levels,
     referrals as admin_referrals,
     remnawave as admin_remnawave,
@@ -222,6 +223,7 @@ async def setup_bot() -> tuple[Bot, Dispatcher]:
     admin_coupons.register_handlers(dp)
     admin_contests.register_handlers(dp)
     admin_daily_contests.register_handlers(dp)
+    admin_raffles.register_handlers(dp)
     admin_promo_offers.register_handlers(dp)
     admin_maintenance.register_handlers(dp)
     admin_user_messages.register_handlers(dp)

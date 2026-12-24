@@ -243,6 +243,16 @@ def _isolate_default_strategy_reconcile():
     change._settled, change._managed_pending, change._kick = saved
 
 
+@pytest.fixture(autouse=True)
+def _raffle_pii_keyring():
+    """Связка ключей анкет кэшируется в памяти процесса, а база у каждого теста своя."""
+    from app.services.raffle import pii
+
+    pii.reset_cache()
+    yield
+    pii.reset_cache()
+
+
 @pytest.fixture
 def fixed_datetime() -> datetime:
     """Возвращает фиксированную отметку времени для воспроизводимых проверок."""

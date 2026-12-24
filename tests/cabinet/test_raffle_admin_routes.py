@@ -150,25 +150,95 @@ async def test_participants_with_pii_are_logged(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_export_csv_is_sanitized_and_xlsx_is_rejected(monkeypatch):
+async def test_export_csv_and_xlsx_are_sanitized(monkeypatch):
+    import io
+
+    from openpyxl import load_workbook
+
     async with memory_session(monkeypatch, TABLES) as db:
         raffle_id = await _seed(db)
         audit = _capture_audit(monkeypatch)
-        content, rows = await export.export_csv(db, raffle_id, 'participants', fmt='csv', lang='ru')
+        content, rows = await export.export_file(db, raffle_id, 'participants', fmt='csv', lang='ru')
         assert rows == 1
         # Ячейка, начинающаяся с «+», экранируется от формул.
         assert "'+79991234567" in content
-        with pytest.raises(HTTPException) as error:
-            await routes.export_raffle(raffle_id, make_request('GET'), kind='tickets', fmt='xlsx', admin=ADMIN, db=db)
-        assert error.value.status_code == 422 and error.value.detail['code'] == 'xlsx_unavailable'
 
+        data, rows = await export.export_file(db, raffle_id, 'participants', fmt='xlsx', lang='ru')
+        sheet = load_workbook(io.BytesIO(data)).active
+        values = [cell.value for row in sheet.iter_rows() for cell in row]
+        # В XLSX формулой бывает только «=…»: телефон остаётся как есть, строкой.
+        assert sheet.title == 'participants' and '+79991234567' in values and 'Иванов' in values
+        assert all(cell.data_type != 'f' for row in sheet.iter_rows() for cell in row)
+
+        response = await routes.export_raffle(
+            raffle_id, make_request('GET'), kind='tickets', fmt='xlsx', admin=ADMIN, db=db
+        )
+        assert response.media_type.endswith('spreadsheetml.sheet')
+        assert response.headers['content-disposition'].endswith('.xlsx"')
         response = await routes.export_raffle(
             raffle_id, make_request('GET'), kind='tickets', fmt='csv', admin=ADMIN, db=db
         )
         assert response.media_type == 'text/csv'
         actions = (await db.execute(select(RaffleDrawEvent.action))).scalars().all()
-        assert actions == ['export']
-        assert len(audit) == 1 and audit[0]['details']['kind'] == 'tickets'
+        assert actions == ['export', 'export']
+        assert [c['details']['format'] for c in audit] == ['xlsx', 'csv']
+        with pytest.raises(HTTPException) as error:
+            await routes.export_raffle(raffle_id, make_request('GET'), kind='tickets', fmt='pdf', admin=ADMIN, db=db)
+        assert error.value.detail['code'] == 'invalid_export_format'
+
+
+def test_xlsx_formula_and_control_characters_are_neutralized():
+    import io
+
+    from openpyxl import load_workbook
+
+    data = export.to_xlsx(['a'], [['=1+1'], ['@cmd'], ['+79991234567'], ['-5'], ['ok\x07bell'], [5]], sheet_title='t')
+    sheet = load_workbook(io.BytesIO(data)).active
+    cells = [row[0] for row in sheet.iter_rows()]
+    assert [c.value for c in cells] == ['a', "'=1+1", '@cmd', '+79991234567', '-5', 'okbell', 5]
+    assert [c.data_type for c in cells[:-1]] == ['s'] * 6
+
+
+@pytest.mark.asyncio
+async def test_publish_after_pause_requires_catch_up_choice(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from app.cabinet.schemas.raffles import PublishRequest
+    from app.database.models import Raffle, Transaction
+
+    async with memory_session(monkeypatch, TABLES) as db:
+        await add_user(db, 1)
+        await add_user(db, 2)
+        raffle = await make_raffle(db, admin_id=1, ended=False)
+        raffle_id = raffle.id
+        await routes.unpublish_raffle(raffle_id, admin=ADMIN, db=db)
+        (await db.get(Raffle, raffle_id)).unpublished_at = datetime.now(UTC) - timedelta(hours=1)
+        db.add(
+            Transaction(
+                user_id=2,
+                type='deposit',
+                amount_kopeks=100000,
+                payment_method='yookassa',
+                external_id='paused-1',
+                is_completed=True,
+                created_at=datetime.now(UTC) - timedelta(minutes=10),
+                completed_at=datetime.now(UTC) - timedelta(minutes=10),
+            )
+        )
+        await db.commit()
+        await db.refresh(await db.get(Raffle, raffle_id))  # onupdate updated_at истёк после commit
+        detail = await routes.get_raffle(raffle_id, admin=ADMIN, db=db)
+        assert detail['unpublished_at'] is not None and detail['missed_while_unpublished'] == 1
+        with pytest.raises(HTTPException) as error:
+            await routes.publish_raffle(raffle_id, payload=None, admin=ADMIN, db=db)
+        assert error.value.status_code == 409
+        assert error.value.detail['code'] == 'catch_up_choice_required'
+        assert error.value.detail['missed_payments'] == 1
+        detail = await routes.publish_raffle(
+            raffle_id, payload=PublishRequest(catch_up_missed=False), admin=ADMIN, db=db
+        )
+        assert detail['is_published'] and len(detail['accrual_gaps']) == 1
+        assert (await db.get(Raffle, raffle_id)).unpublished_at is None
 
 
 @pytest.mark.asyncio

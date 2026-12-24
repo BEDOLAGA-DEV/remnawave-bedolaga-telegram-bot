@@ -51,6 +51,7 @@ from ..schemas.raffles import (
     NotificationTestRequest,
     PrizesRequest,
     ProfileLinkResponse,
+    PublishRequest,
     RaffleCreateRequest,
     RafflePatchRequest,
     RevokeWinnerRequest,
@@ -75,6 +76,7 @@ _NOT_NULLABLE = (
     'excluded_payment_methods',
     'exclude_admins',
     'publish_numbers_after_draw',
+    'count_recurrent_payments',
 )
 
 
@@ -288,10 +290,13 @@ async def _transition(db: AsyncSession, admin: User, coro) -> dict[str, Any]:
 @router.post('/{raffle_id}/publish', response_model=AdminRaffleDetail)
 async def publish_raffle(
     raffle_id: int,
+    payload: PublishRequest | None = None,
     admin: User = Depends(require_permission('raffle:edit')),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
-    return await _transition(db, admin, lifecycle.set_published(db, raffle_id, True))
+    """Публикация. После выключения в период начисления — ``catch_up_missed`` (решение №17)."""
+    catch_up = payload.catch_up_missed if payload is not None else None
+    return await _transition(db, admin, lifecycle.set_published(db, raffle_id, True, catch_up_missed=catch_up))
 
 
 @router.post('/{raffle_id}/unpublish', response_model=AdminRaffleDetail)
@@ -513,9 +518,9 @@ async def export_raffle(
     admin: User = Depends(require_permission('raffle:pii')),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
-    """Выгрузка с ПДн — право ``raffle:pii``. Пока только CSV (openpyxl нет в зависимостях)."""
+    """Выгрузка с ПДн — право ``raffle:pii``. Форматы: ``csv`` и ``xlsx``."""
     try:
-        content, rows = await export.export_csv(db, raffle_id, kind, fmt=fmt, lang=_lang(admin))
+        content, rows = await export.export_file(db, raffle_id, kind, fmt=fmt, lang=_lang(admin))
     except RaffleError as error:
         raise await _fail(db, error) from None
     details = {'kind': kind, 'format': fmt, 'rows': rows}
@@ -523,11 +528,11 @@ async def export_raffle(
     await _log_pii_access(db, request, admin, action='raffle:pii', raffle_id=raffle_id, details=details)
     await db.commit()
     timestamp = datetime.now(UTC).strftime('%Y%m%d_%H%M%S')
-    filename = f'raffle_{raffle_id}_{kind}_{timestamp}.csv'
-    logger.info('Выгрузка розыгрыша', admin_id=admin.id, raffle_id=raffle_id, kind=kind, rows=rows)
+    filename = f'raffle_{raffle_id}_{kind}_{timestamp}.{fmt}'
+    logger.info('Выгрузка розыгрыша', admin_id=admin.id, raffle_id=raffle_id, kind=kind, fmt=fmt, rows=rows)
     return StreamingResponse(
         iter([content]),
-        media_type='text/csv',
+        media_type=export.EXPORT_MEDIA_TYPES[fmt],
         headers={'Content-Disposition': f'attachment; filename="{filename}"'},
     )
 

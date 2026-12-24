@@ -15,6 +15,7 @@ from app.database.models import PaymentMethod, Subscription, TransactionType
 from app.localization.texts import get_texts
 from app.services.lava_service import lava_service
 from app.services.payment.payer_identity import account_payer_ref, build_order_id
+from app.services.raffle.classifier import LAVA_FIRST_CHARGE_DESCRIPTION
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -1113,6 +1114,10 @@ class LavaPaymentMixin:
             if not was_cancelled:
                 record.status = 'ACTIVE'
             record.last_charge_at = charged_at
+            # Первое списание подписки подтверждает сам пользователь, следующие — автосписания;
+            # описание различает их для розыгрышей (count_recurrent_payments).
+            is_first_charge = (record.charges_success or 0) == 0
+            charge_description = LAVA_FIRST_CHARGE_DESCRIPTION if is_first_charge else 'Автопродление Lava'
             record.charges_success += 1
             # Вебхук Lava не несёт дату следующего списания (в отличие от
             # NextChargeAt у Platega) — считаем по каденсу продукта, иначе
@@ -1125,7 +1130,7 @@ class LavaPaymentMixin:
                 user_id=record.user_id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 amount_kopeks=record.amount_kopeks,
-                description='Автопродление Lava',
+                description=charge_description,
                 payment_method=PaymentMethod.LAVA,
                 external_id=charge_id,
                 commit=False,
@@ -1152,7 +1157,7 @@ class LavaPaymentMixin:
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 payment_method=PaymentMethod.LAVA,
                 external_id=charge_id,
-                description='Автопродление Lava',
+                description=charge_description,
             )
 
             await self._notify_lava_recurring(db, record, 'confirmed')

@@ -18,10 +18,14 @@ from app.database.models import PaymentMethod, TransactionType
 from app.external.tribute import TributeService as TributeAPI
 from app.localization.texts import get_texts
 from app.services.payment_service import PaymentService
+
+# Описание автосписания доната (recurrent_donation): по нему розыгрыши отличают рекуррент.
+from app.services.raffle.classifier import TRIBUTE_RECURRENT_DESCRIPTION_PREFIX
 from app.utils.user_utils import format_referrer_info
 
 
 logger = structlog.get_logger(__name__)
+
 # логгеры платёжных модулей не доходят ни до админ-чата и журнала ошибок (IGNORED_LOGGER_PREFIXES),
 # ни до файлов (ExcludePaymentFilter) — только stdout. Незачисленную оплату сообщаем логгером вне этих списков:
 # запись в system_error_events (страница системных ошибок, 30 дней), админ-чат, error.log.
@@ -184,7 +188,11 @@ class TributeService:
                     user_id=user.id,
                     payment_id=payment_id,
                     amount_kopeks=amount_kopeks,
-                    description=f'Пополнение через Tribute: {amount_kopeks / 100}₽ (ID: {payment_id})',
+                    description=(
+                        f'{TRIBUTE_RECURRENT_DESCRIPTION_PREFIX}{amount_kopeks / 100}₽ (ID: {payment_id})'
+                        if payment_data.get('recurrent')
+                        else f'Пополнение через Tribute: {amount_kopeks / 100}₽ (ID: {payment_id})'
+                    ),
                 )
 
                 if not created:
