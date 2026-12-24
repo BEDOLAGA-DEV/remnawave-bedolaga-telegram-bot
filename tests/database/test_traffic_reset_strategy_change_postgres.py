@@ -46,6 +46,7 @@ async def test_strategy_change_moves_inherited_subscriptions_in_batches(postgres
                         start_date=PAID,
                         end_date=PAID + timedelta(days=360),
                         traffic_cycle_anchor_at=PAID,
+                        remnawave_short_id=f's{index}',
                         last_paid_reset_boundary_at=OLD_MARKER,
                     )
                 )
