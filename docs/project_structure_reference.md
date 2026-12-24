@@ -2313,7 +2313,7 @@
   Функции: `enable_platega_sbp_recurring` — Создать СБП-автопродление. Возвращает {local_id, platega_subscription_id, redirect_url, status}., `purchase_tariff_with_sbp_recurring` — Оформление подписки на тариф с оплатой через СБП-автопродление Platega., `replay_missed_platega_charges` — Доначисляет списания, чьи CONFIRMED-коллбеки потерялись., `cancel_platega_recurring_for_subscription_safe` — Точка входа для путей удаления/отзыва подписки: отменяет активную
 - `app/services/payment/provider_refunds.py` — Python-модуль
   Классы: `ProviderRefundResult`
-  Функции: `apply_provider_refund` — Списывает возвращённую сумму с баланса без commit., `emit_provider_refund_side_effects` — События транзакции возврата — только после commit., `alert_provider_refund` — Тревога админам о возврате (после commit). Повтор уже учтённого возврата не тревожит.
+  Функции: `apply_provider_refund` — Списывает возвращённую сумму с баланса без commit., `emit_provider_refund_side_effects` — События транзакции возврата и уведомления о сторно — только после commit., `alert_provider_refund` — Тревога админам о возврате (после commit). Повтор уже учтённого возврата не тревожит.
 - `app/services/payment/riopay.py` — Python-модуль
   Классы: `RioPayPaymentMixin` (4 методов)
   Функции: нет
@@ -3628,6 +3628,9 @@
   Классы: нет
   Функции: `upgrade`, `downgrade`
 - `migrations/alembic/versions/0156_raffle_owner_decisions.py` — Python-модуль
+  Классы: нет
+  Функции: `upgrade`, `downgrade`
+- `migrations/alembic/versions/0157_cashera_reversal_sign.py` — Python-модуль
   Классы: нет
   Функции: `upgrade`, `downgrade`
 
@@ -4966,6 +4969,9 @@
 - `tests/database/test_provider_refund_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_concurrent_refund_notifications_debit_once`
+- `tests/database/test_provider_refund_reversals_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_yookassa_refund_reverses_commission_and_annuls_tickets`, `test_heleket_refund_reverses_commission_and_annuls_tickets`, `test_cashera_refund_is_a_negative_refund_and_stays_idempotent`, `test_migration_0157_rewrites_old_cashera_reversals_once`
 - `tests/database/test_purchase_keeps_bought_traffic_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_expired_managed_repurchase_keeps_packages_and_base`
@@ -5227,6 +5233,9 @@
 - `tests/external/test_remnawave_shared_session.py` — Python-модуль
   Классы: нет
   Функции: `test_consecutive_contexts_share_one_open_session`, `test_closed_session_is_rebuilt_on_next_enter`, `test_close_shared_sessions_closes_and_clears_everything`, `test_changed_credentials_close_the_outdated_session`, `test_concurrent_enters_build_a_single_session`, `test_exit_keeps_session_for_overlapping_use_of_one_instance` — SubscriptionService.get_api_client() входит в один и тот же self.api повторно., `test_building_a_session_emits_no_deprecation_warning`, `test_request_timeout_follows_runtime_settings`, `test_public_subscription_timeout_follows_runtime_settings`, `test_session_from_a_previous_event_loop_is_not_reused` — Каждый async-тест получает свой loop; сессия прошлого loop'а должна пересоздаться., `test_main_shutdown_closes_shared_sessions` — shutdown_bot() в app/bot.py никто не вызывает — закрытие должно жить в main().
+- `tests/external/test_tribute_refund_events.py` — Python-модуль
+  Классы: нет
+  Функции: `test_cancel_and_refund_events_are_neither_payments_nor_refunds`, `test_cancel_and_refund_events_do_not_touch_the_balance`
 - `tests/external/test_tribute_webhook_donation_id.py` — Python-модуль
   Классы: нет
   Функции: `test_distinct_donations_via_same_link_get_distinct_payment_ids` — Два разных доната через одну ссылку не должны схлопываться в один платёж., `test_replayed_webhook_keeps_identical_payment_id` — Повторная доставка того же события обязана дать тот же ключ (дедуп реплеев)., `test_same_second_donations_from_different_users_stay_distinct` — Одновременные донаты разных юзеров не должны делить ключ идемпотентности.
