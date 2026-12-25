@@ -317,19 +317,21 @@ async def test_switch_without_panel_account_leaves_callers_rows_readable(postgre
 
     async with checkout(postgres_database, monkeypatch) as c:
         c.sub.traffic_limit_gb, c.sub.purchased_traffic_gb = 150, 50
+        c.user.remnawave_id = 9001  # привязка есть, а аккаунта в панели уже нет
         c.db.add(TrafficPurchase(subscription_id=10, traffic_gb=50, expires_at=c.now + timedelta(days=10)))
+        c.db.add(
+            Tariff(id=2, name='Target', is_active=True, traffic_limit_gb=30, device_limit=1, period_prices={'30': 1})
+        )
         await c.db.commit()
-        tariff = await c.db.get(Tariff, 1)
+        tariff = await c.db.get(Tariff, 2)  # тариф, на который переходят
         subscription = await c.db.scalar(
             select(Subscription).where(Subscription.id == 10).options(selectinload(Subscription.tariff))
         )
-        monkeypatch.setattr(
-            traffic_purchase_service,
-            'prepare_traffic_purchase',
-            AsyncMock(side_effect=AccountingAccountMissing('gone')),
-        )
+        missing = AsyncMock(side_effect=AccountingAccountMissing('gone'))
+        monkeypatch.setattr(traffic_purchase_service, 'prepare_traffic_purchase', missing)
         await traffic_purchase_service.prepare_user_tariff_switch(c.db, subscription)
-        assert (tariff.id, tariff.name, c.user.language) == (1, 'Test', 'ru')
+        missing.assert_awaited_once()
+        assert (tariff.id, tariff.name, c.user.language) == (2, 'Target', 'ru')
 
 
 @pytest.mark.parametrize(
