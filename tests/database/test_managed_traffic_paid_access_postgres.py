@@ -1,5 +1,6 @@
 """Managed traffic accounting: whatever was paid for reaches the panel, also after the account was off or gone."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -33,6 +34,17 @@ from tests.services.test_traffic_accounting_repurchase import Panel
 
 pytestmark = pytest.mark.postgres
 GIB = 1024**3
+
+
+async def _finish_background_work():
+    """Tasks started after a commit hold a connection; the next test could not clean the tables."""
+    for _ in range(5):
+        tasks = asyncio.all_tasks() - {asyncio.current_task()}
+        if not tasks:
+            return
+        _, pending = await asyncio.wait(tasks, timeout=5)
+        for task in pending:
+            task.cancel()
 
 
 @asynccontextmanager
@@ -120,7 +132,10 @@ async def _shop(postgres_database, monkeypatch, *, phase='ready', mode='managed'
                 state.phase = phase
             await db.commit()
         worker = TrafficAccountingWorker(maker, lambda: SimpleNamespace(get_api_client=client))
-        yield SimpleNamespace(maker=maker, api=api, now=now, worker=worker)
+        try:
+            yield SimpleNamespace(maker=maker, api=api, now=now, worker=worker)
+        finally:
+            await _finish_background_work()
 
 
 async def _pay_for_a_month(shop):
