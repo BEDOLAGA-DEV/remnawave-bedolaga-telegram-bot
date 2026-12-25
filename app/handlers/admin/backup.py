@@ -1,6 +1,6 @@
 import html
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 
 import structlog
 from aiogram import Dispatcher, F, types
@@ -596,7 +596,9 @@ async def handle_backup_file_upload(message: types.Message, db_user: User, db: A
     try:
         file = await message.bot.get_file(document.file_id)
 
-        temp_path = backup_service.backup_dir / f'uploaded_{document.file_name}'
+        # Имя файла уходит в callback_data (до 64 байт), поэтому своё и короткое, а не присланное.
+        suffix = next(ext for ext in ('.json.gz', '.tar.gz', '.json', '.tar') if document.file_name.endswith(ext))
+        temp_path = backup_service.backup_dir / f'uploaded_{datetime.now(UTC):%Y%m%d_%H%M%S}{suffix}'
 
         await message.bot.download_file(file.file_path, temp_path)
 
