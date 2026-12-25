@@ -4323,6 +4323,8 @@ def register_handlers(dp: Dispatcher):
     dp.callback_query.register(show_trial_offer, F.data == 'menu_trial')
 
     dp.callback_query.register(activate_trial, F.data == 'trial_activate')
+    # «Проверить оплату» у счёта за платный триал: оплата приходит на баланс, экран покажет его и даст оплатить с него
+    dp.callback_query.register(activate_trial, F.data.startswith('check_trial_'))
 
     # Хендлеры платного триала
     dp.callback_query.register(handle_trial_pay_with_balance, F.data == 'trial_pay_with_balance')

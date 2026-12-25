@@ -1862,7 +1862,7 @@
   Классы: нет
   Функции: `send_promo_offer_email` — Шлёт одно промопредложение на почту. True — письмо реально отправлено.
 - `app/services/promo_offer_service.py` — Python-модуль
-  Классы: `PromoOfferService` (3 методов)
+  Классы: `PromoOfferService` (4 методов)
   Функции: нет
 - `app/services/promocode_attempt_guard.py` — Python-модуль
   Классы: нет
@@ -1925,7 +1925,7 @@
   Функции: `resync_user_subscriptions_with_panel` — Resync all active subscriptions for a user with the RemnaWave panel.
 - `app/services/remnawave_retry_queue.py` — Python-модуль
   Классы: `RetryItem`, `RemnaWaveRetryQueue` (10 методов)
-  Функции: `mark_panel_sync_skipped` — Record (or clear with None) that the current panel sync deliberately did nothing., `take_panel_sync_skip_reason`, `finish_paid_sync` — После оплаты: отказ панели (сервис вернул None) не ошибка для клиента, изменение довезёт очередь.
+  Функции: `mark_panel_sync_skipped` — Record (or clear with None) that the current panel sync deliberately did nothing., `take_panel_sync_skip_reason`, `finish_paid_sync` — После оплаты: отказ панели (сервис вернул None) не ошибка для клиента, изменение довезёт очередь., `deliver_paid_change` — Отправить в панель уже сохранённое и оплаченное изменение; сбой панели не долетает до клиента.
 - `app/services/remnawave_service.py` — Python-модуль
   Классы: `RemnaWaveConfigurationError`, `RemnaWaveService` (62 методов)
   Функции: нет
@@ -1933,7 +1933,7 @@
   Классы: `RemnaWaveAutoSyncStatus`, `FullSyncAlreadyRunning` (1 методов), `RemnaWaveAutoSyncService` (12 методов)
   Функции: `is_full_sync_running`, `perform_full_sync` — Полная синхронизация — одна для бота, кабинета и расписания., `sync_servers_from_panel` — Сквады панели → серверы бота; кеш стран сбрасывается.
 - `app/services/remnawave_webhook_service.py` — Python-модуль
-  Классы: `TrafficMigrationPending`, `RemnaWaveWebhookService` (54 методов)
+  Классы: `TrafficMigrationPending`, `RemnaWaveWebhookService` (55 методов)
   Функции: нет
 - `app/services/reporting_service.py` — Python-модуль
   Классы: `ReportingServiceError`, `ReportPeriod`, `ReportPeriodRange`, `ReportingService` (22 методов)
@@ -2030,7 +2030,7 @@
   Функции: `reset_counter_once` — Reset the panel counter for a committed calendar refresh, at most once., `deliver_account_projection` — Commit fresh usage and disable ownership before any external PATCH.
 - `app/services/traffic_accounting_lifecycle.py` — Python-модуль
   Классы: нет
-  Функции: `try_enable_managed_account` — Return (handled, confirmed_active); unknown quota never falls to enable., `checkpoint_managed_deletion` — Suspend recovery and commit the final fresh sample before DELETE., `retire_managed_account` — Retire paid rights during the existing destructive subscription cleanup.
+  Функции: `try_enable_managed_account` — Return (handled, confirmed_active); unknown quota never falls to enable., `checkpoint_managed_deletion` — Suspend recovery and commit the final fresh sample before DELETE., `abandon_unstarted_migration` — Return to legacy when the account vanished before its migration finished., `suspend_deleted_account` — The panel reported the account as deleted: wait for the next paid intent., `retire_managed_account` — Retire paid rights during the existing destructive subscription cleanup.
 - `app/services/traffic_accounting_recreation.py` — Python-модуль
   Классы: нет
   Функции: `ensure_account_recreated` — Create disabled under a durable unique username; recover ambiguous POSTs.
@@ -2051,7 +2051,7 @@
   Функции: нет
 - `app/services/traffic_base_grant_service.py` — Python-модуль
   Классы: нет
-  Функции: `stage_paid_base_grant` — Called only for an explicit paid/reset decision, inside its money transaction., `apply_pending_base_grants_locked` — Fresh usage first; never resurrect an old grant after a newer base operation.
+  Функции: `stage_paid_base_grant` — Called only for an explicit paid/reset decision, inside its money transaction., `stage_collected_payment_grant` — Base grant for a recurring charge the provider has already collected., `apply_pending_base_grants_locked` — Fresh usage first; never resurrect an old grant after a newer base operation.
 - `app/services/traffic_cycle_anchor.py` — Python-модуль
   Классы: нет
   Функции: `paid_period_anchors` — (якорь текущего цикла, начало следующего оплаченного периода или None)., `advance_paid_period` — Сдвинуть якоря при ОПЛАЧЕННОМ продлении. Бонусные дни сюда не приходят., `restart_paid_period` — Оплаченный срок начинается заново с ``now`` (замена, оплаченная смена тарифа).
@@ -4831,6 +4831,9 @@
 - `tests/database/test_managed_purchase_intent_atomic_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_managed_checkout_intent_failure_rolls_back_money_and_period`, `test_classic_miniapp_service_intent_failure_rolls_back`
+- `tests/database/test_managed_traffic_paid_access_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_payment_after_the_panel_account_was_deleted_creates_it_again`, `test_payment_turns_on_the_account_the_bot_had_turned_off`, `test_payment_does_not_lift_a_disable_made_in_the_panel`, `test_coupon_is_redeemed_for_a_managed_subscription`, `test_coupon_stays_redeemed_when_the_panel_fails_after_the_grant_is_saved`, `test_offer_test_access_works_for_a_managed_subscription`, `test_refused_test_access_is_reported_as_not_granted`, `test_wheel_traffic_prize_is_usable_with_managed_accounting`, `test_migration_of_a_missing_account_is_dropped_and_payments_go_on`, `test_cleanup_during_a_migration_does_not_block_the_next_purchase`, `test_recurring_charge_keeps_its_period_during_a_migration`
 - `tests/database/test_managed_user_tariff_switch_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_managed_user_switch_postgres`
@@ -5698,7 +5701,7 @@
   Функции: `visible` — Все инфо-разделы показываются в боте., `test_faq_page_drops_unsupported_markup`, `test_privacy_policy_drops_unsupported_markup`, `test_public_offer_drops_unsupported_markup`, `test_service_rules_drop_unsupported_markup`, `test_allowed_formatting_survives` — Преобразование не должно съедать разметку, ради которой её и писали., `test_long_page_is_split_without_breaking_a_tag` — Нарезка идёт по преобразованному тексту, иначе тег рвётся посередине., `test_admin_privacy_preview_drops_unsupported_markup` — Экран «Текущий текст политики» показывает то же, что увидит пользователь., `test_admin_offer_preview_drops_unsupported_markup`, `test_registration_privacy_policy_drops_unsupported_markup`, `test_registration_privacy_policy_of_bare_tags_falls_back_to_default`, `test_registration_rules_drop_unsupported_markup`, `test_registration_rules_of_bare_tags_fall_back_to_default`, `test_registration_sends_rules_only_through_the_converter` — Любая новая отправка правил из start.py обязана идти через _rules_for_telegram.
 - `tests/handlers/test_paid_trial_payment_keyboard.py` — Python-модуль
   Классы: нет
-  Функции: `no_direct_checkouts`, `test_top_up_entry_opens_balance_menu_before_back`, `test_top_up_entry_label_is_localized`, `test_direct_checkouts_and_balance_payment_are_kept`
+  Функции: `no_direct_checkouts`, `test_top_up_entry_opens_balance_menu_before_back`, `test_top_up_entry_label_is_localized`, `test_direct_checkouts_and_balance_payment_are_kept`, `test_check_payment_button_opens_the_trial_screen`
 - `tests/handlers/test_payhot_recurrent.py` — Python-модуль
   Классы: нет
   Функции: `context`, `test_stale_consent_never_pays`, `test_foreign_target_rejected_before_provider`, `test_unknown_retry_reuses_checkout`, `test_method_selection_bound_to_fsm_and_owned_target`, `test_consent_identifies_quoted_target_tariff_and_devices`, `test_foreign_method_target_never_quotes`, `test_flag_off_keeps_pending_cancel_visible`, `test_custom_period_strict_integer`, `test_all_locales_correct_consent_and_methods`, `test_new_tariff_goes_through_explicit_method_before_quote`, `test_tariff_menu_uses_actual_periods_not_provider_window`, `test_classic_menu_uses_configured_periods`, `test_owned_renewal_omits_device_override`, `test_restored_cart_wrong_token_cannot_start_method_selection`, `test_restored_purchase_requires_new_consent_and_binds_cart`, `test_restore_does_not_offer_ineligible_recurring`, `test_status_reason_is_localized`
@@ -6192,6 +6195,9 @@
 - `tests/services/test_daily_traffic_reset_policy.py` — Python-модуль
   Классы: нет
   Функции: `test_reset_when_setting_enabled` — Выключатель включён — суточное списание обнуляет счётчик, как и любая оплата., `test_no_reset_when_setting_disabled` — Выключатель выключен — поведение прежнее, счётчик не трогаем., `test_no_reset_when_panel_already_resets_daily` — Панель сама обнуляет раз в сутки — второй сброс дал бы две квоты за день., `test_no_reset_when_global_strategy_is_daily` — У тарифа режим не задан — стратегия берётся из общей настройки., `test_reset_for_weekly_panel_strategy` — Недельный сброс панели суточную квоту не покрывает — обнуляем сами., `test_missing_tariff_falls_back_to_global` — Тариф не передан — решает общая настройка, без падения., `test_lift_uses_owner_account_in_single_tariff` — В одиночном режиме аккаунт панели — у пользователя, не у подписки., `test_lift_uses_subscription_account_in_multi_tariff` — В мультитарифе у каждой подписки свой аккаунт — владельца не спрашиваем., `test_lift_survives_panel_error` — Деньги уже взяты, подписка активна — ошибка панели не должна ронять оплату., `test_lift_does_nothing_without_panel_account`
+- `tests/services/test_deliver_paid_change.py` — Python-модуль
+  Классы: нет
+  Функции: `queued`, `test_failed_panel_leaves_the_change_in_the_queue`, `test_accepted_change_is_not_queued`
 - `tests/services/test_device_limit_overflow.py` — Python-модуль
   Классы: `DictCache` (3 методов)
   Функции: `overflow_settings`, `fake_cache`, `test_reports_only_subscriptions_above_their_limit`, `test_unlimited_subscription_is_not_checked`, `test_active_devices_counted_by_last_update`, `test_multi_tariff_uses_subscription_panel_user`, `test_largest_overflow_first`, `test_case_is_reported_once_until_it_changes`, `test_check_sends_unreported_and_remembers_them`, `test_check_is_skipped_when_addons_notifications_are_off`, `test_failed_send_is_not_marked_reported`, `test_short_summary_is_one_message`, `test_every_case_reaches_admins_in_parts` — 30 случаев с самыми длинными именами — все доходят до админа, каждая часть в лимите Telegram., `test_long_names_fit_plain_send_when_rich_is_unavailable` — Обычная отправка (rich выключен или недоступен) — Telegram отклоняет текст длиннее 4096., `test_undelivered_part_stays_a_candidate` — Сбой одной из частей: её случаи не помечаются показанными и приходят в следующей проверке.
@@ -6359,7 +6365,7 @@
   Функции: `service`
 - `tests/services/test_managed_classic_traffic_switch.py` — Python-модуль
   Классы: нет
-  Функции: `switch_context`, `test_classic_switch_preserves_spent_base_and_existing_package_policy`, `test_classic_switch_ledger_failure_rolls_back_debit_and_rights`
+  Функции: `switch_context`, `test_classic_switch_preserves_spent_base_and_existing_package_policy`, `test_classic_switch_ledger_failure_rolls_back_debit_and_rights`, `test_package_switch_charges_the_difference_from_the_current_package` — 60 GB package plus 20 GB bought separately: the old package is worth 800, not nothing., `test_panel_failure_after_a_paid_switch_leaves_delivery_to_the_queue`, `test_accounting_conflict_is_a_retryable_answer`
 - `tests/services/test_managed_daily_resume.py` — Python-модуль
   Классы: нет
   Функции: `test_managed_daily_resume_atomic`, `test_paid_daily_resume_reopens_disabled_panel_without_regranting_by_default`

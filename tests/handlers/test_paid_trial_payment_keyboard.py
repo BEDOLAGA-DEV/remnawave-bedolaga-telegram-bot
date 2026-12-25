@@ -1,8 +1,11 @@
 """Paid-trial payment choices: direct checkouts stay, plus one entry into the full top-up menu."""
 
 import pytest
+from aiogram import Dispatcher
+from aiogram.types import CallbackQuery, User
 
 from app.config import settings
+from app.handlers.subscription import purchase
 from app.handlers.subscription.purchase import _get_trial_payment_keyboard
 from app.localization.texts import get_texts
 
@@ -60,3 +63,22 @@ def test_direct_checkouts_and_balance_payment_are_kept(no_direct_checkouts):
         'balance_topup',
         'menu_trial',
     ]
+
+
+@pytest.mark.parametrize('provider', ['cryptobot', 'heleket', 'mulenpay', 'pal24', 'wata', 'platega'])
+async def test_check_payment_button_opens_the_trial_screen(provider):
+    dp = Dispatcher()
+    purchase.register_handlers(dp)
+    callback = CallbackQuery(
+        id='1',
+        from_user=User(id=1, is_bot=False, first_name='A'),
+        chat_instance='1',
+        data=f'check_trial_{provider}_77',
+    )
+
+    for handler in dp.callback_query.handlers:
+        matched, _ = await handler.check(callback, state=None, raw_state=None)
+        if matched:
+            assert handler.callback is purchase.activate_trial
+            return
+    pytest.fail('nothing answers the button')
