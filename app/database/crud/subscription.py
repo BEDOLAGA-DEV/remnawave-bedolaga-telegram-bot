@@ -668,7 +668,8 @@ async def _revive_paid_subscription(
         subscription.last_purchased_period_days = duration_days
     subscription.is_trial = False
     subscription.status = SubscriptionStatus.ACTIVE.value
-    subscription.traffic_limit_gb = traffic_limit_gb
+    # Неистёкшие докупки оплачены отдельно и живут до своего срока, даже если сама подписка истекла.
+    await _apply_base_limit_preserving_active_purchases(db, subscription, traffic_limit_gb, now=now)
     if device_limit is not None:
         subscription.device_limit = device_limit
     if connected_squads is not None and (connected_squads or was_trial):
@@ -685,6 +686,15 @@ async def _revive_paid_subscription(
 
     advance_paid_period(subscription, previous_end=previous_end, now=now, restarted=was_trial)
     subscription.updated_at = now
+
+    if getattr(subscription, 'traffic_accounting_mode', None) == 'managed':
+        from uuid import uuid4
+
+        from app.services.traffic_base_grant_service import stage_paid_base_grant
+
+        await stage_paid_base_grant(
+            db, subscription, operation_key=f'revive:{uuid4().hex}', reset_base=not was_alive or was_trial
+        )
 
     if commit:
         await db.commit()
