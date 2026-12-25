@@ -256,7 +256,10 @@ async def prepare_user_tariff_switch(db, subscription):
                 subscription, panel = await prepare_traffic_purchase(db, subscription)
             except AccountingAccountMissing:
                 # Аккаунта в панели больше нет: расхода не узнать, смена идёт как без учёта.
+                from app.services.remnawave_retry_queue import refresh_expired_rows
+
                 await db.rollback()
+                await refresh_expired_rows(db)  # вызывающий ещё держит тариф и пользователя
                 return await prepare_admin_tariff_accounting(db, await db.get(Subscription, subscription_id))
             await require_no_cispay(db, user_id=subscription.user_id, subscription_id=subscription.id)
             await reconcile_account_locked(db, subscription, panel)
