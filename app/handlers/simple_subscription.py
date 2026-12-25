@@ -639,31 +639,13 @@ async def handle_simple_subscription_pay_with_balance(
         # Обновляем баланс пользователя
         await db.refresh(db_user)
 
-        # Обновляем или создаём ссылку подписки в RemnaWave
-        try:
-            from app.services.subscription_service import SubscriptionService
+        # Обновляем или создаём ссылку подписки в RemnaWave.
+        from app.services.remnawave_retry_queue import deliver_paid_change
+        from app.services.subscription_service import SubscriptionService
 
-            subscription_service = SubscriptionService()
-            remnawave_user = await subscription_service.create_remnawave_user(
-                db, subscription, reset_traffic=reset_traffic
-            )
-            if remnawave_user:
-                await db.refresh(subscription)
-        except Exception as sync_error:
-            logger.error(
-                'Ошибка синхронизации подписки с RemnaWave для пользователя',
-                db_user_id=db_user.id,
-                sync_error=sync_error,
-                exc_info=True,
-            )
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-                remnawave_retry_queue.enqueue(
-                    subscription_id=subscription.id,
-                    user_id=subscription.user_id,
-                    action='create',
-                )
+        await deliver_paid_change(
+            SubscriptionService(), db, subscription, db_user, create=True, reset_traffic=reset_traffic
+        )
 
         # Отправляем уведомление об успешной покупке
         server_label = _get_simple_subscription_server_label(
@@ -2623,31 +2605,13 @@ async def confirm_simple_subscription_purchase(
         # Обновляем баланс пользователя
         await db.refresh(db_user)
 
-        # Обновляем или создаём ссылку подписки в RemnaWave
-        try:
-            from app.services.subscription_service import SubscriptionService
+        # Обновляем или создаём ссылку подписки в RemnaWave.
+        from app.services.remnawave_retry_queue import deliver_paid_change
+        from app.services.subscription_service import SubscriptionService
 
-            subscription_service = SubscriptionService()
-            remnawave_user = await subscription_service.create_remnawave_user(
-                db, subscription, reset_traffic=reset_traffic
-            )
-            if remnawave_user:
-                await db.refresh(subscription)
-        except Exception as sync_error:
-            logger.error(
-                'Ошибка синхронизации подписки с RemnaWave для пользователя',
-                db_user_id=db_user.id,
-                sync_error=sync_error,
-                exc_info=True,
-            )
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-                remnawave_retry_queue.enqueue(
-                    subscription_id=subscription.id,
-                    user_id=subscription.user_id,
-                    action='create',
-                )
+        await deliver_paid_change(
+            SubscriptionService(), db, subscription, db_user, create=True, reset_traffic=reset_traffic
+        )
 
         # Отправляем уведомление об успешной покупке
         server_label = _get_simple_subscription_server_label(

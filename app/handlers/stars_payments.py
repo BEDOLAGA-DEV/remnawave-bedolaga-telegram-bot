@@ -290,6 +290,7 @@ async def _handle_trial_payment(
     from app.database.crud.transaction import create_transaction
     from app.database.models import PaymentMethod, TransactionType
     from app.services.admin_notification_service import AdminNotificationService
+    from app.services.remnawave_retry_queue import deliver_paid_change
     from app.services.subscription_service import SubscriptionService
 
     try:
@@ -356,20 +357,7 @@ async def _handle_trial_payment(
             return False
 
         # Создаем пользователя в RemnaWave
-        subscription_service = SubscriptionService()
-        try:
-            await subscription_service.create_remnawave_user(db, subscription)
-        except Exception as rw_error:
-            logger.error('Ошибка создания пользователя RemnaWave для триала', rw_error=rw_error)
-            # Не откатываем подписку, просто логируем - RemnaWave может быть временно недоступен
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-                remnawave_retry_queue.enqueue(
-                    subscription_id=subscription.id,
-                    user_id=subscription.user_id,
-                    action='create',
-                )
+        await deliver_paid_change(SubscriptionService(), db, subscription, user, create=True)
 
         await db.commit()
         await db.refresh(user)

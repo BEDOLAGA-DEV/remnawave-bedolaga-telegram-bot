@@ -48,7 +48,7 @@ from app.services.gift_purchase_service import (
     quote_gift_purchase,
 )
 from app.services.pricing_engine import PricingEngine, pricing_engine
-from app.services.remnawave_retry_queue import finish_paid_sync
+from app.services.remnawave_retry_queue import deliver_paid_change, finish_paid_sync
 from app.services.subscription_checkout_service import clear_subscription_checkout_draft
 from app.services.subscription_purchase_service import (
     MiniAppSubscriptionPurchaseService,
@@ -1729,28 +1729,15 @@ async def _auto_purchase_daily_tariff(
 
     # Обновляем Remnawave
     # При покупке тарифа ВСЕГДА сбрасываем трафик в панели
-    try:
-        subscription_service = SubscriptionService()
-        await subscription_service.create_remnawave_user(
-            db,
-            subscription,
-            reset_traffic=True,
-            reset_reason='активация суточного тарифа',
-        )
-    except Exception as error:
-        logger.warning(
-            '⚠️ Автопокупка суточного тарифа: не удалось обновить Remnawave для пользователя',
-            format_user_id=_format_user_id(user),
-            error=error,
-        )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='create',
-            )
+    await deliver_paid_change(
+        SubscriptionService(),
+        db,
+        subscription,
+        user,
+        create=True,
+        reset_traffic=True,
+        reset_reason='активация суточного тарифа',
+    )
 
     # Очищаем корзину (per-subscription if subscription_id is in cart)
     await _delete_cart_for_subscription(user.id, cart_data)
@@ -2073,6 +2060,10 @@ async def _auto_add_devices(
         return False
 
     # Добавляем устройства (under lock)
+    from app.services.cispay_recurrent_guard import stage_cispay_cancellation
+    from app.services.recurrent_amount import sync_recurrent_bindings_after_price_change
+
+    await stage_cispay_cancellation(db, subscription.id, reason='price_changed')
     subscription.device_limit = new_device_limit
 
     try:
@@ -2114,6 +2105,7 @@ async def _auto_add_devices(
             error=error,
         )
     await finish_paid_sync(db, synced, subscription, user)
+    await sync_recurrent_bindings_after_price_change(db, subscription.id)
 
     logger.info(
         '✅ Автопокупка устройств: пользователь добавил устройства',
@@ -2437,31 +2429,16 @@ async def _auto_add_traffic(
     await reactivate_subscription(db, subscription)
 
     # Sync with RemnaWave
-    try:
-        subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
-        # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
-        _panel_user_id = (
-            subscription.remnawave_id
-            if settings.is_multi_tariff_enabled() and subscription.remnawave_id is not None
-            else getattr(user, 'remnawave_id', None)
-        )
-        if _panel_user_id is not None and subscription.status == 'active':
-            await subscription_service.enable_remnawave_user(_panel_user_id)
-    except Exception as error:
-        logger.warning(
-            '⚠️ Автопокупка трафика: не удалось обновить Remnawave для пользователя',
-            format_user_id=_format_user_id(user),
-            error=error,
-        )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='update',
-            )
+    subscription_service = SubscriptionService()
+    synced = await deliver_paid_change(subscription_service, db, subscription, user, create=False)
+    # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
+    _panel_user_id = (
+        subscription.remnawave_id
+        if settings.is_multi_tariff_enabled() and subscription.remnawave_id is not None
+        else getattr(user, 'remnawave_id', None)
+    )
+    if synced is not None and _panel_user_id is not None and subscription.status == 'active':
+        await subscription_service.enable_remnawave_user(_panel_user_id)
 
     logger.info(
         '✅ Автопокупка трафика: пользователь добавил трафик',

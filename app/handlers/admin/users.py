@@ -43,6 +43,7 @@ from app.keyboards.admin import (
     get_user_restrictions_keyboard,
 )
 from app.localization.texts import Texts, get_texts
+from app.services.remnawave_retry_queue import deliver_paid_change
 from app.services.remnawave_service import RemnaWaveService
 from app.services.subscription_service import SubscriptionService
 from app.services.user_service import UserService
@@ -4870,7 +4871,8 @@ async def _extend_subscription_by_days(
         await db.refresh(subscription)
 
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        await deliver_paid_change(subscription_service, db, subscription, user, create=False)
 
         if days > 0:
             logger.info('Админ продлил подписку пользователя на дней', admin_id=admin_id, user_id=user_id, days=days)
@@ -4923,15 +4925,13 @@ async def _add_subscription_traffic(
         await reactivate_subscription(db, subscription)
 
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        synced = await deliver_paid_change(subscription_service, db, subscription, user, create=False)
 
         # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
-        if subscription.status == 'active':
+        if synced is not None and subscription.status == 'active':
             panel_user_id = getattr(subscription, 'remnawave_id', None) if settings.is_multi_tariff_enabled() else None
             if not panel_user_id:
-                from app.database.crud.user import get_user_by_id
-
-                user = await get_user_by_id(db, user_id)
                 panel_user_id = getattr(user, 'remnawave_id', None)
             if panel_user_id:
                 await subscription_service.enable_remnawave_user(panel_user_id)
@@ -5013,7 +5013,8 @@ async def _activate_user_subscription(
         await db.refresh(subscription)
 
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        await deliver_paid_change(subscription_service, db, subscription, user, create=False)
 
         logger.info('Админ активировал подписку пользователя', admin_id=admin_id, user_id=user_id)
         return True
@@ -5046,7 +5047,8 @@ async def _grant_trial_subscription(
         )
 
         subscription_service = SubscriptionService()
-        await subscription_service.create_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        await deliver_paid_change(subscription_service, db, subscription, user, create=True)
 
         logger.info('Админ выдал триальную подписку пользователю', admin_id=admin_id, user_id=user_id)
         return True
@@ -5097,7 +5099,8 @@ async def _grant_paid_subscription(
         )
 
         subscription_service = SubscriptionService()
-        await subscription_service.create_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        await deliver_paid_change(subscription_service, db, subscription, user, create=True)
 
         logger.info('Админ выдал платную подписку на дней пользователю', admin_id=admin_id, days=days, user_id=user_id)
         return True
@@ -6338,16 +6341,15 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
             )
 
         # Обновляем в Remnawave
-        try:
-            subscription_service = SubscriptionService()
-            await subscription_service.create_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=reset_traffic,
-                reset_reason='покупка тарифа (администратор)',
-            )
-        except Exception as e:
-            logger.error('Ошибка обновления Remnawave', error=e)
+        await deliver_paid_change(
+            SubscriptionService(),
+            db,
+            subscription,
+            target_user,
+            create=True,
+            reset_traffic=reset_traffic,
+            reset_reason='покупка тарифа (администратор)',
+        )
 
         target_user_link = user_html_link(target_user)
         target_user_id_display = target_user.telegram_id or target_user.email or f'#{target_user.id}'
@@ -6487,7 +6489,8 @@ async def _change_subscription_type(
         await db.commit()
 
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        await deliver_paid_change(subscription_service, db, subscription, user, create=False)
 
         logger.info(
             'Админ изменил тип подписки пользователя',
@@ -6851,12 +6854,14 @@ async def confirm_admin_tariff_change(callback: types.CallbackQuery, db_user: Us
 
         # Синхронизируем с RemnaWave (сброс трафика по админ-настройке)
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(
+        await deliver_paid_change(
+            subscription_service,
             db,
             subscription,
+            user,
+            create=False,
             reset_traffic=settings.RESET_TRAFFIC_ON_TARIFF_SWITCH and managed_panel is None,
             reset_reason='смена тарифа (админ)',
-            sync_squads=True,
         )
 
         logger.info(
