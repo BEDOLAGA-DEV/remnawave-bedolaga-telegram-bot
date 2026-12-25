@@ -20,6 +20,31 @@ from app.utils.formatters import format_days_declension
 logger = structlog.get_logger(__name__)
 
 
+async def _credit_wheel_stars(db: AsyncSession, user, stars_amount: int, reason: str) -> int:
+    """Спина не будет, а Stars уже списаны: зачислить их на баланс. Возвращает сумму в копейках."""
+    from app.database.crud.user import add_user_balance
+    from app.database.models import TransactionType
+
+    rubles = TelegramStarsService.calculate_rubles_from_stars(stars_amount)
+    kopeks = int((rubles * Decimal(100)).to_integral_value(rounding=ROUND_HALF_UP))
+    await add_user_balance(
+        db,
+        user,
+        kopeks,
+        f'Возврат за спин колеса ({reason}, {stars_amount} Stars)',
+        transaction_type=TransactionType.REFUND,
+    )
+    await db.commit()
+    logger.warning(
+        'Wheel spin is impossible, Stars refunded to balance',
+        user_id=user.id,
+        stars_amount=stars_amount,
+        refund_kopeks=kopeks,
+        reason=reason,
+    )
+    return kopeks
+
+
 async def _handle_wheel_spin_payment(
     message: types.Message,
     db: AsyncSession,
@@ -52,8 +77,11 @@ async def _handle_wheel_spin_payment(
         config = await get_or_create_wheel_config(db)
 
         if not config.is_enabled:
+            refund_kopeks = await _credit_wheel_stars(db, user, stars_amount, 'колесо отключено')
             await message.answer(
-                texts.t('STARS_WHEEL_UNAVAILABLE_REFUND'),
+                texts.t('STARS_WHEEL_UNAVAILABLE_REFUND').format(
+                    stars=stars_amount, amount=format(refund_kopeks / 100, '.0f')
+                ),
             )
             return False
 
@@ -102,8 +130,9 @@ async def _handle_wheel_spin_payment(
         prizes = await get_wheel_prizes(db, config.id, active_only=True)
 
         if not prizes:
+            refund_kopeks = await _credit_wheel_stars(db, user, stars_amount, 'призы не настроены')
             await message.answer(
-                texts.t('STARS_WHEEL_NO_PRIZES'),
+                texts.t('STARS_WHEEL_NO_PRIZES').format(stars=stars_amount, amount=format(refund_kopeks / 100, '.0f')),
             )
             return False
 
