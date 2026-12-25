@@ -32,6 +32,7 @@ from app.database.models import (
     JupiterPayment,
     KassaAiPayment,
     LavaPayment,
+    LolzteamPayment,
     MulenPayPayment,
     OverpayPayment,
     Pal24Payment,
@@ -77,6 +78,7 @@ _GATEWAY_REGISTRY: list[tuple[str, type, object]] = [
     (PaymentMethod.ANORE.value, AnorePayment, AnorePayment.is_paid.is_(True) & AnorePayment.is_test.is_(False)),
     (PaymentMethod.TABPAY.value, TabPayPayment, TabPayPayment.is_paid.is_(True)),
     (PaymentMethod.PARITYPAY.value, ParityPayPayment, ParityPayPayment.is_paid.is_(True)),
+    (PaymentMethod.LOLZTEAM.value, LolzteamPayment, LolzteamPayment.is_paid.is_(True) & LolzteamPayment.is_test.is_(False)),
 ]
 
 
@@ -101,6 +103,7 @@ async def get_gateway_success_rates(
                     model.created_at >= period_start,
                     model.created_at <= period_end,
                     AnorePayment.is_test.is_(False) if model is AnorePayment else True,
+                    LolzteamPayment.is_test.is_(False) if model is LolzteamPayment else True,
                     CisPayPayment.is_sandbox.is_(False) if model is CisPayPayment else True,
                 )
             )

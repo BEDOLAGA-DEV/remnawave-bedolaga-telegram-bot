@@ -1263,6 +1263,28 @@ class Settings(BaseSettings):
     PARITYPAY_WEBHOOK_PATH: str = '/paritypay-webhook'
     # Время жизни счёта в минутах, поле expire; у провайдера по умолчанию 60
     PARITYPAY_INVOICE_LIFETIME_MINUTES: int = 60
+
+    # Lolzteam Market Invoice API (prod-api.lzt.market/invoice)
+    LOLZTEAM_ENABLED: bool = False
+    # OAuth/API Bearer-токен с правами (scope) invoice
+    LOLZTEAM_API_TOKEN: str | None = None
+    # ID мерчанта из кабинета lzt.market/merchants
+    LOLZTEAM_MERCHANT_ID: str | None = None
+    # Секретный ключ мерчанта (проверка заголовка x-secret-key в вебхуке)
+    LOLZTEAM_SECRET_KEY: str | None = None
+    LOLZTEAM_BASE_URL: str = 'https://prod-api.lzt.market'
+    # Валюта счёта в LZT API (rub, usd, eur, uah, kzt, byn, gbp, cny и др.)
+    LOLZTEAM_CURRENCY: str = 'rub'
+    LOLZTEAM_DISPLAY_NAME: str = 'Lolzteam'
+    LOLZTEAM_MIN_AMOUNT_KOPEKS: int = 10000  # 100₽
+    LOLZTEAM_MAX_AMOUNT_KOPEKS: int = 10000000  # 100 000₽
+    # Время жизни счёта в секундах (по API LZT от 300 до 43200)
+    LOLZTEAM_INVOICE_LIFETIME: int = 3600
+    LOLZTEAM_RETURN_URL: str | None = None
+    LOLZTEAM_WEBHOOK_PATH: str = '/lolzteam-webhook'
+    # Опциональный явный URL вебхука (если не задан, собирается из WEBHOOK_URL + LOLZTEAM_WEBHOOK_PATH)
+    LOLZTEAM_WEBHOOK_URL: str | None = None
+    LOLZTEAM_IS_TEST: bool = False
     # Sub-методы ParityPay (поле service при создании счёта)
     PARITYPAY_CARD_ENABLED: bool = False
     PARITYPAY_CARD_DISPLAY_NAME: str = 'Карта (ParityPay)'
@@ -3528,6 +3550,38 @@ class Settings(BaseSettings):
 
     def get_paritypay_display_name_html(self) -> str:
         return html.escape(self.get_paritypay_display_name())
+
+    def is_lolzteam_configured(self) -> bool:
+        """Есть ли учётные данные Lolzteam Market — без учёта флага включения."""
+        return _credentials_present(self.LOLZTEAM_API_TOKEN, self.LOLZTEAM_MERCHANT_ID, self.LOLZTEAM_SECRET_KEY)
+
+    def is_lolzteam_enabled(self) -> bool:
+        return bool(self.LOLZTEAM_ENABLED) and self.is_lolzteam_configured()
+
+    def get_lolzteam_display_name(self) -> str:
+        name = (self.LOLZTEAM_DISPLAY_NAME or '').strip()
+        return name or 'Lolzteam'
+
+    def get_lolzteam_display_name_html(self) -> str:
+        return html.escape(self.get_lolzteam_display_name())
+
+    def get_lolzteam_currency(self) -> str:
+        currency = (self.LOLZTEAM_CURRENCY or 'rub').strip().lower()
+        return currency or 'rub'
+
+    def get_lolzteam_return_url(self) -> str | None:
+        if self.LOLZTEAM_RETURN_URL:
+            return self.LOLZTEAM_RETURN_URL
+        if self.WEBHOOK_URL:
+            return f'{self.WEBHOOK_URL.rstrip("/")}/payment-success'
+        return None
+
+    def get_lolzteam_callback_url(self) -> str | None:
+        if self.LOLZTEAM_WEBHOOK_URL:
+            return self.LOLZTEAM_WEBHOOK_URL.strip() or None
+        if not self.WEBHOOK_URL:
+            return None
+        return f'{self.WEBHOOK_URL.rstrip("/")}{self.LOLZTEAM_WEBHOOK_PATH}'
 
     def is_paritypay_card_enabled(self) -> bool:
         return self.PARITYPAY_CARD_ENABLED and self.is_paritypay_enabled()

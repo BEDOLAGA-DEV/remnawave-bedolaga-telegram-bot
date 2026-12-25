@@ -189,6 +189,7 @@ class PaymentMethod(Enum):
     DONUT = 'donut'
     LAVA = 'lava'
     CASHERA = 'cashera'
+    LOLZTEAM = 'lolzteam'
     MANUAL = 'manual'
     BALANCE = 'balance'
 
@@ -2119,6 +2120,76 @@ class TabPayPayment(Base):
         return (
             f'<TabPayPayment(id={self.id}, order_id={self.order_id}, '
             f'amount={self.amount_rubles}₽, status={self.status})>'
+        )
+
+
+class LolzteamPayment(Base):
+    """Платежи через Lolzteam Market Invoice API (prod-api.lzt.market/invoice)."""
+
+    __tablename__ = 'lolzteam_payments'
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+
+    # Идентификаторы
+    order_id = Column(String(64), unique=True, nullable=False, index=True)  # Наш payment_id для LZT
+    lzt_invoice_id = Column(String(64), unique=True, nullable=True, index=True)  # invoice_id от LZT Market
+    merchant_id = Column(String(64), nullable=True)
+
+    # Суммы и валюта
+    amount_kopeks = Column(Integer, nullable=False)
+    currency = Column(String(10), nullable=False, default='RUB')
+    description = Column(Text, nullable=True)
+
+    # Статусы
+    status = Column(String(32), nullable=False, default='pending')
+    is_paid = Column(Boolean, nullable=False, default=False)
+    # Тестовый инвойс (is_test=true в LZT API): деньги не двигались,
+    # баланс по такому платежу не зачисляется.
+    is_test = Column(Boolean, nullable=False, default=False)
+
+    # Данные платежа
+    payment_url = Column(Text, nullable=True)
+    payer_user_id = Column(String(64), nullable=True)
+
+    # Метаданные и идемпотентность вебхуков
+    metadata_json = Column(JSON, nullable=True)
+    callback_payload = Column(JSON, nullable=True)
+    processed_events = Column(JSON, nullable=True)
+
+    # Временные метки
+    paid_at = Column(AwareDateTime(), nullable=True)
+    expires_at = Column(AwareDateTime(), nullable=True)
+    created_at = Column(AwareDateTime(), default=func.now())
+    updated_at = Column(AwareDateTime(), default=func.now(), onupdate=func.now())
+
+    # Связь с транзакцией
+    transaction_id = Column(Integer, ForeignKey('transactions.id'), nullable=True)
+
+    # Relationships
+    user = relationship('User', backref='lolzteam_payments')
+    transaction = relationship('Transaction', backref='lolzteam_payment')
+
+    @property
+    def amount_rubles(self) -> float:
+        return self.amount_kopeks / 100
+
+    @property
+    def is_pending(self) -> bool:
+        return self.status in ('pending', 'not_paid')
+
+    @property
+    def is_success(self) -> bool:
+        return self.status == 'success' and self.is_paid
+
+    @property
+    def is_failed(self) -> bool:
+        return self.status in ['failed', 'expired', 'canceled', 'amount_mismatch', 'error']
+
+    def __repr__(self) -> str:  # pragma: no cover - debug helper
+        return (
+            f'<LolzteamPayment(id={self.id}, order_id={self.order_id}, '
+            f'amount={self.amount_rubles} {self.currency}, status={self.status})>'
         )
 
 

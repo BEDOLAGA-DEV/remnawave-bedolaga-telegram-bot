@@ -2222,6 +2222,60 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
 
         routes_registered = True
 
+    # Lolzteam Market webhook (prod-api.lzt.market/invoice)
+    if settings.is_lolzteam_configured():
+
+        @router.get(settings.LOLZTEAM_WEBHOOK_PATH)
+        async def lolzteam_health() -> JSONResponse:
+            return JSONResponse(
+                {
+                    'status': 'ok',
+                    'service': 'lolzteam_webhook',
+                    'enabled': settings.is_lolzteam_enabled(),
+                }
+            )
+
+        @router.post(settings.LOLZTEAM_WEBHOOK_PATH)
+        async def lolzteam_webhook(request: Request) -> JSONResponse:
+            from app.services.lolzteam_service import lolzteam_service
+
+            if not lolzteam_service.verify_webhook_secret(request.headers.get('x-secret-key')):
+                logger.warning('Lolzteam webhook: invalid x-secret-key')
+                return JSONResponse({'status': 'error'}, status_code=status.HTTP_403_FORBIDDEN)
+
+            try:
+                raw_body = await request.body()
+                payload = json.loads(raw_body)
+            except Exception as parse_error:
+                logger.error('Lolzteam webhook: failed to parse JSON', parse_error=parse_error)
+                return JSONResponse({'status': 'error'}, status_code=status.HTTP_400_BAD_REQUEST)
+
+            if not isinstance(payload, dict):
+                logger.error('Lolzteam webhook: тело не является объектом JSON')
+                return JSONResponse({'status': 'error'}, status_code=status.HTTP_400_BAD_REQUEST)
+
+            async def _process_lolzteam_bg() -> None:
+                try:
+                    success = await _process_payment_service_callback(
+                        payment_service,
+                        payload,
+                        'process_lolzteam_webhook',
+                    )
+                    if not success:
+                        logger.error(
+                            'Lolzteam webhook processing failed',
+                            order_id=payload.get('payment_id'),
+                            invoice_id=payload.get('invoice_id'),
+                            payment_status=payload.get('status'),
+                        )
+                except Exception as e:
+                    logger.exception('Lolzteam webhook processing error', error=e)
+
+            _spawn_webhook_bg(_process_lolzteam_bg())
+            return JSONResponse({'status': 'ok'}, status_code=status.HTTP_200_OK)
+
+        routes_registered = True
+
     # Donut webhook (Donut P2P)
     if settings.is_donut_configured():
 
@@ -2306,6 +2360,7 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                     'payhot_enabled': settings.is_payhot_enabled(),
                     'tabpay_enabled': settings.is_tabpay_enabled(),
                     'paritypay_enabled': settings.is_paritypay_enabled(),
+                    'lolzteam_enabled': settings.is_lolzteam_enabled(),
                 }
             )
 

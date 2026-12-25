@@ -246,6 +246,13 @@ async def route_payment_by_method(
             await process_tabpay_payment_amount(message, db_user, db, amount_kopeks, state)
         return True
 
+    if payment_method == 'lolzteam':
+        from .lolzteam import process_lolzteam_payment_amount
+
+        async with AsyncSessionLocal() as db:
+            await process_lolzteam_payment_amount(message, db_user, db, amount_kopeks, state)
+        return True
+
     if payment_method == 'cashera':
         from .cashera import process_cashera_payment_amount
 
@@ -1005,6 +1012,11 @@ def register_balance_handlers(dp: Dispatcher):
     dp.callback_query.register(start_paritypay_topup, F.data == 'topup_paritypay')
     dp.callback_query.register(start_paritypay_card_topup, F.data == 'topup_paritypay_card')
     dp.callback_query.register(start_paritypay_sbp_topup, F.data == 'topup_paritypay_sbp')
+
+    from .lolzteam import check_lolzteam_payment_status, start_lolzteam_topup
+
+    dp.callback_query.register(start_lolzteam_topup, F.data == 'topup_lolzteam')
+    dp.callback_query.register(check_lolzteam_payment_status, F.data.startswith('check_lolzteam_'))
 
     from .mulenpay import check_mulenpay_payment_status
 

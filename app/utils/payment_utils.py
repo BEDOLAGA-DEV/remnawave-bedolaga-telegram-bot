@@ -436,6 +436,18 @@ def get_available_payment_methods() -> list[dict[str, str]]:
             }
         )
 
+    if settings.is_lolzteam_enabled():
+        lolzteam_name = settings.get_lolzteam_display_name()
+        methods.append(
+            {
+                'id': 'lolzteam',
+                'name': lolzteam_name,
+                'icon': '🟢',
+                'description': f'через {lolzteam_name}',
+                'callback': 'topup_lolzteam',
+            }
+        )
+
     if settings.is_paritypay_sbp_enabled():
         sbp_name = settings.get_paritypay_sbp_display_name()
         methods.append(
@@ -720,6 +732,8 @@ def is_payment_method_available(method_id: str) -> bool:
         return settings.is_paritypay_sbp_enabled()
     if method_id == 'paritypay_card':
         return settings.is_paritypay_card_enabled()
+    if method_id == 'lolzteam':
+        return settings.is_lolzteam_enabled()
     if method_id == 'etoplatezhi':
         return settings.is_etoplatezhi_enabled()
     if method_id == 'etoplatezhi_sbp':
