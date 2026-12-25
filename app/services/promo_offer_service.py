@@ -16,6 +16,7 @@ from app.database.models import (
     SubscriptionTemporaryAccess,
     User,
 )
+from app.services.remnawave_retry_queue import refresh_expired_rows
 from app.services.subscription_service import SubscriptionService
 
 
@@ -134,6 +135,7 @@ class PromoOfferService:
 
         if any_sync_failed and not all_newly_added:
             await db.rollback()
+            await refresh_expired_rows(db)  # вызывающий ещё читает пользователя
             return False, None, None, 'remnawave_sync_failed'
 
         await db.commit()
@@ -156,8 +158,6 @@ class PromoOfferService:
         except Exception as error:
             logger.warning('Панель не приняла тестовый доступ', subscription_id=subscription_id, error=error)
         # Отказ откатывает сессию: всё, что держит вызывающий, перечитываем.
-        from app.services.remnawave_retry_queue import refresh_expired_rows
-
         await db.rollback()
         for row in rows:
             await db.refresh(row)
