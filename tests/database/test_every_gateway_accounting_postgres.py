@@ -52,6 +52,14 @@ async def _stars(service, db, _payment):
     return await service.process_stars_payment(db, 1, 200, f'balance_1_{PRICE}', 'charge-1')
 
 
+async def _tribute(_service, _db, _payment):
+    from app.services.tribute_service import TributeService
+
+    await TributeService(AsyncMock())._handle_successful_payment(
+        {'user_id': 101, 'amount_kopeks': PRICE, 'payment_id': 'donation-1', 'trb_user_id': 9}
+    )
+
+
 ORDER = {'order_id': 'o-1'}
 CIS = {'store_id': 'shop', 'payment_method': 'CARD', 'currency': 'RUB', 'is_sandbox': False}
 HOT_ID = '11111111-1111-4111-8111-111111111111'
@@ -67,6 +75,7 @@ TYPED = {**ORDER, 'transaction_id': 'p-1', 'status': {'type': 'success'}, 'amoun
 # gateway -> (payment model, its own fields, delivery of one "paid" callback)
 GATEWAYS = {
     'telegram_stars': (None, {}, _stars),
+    'tribute': (None, {}, _tribute),
     'yookassa': ('YooKassaPayment', {'yookassa_payment_id': 'p-1', 'status': 'succeeded', 'is_paid': True}, _yookassa),
     'cryptobot': (
         'CryptoBotPayment',
@@ -252,7 +261,7 @@ GATEWAYS = {
     ),
 }
 # Not a balance top-up through a payment row of its own.
-OTHER = {'manual', 'balance', 'platega_recurrent', 'tribute', 'apple_iap'}
+OTHER = {'manual', 'balance', 'platega_recurrent', 'apple_iap'}
 
 
 def test_every_gateway_is_listed():
