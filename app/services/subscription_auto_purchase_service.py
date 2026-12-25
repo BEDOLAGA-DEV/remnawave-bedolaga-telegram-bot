@@ -441,6 +441,10 @@ async def _prepare_auto_extend_context(
     traffic_limit_gb = cart_data.get('traffic_limit_gb')
     if traffic_limit_gb is not None:
         traffic_limit_gb = _safe_int(traffic_limit_gb, subscription.traffic_limit_gb or 0)
+    if not subscription.is_trial and not tariff_id and 'squad_uuid' not in cart_data:
+        # Обычное продление запомнило общий лимит на момент сохранения. С тех пор пакет могли
+        # докупить или он истёк: оставляем текущий. Свой пакет заказывает только «простая покупка».
+        traffic_limit_gb = None
 
     squad_uuid = cart_data.get('squad_uuid')
     consume_promo_offer = get_user_active_promo_discount_percent(user) > 0
@@ -498,7 +502,8 @@ def _apply_extension_updates(context: AutoExtendContext) -> None:
     else:
         # Обновляем лимиты для платной подписки
         if context.traffic_limit_gb not in (None, 0):
-            subscription.traffic_limit_gb = context.traffic_limit_gb
+            # Лимит из корзины — база заказа; докупленные пакеты живут поверх неё.
+            subscription.traffic_limit_gb = context.traffic_limit_gb + (subscription.purchased_traffic_gb or 0)
         if context.device_limit is not None and context.device_limit > (subscription.device_limit or 0):
             subscription.device_limit = context.device_limit
         if context.squad_uuid and context.squad_uuid not in (subscription.connected_squads or []):

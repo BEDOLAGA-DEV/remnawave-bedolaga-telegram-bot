@@ -261,6 +261,14 @@ class RemnaWaveRetryQueue:
 remnawave_retry_queue = RemnaWaveRetryQueue()
 
 
+async def refresh_expired_rows(db) -> None:
+    """Откат экспирирует все строки сессии: перечитать их, пока вызывающий не прочёл устаревшую."""
+    for row in list(db):
+        if inspect(row).expired:
+            with suppress(InvalidRequestError):  # строку успели удалить параллельно
+                await db.refresh(row)
+
+
 async def finish_paid_sync(db, synced, subscription, user, *, reset_traffic=False, reset_reason=None) -> None:
     """После оплаты: отказ панели (сервис вернул None) не ошибка для клиента, изменение довезёт очередь.
 
@@ -288,10 +296,7 @@ async def finish_paid_sync(db, synced, subscription, user, *, reset_traffic=Fals
             reset_reason=reset_reason,
             reset_attempts=True,
         )
-    for row in list(db):
-        if inspect(row).expired:
-            with suppress(InvalidRequestError):  # строку успели удалить параллельно
-                await db.refresh(row)
+    await refresh_expired_rows(db)
 
 
 async def deliver_paid_change(

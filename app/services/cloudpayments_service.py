@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import time
 from typing import Any
 from urllib.parse import unquote_plus
 
@@ -181,9 +180,13 @@ class CloudPaymentsService:
 
         return payment_url
 
-    def generate_invoice_id(self, user_id: int) -> str:
+    def generate_invoice_id(self, user_id: int | None) -> str:
         """Generate unique invoice ID for a payment using internal user ID."""
-        return f'cp_{user_id}_{int(time.time())}'
+        # Пакет payment сам импортирует этот модуль.
+        from app.services.payment.payer_identity import GUEST_PAYER_REF, build_order_id
+
+        payer_ref = GUEST_PAYER_REF if user_id is None else str(user_id)
+        return build_order_id('cp_', payer_ref)[0]
 
     async def charge_by_token(
         self,

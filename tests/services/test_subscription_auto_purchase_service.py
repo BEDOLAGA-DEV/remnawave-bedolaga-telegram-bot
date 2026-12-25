@@ -238,6 +238,7 @@ async def test_auto_purchase_saved_cart_after_topup_extension(monkeypatch):
     subscription.tariff_id = None
     subscription.device_limit = 1
     subscription.traffic_limit_gb = 100
+    subscription.purchased_traffic_gb = 0
     subscription.connected_squads = ['squad-a']
 
     user = MagicMock(spec=User)

@@ -117,7 +117,8 @@ async def test_classic_purchase_counts_trial_remainder_once(monkeypatch, flow, c
         state = SimpleNamespace(
             get_data=AsyncMock(
                 return_value={'period_days': 30, 'total_price': 1000, 'devices': 2, 'countries': ['test-squad']}
-            )
+            ),
+            clear=AsyncMock(),
         )
         operation = m.confirm_purchase(callback, state, user, db)
     else:
