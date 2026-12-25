@@ -73,6 +73,9 @@ class DummySession:
     async def refresh(self, obj: Any) -> None:
         self.refreshed.append(obj)
 
+    def __iter__(self):
+        return iter(())
+
 
 class DummySubscription:
     """Упрощённая модель подписки для тестов."""
@@ -121,7 +124,7 @@ class DummySubscriptionService:
     def __init__(self) -> None:
         self.calls: list[tuple[Any, Any]] = []
 
-    async def create_remnawave_user(self, db: Any, subscription: Any) -> object:
+    async def create_remnawave_user(self, db: Any, subscription: Any, **_kwargs: Any) -> object:
         self.calls.append((db, subscription))
         return object()
 

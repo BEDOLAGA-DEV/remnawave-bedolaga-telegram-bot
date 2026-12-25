@@ -5,14 +5,12 @@ credit, common dispatch, pricing, purchase persistence and ledgers are real.
 """
 
 import fnmatch
-import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from unittest.mock import AsyncMock
 
 import pytest
-import pytest_asyncio
 from sqlalchemy import select
 
 from app.config import settings
@@ -30,10 +28,8 @@ from app.database.models import (
 from app.services import subscription_auto_purchase_service as auto
 from app.services.payment import common
 from app.services.subscription_service import SubscriptionService
-from app.services.user_cart_service import UserCartService
 from tests.database.test_classic_device_migration_postgres import Panel
 from tests.fixtures.postgres_db import postgres_session
-from tests.fixtures.real_redis import ensure_real_redis
 from tests.fixtures.redis_pipeline import SequentialPipelineMixin
 
 
@@ -59,35 +55,6 @@ class CartStorage(SequentialPipelineMixin):
 
     async def scan(self, cursor=0, match='*', count=50):
         return 0, [key for key in self.values if fnmatch.fnmatch(key, match)]
-
-
-@pytest_asyncio.fixture
-async def cart_service(monkeypatch):
-    service = UserCartService()
-    url = os.environ.get('TEST_CART_REDIS_URL')
-    service._redis_client = ensure_real_redis(monkeypatch).create_redis(url) if url else CartStorage()
-    service._initialized = True
-    if not url:
-        # Sequential storage boundary for the standalone PostgreSQL profile;
-        # the combined Redis/PostgreSQL profile executes the real Lua script.
-        async def cleanup(user_id, processed):
-            await service.delete_subscription_cart(user_id, processed['subscription_id'])
-            return await service.delete_user_cart(user_id)
-
-        service.delete_processed_cart = AsyncMock(side_effect=cleanup)
-    try:
-        yield service
-    finally:
-        if url:
-            await service._redis_client.delete(
-                'user_cart:1',
-                'user_cart:1:sub:10',
-                'user_cart:1:sub:20',
-                'cart_topup_intent:1',
-                'cart_topup_intent:1:sub:10',
-                'cart_topup_intent:1:sub:20',
-            )
-            await service._redis_client.aclose()
 
 
 @pytest.mark.parametrize('provider', ['lava', 'cashera', 'platega'])

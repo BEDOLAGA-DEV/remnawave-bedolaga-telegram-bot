@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import SendMessage
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 from starlette.datastructures import Headers
 
 from app.cabinet.routes import media
@@ -59,4 +59,24 @@ async def test_upload_staging_respects_notification_destination(monkeypatch, med
     assert result.media_type == media_type
     assert len(calls) == 1
     bot.delete_message.assert_awaited_once_with(chat_id=expected_chat, message_id=10)
+    bot.session.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ('reason', 'status_code'),
+    [('IMAGE_PROCESS_FAILED', 400), ('PHOTO_INVALID_DIMENSIONS', 400), ('TOPIC_CLOSED', 500)],
+)
+async def test_a_file_telegram_cannot_read_is_the_senders_mistake(monkeypatch, reason, status_code):
+    monkeypatch.setattr(type(settings), 'get_admin_notifications_chat_id', lambda _: -1001234567890)
+    refused = TelegramBadRequest(method=SendMessage(chat_id=1, text='test'), message=f'Bad Request: {reason}')
+    bot = SimpleNamespace(send_photo=AsyncMock(side_effect=refused), session=SimpleNamespace(close=AsyncMock()))
+    monkeypatch.setattr(media, 'create_bot', lambda: bot)
+    uploaded = UploadFile(
+        filename='broken.png', file=BytesIO(b'not a picture'), headers=Headers({'content-type': 'image/png'})
+    )
+    with pytest.raises(HTTPException) as answer:
+        await media.upload_media(
+            request=SimpleNamespace(), user=SimpleNamespace(id=1, telegram_id=1), file=uploaded, media_type='photo'
+        )
+    assert answer.value.status_code == status_code
     bot.session.close.assert_awaited_once()

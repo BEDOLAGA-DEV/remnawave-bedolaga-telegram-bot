@@ -48,7 +48,7 @@ from app.services.gift_purchase_service import (
     quote_gift_purchase,
 )
 from app.services.pricing_engine import PricingEngine, pricing_engine
-from app.services.remnawave_retry_queue import finish_paid_sync
+from app.services.remnawave_retry_queue import deliver_paid_change, finish_paid_sync
 from app.services.subscription_checkout_service import clear_subscription_checkout_draft
 from app.services.subscription_purchase_service import (
     MiniAppSubscriptionPurchaseService,
@@ -441,6 +441,10 @@ async def _prepare_auto_extend_context(
     traffic_limit_gb = cart_data.get('traffic_limit_gb')
     if traffic_limit_gb is not None:
         traffic_limit_gb = _safe_int(traffic_limit_gb, subscription.traffic_limit_gb or 0)
+    if not subscription.is_trial and not tariff_id and 'squad_uuid' not in cart_data:
+        # Обычное продление запомнило общий лимит на момент сохранения. С тех пор пакет могли
+        # докупить или он истёк: оставляем текущий. Свой пакет заказывает только «простая покупка».
+        traffic_limit_gb = None
 
     squad_uuid = cart_data.get('squad_uuid')
     consume_promo_offer = get_user_active_promo_discount_percent(user) > 0
@@ -498,7 +502,8 @@ def _apply_extension_updates(context: AutoExtendContext) -> None:
     else:
         # Обновляем лимиты для платной подписки
         if context.traffic_limit_gb not in (None, 0):
-            subscription.traffic_limit_gb = context.traffic_limit_gb
+            # Лимит из корзины — база заказа; докупленные пакеты живут поверх неё.
+            subscription.traffic_limit_gb = context.traffic_limit_gb + (subscription.purchased_traffic_gb or 0)
         if context.device_limit is not None and context.device_limit > (subscription.device_limit or 0):
             subscription.device_limit = context.device_limit
         if context.squad_uuid and context.squad_uuid not in (subscription.connected_squads or []):
@@ -1724,28 +1729,15 @@ async def _auto_purchase_daily_tariff(
 
     # Обновляем Remnawave
     # При покупке тарифа ВСЕГДА сбрасываем трафик в панели
-    try:
-        subscription_service = SubscriptionService()
-        await subscription_service.create_remnawave_user(
-            db,
-            subscription,
-            reset_traffic=True,
-            reset_reason='активация суточного тарифа',
-        )
-    except Exception as error:
-        logger.warning(
-            '⚠️ Автопокупка суточного тарифа: не удалось обновить Remnawave для пользователя',
-            format_user_id=_format_user_id(user),
-            error=error,
-        )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='create',
-            )
+    await deliver_paid_change(
+        SubscriptionService(),
+        db,
+        subscription,
+        user,
+        create=True,
+        reset_traffic=True,
+        reset_reason='активация суточного тарифа',
+    )
 
     # Очищаем корзину (per-subscription if subscription_id is in cart)
     await _delete_cart_for_subscription(user.id, cart_data)
@@ -2068,6 +2060,10 @@ async def _auto_add_devices(
         return False
 
     # Добавляем устройства (under lock)
+    from app.services.cispay_recurrent_guard import stage_cispay_cancellation
+    from app.services.recurrent_amount import sync_recurrent_bindings_after_price_change
+
+    await stage_cispay_cancellation(db, subscription.id, reason='price_changed')
     subscription.device_limit = new_device_limit
 
     try:
@@ -2109,6 +2105,7 @@ async def _auto_add_devices(
             error=error,
         )
     await finish_paid_sync(db, synced, subscription, user)
+    await sync_recurrent_bindings_after_price_change(db, subscription.id)
 
     logger.info(
         '✅ Автопокупка устройств: пользователь добавил устройства',
@@ -2432,31 +2429,16 @@ async def _auto_add_traffic(
     await reactivate_subscription(db, subscription)
 
     # Sync with RemnaWave
-    try:
-        subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
-        # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
-        _panel_user_id = (
-            subscription.remnawave_id
-            if settings.is_multi_tariff_enabled() and subscription.remnawave_id is not None
-            else getattr(user, 'remnawave_id', None)
-        )
-        if _panel_user_id is not None and subscription.status == 'active':
-            await subscription_service.enable_remnawave_user(_panel_user_id)
-    except Exception as error:
-        logger.warning(
-            '⚠️ Автопокупка трафика: не удалось обновить Remnawave для пользователя',
-            format_user_id=_format_user_id(user),
-            error=error,
-        )
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='update',
-            )
+    subscription_service = SubscriptionService()
+    synced = await deliver_paid_change(subscription_service, db, subscription, user, create=False)
+    # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
+    _panel_user_id = (
+        subscription.remnawave_id
+        if settings.is_multi_tariff_enabled() and subscription.remnawave_id is not None
+        else getattr(user, 'remnawave_id', None)
+    )
+    if synced is not None and _panel_user_id is not None and subscription.status == 'active':
+        await subscription_service.enable_remnawave_user(_panel_user_id)
 
     logger.info(
         '✅ Автопокупка трафика: пользователь добавил трафик',
@@ -2930,7 +2912,11 @@ async def try_resume_disabled_daily_after_topup(
     Returns True if the subscription was successfully resumed and charged.
     """
     from app.cabinet.routes.websocket import notify_user_subscription_renewed
-    from app.database.crud.subscription import get_subscription_by_user_id, update_daily_charge_time
+    from app.database.crud.subscription import (
+        get_channel_paused_subscription_ids,
+        get_subscription_by_user_id,
+        update_daily_charge_time,
+    )
     from app.database.crud.user import lock_user_for_pricing
 
     if not user or not getattr(user, 'id', None):
@@ -2960,6 +2946,9 @@ async def try_resume_disabled_daily_after_topup(
             and not getattr(s, 'is_daily_paused', False)
             and getattr(s, 'panel_disabled_at', None) is None
         ]
+        if any(getattr(s, 'channel_paused_at', None) for s in disabled_daily):
+            held = await get_channel_paused_subscription_ids(db, user.id)
+            disabled_daily = [s for s in disabled_daily if s.id not in held]
         if not disabled_daily:
             subscription = None
         else:
@@ -2986,6 +2975,11 @@ async def try_resume_disabled_daily_after_topup(
         return False
     # Отключённую из панели пополнение не включит — и списывать за неё нельзя.
     if getattr(subscription, 'panel_disabled_at', None) is not None:
+        return False
+    # Вышедшему из обязательного канала подписку вернёт возвращение в канал, а не оплата.
+    if getattr(subscription, 'channel_paused_at', None) and subscription.id in (
+        await get_channel_paused_subscription_ids(db, user.id)
+    ):
         return False
 
     tariff = getattr(subscription, 'tariff', None)

@@ -725,18 +725,9 @@ class YooKassaPaymentMixin:
                                 )
 
                                 # Создаем пользователя в RemnaWave
-                                subscription_service = SubscriptionService()
-                                try:
-                                    await subscription_service.create_remnawave_user(db, subscription)
-                                except Exception as rw_error:
-                                    logger.error('Ошибка создания RemnaWave для триала', rw_error=rw_error)
-                                    from app.services.remnawave_retry_queue import remnawave_retry_queue
+                                from app.services.remnawave_retry_queue import deliver_paid_change
 
-                                    remnawave_retry_queue.enqueue(
-                                        subscription_id=subscription.id,
-                                        user_id=subscription.user_id,
-                                        action='create',
-                                    )
+                                await deliver_paid_change(SubscriptionService(), db, subscription, user, create=True)
 
                                 # Уведомление админам
                                 if getattr(self, 'bot', None):
@@ -1074,24 +1065,9 @@ class YooKassaPaymentMixin:
                                 )
 
                             # Обновляем данные подписки в RemnaWave, чтобы получить актуальные ссылки
-                            try:
-                                remnawave_user = await subscription_service.create_remnawave_user(db, subscription)
-                                if remnawave_user:
-                                    await db.refresh(subscription)
-                            except Exception as sync_error:
-                                logger.error(
-                                    'Ошибка синхронизации подписки с RemnaWave для пользователя',
-                                    user_id=user.id,
-                                    sync_error=sync_error,
-                                    exc_info=True,
-                                )
-                                from app.services.remnawave_retry_queue import remnawave_retry_queue
+                            from app.services.remnawave_retry_queue import deliver_paid_change
 
-                                remnawave_retry_queue.enqueue(
-                                    subscription_id=subscription.id,
-                                    user_id=subscription.user_id,
-                                    action='create',
-                                )
+                            await deliver_paid_change(subscription_service, db, subscription, user, create=True)
 
                             # Отправляем уведомление пользователю об активации подписки (только Telegram)
                             if getattr(self, 'bot', None) and user.telegram_id and settings.is_notifications_enabled():

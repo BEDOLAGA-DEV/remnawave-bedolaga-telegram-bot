@@ -32,6 +32,12 @@ TABLES = (User.__table__, Subscription.__table__, Tariff.__table__, Transaction.
 NOW = datetime.now(UTC)
 
 
+@pytest.fixture(autouse=True)
+def _current_moment(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The module is imported long before its tests run in the full suite.
+    monkeypatch.setitem(globals(), 'NOW', datetime.now(UTC))
+
+
 def _user(telegram_id: int, username: str, **extra) -> User:
     return User(
         telegram_id=telegram_id,

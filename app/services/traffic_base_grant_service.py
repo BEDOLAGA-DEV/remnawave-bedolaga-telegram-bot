@@ -3,12 +3,16 @@
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
+import structlog
 from sqlalchemy import select
 
 from app.database.models import TrafficAccountingState, TrafficBaseGrantIntent
 from app.services.traffic_accounting import AccountingConflict, Allowance, refresh_base
 from app.services.traffic_accounting_schedule import PAID_PERIOD_STRATEGY, next_base_refresh
 from app.services.traffic_accounting_store import _aware, load_account, save_account
+
+
+logger = structlog.get_logger(__name__)
 
 
 async def stage_paid_base_grant(db, subscription, *, operation_key: str, reset_base: bool = True):
@@ -91,6 +95,11 @@ async def stage_paid_base_grant(db, subscription, *, operation_key: str, reset_b
         # intact, and a later cleanup supersedes this intent again.
         state.phase = 'ready'
         state.activation_requested = True
+    elif subscription.status in {'active', 'trial'} and subscription.panel_disabled_at is None:
+        # The bot itself turns accounts off (expiry, admin reset, channel pause), and
+        # delivery cannot tell that DISABLED from a manual one. A disable made in the
+        # panel is marked by panel_disabled_at and is never lifted by a payment.
+        state.activation_requested = True
     # A new paid intent is durable work even before its allowance is applied.
     # Advance the worker CAS token so an older delivery result cannot replace
     # this wake-up with its stale backoff (including None -> None races).
@@ -99,6 +108,26 @@ async def stage_paid_base_grant(db, subscription, *, operation_key: str, reset_b
     await stage_managed_sync(db, subscription)
     await db.flush()
     return intent
+
+
+async def stage_collected_payment_grant(db, subscription, *, operation_key: str, reset_base: bool):
+    """Base grant for a recurring charge the provider has already collected.
+
+    Interactive purchases may refuse and ask to retry; here a refusal would drop the
+    paid period together with the grant. While the subscription is still moving to
+    managed accounting the period is kept, and the migration takes its quota over.
+    """
+    if getattr(subscription, 'traffic_accounting_mode', None) == 'migrating':
+        await db.refresh(subscription, ['traffic_accounting_mode'])
+    if getattr(subscription, 'traffic_accounting_mode', None) == 'migrating':
+        logger.warning(
+            'Recurring charge kept without a traffic grant: accounting migration is not complete',
+            subscription_id=subscription.id,
+            operation_key=operation_key,
+            reset_base=reset_base,
+        )
+        return None
+    return await stage_paid_base_grant(db, subscription, operation_key=operation_key, reset_base=reset_base)
 
 
 async def _follow_current_calendar(db, subscription, state, intent) -> None:

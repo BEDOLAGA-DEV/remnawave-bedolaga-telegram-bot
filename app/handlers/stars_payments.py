@@ -20,6 +20,31 @@ from app.utils.formatters import format_days_declension
 logger = structlog.get_logger(__name__)
 
 
+async def _credit_wheel_stars(db: AsyncSession, user, stars_amount: int, reason: str) -> int:
+    """Спина не будет, а Stars уже списаны: зачислить их на баланс. Возвращает сумму в копейках."""
+    from app.database.crud.user import add_user_balance
+    from app.database.models import TransactionType
+
+    rubles = TelegramStarsService.calculate_rubles_from_stars(stars_amount)
+    kopeks = int((rubles * Decimal(100)).to_integral_value(rounding=ROUND_HALF_UP))
+    await add_user_balance(
+        db,
+        user,
+        kopeks,
+        f'Возврат за спин колеса ({reason}, {stars_amount} Stars)',
+        transaction_type=TransactionType.REFUND,
+    )
+    await db.commit()
+    logger.warning(
+        'Wheel spin is impossible, Stars refunded to balance',
+        user_id=user.id,
+        stars_amount=stars_amount,
+        refund_kopeks=kopeks,
+        reason=reason,
+    )
+    return kopeks
+
+
 async def _handle_wheel_spin_payment(
     message: types.Message,
     db: AsyncSession,
@@ -52,8 +77,11 @@ async def _handle_wheel_spin_payment(
         config = await get_or_create_wheel_config(db)
 
         if not config.is_enabled:
+            refund_kopeks = await _credit_wheel_stars(db, user, stars_amount, 'колесо отключено')
             await message.answer(
-                texts.t('STARS_WHEEL_UNAVAILABLE_REFUND'),
+                texts.t('STARS_WHEEL_UNAVAILABLE_REFUND').format(
+                    stars=stars_amount, amount=format(refund_kopeks / 100, '.0f')
+                ),
             )
             return False
 
@@ -102,8 +130,9 @@ async def _handle_wheel_spin_payment(
         prizes = await get_wheel_prizes(db, config.id, active_only=True)
 
         if not prizes:
+            refund_kopeks = await _credit_wheel_stars(db, user, stars_amount, 'призы не настроены')
             await message.answer(
-                texts.t('STARS_WHEEL_NO_PRIZES'),
+                texts.t('STARS_WHEEL_NO_PRIZES').format(stars=stars_amount, amount=format(refund_kopeks / 100, '.0f')),
             )
             return False
 
@@ -261,6 +290,7 @@ async def _handle_trial_payment(
     from app.database.crud.transaction import create_transaction
     from app.database.models import PaymentMethod, TransactionType
     from app.services.admin_notification_service import AdminNotificationService
+    from app.services.remnawave_retry_queue import deliver_paid_change
     from app.services.subscription_service import SubscriptionService
 
     try:
@@ -327,20 +357,7 @@ async def _handle_trial_payment(
             return False
 
         # Создаем пользователя в RemnaWave
-        subscription_service = SubscriptionService()
-        try:
-            await subscription_service.create_remnawave_user(db, subscription)
-        except Exception as rw_error:
-            logger.error('Ошибка создания пользователя RemnaWave для триала', rw_error=rw_error)
-            # Не откатываем подписку, просто логируем - RemnaWave может быть временно недоступен
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-                remnawave_retry_queue.enqueue(
-                    subscription_id=subscription.id,
-                    user_id=subscription.user_id,
-                    action='create',
-                )
+        await deliver_paid_change(SubscriptionService(), db, subscription, user, create=True)
 
         await db.commit()
         await db.refresh(user)

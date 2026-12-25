@@ -7,6 +7,7 @@ import re
 import time
 
 import structlog
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import BufferedInputFile
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel
@@ -195,6 +196,10 @@ def _build_media_url(request: Request, file_id: str) -> str:
     return f'{base}{sep}token={make_media_token(file_id, purpose=MEDIA_DOWNLOAD_PURPOSE)}'
 
 
+# Telegram's answers about the file itself; anything else is our side's failure.
+_UNREADABLE_FILE_REASONS = ('IMAGE_PROCESS_FAILED', 'PHOTO_INVALID_DIMENSIONS')
+
+
 @router.post('/upload', response_model=MediaUploadResponse, status_code=status.HTTP_201_CREATED)
 async def upload_media(
     request: Request,
@@ -318,6 +323,18 @@ async def upload_media(
         )
     except HTTPException:
         raise
+    except TelegramBadRequest as error:
+        if not any(reason in str(error) for reason in _UNREADABLE_FILE_REASONS):
+            logger.error('Failed to upload media for user', telegram_id=user.telegram_id, error=error)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail='Failed to upload media',
+            ) from error
+        logger.info('Uploaded file is not readable as media', user_id=user.id, error=str(error))
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='The file is damaged or its size in pixels is not supported',
+        ) from error
     except Exception as error:
         logger.error('Failed to upload media for user', telegram_id=user.telegram_id, error=error)
         raise HTTPException(

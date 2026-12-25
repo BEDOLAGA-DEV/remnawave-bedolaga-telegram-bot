@@ -16,6 +16,7 @@ from app.database.models import (
     SubscriptionTemporaryAccess,
     User,
 )
+from app.services.remnawave_retry_queue import refresh_expired_rows
 from app.services.subscription_service import SubscriptionService
 
 
@@ -122,25 +123,19 @@ class PromoOfferService:
             if sub_newly_added:
                 subscription.connected_squads = list(connected)
                 subscription.updated_at = now
-                for s in sub_newly_added:
-                    if s not in all_newly_added:
-                        all_newly_added.append(s)
 
-            if connected != original_connected:
-                remnawave_user = await self.subscription_service.update_remnawave_user(
-                    db,
-                    subscription,
-                    sync_squads=True,
-                )
-                if remnawave_user is None:
-                    logger.error(
-                        'Не удалось синхронизировать тестовый доступ с RemnaWave',
-                        subscription_id=subscription.id,
-                    )
-                    any_sync_failed = True
+            if connected != original_connected and not await self._deliver_test_access(
+                db, subscription, connected, (*target_subs, user, offer)
+            ):
+                any_sync_failed = True
+                continue
+            for squad_uuid in sub_newly_added:
+                if squad_uuid not in all_newly_added:
+                    all_newly_added.append(squad_uuid)
 
         if any_sync_failed and not all_newly_added:
             await db.rollback()
+            await refresh_expired_rows(db)  # вызывающий ещё читает пользователя
             return False, None, None, 'remnawave_sync_failed'
 
         await db.commit()
@@ -151,6 +146,30 @@ class PromoOfferService:
                 pass
 
         return True, all_newly_added, expires_at, 'ok'
+
+    async def _deliver_test_access(self, db: AsyncSession, subscription: Subscription, squads: set, rows) -> bool:
+        """Отправить доступ в панель; False — панель отказала и доступ не сохранён."""
+        subscription_id, user_id = subscription.id, subscription.user_id
+        # Учёт трафика отправляет в панель только записанное в транзакцию.
+        await db.flush()
+        try:
+            if await self.subscription_service.update_remnawave_user(db, subscription, sync_squads=True) is not None:
+                return True
+        except Exception as error:
+            logger.warning('Панель не приняла тестовый доступ', subscription_id=subscription_id, error=error)
+        # Отказ откатывает сессию: всё, что держит вызывающий, перечитываем.
+        await db.rollback()
+        for row in rows:
+            await db.refresh(row)
+        await refresh_expired_rows(db)
+        if squads.issubset({str(item) for item in subscription.connected_squads or []}):
+            # С учётом трафика доступ сохраняется до обращения к панели — довезёт очередь.
+            from app.services.remnawave_retry_queue import remnawave_retry_queue
+
+            remnawave_retry_queue.enqueue(subscription_id=subscription_id, user_id=user_id, action='update')
+            return True
+        logger.error('Не удалось синхронизировать тестовый доступ с RemnaWave', subscription_id=subscription_id)
+        return False
 
     async def cleanup_expired_test_access(self, db: AsyncSession) -> int:
         now = datetime.now(UTC)

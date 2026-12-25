@@ -43,6 +43,7 @@ from app.keyboards.admin import (
     get_user_restrictions_keyboard,
 )
 from app.localization.texts import Texts, get_texts
+from app.services.remnawave_retry_queue import deliver_paid_change
 from app.services.remnawave_service import RemnaWaveService
 from app.services.subscription_service import SubscriptionService
 from app.services.user_service import UserService
@@ -131,14 +132,59 @@ async def _load_users_page(fetch: Callable[[int], Awaitable[dict[str, Any]]], pa
     return users_data
 
 
-async def _users_list_return_callback(state: FSMContext, list_prefix: str, list_callback: str) -> str:
-    """Куда ведёт «Назад» из карточки: на запомненную страницу этого списка или в его начало."""
+# С какого колбэка открывается начало каждого списка.
+_USERS_LIST_CALLBACKS = {
+    'admin_users_list': 'admin_users_list',
+    'admin_users_balance_list': 'admin_users_balance_filter',
+    'admin_users_campaign_list': 'admin_users_campaign_filter',
+    'admin_users_ready_to_renew_list': 'admin_users_ready_to_renew_filter',
+    'admin_users_potential_customers_list': 'admin_users_potential_customers_filter',
+}
+
+# Состояния «жду от админа число или текст», в которые входят из карточки пользователя.
+_CARD_EDIT_STATES = frozenset(
+    item.state
+    for item in (
+        AdminStates.editing_user_balance,
+        AdminStates.editing_user_devices,
+        AdminStates.editing_user_traffic,
+        AdminStates.editing_user_referrals,
+        AdminStates.editing_user_referral_percent,
+        AdminStates.editing_user_restriction_reason,
+        AdminStates.extending_subscription,
+        AdminStates.adding_traffic,
+        AdminStates.granting_subscription,
+        AdminStates.sending_user_message,
+    )
+)
+
+
+async def _users_list_return_callback(state: FSMContext) -> str:
+    """Куда ведёт «Назад» из карточки: на запомненную страницу списка или в его начало.
+
+    Список берём из данных, а не из состояния: правка в карточке состояние меняет.
+    """
     remembered = (await state.get_data()).get(_USERS_LIST_RETURN_KEY)
-    if isinstance(remembered, dict) and remembered.get('list') == list_prefix:
+    if isinstance(remembered, dict) and remembered.get('list') in _USERS_LIST_CALLBACKS:
         page = remembered.get('page')
         if isinstance(page, int) and page > 1:
-            return f'{list_prefix}_page_{page}'
-    return list_callback
+            return f'{remembered["list"]}_page_{page}'
+        return _USERS_LIST_CALLBACKS[remembered['list']]
+    return 'admin_users_list'
+
+
+async def _finish_card_edit(state: FSMContext) -> None:
+    """Завершить правку из карточки, не забыв, из какого списка карточку открыли."""
+    remembered = (await state.get_data()).get(_USERS_LIST_RETURN_KEY)
+    await state.clear()
+    if remembered:
+        await state.update_data({_USERS_LIST_RETURN_KEY: remembered})
+
+
+async def _leave_card_edit(state: FSMContext | None) -> None:
+    """Админ ушёл с запроса ввода кнопкой: следующее его сообщение уже не должно ничего менять."""
+    if state is not None and await state.get_state() in _CARD_EDIT_STATES:
+        await state.set_state(None)
 
 
 def _get_user_status_emoji(user: User) -> str:
@@ -1190,7 +1236,10 @@ def _extract_admin_sub_context(callback_data: str) -> tuple[int, int | None]:
 
 @admin_required
 @error_handler
-async def show_user_subscription(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def show_user_subscription(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
+    await _leave_card_edit(state)
     user_id = int(callback.data.split('_')[-1])
 
     if await _render_user_subscription_overview(callback, db, user_id, language=db_user.language):
@@ -1199,8 +1248,11 @@ async def show_user_subscription(callback: types.CallbackQuery, db_user: User, d
 
 @admin_required
 @error_handler
-async def admin_select_user_subscription(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def admin_select_user_subscription(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     """Handle subscription picker selection in multi-tariff mode."""
+    await _leave_card_edit(state)
     parts = callback.data.split('_')
     user_id = int(parts[-2])
     subscription_id = int(parts[-1])
@@ -1422,11 +1474,7 @@ async def show_user_management(callback: types.CallbackQuery, db_user: User, db:
         except Exception:
             pass
 
-    # Проверяем, откуда пришел пользователь
-    back_callback = 'admin_users_list'
-
-    # Если callback_data содержит информацию о том, что мы пришли из списка по балансу
-    # В реальности это сложно определить, поэтому будем использовать состояние
+    await _leave_card_edit(state)
 
     user_service = UserService()
     profile = await user_service.get_user_profile(db, user_id)
@@ -1551,22 +1599,7 @@ async def show_user_management(callback: types.CallbackQuery, db_user: User, db:
 
     text = '\n\n'.join(sections)
 
-    # Проверяем состояние, чтобы определить, откуда пришел пользователь
-    current_state = await state.get_state()
-    list_prefix = 'admin_users_list'
-    if current_state == AdminStates.viewing_user_from_balance_list:
-        back_callback = 'admin_users_balance_filter'
-        list_prefix = 'admin_users_balance_list'
-    elif current_state == AdminStates.viewing_user_from_campaign_list:
-        back_callback = 'admin_users_campaign_filter'
-        list_prefix = 'admin_users_campaign_list'
-    elif current_state == AdminStates.viewing_user_from_ready_to_renew_list:
-        back_callback = 'admin_users_ready_to_renew_filter'
-        list_prefix = 'admin_users_ready_to_renew_list'
-    elif current_state == AdminStates.viewing_user_from_potential_customers_list:
-        back_callback = 'admin_users_potential_customers_filter'
-        list_prefix = 'admin_users_potential_customers_list'
-    back_callback = await _users_list_return_callback(state, list_prefix, back_callback)
+    back_callback = await _users_list_return_callback(state)
 
     # Базовая клавиатура профиля
     kb = get_user_management_keyboard(user.id, user.status, db_user.language, back_callback)
@@ -1874,7 +1907,7 @@ async def set_referral_percent_button(
         )
         return
 
-    await state.clear()
+    await _finish_card_edit(state)
 
     success_message = texts.t('ADMIN_USER_REFERRAL_COMMISSION_UPDATED').format(percent=effective_percent)
 
@@ -1931,7 +1964,7 @@ async def process_referral_percent_input(
         await message.answer(texts.t('ADMIN_USERS_REFERRALS_004'))
         return
 
-    await state.clear()
+    await _finish_card_edit(state)
 
     success_message = texts.t('ADMIN_USER_REFERRAL_COMMISSION_UPDATED').format(percent=effective_percent)
 
@@ -2002,7 +2035,7 @@ async def process_edit_user_referrals(
     user_id = data.get('editing_referrals_user_id')
     if not user_id:
         await message.answer(texts.t('ADMIN_USER_REFERRALS_STATE_LOST'))
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     raw_text = message.text.strip()
@@ -2133,7 +2166,7 @@ async def process_edit_user_referrals(
         await message.answer(view[0], reply_markup=view[1])
 
     await message.answer('\n'.join(response_lines))
-    await state.clear()
+    await _finish_card_edit(state)
 
 
 async def _render_user_promo_group(message: types.Message, language: str, user: User, promo_groups: list) -> None:
@@ -2354,13 +2387,13 @@ async def process_send_user_message(
 
     if not user_id:
         await message.answer(texts.t('ADMIN_USER_SEND_MESSAGE_ERROR_NOT_FOUND'))
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     target_user = await get_user_by_id(db, int(user_id))
     if not target_user:
         await message.answer(texts.t('ADMIN_USER_SEND_MESSAGE_ERROR_NOT_FOUND'))
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     text = (message.text or '').strip()
@@ -2385,7 +2418,7 @@ async def process_send_user_message(
             texts.t('ADMIN_USER_NO_TELEGRAM_ID'),
             reply_markup=confirmation_keyboard,
         )
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     try:
@@ -2405,7 +2438,7 @@ async def process_send_user_message(
             texts.t('ADMIN_USER_SEND_MESSAGE_BAD_REQUEST'),
             reply_markup=confirmation_keyboard,
         )
-        await state.clear()
+        await _finish_card_edit(state)
         return
     except Exception as err:
         logger.error('Неожиданная ошибка отправки сообщения пользователю', telegram_id=target_user.telegram_id, err=err)
@@ -2413,10 +2446,10 @@ async def process_send_user_message(
             texts.t('ADMIN_USER_SEND_MESSAGE_ERROR'),
             reply_markup=confirmation_keyboard,
         )
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
-    await state.clear()
+    await _finish_card_edit(state)
 
 
 @admin_required
@@ -2428,7 +2461,7 @@ async def process_balance_edit(message: types.Message, db_user: User, state: FSM
 
     if not user_id:
         await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_024'))
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     try:
@@ -2479,7 +2512,7 @@ async def process_balance_edit(message: types.Message, db_user: User, state: FSM
         await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_037'))
         return
 
-    await state.clear()
+    await _finish_card_edit(state)
 
 
 @admin_required
@@ -2542,8 +2575,11 @@ async def block_user(callback: types.CallbackQuery, db_user: User, db: AsyncSess
 
 @admin_required
 @error_handler
-async def show_user_restrictions(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def show_user_restrictions(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     """Показать меню управления ограничениями пользователя."""
+    await _leave_card_edit(state)
     texts = get_texts(db_user.language)
     user_id = int(callback.data.split('_')[-1])
     user = await get_user_by_id(db, user_id)
@@ -2690,20 +2726,20 @@ async def save_restriction_reason(message: types.Message, db_user: User, db: Asy
 
     if not user_id:
         await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_030'))
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     user = await get_user_by_id(db, user_id)
     if not user:
         await message.answer(texts.t('ADMIN_USERS_RESTRICTIONS_030'))
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     reason = message.text.strip()[:500]  # Ограничение 500 символов
     user.restriction_reason = reason
     await db.commit()
 
-    await state.clear()
+    await _finish_card_edit(state)
 
     # Формируем текст с обновлённой информацией
     restriction_topup = getattr(user, 'restriction_topup', False)
@@ -3150,8 +3186,11 @@ async def extend_user_subscription(callback: types.CallbackQuery, db_user: User,
 
 @admin_required
 @error_handler
-async def process_subscription_extension_days(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def process_subscription_extension_days(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     texts = get_texts(db_user.language)
+    await _leave_card_edit(state)
     parts = callback.data.split('_')
     # days is always the last part (may be negative, e.g. '-7')
     days = int(parts[-1])
@@ -3226,7 +3265,7 @@ async def process_subscription_extension_text(
 
     if not user_id:
         await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_016'))
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     back_cb = (
@@ -3269,7 +3308,7 @@ async def process_subscription_extension_text(
         await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_029'))
         return
 
-    await state.clear()
+    await _finish_card_edit(state)
 
 
 @admin_required
@@ -3333,8 +3372,11 @@ async def add_subscription_traffic(callback: types.CallbackQuery, db_user: User,
 
 @admin_required
 @error_handler
-async def process_traffic_addition_button(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def process_traffic_addition_button(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     texts = get_texts(db_user.language)
+    await _leave_card_edit(state)
     parts = callback.data.split('_')
     gb = int(parts[-1])
     if parts[-2].startswith('s') and parts[-2][1:].isdigit():
@@ -3399,7 +3441,7 @@ async def process_traffic_addition_text(message: types.Message, db_user: User, s
 
     if not user_id:
         await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_016'))
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     back_cb = (
@@ -3443,7 +3485,7 @@ async def process_traffic_addition_text(message: types.Message, db_user: User, s
         await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_031'))
         return
 
-    await state.clear()
+    await _finish_card_edit(state)
 
 
 @admin_required
@@ -3852,8 +3894,11 @@ async def grant_paid_subscription(callback: types.CallbackQuery, db_user: User, 
 
 @admin_required
 @error_handler
-async def process_subscription_grant_days(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def process_subscription_grant_days(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     texts = get_texts(db_user.language)
+    await _leave_card_edit(state)
     parts = callback.data.split('_')
     user_id = int(parts[-2])
     days = int(parts[-1])
@@ -3901,7 +3946,7 @@ async def process_subscription_grant_text(message: types.Message, db_user: User,
 
     if not user_id:
         await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_016'))
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     try:
@@ -3934,7 +3979,7 @@ async def process_subscription_grant_text(message: types.Message, db_user: User,
         await message.answer(texts.t('ADMIN_USERS_SUBACTIONS_029'))
         return
 
-    await state.clear()
+    await _finish_card_edit(state)
 
 
 @admin_required
@@ -4248,8 +4293,11 @@ async def start_devices_edit(callback: types.CallbackQuery, db_user: User, state
 
 @admin_required
 @error_handler
-async def set_user_devices_button(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def set_user_devices_button(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     texts = get_texts(db_user.language)
+    await _leave_card_edit(state)
     parts = callback.data.split('_')
     devices = int(parts[-1])
     if parts[-2].startswith('s') and parts[-2][1:].isdigit():
@@ -4313,7 +4361,7 @@ async def process_devices_edit_text(message: types.Message, db_user: User, state
 
     if not user_id:
         await message.answer(texts.t('ADMIN_USERS_LIMITS_016'))
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     back_cb = (
@@ -4358,7 +4406,7 @@ async def process_devices_edit_text(message: types.Message, db_user: User, state
         await message.answer(texts.t('ADMIN_USERS_LIMITS_025'))
         return
 
-    await state.clear()
+    await _finish_card_edit(state)
 
 
 @admin_required
@@ -4417,8 +4465,11 @@ async def start_traffic_edit(callback: types.CallbackQuery, db_user: User, state
 
 @admin_required
 @error_handler
-async def set_user_traffic_button(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def set_user_traffic_button(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     texts = get_texts(db_user.language)
+    await _leave_card_edit(state)
     parts = callback.data.split('_')
     traffic_gb = int(parts[-1])
     if parts[-2].startswith('s') and parts[-2][1:].isdigit():
@@ -4483,7 +4534,7 @@ async def process_traffic_edit_text(message: types.Message, db_user: User, state
 
     if not user_id:
         await message.answer(texts.t('ADMIN_USERS_LIMITS_016'))
-        await state.clear()
+        await _finish_card_edit(state)
         return
 
     back_cb = (
@@ -4527,7 +4578,7 @@ async def process_traffic_edit_text(message: types.Message, db_user: User, state
         await message.answer(texts.t('ADMIN_USERS_LIMITS_027'))
         return
 
-    await state.clear()
+    await _finish_card_edit(state)
 
 
 @admin_required
@@ -4820,7 +4871,8 @@ async def _extend_subscription_by_days(
         await db.refresh(subscription)
 
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        await deliver_paid_change(subscription_service, db, subscription, user, create=False)
 
         if days > 0:
             logger.info('Админ продлил подписку пользователя на дней', admin_id=admin_id, user_id=user_id, days=days)
@@ -4873,15 +4925,13 @@ async def _add_subscription_traffic(
         await reactivate_subscription(db, subscription)
 
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        synced = await deliver_paid_change(subscription_service, db, subscription, user, create=False)
 
         # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
-        if subscription.status == 'active':
+        if synced is not None and subscription.status == 'active':
             panel_user_id = getattr(subscription, 'remnawave_id', None) if settings.is_multi_tariff_enabled() else None
             if not panel_user_id:
-                from app.database.crud.user import get_user_by_id
-
-                user = await get_user_by_id(db, user_id)
                 panel_user_id = getattr(user, 'remnawave_id', None)
             if panel_user_id:
                 await subscription_service.enable_remnawave_user(panel_user_id)
@@ -4963,7 +5013,8 @@ async def _activate_user_subscription(
         await db.refresh(subscription)
 
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        await deliver_paid_change(subscription_service, db, subscription, user, create=False)
 
         logger.info('Админ активировал подписку пользователя', admin_id=admin_id, user_id=user_id)
         return True
@@ -4996,7 +5047,8 @@ async def _grant_trial_subscription(
         )
 
         subscription_service = SubscriptionService()
-        await subscription_service.create_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        await deliver_paid_change(subscription_service, db, subscription, user, create=True)
 
         logger.info('Админ выдал триальную подписку пользователю', admin_id=admin_id, user_id=user_id)
         return True
@@ -5047,7 +5099,8 @@ async def _grant_paid_subscription(
         )
 
         subscription_service = SubscriptionService()
-        await subscription_service.create_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        await deliver_paid_change(subscription_service, db, subscription, user, create=True)
 
         logger.info('Админ выдал платную подписку на дней пользователю', admin_id=admin_id, days=days, user_id=user_id)
         return True
@@ -6288,16 +6341,15 @@ async def admin_buy_tariff_execute(callback: types.CallbackQuery, db_user: User,
             )
 
         # Обновляем в Remnawave
-        try:
-            subscription_service = SubscriptionService()
-            await subscription_service.create_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=reset_traffic,
-                reset_reason='покупка тарифа (администратор)',
-            )
-        except Exception as e:
-            logger.error('Ошибка обновления Remnawave', error=e)
+        await deliver_paid_change(
+            SubscriptionService(),
+            db,
+            subscription,
+            target_user,
+            create=True,
+            reset_traffic=reset_traffic,
+            reset_reason='покупка тарифа (администратор)',
+        )
 
         target_user_link = user_html_link(target_user)
         target_user_id_display = target_user.telegram_id or target_user.email or f'#{target_user.id}'
@@ -6437,7 +6489,8 @@ async def _change_subscription_type(
         await db.commit()
 
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
+        user = await get_user_by_id(db, user_id)
+        await deliver_paid_change(subscription_service, db, subscription, user, create=False)
 
         logger.info(
             'Админ изменил тип подписки пользователя',
@@ -6801,12 +6854,14 @@ async def confirm_admin_tariff_change(callback: types.CallbackQuery, db_user: Us
 
         # Синхронизируем с RemnaWave (сброс трафика по админ-настройке)
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(
+        await deliver_paid_change(
+            subscription_service,
             db,
             subscription,
+            user,
+            create=False,
             reset_traffic=settings.RESET_TRAFFIC_ON_TARIFF_SWITCH and managed_panel is None,
             reset_reason='смена тарифа (админ)',
-            sync_squads=True,
         )
 
         logger.info(

@@ -22,6 +22,7 @@ from app.database.models import (
     Tariff,
     TrafficPurchase,
     Transaction,
+    User,
     tariff_promo_groups,
 )
 
@@ -69,6 +70,8 @@ async def _memory_session(monkeypatch):
                 tables=[
                     Base.metadata.tables['cispay_subscriptions'],
                     PlategaSubscription.__table__,
+                    User.__table__,
+                    Base.metadata.tables['user_promo_groups'],
                     Subscription.__table__,
                     Transaction.__table__,
                     Tariff.__table__,
@@ -82,6 +85,8 @@ async def _memory_session(monkeypatch):
     maker = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with maker() as session:
+            session.add(User(id=1, telegram_id=1))
+            await session.commit()
             yield session
     finally:
         await engine.dispose()

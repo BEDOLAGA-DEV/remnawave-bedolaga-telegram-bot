@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from typing import Any
@@ -13,6 +12,7 @@ from app.config import settings
 from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
 from app.services.etoplatezhi_service import etoplatezhi_service
+from app.services.payment.payer_identity import GUEST_PAYER_REF, build_order_id, provider_customer_id
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -85,13 +85,10 @@ class EtoplatezhiPaymentMixin:
         # order_id/customer_id строим по внутреннему user_id: он всегда есть и
         # уникален, в отличие от telegram_id (None у telegram-less юзеров →
         # customer_id="None" и отклонение анти-фрод-системой EtoPlatezhi).
-        if user_id is not None:
-            tg_id = user_id
-        else:
-            tg_id = 'guest'
+        payer_ref = GUEST_PAYER_REF if user_id is None else str(user_id)
 
         # Генерируем уникальный order_id с user_id для удобного поиска
-        order_id = f'etp{tg_id}_{uuid.uuid4().hex[:6]}'
+        order_id, order_suffix = build_order_id('etp', payer_ref)
         amount_rubles = amount_kopeks / 100
         currency = settings.ETOPLATEZHI_CURRENCY
 
@@ -125,7 +122,9 @@ class EtoplatezhiPaymentMixin:
                 payment_id=order_id,
                 payment_amount=amount_kopeks,
                 payment_currency=currency,
-                customer_id=str(tg_id),
+                # Обязателен и должен однозначно указывать на покупателя: общий «guest»
+                # слил бы всех гостей лендинга в одного (developers.etoplatezhi.ru, Payment Page).
+                customer_id=provider_customer_id(payer_ref, order_suffix),
                 description=description,
                 callback_url=webhook_url,
                 success_url=return_url or settings.ETOPLATEZHI_RETURN_URL,

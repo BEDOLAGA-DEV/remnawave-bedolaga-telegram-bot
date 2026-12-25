@@ -23,7 +23,7 @@ POLICY = 'should_reset_traffic_on_daily_charge'
 # смена тарифа проводятся с другими описаниями — они живут по правилам покупки.
 CHARGE_DESCRIPTION_MARKER = 'Суточная оплата'
 
-SYNC_CALLS = {'update_remnawave_user', 'create_remnawave_user'}
+SYNC_CALLS = {'update_remnawave_user', 'create_remnawave_user', 'deliver_paid_change'}
 
 # Все известные места. Детектор обязан находить как минимум их — иначе он ослеп
 # (переименовали функцию или описание транзакции), и сторож надо обновить.

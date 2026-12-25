@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database.crud.tariff import get_tariff_by_id
 from app.database.models import User
+from app.services.remnawave_retry_queue import deliver_paid_change
 from app.services.subscription_service import SubscriptionService
 from app.services.traffic_reset_policy import lift_panel_traffic_limit, should_reset_traffic_on_daily_charge
 
@@ -178,29 +179,22 @@ async def toggle_subscription_pause(
         reset_traffic = subscription.traffic_accounting_mode != 'managed' and should_reset_traffic_on_daily_charge(
             tariff
         )
-        try:
-            subscription_service = SubscriptionService()
-            await subscription_service.create_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=reset_traffic,
-                reset_reason='суточное списание (возобновление)' if reset_traffic else None,
-            )
-            if reset_traffic:
-                subscription.traffic_used_gb = 0.0
-                await db.commit()
-                if was_limited:
-                    # PATCH сам по себе статус «трафик исчерпан» не снимает.
-                    await lift_panel_traffic_limit(db, subscription, service=subscription_service)
-        except Exception as e:
-            logger.error('Error syncing RemnaWave user on resume', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=user.id,
-                action='create',
-            )
+        subscription_service = SubscriptionService()
+        synced = await deliver_paid_change(
+            subscription_service,
+            db,
+            subscription,
+            user,
+            create=True,
+            reset_traffic=reset_traffic,
+            reset_reason='суточное списание (возобновление)' if reset_traffic else None,
+        )
+        if reset_traffic:
+            subscription.traffic_used_gb = 0.0
+            await db.commit()
+            if was_limited and synced is not None:
+                # PATCH сам по себе статус «трафик исчерпан» не снимает.
+                await lift_panel_traffic_limit(db, subscription, service=subscription_service)
 
     if new_paused_state:
         message = 'Daily subscription paused'

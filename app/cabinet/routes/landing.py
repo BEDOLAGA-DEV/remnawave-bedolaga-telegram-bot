@@ -42,6 +42,7 @@ from app.services.guest_purchase_service import (
     activate_purchase as activate_guest_purchase,
     create_purchase,
     evaluate_guest_purchase_registration,
+    fill_missing_delivery_links,
     is_admin_contact_email,
     is_closed_by_refund,
     is_delivered_to_existing_account,
@@ -654,6 +655,7 @@ async def get_purchase_status(
             status_code=status.HTTP_404_NOT_FOUND,
             detail='Purchase not found',
         )
+    await fill_missing_delivery_links(db, purchase)
 
     response = _build_purchase_status_response(purchase)
     await _hand_out_auto_login_once(db, purchase, response)

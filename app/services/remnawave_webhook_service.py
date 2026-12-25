@@ -1308,6 +1308,16 @@ class RemnaWaveWebhookService:
         )
 
     @staticmethod
+    async def _suspend_managed_account(db, subscription) -> None:
+        """The panel account is gone: keep the traffic ledger ready for the next payment."""
+        if getattr(subscription, 'traffic_accounting_mode', None) not in ('managed', 'migrating'):
+            return
+        from app.services.traffic_accounting_lifecycle import suspend_deleted_account
+
+        await db.flush()
+        await suspend_deleted_account(db, subscription.id)
+
+    @staticmethod
     async def _settled_accounting_mode(db, subscription) -> str | None:
         """Accounting mode, after waiting for a migration that is under way.
 
@@ -1324,7 +1334,7 @@ class RemnaWaveWebhookService:
             raise TrafficMigrationPending
         return subscription.traffic_accounting_mode
 
-    async def _reconcile_managed_status_event(self, db, subscription, *, detect_quota_drift=False):
+    async def _reconcile_managed_status_event(self, db, subscription, *, detect_quota_drift=False, panel_disable=False):
         """Treat a managed status webhook as a hint to fetch current state.
 
         Quota owns LIMITED locally and its DISABLED panel overlay. Neither a
@@ -1359,8 +1369,17 @@ class RemnaWaveWebhookService:
         new_limited_candidate = False
         if not grace_open and not accounting.grace_excluded:
             current_status = getattr(panel.status, 'value', panel.status)
+            if current_status == 'ACTIVE' and subscription.panel_disabled_at is not None:
+                # Turned on in the panel again: only the panel lifts its own disable.
+                subscription.panel_disabled_at = None
+                if subscription.status == SubscriptionStatus.DISABLED.value and subscription.end_date > datetime.now(
+                    UTC
+                ):
+                    subscription.status = SubscriptionStatus.ACTIVE.value
             if current_status == 'DISABLED' and not accounting.quota_disabled:
                 subscription.status = SubscriptionStatus.DISABLED.value
+                if panel_disable and subscription.panel_disabled_at is None:
+                    subscription.panel_disabled_at = datetime.now(UTC)
             elif (
                 accounting.phase == 'ready'
                 and account.remaining_bytes(datetime.now(UTC)) == 0
@@ -1429,8 +1448,12 @@ class RemnaWaveWebhookService:
             logger.info('Webhook user.disabled: подписка не найдена в БД (уже удалена), пропуск', user_id=user.id)
             return
 
-        if await self._reconcile_managed_status_event(db, subscription) is not None:
-            return
+        if getattr(subscription, 'traffic_accounting_mode', None) in ('managed', 'migrating'):
+            # Проверяем до сверки: она переведёт подписку в DISABLED, и отличить
+            # отключение в панели от собственного отключения бота станет нечем.
+            panel_disable = await self._is_disable_from_panel(user, subscription, data)
+            if await self._reconcile_managed_status_event(db, subscription, panel_disable=panel_disable) is not None:
+                return
 
         # Отключение в самой панели (лимитер, админ в панели) применяется всегда:
         # пропуски ниже — только для эха собственных отключений бота.
@@ -1774,6 +1797,7 @@ class RemnaWaveWebhookService:
             # строках ниже.
             subscription.remnawave_id = None
             subscription.remnawave_uuid = None
+            await self._suspend_managed_account(db, subscription)
 
             await db.execute(delete(SubscriptionServer).where(SubscriptionServer.subscription_id == sub_id))
 
@@ -1813,6 +1837,7 @@ class RemnaWaveWebhookService:
                         sub.remnawave_uuid = None
                         # Аккаунт удалён — снять отключение в панели уже некому.
                         sub.panel_disabled_at = None
+                        await self._suspend_managed_account(db, sub)
                         break
 
         # Deactivate sibling subscriptions whose panel user also no longer exists.

@@ -29,6 +29,7 @@ from app.services.faq_service import FaqService
 from app.services.main_menu_button_service import MainMenuButtonService
 from app.services.privacy_policy_service import PrivacyPolicyService
 from app.services.public_offer_service import PublicOfferService
+from app.services.remnawave_retry_queue import deliver_paid_change
 from app.services.subscription_checkout_service import (
     has_subscription_checkout_draft,
     should_offer_checkout_resume,
@@ -1358,7 +1359,7 @@ async def handle_activate_button(callback: types.CallbackQuery, db_user: User, d
 
     from app.database.crud.server_squad import get_available_server_squads
     from app.database.crud.subscription import create_paid_subscription, get_subscription_by_user_id
-    from app.database.crud.transaction import create_transaction
+    from app.database.crud.transaction import create_transaction, emit_transaction_side_effects
     from app.database.crud.user import subtract_user_balance
     from app.database.models import PaymentMethod, TransactionType
     from app.services.subscription_renewal_service import SubscriptionRenewalService
@@ -1515,6 +1516,7 @@ async def handle_activate_button(callback: types.CallbackQuery, db_user: User, d
                 f'Активация подписки на {best_period} дней',
                 mark_as_paid_subscription=True,
                 consume_promo_offer=consume_promo,
+                commit=False,
             )
             if not success:
                 await callback.answer(texts.t('TARIFF_PURCHASE_INSUFFICIENT_FUNDS'), show_alert=True)
@@ -1530,20 +1532,34 @@ async def handle_activate_button(callback: types.CallbackQuery, db_user: User, d
                 device_limit=device_limit,
                 connected_squads=connected_squads,
                 update_server_counters=True,
+                commit=False,
             )
 
-            # Создать пользователя в RemnaWave
-            await subscription_service.create_remnawave_user(db, new_subscription)
-
-            # Создать транзакцию
-            await create_transaction(
+            # Списание, подписка и запись об оплате сохраняются вместе, до обращения к панели
+            description = f'Активация подписки на {best_period} дней'
+            transaction = await create_transaction(
                 db=db,
                 user_id=db_user.id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 amount_kopeks=best_price,
-                description=f'Активация подписки на {best_period} дней',
+                description=description,
                 payment_method=PaymentMethod.BALANCE,
+                commit=False,
             )
+            await db.commit()
+            await emit_transaction_side_effects(
+                db,
+                transaction,
+                amount_kopeks=best_price,
+                user_id=db_user.id,
+                type=TransactionType.SUBSCRIPTION_PAYMENT,
+                payment_method=PaymentMethod.BALANCE,
+                description=description,
+            )
+            await db.refresh(new_subscription)
+            await db.refresh(db_user)
+
+            await deliver_paid_change(subscription_service, db, new_subscription, db_user, create=True)
 
             await callback.answer(
                 texts.t('SUBSCRIPTION_QUICK_ACTIVATED').format(

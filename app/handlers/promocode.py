@@ -91,6 +91,14 @@ async def activate_promocode_for_registration(
 
 _NO_SAVED_STATE = object()
 
+# Код, не поместившийся в callback_data (Telegram даёт 64 байта), ждёт выбора подписки здесь.
+_LONG_CODE_KEY = 'promo_sub_code'
+
+
+def _subscription_choice_callback(subscription_id: int, code: str) -> str:
+    data = f'promo_sub:{subscription_id}:{code}'
+    return data if len(data.encode()) <= 64 else f'promo_sub:{subscription_id}:'
+
 
 async def _restore_previous_state(state: FSMContext) -> None:
     """Восстанавливает FSM-состояние, которое было до входа в промокод-флоу."""
@@ -166,7 +174,7 @@ async def process_promocode(message: types.Message, db_user: User, state: FSMCon
                 [
                     types.InlineKeyboardButton(
                         text=texts.t('PROMOCODE_SUBSCRIPTION_OPTION').format(name=name, days=days),
-                        callback_data=f'promo_sub:{sub["id"]}:{promo_code}',
+                        callback_data=_subscription_choice_callback(sub['id'], promo_code),
                     )
                 ]
             )
@@ -176,6 +184,8 @@ async def process_promocode(message: types.Message, db_user: User, state: FSMCon
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=buttons),
         )
         await _restore_previous_state(state)
+        if any(row[0].callback_data.endswith(':') for row in buttons):
+            await state.update_data({_LONG_CODE_KEY: promo_code})
     else:
         # Записываем неудачную попытку только для not_found (перебор)
         if result['error'] == 'not_found':
@@ -219,6 +229,8 @@ async def handle_promo_subscription_select(
     try:
         sub_id = int(parts[1])
         code = ':'.join(parts[2:])  # code may contain colons
+        if not code:
+            code = (await state.get_data()).get(_LONG_CODE_KEY) or ''
     except (ValueError, IndexError):
         await callback.answer(texts.t('PROMOCODE_INVALID_SELECTION'), show_alert=True)
         return

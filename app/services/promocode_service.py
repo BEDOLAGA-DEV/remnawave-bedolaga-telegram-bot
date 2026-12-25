@@ -500,6 +500,18 @@ class PromoCodeService:
             raise ValueError('no_subscription_for_days')
         return target_sub
 
+    async def _send_to_panel(self, call, db: AsyncSession, subscription: Subscription):
+        """Отправить уже сохранённый бонус в панель. Исключение — такой же отказ, как ``None``.
+
+        Дни и трафик к этому моменту записаны; исключение наружу прервало бы активацию
+        и оставило человека без остальных бонусов того же кода.
+        """
+        try:
+            return await call(db, subscription)
+        except Exception as error:
+            logger.warning('Panel did not accept a promo code bonus', error=error)
+            return None
+
     async def _apply_promocode_effects(
         self,
         db: AsyncSession,
@@ -599,7 +611,9 @@ class PromoCodeService:
                 await extend_subscription(db, target_sub, promocode.subscription_days, commit=False)
             else:
                 await extend_subscription(db, target_sub, promocode.subscription_days)
-                panel_result = await self.subscription_service.update_remnawave_user(db, target_sub)
+                panel_result = await self._send_to_panel(
+                    self.subscription_service.update_remnawave_user, db, target_sub
+                )
                 await self._refresh_after_panel_call(db, user, promocode, target_sub, panel_result)
 
             tariff_label = ''
@@ -654,7 +668,9 @@ class PromoCodeService:
                     # остальных начислениях трафика (handlers/subscription/traffic.py,
                     # handlers/admin/users.py, cabinet/routes/admin_users.py).
                     await reactivate_subscription(db, target_sub)
-                    panel_result = await self.subscription_service.update_remnawave_user(db, target_sub)
+                    panel_result = await self._send_to_panel(
+                        self.subscription_service.update_remnawave_user, db, target_sub
+                    )
                     await self._refresh_after_panel_call(db, user, promocode, target_sub, panel_result)
 
                     # PATCH не всегда снимает LIMITED — включаем явно.
@@ -791,7 +807,9 @@ class PromoCodeService:
             if existing_same_tariff_sub:
                 # User already has this tariff — extend it
                 await extend_subscription(db, existing_same_tariff_sub, trial_days)
-                panel_result = await self.subscription_service.update_remnawave_user(db, existing_same_tariff_sub)
+                panel_result = await self._send_to_panel(
+                    self.subscription_service.update_remnawave_user, db, existing_same_tariff_sub
+                )
                 await self._refresh_after_panel_call(db, user, promocode, existing_same_tariff_sub, panel_result)
 
                 effects.append(
@@ -817,7 +835,9 @@ class PromoCodeService:
                     tariff_id=tariff_id_for_trial,
                 )
 
-                remnawave_user = await self.subscription_service.create_remnawave_user(db, trial_subscription)
+                remnawave_user = await self._send_to_panel(
+                    self.subscription_service.create_remnawave_user, db, trial_subscription
+                )
                 await self._refresh_after_panel_call(
                     db, user, promocode, trial_subscription, remnawave_user, retry_update=False
                 )

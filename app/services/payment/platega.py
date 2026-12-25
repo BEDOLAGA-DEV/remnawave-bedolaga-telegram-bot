@@ -737,9 +737,9 @@ class PlategaPaymentMixin:
                 commit=False,
             )
 
-            from app.services.traffic_base_grant_service import stage_paid_base_grant
+            from app.services.traffic_base_grant_service import stage_collected_payment_grant
 
-            await stage_paid_base_grant(
+            await stage_collected_payment_grant(
                 db,
                 subscription,
                 operation_key=f'platega:payment:{tx.id}',
@@ -794,23 +794,20 @@ class PlategaPaymentMixin:
             # PK) — если синк стоит раньше emit_transaction_side_effects/notify,
             # их чтения record.amount_kopeks/record.user_id падают
             # MissingGreenlet вместо тихого best-effort. Поэтому синк — последним,
-            # а id для лога берём заранее, до вызова, чтобы сам except не упал.
-            subscription_id_for_log = subscription.id
-            try:
-                from app.services.subscription_service import SubscriptionService
+            # а при сбое изменение (и обнуление трафика) довозит очередь.
+            from app.database.models import User
+            from app.services.remnawave_retry_queue import deliver_paid_change
+            from app.services.subscription_service import SubscriptionService
 
-                await SubscriptionService().update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
-                    reset_reason='СБП-автопродление',
-                )
-            except Exception as sync_error:  # best-effort: продление уже в БД, не откатываем
-                logger.warning(
-                    'Синк панели после СБП-автопродления не удался',
-                    error=str(sync_error),
-                    subscription_id=subscription_id_for_log,
-                )
+            await deliver_paid_change(
+                SubscriptionService(),
+                db,
+                subscription,
+                await db.get(User, record.user_id),
+                create=False,
+                reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
+                reset_reason='СБП-автопродление',
+            )
             return
 
         if status in pr.CHARGE_FAILED:

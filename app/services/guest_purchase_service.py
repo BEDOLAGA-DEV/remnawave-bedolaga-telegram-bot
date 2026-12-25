@@ -41,6 +41,7 @@ from app.database.models import (
     GuestPurchaseStatus,
     LandingPage,
     PaymentMethod,
+    Subscription,
     Tariff,
     Transaction,
     TransactionType,
@@ -808,6 +809,7 @@ async def fulfill_purchase(
                 connected_squads=squads,
                 paid_traffic_reset=False,
                 reset_used_traffic=reset_traffic,
+                commit=False,
                 paid_period=True,
             )
         elif existing_subscription is not None:
@@ -824,6 +826,7 @@ async def fulfill_purchase(
                 connected_squads=squads,
                 is_trial=False,
                 update_server_counters=True,
+                commit=False,
             )
         else:
             # No subscription at all — create new
@@ -837,14 +840,8 @@ async def fulfill_purchase(
                 connected_squads=squads,
                 tariff_id=tariff.id,
                 update_server_counters=True,
+                commit=False,
             )
-
-        subscription_service = SubscriptionService()
-        await subscription_service.create_remnawave_user(db, subscription, reset_traffic=reset_traffic)
-        await db.refresh(subscription)
-
-        purchase.subscription_url = subscription.subscription_url
-        purchase.subscription_crypto_link = subscription.subscription_crypto_link
 
         # Update purchase directly (already locked — no need to re-fetch)
         purchase.status = GuestPurchaseStatus.DELIVERED.value
@@ -870,8 +867,17 @@ async def fulfill_purchase(
         if recipient_type == 'email' and not purchase.is_gift and is_new_account:
             purchase.auto_login_token = create_auto_login_token(user.id, auth_version=current_auth_version(user))
 
+        # Срок и статус «выдано» — одним commit до обращения к панели: её отказ не должен
+        # ни отменить оплаченный период, ни оставить покупку в повторах, где он выдаётся ещё раз.
         await db.commit()
-        await db.refresh(purchase, attribute_names=['landing', 'user', 'buyer'])
+        if is_tariff_renewal:
+            from app.services.payment.lava import shift_lava_next_charge_after_manual_extension
+
+            try:
+                await shift_lava_next_charge_after_manual_extension(db, subscription.id, purchase.period_days)
+            except Exception as lava_error:
+                logger.warning('Failed to shift Lava next charge after guest renewal', error=lava_error)
+        await _deliver_to_panel(db, purchase, subscription, user, reset_traffic=reset_traffic)
 
         # Save Yandex CID from Redis → DB BEFORE create_transaction, so the
         # central purchase hook fired from create_transaction (every completed
@@ -1891,6 +1897,47 @@ async def notify_gift_claim_available(
             logger.warning('Failed to send gift link to buyer', purchase_id=purchase.id, exc_info=True)
 
 
+async def _deliver_to_panel(
+    db: AsyncSession, purchase: GuestPurchase, subscription: Subscription, user: User, *, reset_traffic: bool
+) -> None:
+    """Send an already delivered purchase to the panel and keep its links; a failed panel is left to the queue."""
+    from app.services.remnawave_retry_queue import deliver_paid_change
+
+    await deliver_paid_change(SubscriptionService(), db, subscription, user, create=True, reset_traffic=reset_traffic)
+    await db.refresh(subscription)
+    purchase.subscription_url = subscription.subscription_url
+    purchase.subscription_crypto_link = subscription.subscription_crypto_link
+    await db.commit()
+    await db.refresh(purchase, attribute_names=['landing', 'user', 'buyer'])
+
+
+async def fill_missing_delivery_links(db: AsyncSession, purchase: GuestPurchase) -> None:
+    """Copy the links once the queue has created the panel account of a purchase delivered during an outage."""
+    if (
+        purchase.status != GuestPurchaseStatus.DELIVERED.value
+        or purchase.subscription_url
+        or purchase.is_gift
+        or not purchase.user_id
+    ):
+        return
+    subscription = await db.scalar(
+        select(Subscription)
+        .where(
+            Subscription.user_id == purchase.user_id,
+            Subscription.tariff_id == purchase.tariff_id,
+            Subscription.is_trial.is_(False),
+            Subscription.subscription_url.is_not(None),
+        )
+        .order_by(Subscription.end_date.desc())
+        .limit(1)
+    )
+    if subscription is None:
+        return
+    purchase.subscription_url = subscription.subscription_url
+    purchase.subscription_crypto_link = subscription.subscription_crypto_link
+    await db.commit()
+
+
 async def activate_purchase(
     db: AsyncSession,
     purchase_token: str,
@@ -1973,8 +2020,6 @@ async def activate_purchase(
     notification_language = user.language or 'ru'
 
     try:
-        subscription_service = SubscriptionService()
-
         squads = list(tariff.allowed_squads or [])
         if not squads:
             from app.database.crud.server_squad import get_all_server_squads
@@ -2072,17 +2117,14 @@ async def activate_purchase(
                 copy_key=copy_key,
             )
 
-        await subscription_service.create_remnawave_user(db, subscription, reset_traffic=reset_traffic)
-        await db.refresh(subscription)
-
-        purchase.subscription_url = subscription.subscription_url
-        purchase.subscription_crypto_link = subscription.subscription_crypto_link
         purchase.status = GuestPurchaseStatus.DELIVERED.value
         purchase.delivered_at = datetime.now(UTC)
 
-        # Single atomic commit: subscription + purchase status + user changes
+        # Single atomic commit: subscription + purchase status + user changes.
+        # The panel is asked only afterwards: a failed call rolls the session back,
+        # and an uncommitted period would be lost behind a DELIVERED purchase.
         await db.commit()
-        await db.refresh(purchase, attribute_names=['landing', 'user', 'buyer'])
+        await _deliver_to_panel(db, purchase, subscription, user, reset_traffic=reset_traffic)
 
         # Create transaction so promo group auto-assignment and contest tracking work.
         # Skip for gift recipients — they didn't pay, so their spending shouldn't be inflated.

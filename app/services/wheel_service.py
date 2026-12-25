@@ -427,9 +427,10 @@ class FortuneWheelService:
                 days_changed = prize_type == WheelPrizeType.SUBSCRIPTION_DAYS.value and not daily
                 traffic_changed = prize_type == WheelPrizeType.TRAFFIC_GB.value and current.traffic_limit_gb > 0
                 if spent_days or days_changed or traffic_changed:
-                    result = await SubscriptionService().update_remnawave_user(sync_db, current)
-                    if result is None:
-                        logger.warning('Wheel subscription panel sync did not complete', user_id=user_id)
+                    from app.services.remnawave_retry_queue import deliver_paid_change
+
+                    owner = await sync_db.get(User, user_id)
+                    await deliver_paid_change(SubscriptionService(), sync_db, current, owner, create=False)
         except Exception as error:
             logger.warning('Wheel subscription panel sync failed after committed spin', error=str(error))
 
@@ -580,6 +581,13 @@ class FortuneWheelService:
             if subscription and subscription.traffic_limit_gb > 0:
                 subscription.traffic_limit_gb += prize.prize_value
                 subscription.updated_at = datetime.now(UTC)
+                if getattr(subscription, 'traffic_accounting_mode', None) in ('managed', 'migrating'):
+                    # Учёт трафика выдаёт только записанные права: без гранта приз остался бы в цифре лимита.
+                    from app.services.traffic_base_grant_service import stage_paid_base_grant
+
+                    await stage_paid_base_grant(
+                        db, subscription, operation_key=f'wheel:{secrets.token_hex(16)}', reset_base=False
+                    )
                 logger.info('📊 Начислено трафика user_id', prize_value=prize.prize_value, user_id=user.id)
 
             else:

@@ -1136,9 +1136,9 @@ class LavaPaymentMixin:
                 commit=False,
             )
 
-            from app.services.traffic_base_grant_service import stage_paid_base_grant
+            from app.services.traffic_base_grant_service import stage_collected_payment_grant
 
-            await stage_paid_base_grant(
+            await stage_collected_payment_grant(
                 db,
                 subscription,
                 operation_key=f'lava:payment:{tx.id}',
@@ -1184,22 +1184,19 @@ class LavaPaymentMixin:
             # закоммичено, а при сбое update_remnawave_user делает внутренний
             # rollback, экспайрящий атрибуты сессии (чтения record.* выше
             # упали бы MissingGreenlet).
-            subscription_id_for_log = subscription.id
-            try:
-                from app.services.subscription_service import SubscriptionService
+            from app.database.models import User
+            from app.services.remnawave_retry_queue import deliver_paid_change
+            from app.services.subscription_service import SubscriptionService
 
-                await SubscriptionService().update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
-                    reset_reason='Автопродление Lava',
-                )
-            except Exception as sync_error:  # best-effort: продление уже в БД
-                logger.warning(
-                    'Синк панели после автопродления Lava не удался',
-                    error=str(sync_error),
-                    subscription_id=subscription_id_for_log,
-                )
+            await deliver_paid_change(
+                SubscriptionService(),
+                db,
+                subscription,
+                await db.get(User, record.user_id),
+                create=False,
+                reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
+                reset_reason='Автопродление Lava',
+            )
             return True
 
         if lava_status in lr.CHARGE_FAILED:
