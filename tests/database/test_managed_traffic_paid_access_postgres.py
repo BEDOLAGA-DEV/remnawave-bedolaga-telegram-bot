@@ -335,3 +335,21 @@ async def test_cleanup_during_a_migration_does_not_block_the_next_purchase(postg
         subscription, _ = await _row(shop)
         assert subscription.traffic_accounting_mode == 'managed'
         await _pay_for_a_month(shop)
+
+
+@pytest.mark.parametrize('mode', ['migrating', 'managed'])
+async def test_recurring_charge_keeps_its_period_during_a_migration(postgres_database, monkeypatch, mode):
+    from app.database.models import TrafficBaseGrantIntent
+    from app.services.traffic_base_grant_service import stage_collected_payment_grant
+
+    phase = 'prepared' if mode == 'migrating' else 'ready'
+    async with _shop(postgres_database, monkeypatch, phase=phase, mode=mode) as shop:
+        async with shop.maker() as db:
+            subscription = await db.get(Subscription, 1)
+            subscription.extend_subscription(30)
+            await stage_collected_payment_grant(db, subscription, operation_key='lava:payment:1', reset_base=True)
+            await db.commit()
+        subscription, _ = await _row(shop)
+        assert (subscription.end_date - shop.now).days == 60
+        async with shop.maker() as db:
+            assert len(list(await db.scalars(select(TrafficBaseGrantIntent)))) == (mode == 'managed')

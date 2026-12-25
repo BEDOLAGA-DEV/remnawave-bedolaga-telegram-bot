@@ -1136,9 +1136,9 @@ class LavaPaymentMixin:
                 commit=False,
             )
 
-            from app.services.traffic_base_grant_service import stage_paid_base_grant
+            from app.services.traffic_base_grant_service import stage_collected_payment_grant
 
-            await stage_paid_base_grant(
+            await stage_collected_payment_grant(
                 db,
                 subscription,
                 operation_key=f'lava:payment:{tx.id}',

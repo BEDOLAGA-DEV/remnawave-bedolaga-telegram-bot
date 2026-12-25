@@ -218,7 +218,7 @@ async def _grant(db, user, target, agreement, *, external_id, matched):
         commit=False,
     )
     if matched:
-        from app.services.traffic_base_grant_service import stage_paid_base_grant
+        from app.services.traffic_base_grant_service import stage_collected_payment_grant
         from app.services.traffic_reset_policy import should_reset_traffic_on_daily_charge
 
         reset = (
@@ -226,7 +226,7 @@ async def _grant(db, user, target, agreement, *, external_id, matched):
             if snapshot.get('is_daily')
             else settings.RESET_TRAFFIC_ON_PAYMENT
         )
-        await stage_paid_base_grant(db, target, operation_key=external_id, reset_base=reset)
+        await stage_collected_payment_grant(db, target, operation_key=external_id, reset_base=reset)
         if reset and target.traffic_accounting_mode == 'legacy':
             db.add(
                 PaidTrafficResetIntent(

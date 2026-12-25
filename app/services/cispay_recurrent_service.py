@@ -173,7 +173,7 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
     )
     from app.services.grace_access_echo import undo_grace_overlay_echo
     from app.services.recurrent_amount import resolve_true_renewal_amount
-    from app.services.traffic_base_grant_service import stage_paid_base_grant
+    from app.services.traffic_base_grant_service import stage_collected_payment_grant
 
     provider_id, charge_id = _uuid(payload.get('subscription_id')), _uuid(payload.get('id'))
     shop = payload.get('store_id')
@@ -397,7 +397,7 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
                 )
             )
         if target_matches and not converting_trial:
-            await stage_paid_base_grant(
+            await stage_collected_payment_grant(
                 db, target, operation_key=f'cispay:payment:{tx.id}', reset_base=settings.RESET_TRAFFIC_ON_PAYMENT
             )
     agreement.last_charge_at = max(filter(None, (agreement.last_charge_at, paid_at)))

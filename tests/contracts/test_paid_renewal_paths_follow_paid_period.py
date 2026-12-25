@@ -135,7 +135,7 @@ def test_not_paid_list_is_current():
 def test_recurrent_model_method_renewals_pull_the_managed_refresh():
     missing = []
     for key, node in _model_method_callers().items():
-        for helper in ('align_managed_paid_period_refresh', 'stage_paid_base_grant'):
+        for helper in ('align_managed_paid_period_refresh', 'stage_collected_payment_grant'):
             if not _calls(node, helper):
                 missing.append(f'{key}: нет {helper}')
     assert not missing, (
