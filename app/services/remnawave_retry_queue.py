@@ -292,3 +292,39 @@ async def finish_paid_sync(db, synced, subscription, user, *, reset_traffic=Fals
         if inspect(row).expired:
             with suppress(InvalidRequestError):  # строку успели удалить параллельно
                 await db.refresh(row)
+
+
+async def deliver_paid_change(
+    service,
+    db,
+    subscription,
+    user,
+    *,
+    create: bool | None = None,
+    sync_squads: bool = True,
+    reset_traffic: bool = False,
+    reset_reason: str | None = None,
+    timeout: float | None = None,
+):
+    """Отправить в панель уже сохранённое и оплаченное изменение; сбой панели не долетает до клиента.
+
+    Звать только после commit. Сервис сообщает о неудаче и исключением, и ``None`` с откатом сессии:
+    в обоих случаях повтор забирает очередь, а строки сессии перечитываются. Возвращает ответ панели
+    или ``None``, если изменение доставит очередь.
+    """
+    synced = None
+    reset = {'reset_traffic': reset_traffic, 'reset_reason': reset_reason}
+    try:
+        async with asyncio.timeout(timeout):
+            if create is None:
+                from app.services.panel_sync import should_create_panel_account
+
+                create = await should_create_panel_account(db, subscription, user)
+            if create:
+                synced = await service.create_remnawave_user(db, subscription, **reset)
+            else:
+                synced = await service.update_remnawave_user(db, subscription, sync_squads=sync_squads, **reset)
+    except Exception as error:
+        logger.error('Panel did not accept a paid change; queued for retry', error=error)
+    await finish_paid_sync(db, synced, subscription, user, **reset)
+    return synced
