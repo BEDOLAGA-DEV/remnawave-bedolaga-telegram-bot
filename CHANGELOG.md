@@ -1,5 +1,43 @@
 # Changelog
 
+## [5.4.0](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/compare/v5.3.0...v5.4.0) (2026-12-25)
+
+
+### New Features
+
+* **cabinet:** setting for the snow layer ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **multi-tariff:** several live subscriptions of one tariff ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **nalogo:** setting for sending the receipt to the buyer ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **payments:** saved YooKassa payment methods and renewal for the last purchased period ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **promo-offers:** notify admins when a personal discount is activated ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **raffles:** tickets for payments, live draw, participant forms, ticket limit and XLSX export ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **traffic:** traffic accounting and reset by the paid period ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+
+
+### Bug Fixes
+
+* **admin:** return from a user card to the same list and stop waiting for input on cancel ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **cabinet:** session handling and access checks ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **channels:** check membership through Telegram when the user presses check ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **daily:** resume a stopped daily subscription only when the balance covers the day ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **l10n:** Ukrainian texts, declined days and full subscription wording ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **landing:** distinct orders for every guest; a refunded purchase or gift is no longer activated ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **logs:** keep form input and link tokens out of the logs ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **payments:** provider callbacks, payer ids and Telegram Stars payments during another dialog ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **payments:** refunds and chargebacks adjust balance, commission and raffle tickets ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **payments:** repeated presses and repeated provider callbacks charge and credit once ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **platega:** reconcile payments with the provider ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **purchase:** finish a paid purchase, renewal or change after a panel outage ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **referral:** show correct commission rates in notifications ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **remnawave:** reuse the panel connection and cache system statistics ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **stats:** end daily charts with today ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **subscription:** keep paid periods, promo groups and the status set in the panel ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **tariffs:** switches cannot charge twice or lead from an active paid subscription to a free tariff ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **tickets:** keep every attachment type and the order of messages ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **traffic:** keep bought traffic and devices on renewal, repurchase and tariff change ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **trial:** answer the payment check button of a paid trial ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+* **wheel:** credit Stars to the balance when the paid spin cannot happen ([3e0d725](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/commit/3e0d725e4d73ccca2e04d2a3ff8f3465116f060f))
+
 ## [5.3.0](https://github.com/BEDOLAGA-DEV/remnawave-bedolaga-telegram-bot/compare/v5.2.1...v5.3.0) (2026-11-14)
 
 ### New Features
