@@ -228,3 +228,29 @@ async def test_leaving_a_subscription_prompt_stops_waiting_for_a_number(monkeypa
         await state.set_state(getattr(mod.AdminStates, waiting))
         await _unwrap(handler)(_callback(data), ADMIN, MagicMock(), state=state)
         assert await state.get_state() is None
+
+
+@pytest.mark.parametrize(
+    ('handler', 'worker', 'data', 'waiting'),
+    [
+        (
+            'process_subscription_extension_days',
+            '_extend_subscription_by_days',
+            'extend_42_30',
+            'extending_subscription',
+        ),
+        ('process_traffic_addition_button', '_add_subscription_traffic', 'add_42_50', 'adding_traffic'),
+        ('process_subscription_grant_days', '_grant_paid_subscription', 'grant_42_30', 'granting_subscription'),
+        ('set_user_devices_button', '_update_user_devices', 'set_42_3', 'editing_user_devices'),
+        ('set_user_traffic_button', '_update_user_traffic', 'set_42_50', 'editing_user_traffic'),
+    ],
+)
+async def test_a_preset_button_stops_waiting_for_a_number(monkeypatch, handler, worker, data, waiting):
+    monkeypatch.setattr(mod, worker, AsyncMock(return_value=True))
+    state = _state()
+    await state.set_state(getattr(mod.AdminStates, waiting))
+
+    admin = SimpleNamespace(**{**vars(ADMIN), 'telegram_id': 1})
+    await _unwrap(getattr(mod, handler))(_callback(data), admin, MagicMock(), state=state)
+
+    assert await state.get_state() is None

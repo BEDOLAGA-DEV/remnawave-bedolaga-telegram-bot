@@ -3185,8 +3185,11 @@ async def extend_user_subscription(callback: types.CallbackQuery, db_user: User,
 
 @admin_required
 @error_handler
-async def process_subscription_extension_days(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def process_subscription_extension_days(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     texts = get_texts(db_user.language)
+    await _leave_card_edit(state)
     parts = callback.data.split('_')
     # days is always the last part (may be negative, e.g. '-7')
     days = int(parts[-1])
@@ -3368,8 +3371,11 @@ async def add_subscription_traffic(callback: types.CallbackQuery, db_user: User,
 
 @admin_required
 @error_handler
-async def process_traffic_addition_button(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def process_traffic_addition_button(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     texts = get_texts(db_user.language)
+    await _leave_card_edit(state)
     parts = callback.data.split('_')
     gb = int(parts[-1])
     if parts[-2].startswith('s') and parts[-2][1:].isdigit():
@@ -3887,8 +3893,11 @@ async def grant_paid_subscription(callback: types.CallbackQuery, db_user: User, 
 
 @admin_required
 @error_handler
-async def process_subscription_grant_days(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def process_subscription_grant_days(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     texts = get_texts(db_user.language)
+    await _leave_card_edit(state)
     parts = callback.data.split('_')
     user_id = int(parts[-2])
     days = int(parts[-1])
@@ -4283,8 +4292,11 @@ async def start_devices_edit(callback: types.CallbackQuery, db_user: User, state
 
 @admin_required
 @error_handler
-async def set_user_devices_button(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def set_user_devices_button(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     texts = get_texts(db_user.language)
+    await _leave_card_edit(state)
     parts = callback.data.split('_')
     devices = int(parts[-1])
     if parts[-2].startswith('s') and parts[-2][1:].isdigit():
@@ -4452,8 +4464,11 @@ async def start_traffic_edit(callback: types.CallbackQuery, db_user: User, state
 
 @admin_required
 @error_handler
-async def set_user_traffic_button(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
+async def set_user_traffic_button(
+    callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext | None = None
+):
     texts = get_texts(db_user.language)
+    await _leave_card_edit(state)
     parts = callback.data.split('_')
     traffic_gb = int(parts[-1])
     if parts[-2].startswith('s') and parts[-2][1:].isdigit():
