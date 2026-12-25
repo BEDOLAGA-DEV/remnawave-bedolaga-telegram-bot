@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
 
-ARG VERSION="v5.3.0" # x-release-please-version
+ARG VERSION="v5.4.0" # x-release-please-version
 ARG BUILD_DATE
 ARG VCS_REF
 
