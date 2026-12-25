@@ -28,7 +28,7 @@ INLINE_REMAINING = re.compile(r'^[ \t]*(?:remaining_days|rem_days) = .*\.days', 
 @pytest.mark.parametrize('rel_path', SWITCH_FLOWS)
 def test_flow_computes_remaining_days_through_policy(rel_path):
     source = (APP / rel_path).read_text(encoding='utf-8')
-    assert 'remaining_days_for_switch' in source, f'{rel_path} не использует общий расчёт остатка'
+    assert 'switch_remaining_days' in source, f'{rel_path} не использует общий расчёт остатка'
     leftovers = INLINE_REMAINING.findall(source)
     assert not leftovers, (
         f'{rel_path} считает остаток дней вручную: {leftovers[:2]}. '

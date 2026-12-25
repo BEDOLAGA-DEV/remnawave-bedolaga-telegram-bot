@@ -16,6 +16,8 @@ from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
 from app.services import cashera_recurring_cancel as cashera_cancel
 from app.services.cashera_service import cashera_service, normalize_payment_url
+from app.services.payment.payer_identity import account_payer_ref, build_order_id
+from app.services.raffle.classifier import CASHERA_FIRST_CHARGE_DESCRIPTION_PREFIX
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -92,14 +94,11 @@ class CasheraPaymentMixin:
             return None
 
         payment_module = import_module('app.services.payment_service')
-        if user_id is not None:
-            user = await payment_module.get_user_by_id(db, user_id)
-            tg_id = user.telegram_id if user and user.telegram_id else f'u{user_id}'
-        else:
-            tg_id = 'guest'
+        user = await payment_module.get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
         # external_id Cashera: буквы, цифры и . _ - (до 255). Он же ключ идемпотентности.
-        order_id = f'cas{tg_id}_{uuid.uuid4().hex[:10]}'
+        order_id, _ = build_order_id('cas', payer_ref)
 
         metadata = {
             'user_id': user_id,
@@ -373,12 +372,26 @@ class CasheraPaymentMixin:
         credited = bool(metadata.get('balance_credited')) and payment.user_id is not None
         user = await payment_module.get_user_by_id(db, payment.user_id) if credited else None
         if user is None:
-            # Гостевая покупка или баланс не зачислялся — списывать нечего, только сообщаем.
+            from app.services.payment.provider_reversals import reverse_guest_refund
+
+            # Покупка на лендинге: сторно наград её покупки (Cashera возвращает весь платёж),
+            # баланс не списывается. Строка платежа перечитывается — статус ставим заново.
+            guest = await reverse_guest_refund(
+                db, payment, provider='cashera', payment_method=PaymentMethod.CASHERA, key=incoming_status
+            )
+            if guest:
+                payment.cashera_status = incoming_status
+                payment.callback_payload = callback_payload
+                payment.updated_at = datetime.now(UTC)
+                metadata = dict(getattr(payment, 'metadata_json', {}) or {})
+            # Гостевая покупка или баланс не зачислялся — списывать нечего.
             reversal['debited_kopeks'] = 0
             reversal['shortfall_kopeks'] = payment.amount_kopeks
             metadata['reversal'] = reversal
             payment.metadata_json = metadata
             await db.commit()
+            if guest:
+                return
             alert_logger.error(
                 f'Cashera: {kind.lower()} по платежу без зачисления на баланс — разобрать вручную',
                 order_id=payment.order_id,
@@ -388,20 +401,26 @@ class CasheraPaymentMixin:
             return
 
         from app.database.crud.user import lock_user_for_update
+        from app.services.payment_refund_share import lock_source_for_refund
 
+        # Платёж-источник — раньше плательщика (порядок Transaction → User).
+        await lock_source_for_refund(db, payment.transaction_id)
         user = await lock_user_for_update(db, user)
         debit = min(max(user.balance_kopeks, 0), payment.amount_kopeks)
         shortfall = payment.amount_kopeks - debit
         old_balance = user.balance_kopeks
 
+        refund_transaction = None
         if debit > 0:
             user.balance_kopeks -= debit
             user.updated_at = datetime.now(UTC)
-            await payment_module.create_transaction(
+            # Как у остальных возвратов провайдеров (provider_refunds): REFUND со знаком «−»,
+            # чтобы сумма операций сходилась с балансом.
+            refund_transaction = await payment_module.create_transaction(
                 db,
                 user_id=user.id,
-                type=TransactionType.WITHDRAWAL,
-                amount_kopeks=debit,
+                type=TransactionType.REFUND,
+                amount_kopeks=-debit,
                 description=f'{kind} платежа {settings.get_cashera_display_name()}',
                 payment_method=PaymentMethod.CASHERA,
                 external_id=f'{payment.order_id}:reversal',
@@ -409,12 +428,38 @@ class CasheraPaymentMixin:
                 commit=False,
             )
 
+        # Комиссии пригласивших и билеты розыгрышей с этого пополнения — в том же commit.
+        # Cashera возвращает платёж целиком: доля — вся сумма платежа.
+        if payment.transaction_id:
+            from app.services.payment_refund_share import reverse_rewards_for_refund
+
+            await reverse_rewards_for_refund(db, payment.transaction_id, payment.amount_kopeks)
+
         reversal['debited_kopeks'] = debit
         reversal['shortfall_kopeks'] = shortfall
         reversal['balance_before'] = old_balance
         metadata['reversal'] = reversal
         payment.metadata_json = metadata
         await db.commit()
+
+        if refund_transaction is not None:
+            from app.database.crud.transaction import emit_transaction_side_effects
+
+            await emit_transaction_side_effects(
+                db,
+                refund_transaction,
+                amount_kopeks=debit,
+                user_id=user.id,
+                type=TransactionType.REFUND,
+                payment_method=PaymentMethod.CASHERA,
+                external_id=refund_transaction.external_id,
+                description=refund_transaction.description or '',
+            )
+
+        if payment.transaction_id:
+            from app.services.referral_withdrawal_service import referral_withdrawal_service
+
+            await referral_withdrawal_service.notify_remembered_auto_rejections(db)
 
         alert_logger.error(
             f'Cashera: {kind.lower()} по зачисленному платежу — баланс списан',
@@ -536,7 +581,9 @@ class CasheraPaymentMixin:
         try:
             from app.services.referral_service import process_referral_topup
 
-            await process_referral_topup(db, user.id, payment.amount_kopeks, getattr(self, 'bot', None))
+            await process_referral_topup(
+                db, user.id, payment.amount_kopeks, getattr(self, 'bot', None), source_transaction_id=transaction.id
+            )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения Cashera', error=error)
 
@@ -570,10 +617,7 @@ class CasheraPaymentMixin:
                     user.telegram_id,
                     (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t(
-                            'PAYMENT_NOTICE_000',
-                            '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n💳 Способ: {v1}\n🆔 Транзакция: {v2}\n\nБаланс пополнен автоматически!',
-                        )
+                        .t('PAYMENT_NOTICE_000')
                         .format(
                             v0=settings.format_price(payment.amount_kopeks),
                             v1=settings.get_cashera_display_name_html(),
@@ -996,6 +1040,10 @@ class CasheraPaymentMixin:
             await undo_grace_overlay_echo(db, subscription)
             subscription.extend_subscription(record.charge_days)
             await reconcile_tariff_traffic_limit(db, subscription)
+            # Как CRUD-продление с paid_period: подтянуть обновление управляемой квоты к новому циклу.
+            from app.services.traffic_paid_period import align_managed_paid_period_refresh
+
+            await align_managed_paid_period_refresh(db, subscription, now=datetime.now(UTC))
 
             # Списание по локально отменённой записи: деньги взяты — продлеваем, но
             # запись не воскрешаем и повторяем удалённую отмену.
@@ -1003,6 +1051,9 @@ class CasheraPaymentMixin:
             charged_at = _parse_datetime(transaction.get('paid_at')) or datetime.now(UTC)
             record.last_charge_external_id = charge_id
             record.last_charge_at = charged_at
+            # Первое списание подписки подтверждает сам пользователь, следующие — автосписания;
+            # описание различает их для розыгрышей (count_recurrent_payments).
+            is_first_charge = (record.charges_success or 0) == 0
             record.charges_success += 1
             if not was_cancelled:
                 record.status = 'ACTIVE'
@@ -1013,14 +1064,18 @@ class CasheraPaymentMixin:
                 user_id=record.user_id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 amount_kopeks=record.amount_kopeks,
-                description=f'Автопродление {settings.get_cashera_display_name()}',
+                description=(
+                    f'{CASHERA_FIRST_CHARGE_DESCRIPTION_PREFIX}{settings.get_cashera_display_name()}'
+                    if is_first_charge
+                    else f'Автопродление {settings.get_cashera_display_name()}'
+                ),
                 payment_method=PaymentMethod.CASHERA,
                 external_id=charge_id,
                 commit=False,
             )
-            from app.services.traffic_base_grant_service import stage_paid_base_grant
+            from app.services.traffic_base_grant_service import stage_collected_payment_grant
 
-            await stage_paid_base_grant(
+            await stage_collected_payment_grant(
                 db,
                 subscription,
                 operation_key=f'cashera:payment:{tx.id}',
@@ -1049,23 +1104,19 @@ class CasheraPaymentMixin:
 
             # Синк панели — последним: при сбое update_remnawave_user делает rollback,
             # экспайрящий сессию, а продление уже закоммичено.
-            subscription_id_for_log = subscription.id
-            try:
-                from app.services.subscription_service import SubscriptionService
+            from app.database.models import User
+            from app.services.remnawave_retry_queue import deliver_paid_change
+            from app.services.subscription_service import SubscriptionService
 
-                await SubscriptionService().update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
-                    reset_reason=f'Автопродление {settings.get_cashera_display_name()}',
-                )
-            except Exception as sync_error:  # best-effort: продление уже в БД
-                logger.warning(
-                    'Cashera: синк панели после автопродления не удался',
-                    error=str(sync_error),
-                    subscription_id=subscription_id_for_log,
-                    source=source,
-                )
+            await deliver_paid_change(
+                SubscriptionService(),
+                db,
+                subscription,
+                await db.get(User, record.user_id),
+                create=False,
+                reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
+                reset_reason=f'Автопродление {settings.get_cashera_display_name()}',
+            )
             return True
 
         if status in cr.CHARGE_FAILED:
@@ -1163,12 +1214,14 @@ async def purchase_tariff_with_cashera_recurring(
     quote_id=None,
     checkout_id=None,
     channel: str = 'cabinet',
+    as_copy: bool = False,
 ) -> dict[str, Any]:
     """Покупка тарифа оплатой через автопродление Cashera.
 
     Зеркало Platega/Lava: нет подписки на тариф → EXPIRED-заготовка без доступа,
     первое списание её продлит и создаст panel-юзера. Отказы (ValueError): триал,
-    DISABLED/PENDING, в single-режиме — подписка другого тарифа.
+    DISABLED/PENDING, в single-режиме — подписка другого тарифа. ``as_copy`` —
+    ещё одна копия уже живого тарифа: своя заготовка с ключом копии.
     """
     if not settings.is_cashera_recurrent_enabled():
         raise RuntimeError('Cashera recurrent is disabled')
@@ -1186,6 +1239,7 @@ async def purchase_tariff_with_cashera_recurring(
             checkout_id=checkout_id,
             subscription_id=subscription_id,
             channel=channel,
+            as_copy=as_copy,
         )
         result = await enable_cashera_recurring(db, user_id=user.id, subscription=subscription, tariff=tariff)
         return {**result, 'subscription_id': subscription.id}
@@ -1196,7 +1250,13 @@ async def purchase_tariff_with_cashera_recurring(
         get_subscription_by_user_id,
     )
 
-    if subscription_id is not None:
+    if as_copy:
+        if subscription_id is not None or not settings.is_multi_tariff_enabled():
+            raise ValueError('checkout_conflict')
+        from app.services.recurrent_purchase_selection import resolve_new_copy_placeholder
+
+        subscription = await resolve_new_copy_placeholder(db, user_id=user.id, tariff=tariff)
+    elif subscription_id is not None:
         from app.services.recurrent_purchase_selection import resolve_recurrent_purchase_selection
 
         subscription = await resolve_recurrent_purchase_selection(

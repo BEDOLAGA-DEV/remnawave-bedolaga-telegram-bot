@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from typing import Any
@@ -13,6 +12,7 @@ from app.config import settings
 from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
 from app.services.etoplatezhi_service import etoplatezhi_service
+from app.services.payment.payer_identity import GUEST_PAYER_REF, build_order_id, provider_customer_id
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -31,7 +31,13 @@ ETOPLATEZHI_STATUS_MAP: dict[str, tuple[str, bool]] = {
     'refunded': ('refunded', False),
     'partially refunded': ('partially_refunded', False),
     'reversed': ('reversed', False),
+    'partially reversed': ('partially_reversed', False),
 }
+
+# Итоговые статусы платежа после возврата/отмены (developers.etoplatezhi.ru, модель
+# одностадийного платежа: все — «Final status»). Сумма и id — в объекте ``operation``.
+ETOPLATEZHI_REVERSAL_STATUSES = frozenset({'refunded', 'partially refunded', 'reversed', 'partially reversed'})
+ETOPLATEZHI_REVERSAL_OPERATIONS = frozenset({'refund', 'reversal'})
 
 
 class EtoplatezhiPaymentMixin:
@@ -79,13 +85,10 @@ class EtoplatezhiPaymentMixin:
         # order_id/customer_id строим по внутреннему user_id: он всегда есть и
         # уникален, в отличие от telegram_id (None у telegram-less юзеров →
         # customer_id="None" и отклонение анти-фрод-системой EtoPlatezhi).
-        if user_id is not None:
-            tg_id = user_id
-        else:
-            tg_id = 'guest'
+        payer_ref = GUEST_PAYER_REF if user_id is None else str(user_id)
 
         # Генерируем уникальный order_id с user_id для удобного поиска
-        order_id = f'etp{tg_id}_{uuid.uuid4().hex[:6]}'
+        order_id, order_suffix = build_order_id('etp', payer_ref)
         amount_rubles = amount_kopeks / 100
         currency = settings.ETOPLATEZHI_CURRENCY
 
@@ -119,7 +122,9 @@ class EtoplatezhiPaymentMixin:
                 payment_id=order_id,
                 payment_amount=amount_kopeks,
                 payment_currency=currency,
-                customer_id=str(tg_id),
+                # Обязателен и должен однозначно указывать на покупателя: общий «guest»
+                # слил бы всех гостей лендинга в одного (developers.etoplatezhi.ru, Payment Page).
+                customer_id=provider_customer_id(payer_ref, order_suffix),
                 description=description,
                 callback_url=webhook_url,
                 success_url=return_url or settings.ETOPLATEZHI_RETURN_URL,
@@ -220,6 +225,9 @@ class EtoplatezhiPaymentMixin:
                 )
                 return False
 
+            if etoplatezhi_status in ETOPLATEZHI_REVERSAL_STATUSES:
+                return await self._apply_etoplatezhi_reversal(db, payment, payload)
+
             # Lock payment row immediately to prevent concurrent webhook processing (TOCTOU race)
             locked = await etoplatezhi_crud.get_etoplatezhi_payment_by_id_for_update(db, payment.id)
             if not locked:
@@ -230,6 +238,11 @@ class EtoplatezhiPaymentMixin:
             # Проверка дублирования (re-check from locked row)
             if payment.is_paid:
                 logger.info('Etoplatezhi callback: платеж уже обработан', order_id=payment.order_id)
+                return True
+            from app.services.payment.provider_reversals import reversal_blocks_credit
+
+            if reversal_blocks_credit(payment):
+                logger.warning('Etoplatezhi callback: платёж уже возвращён, не зачисляем', order_id=payment.order_id)
                 return True
 
             # Маппинг статуса
@@ -300,6 +313,75 @@ class EtoplatezhiPaymentMixin:
         except Exception as e:
             logger.exception('Etoplatezhi callback: ошибка обработки', error=e)
             return False
+
+    async def _apply_etoplatezhi_reversal(self, db: AsyncSession, payment: Any, payload: dict[str, Any]) -> bool:
+        """Возврат/отмена: callback по завершении операции (en_gate_refund.html).
+
+        ``operation.type`` — refund|reversal, ``operation.status`` — success (иначе деньги
+        не двигались), ``operation.sum_initial.amount`` — сумма ЭТОЙ операции в минорных
+        единицах, ``operation.id`` — ключ идемпотентности. Подпись ``signature`` в теле
+        (HMAC-SHA512 по всем параметрам) проверена в webserver.
+        """
+        from app.database.models import EtoplatezhiPayment, PaymentMethod
+        from app.services.payment.provider_reversals import (
+            Reversal,
+            after_reversal_commit,
+            apply_reversal,
+            lock_payment_source,
+        )
+
+        etoplatezhi_crud = import_module('app.database.crud.etoplatezhi')
+        payment_status = payload.get('payment', {}).get('status')
+        operation = payload.get('operation') if isinstance(payload.get('operation'), dict) else {}
+        operation_id = operation.get('id')
+        sum_initial = operation.get('sum_initial') if isinstance(operation.get('sum_initial'), dict) else {}
+        if (
+            operation.get('type') not in ETOPLATEZHI_REVERSAL_OPERATIONS
+            or operation.get('status') != 'success'
+            or operation_id in (None, '')
+        ):
+            logger.info(
+                'Etoplatezhi: операция возврата не завершена, деньги не двигались',
+                order_id=payment.order_id,
+                operation_type=operation.get('type'),
+                operation_status=operation.get('status'),
+            )
+            return True
+        try:
+            amount_kopeks = int(sum_initial.get('amount'))
+        except (TypeError, ValueError):
+            logger.warning('Etoplatezhi: сумма операции возврата не разобрана', order_id=payment.order_id)
+            return False
+        currency = str(sum_initial.get('currency') or '').upper()
+        if amount_kopeks <= 0 or currency != (payment.currency or 'RUB').upper():
+            logger.warning('Etoplatezhi: сумма или валюта возврата не сходятся', order_id=payment.order_id)
+            return False
+        try:
+            await lock_payment_source(db, EtoplatezhiPayment, payment.id)
+            locked = await etoplatezhi_crud.get_etoplatezhi_payment_by_id_for_update(db, payment.id)
+            if not locked:
+                await db.rollback()
+                return False
+            outcome = await apply_reversal(
+                db,
+                locked,
+                Reversal(
+                    provider='etoplatezhi',
+                    payment_method=PaymentMethod.ETOPLATEZHI,
+                    status=payment_status,
+                    key=f'op:{operation_id}',
+                    amount_kopeks=amount_kopeks,
+                ),
+                payment_amount_kopeks=locked.amount_kopeks,
+            )
+            locked.status = ETOPLATEZHI_STATUS_MAP[payment_status][0]
+            locked.updated_at = datetime.now(UTC)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
+        await after_reversal_commit(db, outcome)
+        return True
 
     async def _finalize_etoplatezhi_payment(
         self,
@@ -442,6 +524,7 @@ class EtoplatezhiPaymentMixin:
                 user.id,
                 payment.amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения Etoplatezhi', error=error)
@@ -476,10 +559,7 @@ class EtoplatezhiPaymentMixin:
                     user.telegram_id,
                     (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t(
-                            'PAYMENT_NOTICE_000',
-                            '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n💳 Способ: {v1}\n🆔 Транзакция: {v2}\n\nБаланс пополнен автоматически!',
-                        )
+                        .t('PAYMENT_NOTICE_000')
                         .format(v0=settings.format_price(payment.amount_kopeks), v1=display_name, v2=transaction.id)
                     ),
                     parse_mode='HTML',

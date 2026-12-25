@@ -45,12 +45,23 @@ from app.services.notification_delivery_service import (
 )
 from app.services.panel_sync import should_create_panel_account
 from app.services.pricing_engine import PricingEngine, pricing_engine
+from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.subscription_purchase_service import (
     MiniAppSubscriptionPurchaseService,
     PurchaseBalanceError,
     PurchaseValidationError,
 )
 from app.services.subscription_service import SubscriptionService
+from app.services.tariff_period_validation import (
+    TariffPeriodError,
+    ensure_tariff_total_payable,
+    resolve_tariff_purchase_period,
+)
+from app.services.tariff_switch_policy import (
+    paid_to_free_switch_blocked_for,
+    paid_to_free_switch_error,
+    switch_remaining_days,
+)
 from app.services.traffic_reset_policy import should_reset_traffic_on_tariff_purchase
 from app.services.user_cart_service import user_cart_service
 from app.utils.pricing_utils import (
@@ -59,7 +70,10 @@ from app.utils.pricing_utils import (
     calculate_price_per_month,
     format_period_description,
 )
-from app.utils.subscription_utils import resolve_tariff_purchase_device_limit
+from app.utils.subscription_utils import (
+    resolve_daily_devices_billing_version,
+    resolve_tariff_purchase_device_limit,
+)
 from app.utils.timezone import format_local_datetime
 
 from ...dependencies import get_cabinet_db, get_current_cabinet_user
@@ -125,6 +139,21 @@ async def _persist_failed_refund(user_id: int, amount_kopeks: int, reason: str, 
 # ============ Full Purchase Flow (like MiniApp) ============
 
 purchase_service = MiniAppSubscriptionPurchaseService()
+
+
+def _is_copy_purchase(request) -> bool:
+    """Покупка ещё одной копии тарифа (только мультитариф)."""
+    return settings.is_multi_tariff_enabled() and getattr(request, 'as_copy', False) is True
+
+
+async def _ensure_tariff_copy_allowed(db: AsyncSession, user_id: int) -> None:
+    """Ещё одна копия тарифа — в пределах MAX_ACTIVE_SUBSCRIPTIONS, до списания и в предпросмотре."""
+    from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
+
+    try:
+        await ensure_tariff_copy_allowed(db, user_id)
+    except TariffCopyLimitError as error:
+        raise HTTPException(status_code=409, detail=error.as_detail()) from error
 
 
 async def _ensure_tariff_not_already_active(db: AsyncSession, user_id: int, tariff_id: int) -> None:
@@ -274,7 +303,14 @@ async def _build_tariff_response(
     original_daily_price = getattr(tariff, 'daily_price_kopeks', 0) or 0
     daily_price, daily_discount_percent = PricingEngine.daily_group_price(original_daily_price, user)
     if tariff.is_daily and extra_devices_count:
-        daily_devices_cost = extra_devices_count * extra_device_price_per_month
+        daily_devices_cost = pricing_engine.tariff_device_price(
+            tariff,
+            actual_device_limit,
+            1,
+            daily_devices_billing_version=resolve_daily_devices_billing_version(
+                tariff, subscription, actual_device_limit
+            ),
+        )
         devices_percent = promo_group.get_discount_percent('devices', 1) if promo_group else 0
         daily_price += pricing_engine.apply_discount(daily_devices_cost, devices_percent)
         original_daily_price += daily_devices_cost
@@ -441,6 +477,9 @@ async def get_purchase_options(
             subscription_is_expired = False
             if subscription:
                 subscription_status = subscription.actual_status
+                if subscription_status == 'expired' and switch_remaining_days(subscription) > 0:
+                    # Суточная подписка между списаниями или на паузе не истекла: это смена, а не покупка
+                    subscription_status = 'active'
                 subscription_is_expired = subscription_status == 'expired'
 
             # Free (0₽) source tariff: switching is blocked (free_tariff_cannot_switch,
@@ -453,7 +492,17 @@ async def get_purchase_options(
 
             tariff_responses = []
             for tariff in tariffs:
-                tariff_data = await _build_tariff_response(db, tariff, current_tariff_id, language, user, subscription)
+                # В мульти-тарифе покупка другого тарифа — новая подписка, а не смена этой.
+                purchase_target = subscription
+                if (
+                    settings.is_multi_tariff_enabled()
+                    and subscription is not None
+                    and subscription.tariff_id not in (None, tariff.id)
+                ):
+                    purchase_target = None
+                tariff_data = await _build_tariff_response(
+                    db, tariff, current_tariff_id, language, user, purchase_target
+                )
                 # In multi-tariff mode: mark purchased tariffs so frontend can filter them
                 if settings.is_multi_tariff_enabled() and tariff.id in purchased_tariff_ids:
                     tariff_data['is_purchased'] = True
@@ -476,6 +525,9 @@ async def get_purchase_options(
                 'all_tariffs_purchased': len(purchased_tariff_ids) >= len(tariffs)
                 if settings.is_multi_tariff_enabled()
                 else False,
+                # Мультитариф: купленный тариф можно купить ещё раз (as_copy) и
+                # перейти на него сменой. Клиент без этого флага прячет такие тарифы.
+                'tariff_copies_enabled': settings.is_multi_tariff_enabled(),
                 # Направления смены тарифа
                 'tariff_switch_upgrade_enabled': settings.TARIFF_SWITCH_UPGRADE_ENABLED,
                 'tariff_switch_downgrade_enabled': settings.TARIFF_SWITCH_DOWNGRADE_ENABLED,
@@ -656,7 +708,7 @@ async def submit_purchase(
         except Exception as e:
             logger.error('Failed to send admin notification for subscription purchase', error=e)
 
-        # Refresh expired objects after db.commit() in _record_subscription_event
+        # Reload the committed state before building the response
         await db.refresh(subscription)
 
         # Persist Yandex CID (if frontend cached it) and fire offline-conv
@@ -733,7 +785,21 @@ async def _resolve_tariff_purchase_target(
 ):
     """Use the same target resolution for preview and confirmation."""
     existing_subscription = None
-    if settings.is_multi_tariff_enabled():
+    if settings.is_multi_tariff_enabled() and _is_copy_purchase(request):
+        # Ещё одна копия тарифа, который у человека уже живёт: живые подписки
+        # тарифа — не цель. Конверсия триала и реанимация истёкшей копии — по
+        # общему правилу create_paid_subscription.
+        if request.subscription_id is not None:
+            raise HTTPException(status_code=409, detail={'code': 'copy_requires_new_subscription'})
+        await _ensure_tariff_copy_allowed(db, user.id)
+        if (
+            isinstance(request, TariffPurchasePreviewRequest)
+            or getattr(request, 'selected_device_limit', None) is not None
+        ):
+            from app.database.crud.subscription import resolve_trial_conversion_candidate
+
+            existing_subscription = await resolve_trial_conversion_candidate(db, user.id, tariff.id, as_copy=True)
+    elif settings.is_multi_tariff_enabled():
         if request.subscription_id is not None:
             existing_subscription = await get_subscription_by_id_for_user(db, request.subscription_id, user.id)
             if existing_subscription is None:
@@ -795,6 +861,7 @@ async def _resolve_tariff_purchase_target(
     if (
         existing_subscription is None
         and settings.is_multi_tariff_enabled()
+        and not _is_copy_purchase(request)
         and (
             isinstance(request, TariffPurchasePreviewRequest)
             or getattr(request, 'selected_device_limit', None) is not None
@@ -810,6 +877,13 @@ async def _resolve_tariff_purchase_target(
             await require_no_cispay(db, user_id=user.id, subscription_id=existing_subscription.id)
         except ValueError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
+    # Бесплатный тариф поверх действующей платной подписки — переход с платного на
+    # бесплатный: оплаченные дни сгорели бы при возврате на платный тариф.
+    if await paid_to_free_switch_blocked_for(db, existing_subscription, tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
+        )
     return existing_subscription
 
 
@@ -975,32 +1049,16 @@ async def purchase_tariff(
                 detail='This tariff is not available for your promo group',
             )
 
-        # Handle daily tariffs specially
+        # Суточный тариф покупается на день; остальные — только на предложенный
+        # период (общее правило для кабинета, Mini App и бота).
         is_daily_tariff = getattr(tariff, 'is_daily', False)
-        if is_daily_tariff:
-            period_days = 1
-        else:
-            period_days = request.period_days
-
-        # Validate period_days against tariff's configured periods (prevent arbitrary periods)
-        if not is_daily_tariff:
-            if tariff.period_prices:
-                available_periods = [int(p) for p in tariff.period_prices.keys()]
-            else:
-                available_periods = []
-
-            custom_days_allowed = (
-                hasattr(tariff, 'can_purchase_custom_days')
-                and tariff.can_purchase_custom_days()
-                and hasattr(tariff, 'get_price_for_custom_days')
-                and tariff.get_price_for_custom_days(period_days) is not None
-            )
-
-            if period_days not in available_periods and not custom_days_allowed:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail='Selected period is not available for this tariff',
-                )
+        try:
+            period_days = resolve_tariff_purchase_period(tariff, request.period_days)
+        except TariffPeriodError as error:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail='Selected period is not available for this tariff',
+            ) from error
 
         # Determine traffic limit (custom traffic support)
         traffic_limit_gb = tariff.traffic_limit_gb
@@ -1034,6 +1092,21 @@ async def purchase_tariff(
         # logging "Тариф уже активен" — the exact production scenario
         # the bot-side fix already closed (commit 5cd53e4c).
         existing_subscription = await _resolve_tariff_purchase_target(db, user, tariff, request)
+        # Поиск подписки мог закоммитить и отпустить кошелёк: берём его снова и перечитываем подписку.
+        user = await lock_user_for_pricing(db, user.id)
+        if existing_subscription is not None and existing_subscription.tariff_id != tariff.id:
+            from app.services.traffic_purchase_service import settle_packages_before_switch
+
+            try:
+                settled = await settle_packages_before_switch(db, existing_subscription)
+            except Exception as error:
+                logger.warning('Покупка тарифа отклонена до оплаты: учёт трафика недоступен', error=error)
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail='Tariff was not purchased. No funds were charged. Please try again.',
+                ) from error
+            if settled:
+                return await purchase_tariff(request, user=user, db=db)
         if (
             is_daily_tariff
             and existing_subscription is not None
@@ -1089,7 +1162,7 @@ async def purchase_tariff(
                 user=user,
                 **(
                     {'daily_devices_billing_version': 1}
-                    if getattr(existing_subscription, 'daily_devices_billing_version', 0) == 1
+                    if resolve_daily_devices_billing_version(tariff, existing_subscription, device_limit)
                     else {}
                 ),
             )
@@ -1110,16 +1183,15 @@ async def purchase_tariff(
         # проекте штатный, и бот его продаёт. Признак настроенности — наличие
         # цены периода, а не её величина; раньше здесь стояла проверка «> 0», и
         # тариф, показанный кабинетом как «Бесплатно», купить было нельзя.
-        if (
-            price_kopeks <= 0
-            and result.original_total <= 0
-            and not is_daily_tariff
-            and not tariff.has_configured_price_for_period(period_days)
-        ):
+        try:
+            ensure_tariff_total_payable(
+                tariff, period_days, final_total=price_kopeks, original_total=result.original_total
+            )
+        except TariffPeriodError as error:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail='Invalid tariff period or pricing configuration',
-            )
+            ) from error
 
         # Check balance
         if price_kopeks > 0 and user.balance_kopeks < price_kopeks:
@@ -1166,6 +1238,12 @@ async def purchase_tariff(
                     'source': 'cabinet',
                     'subscription_id': existing_subscription.id if existing_subscription else None,
                 }
+            if _is_copy_purchase(request):
+                from app.database.crud.subscription import new_tariff_copy_key
+
+                # Корзина копии: после пополнения автопокупка заведёт новую подписку,
+                # а не продлит живую того же тарифа.
+                cart_data['copy_key'] = new_tariff_copy_key()
 
             if checkout_external_id is not None:
                 cart_data['tariff_checkout_id'] = str(request.checkout_id)
@@ -1195,6 +1273,13 @@ async def purchase_tariff(
             )
 
         subscription = existing_subscription
+        copy_key = None
+        if _is_copy_purchase(request):
+            from app.database.crud.subscription import new_tariff_copy_key
+
+            if subscription is not None and not subscription.is_trial:
+                raise HTTPException(status_code=409, detail={'code': 'copy_requires_new_subscription'})
+            copy_key = new_tariff_copy_key()
 
         # Get server squads from tariff
         squads = tariff.allowed_squads or []
@@ -1387,7 +1472,9 @@ async def purchase_tariff(
             if subscription is None and settings.is_multi_tariff_enabled():
                 from app.database.crud.subscription import resolve_trial_conversion_candidate
 
-                _conversion_trial = await resolve_trial_conversion_candidate(db, user.id, tariff.id)
+                _conversion_trial = await resolve_trial_conversion_candidate(
+                    db, user.id, tariff.id, as_copy=_is_copy_purchase(request)
+                )
             killed_trials = await deactivate_user_trial_subscriptions(
                 db,
                 user.id,
@@ -1417,8 +1504,12 @@ async def purchase_tariff(
                     was_trial=_purchase_converts_trial,
                     paid_kopeks=price_kopeks,
                 )
+                if copy_key is not None:
+                    # Триал становится копией тарифа: ключ — до записи тарифа.
+                    subscription.copy_key = copy_key
                 # Extend/change tariff — сохраняем докупленные устройства при продлении того же тарифа
                 subscription = await extend_subscription(
+                    remember_purchase_period=True,
                     db=db,
                     subscription=subscription,
                     days=period_days,
@@ -1429,11 +1520,13 @@ async def purchase_tariff(
                     paid_traffic_reset=False,
                     reset_used_traffic=reset_used_traffic,
                     **({'commit': False} if is_daily_tariff or device_checkout or managed_purchase else {}),
+                    paid_period=True,
                 )
             else:
                 # Create new subscription (или конверсия исключённого выше триала)
                 try:
                     subscription = await create_paid_subscription(
+                        remember_purchase_period=True,
                         db=db,
                         user_id=user.id,
                         duration_days=period_days,
@@ -1442,6 +1535,7 @@ async def purchase_tariff(
                         connected_squads=squads,
                         tariff_id=tariff.id,
                         conversion_trial=_conversion_trial,
+                        copy_key=copy_key,
                         **({'commit': False} if is_daily_tariff or device_checkout or managed_purchase else {}),
                     )
                 except IntegrityError:
@@ -1564,6 +1658,7 @@ async def purchase_tariff(
                 await decrement_subscription_server_counts(db, trial_sub)
             except Exception as trial_err:
                 logger.warning('Failed to disable trial on RemnaWave', error=trial_err, trial_id=trial_sub.id)
+        synced = None
         try:
             # Mirror the bot handler logic: in single-tariff mode, check user.remnawave_id
             # (webhook clears it on panel deletion), not subscription.remnawave_id
@@ -1576,7 +1671,7 @@ async def purchase_tariff(
                 if not _should_create:
                     # Тем же решением, что и счётчик в базе (GitHub #3227: здесь стоял
                     # литерал True — трафик в панели слетал при любой оплате).
-                    await service.update_remnawave_user(
+                    synced = await service.update_remnawave_user(
                         db,
                         subscription,
                         reset_traffic=reset_used_traffic,
@@ -1584,7 +1679,7 @@ async def purchase_tariff(
                         sync_squads=True,
                     )
                 else:
-                    await service.create_remnawave_user(
+                    synced = await service.create_remnawave_user(
                         db,
                         subscription,
                         reset_traffic=True,
@@ -1592,13 +1687,14 @@ async def purchase_tariff(
                     )
         except Exception as remnawave_error:
             logger.error('Failed to sync subscription with RemnaWave', remnawave_error=remnawave_error)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=user.id,
-                action='create' if _should_create else 'update',
-            )
+        await finish_paid_sync(
+            db,
+            synced,
+            subscription,
+            user,
+            reset_traffic=reset_used_traffic,
+            reset_reason='покупка тарифа (cabinet)',
+        )
 
         # Save cart for auto-renewal (not for daily tariffs - they have their own charging)
         if not is_daily_tariff:
@@ -1694,6 +1790,9 @@ async def purchase_tariff(
             except Exception as notif_error:
                 logger.warning('Failed to send subscription notification to', email=user.email, notif_error=notif_error)
 
+        # Уведомление пишет событие в своей сессии и эту не коммитит: сохраняем то, что
+        # обработчик успел изменить (раньше это делал commit внутри уведомления).
+        await db.commit()
         # Отправляем уведомление админам о покупке/продлении тарифа
         try:
             from app.bot_factory import create_bot
@@ -1870,6 +1969,18 @@ async def activate_trial(
     except CheckoutSquadsUnavailableError as error:
         raise HTTPException(status_code=409, detail={'code': error.code, 'message': error.message}) from error
 
+    # Re-check under the user row lock, before any charge: a parallel request
+    # (double click, bot at the same moment) must not get a second trial or a
+    # second charge. The trial mark is committed together with the charge or
+    # with the new subscription.
+    from app.services.trial_activation_service import claim_trial_for_user
+
+    if await claim_trial_for_user(db, user.id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Trial already used',
+        )
+
     # Check if trial requires payment
     requires_payment = bool(settings.TRIAL_PAYMENT_ENABLED)
     if requires_payment:
@@ -2020,6 +2131,9 @@ async def activate_trial(
             subscription_id=subscription.id,
         )
 
+    # Уведомление пишет событие в своей сессии и эту не коммитит: сохраняем то, что
+    # обработчик успел изменить (раньше это делал commit внутри уведомления).
+    await db.commit()
     # Send admin notification about trial activation
     try:
         from app.bot_factory import create_bot

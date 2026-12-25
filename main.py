@@ -16,6 +16,7 @@ from app.config import settings
 from app.database.database import sync_postgres_sequences
 from app.database.migrations import run_alembic_upgrade
 from app.database.models import PaymentMethod
+from app.external.remnawave_api import RemnaWaveAPI
 from app.localization.loader import ensure_locale_templates
 from app.logging_config import _resolve_log_level, setup_logging
 from app.services.backup_service import backup_service
@@ -57,6 +58,7 @@ from app.utils.telegram_polling import (
     wait_for_telegram_or_stop,
 )
 from app.webapi.server import WebAPIServer
+from app.webserver.payments import create_payment_router
 from app.webserver.unified_app import create_unified_app
 
 
@@ -188,11 +190,13 @@ async def main():
     for insecure_default_warning in settings.collect_insecure_default_warnings():
         logger.warning('⚠️ Insecure configuration default', detail=insecure_default_warning)
 
-    async with timeline.stage('Подготовка локализаций', '🗂️', success_message='Шаблоны локализаций готовы') as stage:
+    async with timeline.stage(
+        'Подготовка локализаций', '🗂️', success_message='Каталог локализаций оператора готов'
+    ) as stage:
         try:
             ensure_locale_templates()
         except Exception as error:
-            stage.warning(f'Не удалось подготовить шаблоны локализаций: {error}')
+            stage.warning(f'Не удалось подготовить каталог локализаций оператора: {error}')
             logger.warning('Failed to prepare locale templates', error=error)
 
     killer = GracefulExit()
@@ -350,6 +354,12 @@ async def main():
             except Exception as error:
                 logger.error('❌ Не удалось перенести настройки из файлов в базу', error=error)
 
+        # После загрузки настроек из БД: CABINET_ENABLED может прийти оттуда.
+        jwt_secret_error = settings.get_cabinet_jwt_secret_error()
+        if jwt_secret_error:
+            logger.error('❌ Небезопасный CABINET_JWT_SECRET, запуск остановлен', detail=jwt_secret_error)
+            raise RuntimeError(jwt_secret_error)
+
         bot_run_mode = settings.get_bot_run_mode()
         polling_enabled = bot_run_mode == 'polling'
         telegram_webhook_enabled = bot_run_mode == 'webhook'
@@ -473,6 +483,24 @@ async def main():
             except Exception as e:
                 stage.warning(f'Ошибка запуска сервиса конкурсов: {e}')
                 logger.error('❌ Ошибка запуска сервиса конкурсов', error=e)
+
+        async with timeline.stage(
+            'Розыгрыши',
+            '🎟',
+            success_message='Сервис розыгрышей готов',
+        ) as stage:
+            try:
+                from app.services.raffle.service import raffle_service
+
+                raffle_service.set_bot(bot)
+                await raffle_service.start()
+                if raffle_service.is_running():
+                    stage.log('Сверка начислений и напоминания запущены')
+                else:
+                    stage.skip('Розыгрыши выключены настройками')
+            except Exception as e:
+                stage.warning(f'Ошибка запуска сервиса розыгрышей: {e}')
+                logger.error('❌ Ошибка запуска сервиса розыгрышей', error=e)
 
         async with timeline.stage(
             'Ротация игр',
@@ -633,18 +661,9 @@ async def main():
             else:
                 stage.skip('NaloGO отключен настройками')
 
-        payment_webhooks_enabled = any(
-            [
-                settings.TRIBUTE_ENABLED,
-                settings.is_cryptobot_enabled(),
-                settings.is_mulenpay_enabled(),
-                settings.is_yookassa_enabled(),
-                settings.is_pal24_enabled(),
-                settings.is_wata_enabled(),
-                settings.is_heleket_enabled(),
-                settings.is_apple_iap_enabled(),
-            ]
-        )
+        # Спрашиваем сам роутер: отдельный список отстал от него, и без веб-API вебхуки остальных
+        # провайдеров никто не слушал. Tribute без ключа маршрута не имеет, но сервер поднимал всегда.
+        payment_webhooks_enabled = settings.TRIBUTE_ENABLED or create_payment_router(bot, payment_service) is not None
 
         async with timeline.stage(
             'Единый веб-сервер',
@@ -702,7 +721,7 @@ async def main():
                     if not await telegram_startup_request_or_stop(
                         lambda: bot.set_webhook(
                             url=webhook_url,
-                            secret_token=settings.WEBHOOK_SECRET_TOKEN,
+                            secret_token=settings.get_telegram_webhook_secret(),
                             drop_pending_updates=False,  # Обрабатываем накопившиеся обновления
                             allowed_updates=allowed_updates,
                             **({'ip_address': settings.WEBHOOK_IP} if settings.WEBHOOK_IP else {}),
@@ -1078,6 +1097,13 @@ async def main():
             logger.error('Ошибка остановки сервиса конкурсов', error=e)
 
         try:
+            from app.services.raffle.service import raffle_service
+
+            await raffle_service.stop()
+        except Exception as e:
+            logger.error('Ошибка остановки сервиса розыгрышей', error=e)
+
+        try:
             await traffic_accounting_worker.stop()
         except Exception as error:
             logger.warning('Traffic accounting worker shutdown failed', error_type=type(error).__name__)
@@ -1167,6 +1193,12 @@ async def main():
             await riopay_service.close()
         except Exception as e:
             logger.error('Ошибка закрытия сессии RioPay', error=e)
+
+        # После остановки фоновых сервисов и HTTP-обработчиков к панели больше никто не ходит.
+        try:
+            await RemnaWaveAPI.close_shared_sessions()
+        except Exception as error:
+            logger.error('Ошибка закрытия HTTP-сессий Remnawave', error=error)
 
         if 'bot' in locals():
             try:

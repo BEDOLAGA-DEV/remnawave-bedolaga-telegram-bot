@@ -299,12 +299,24 @@ async def ensure_managed_account(
             panel = await _fresh_panel(db, api, subscription)
             counters = read_counters(panel)
             strategy = getattr(panel.traffic_limit_strategy, 'value', panel.traffic_limit_strategy)
-            next_refresh = next_base_refresh(strategy, now=moment, anchor=panel.created_at, timezone=calendar)
-            advertised = getattr(panel, 'next_traffic_reset_at', None)
-            if advertised is not None and (
-                next_refresh is None or abs((_aware(advertised) - next_refresh).total_seconds()) > 60
-            ):
-                raise AccountingConflict('Panel traffic calendar disagrees with configured timezone')
+            from app.services.panel_sync.traffic_strategy import PAID_PERIOD_MODE, get_business_reset_strategy
+
+            if get_business_reset_strategy(subscription.tariff) == PAID_PERIOD_MODE:
+                # The panel holds NO_RESET for this mode; the paid period is the calendar.
+                from app.services.traffic_paid_period import paid_period_anchors
+
+                strategy = PAID_PERIOD_MODE
+                anchor, next_anchor = paid_period_anchors(subscription)
+                next_refresh = next_base_refresh(
+                    strategy, now=moment, anchor=anchor, next_anchor=next_anchor, timezone=calendar
+                )
+            else:
+                next_refresh = next_base_refresh(strategy, now=moment, anchor=panel.created_at, timezone=calendar)
+                advertised = getattr(panel, 'next_traffic_reset_at', None)
+                if advertised is not None and (
+                    next_refresh is None or abs((_aware(advertised) - next_refresh).total_seconds()) > 60
+                ):
+                    raise AccountingConflict('Panel traffic calendar disagrees with configured timezone')
             state = await initialize_account(
                 db,
                 subscription_id,
@@ -338,10 +350,12 @@ async def ensure_managed_account(
         # A prepared transition may have survived an outage across a boundary.
         # Bootstrap still preserves ONLY the now-confirmed available bytes; it
         # does not sum missed calendar grants or retain an expired carry date.
+        anchor, next_anchor = calendar_anchors(state.business_strategy, state, subscription)
         next_refresh = next_base_refresh(
             state.business_strategy,
             now=moment,
-            anchor=_aware(state.calendar_anchor),
+            anchor=anchor,
+            next_anchor=next_anchor,
             timezone=ZoneInfo(state.calendar_timezone),
         )
         expiry = next_refresh or datetime.max.replace(tzinfo=UTC)
@@ -394,6 +408,18 @@ async def ensure_managed_account(
         await db.flush()
 
 
+def calendar_anchors(strategy, state, subscription):
+    """Anchor pair for next_base_refresh: the panel epoch, or the paid period."""
+    from app.services.traffic_accounting_schedule import PAID_PERIOD_STRATEGY
+    from app.services.traffic_accounting_store import _aware
+
+    if strategy == PAID_PERIOD_STRATEGY:
+        from app.services.traffic_paid_period import paid_period_anchors
+
+        return paid_period_anchors(subscription)
+    return _aware(state.calendar_anchor), None
+
+
 def _require_lease(db, subscription_id):
     transaction = db.sync_session.get_transaction()
     if transaction is None or db.info.get('traffic_accounting_leases', {}).get(subscription_id) is not transaction:
@@ -444,6 +470,7 @@ async def reconcile_account_locked(db, subscription, panel, *, now=None, refresh
         account, panel, now=moment, exclude_usage=state.grace_excluded or state.phase == 'unlimited'
     )
     upcoming = None
+    refreshed = False
     if (
         refresh_calendar
         and state.phase == 'ready'
@@ -451,22 +478,43 @@ async def reconcile_account_locked(db, subscription, panel, *, now=None, refresh
         and state.next_refresh_at
         and _aware(state.next_refresh_at) <= moment
     ):
+        boundary = _aware(state.next_refresh_at)
+        anchor, next_anchor = calendar_anchors(state.business_strategy, state, subscription)
         upcoming = next_base_refresh(
             state.business_strategy,
             now=moment,
-            anchor=_aware(state.calendar_anchor),
+            anchor=anchor,
+            next_anchor=next_anchor,
             timezone=ZoneInfo(state.calendar_timezone),
         )
-        if upcoming is None:
+        if upcoming is None and state.business_strategy != 'NO_RESET':
             raise AccountingConflict('Scheduled base refresh has no calendar boundary')
-        account = refresh_base(
-            account, Allowance(f'base:calendar:{upcoming.isoformat()}', _base_bytes(subscription), upcoming)
-        )
+        # NO_RESET with a refresh still scheduled: the reset strategy was switched
+        # off after this boundary was planned (traffic_reset_strategy_change).
+        # The running cycle ends at its boundary with one last base that never
+        # expires. Its key has its own namespace: ``base:calendar:{boundary}`` is
+        # the key of the base issued FOR this boundary (expiring at it), and reusing
+        # it with another expiry is a conflict on every retry.
+        if upcoming is None:
+            allowance = Allowance(
+                f'base:calendar-final:{boundary.isoformat()}',
+                _base_bytes(subscription),
+                datetime.max.replace(tzinfo=UTC),
+            )
+        else:
+            allowance = Allowance(f'base:calendar:{upcoming.isoformat()}', _base_bytes(subscription), upcoming)
+        account = refresh_base(account, allowance)
+        refreshed = True
     await save_account(db, subscription.id, account, expected_revision=state.revision)
-    if upcoming is not None:
+    if refreshed:
         state.next_refresh_at = upcoming
         state.base_budget_bytes = _base_bytes(subscription)
         state.last_base_operation_at = moment
+        # Same transaction as the new base:calendar grant, so a crash leaves both
+        # or neither. Delivery resets the panel counter once, then projects
+        # limit = remaining. The reset is cosmetic for accounting (lifetime
+        # counter settles usage); it keeps the panel view equal to the bot's.
+        state.counter_reset_after = boundary
     await db.flush()
     return account
 
@@ -523,19 +571,38 @@ async def refresh_paid_base_locked(db, subscription, panel, *, operation_key: st
     return account
 
 
+async def _retire_except_packages(db, subscription_id, account):
+    """Retire every balance except packages that still have a purchase row.
+
+    A package is paid for separately and lives until its own expiry: it survives a
+    tariff change and waits out an unlimited tariff. A caller which really drops
+    packages deletes their rows first, and their balances retire with them.
+    """
+    from sqlalchemy import select
+
+    from app.database.models import TrafficPurchase
+
+    rows = await db.scalars(select(TrafficPurchase.id).where(TrafficPurchase.subscription_id == subscription_id))
+    kept = {f'purchase:{purchase_id}' for purchase_id in rows.all()}
+    return replace(
+        account,
+        allowances=tuple(item if item.key in kept else replace(item, remaining_bytes=0) for item in account.allowances),
+    )
+
+
 async def transition_to_unlimited_locked(db, subscription, panel, *, now=None, refresh_calendar=True):
-    """Explicit purchase of unlimited quota retires balances, retaining history."""
+    """Move to unlimited quota: the base retires, unexpired packages wait unspent."""
     from app.services.traffic_accounting_store import load_account, save_account
 
     account = await reconcile_account_locked(db, subscription, panel, now=now, refresh_calendar=refresh_calendar)
-    retired = replace(account, allowances=tuple(replace(item, remaining_bytes=0) for item in account.allowances))
+    retired = await _retire_except_packages(db, subscription.id, account)
     _, state = await load_account(db, subscription.id)
     await save_account(db, subscription.id, retired, expected_revision=state.revision)
     state.phase = 'unlimited'
     state.base_budget_bytes = 0
     state.last_base_operation_at = now or datetime.now(UTC)
     state.next_refresh_at = None
-    state.quota_disabled = False
+    # quota_disabled снимет доставка, когда включит клиента: иначе отключение за трафик она примет за запрет админа.
     subscription.traffic_limit_gb = 0
     subscription.purchased_traffic_gb = 0
     subscription.traffic_reset_at = None
@@ -564,7 +631,7 @@ async def refresh_managed_account(db, subscription, *, operation_key=None, now=N
 
 
 async def change_managed_tariff_locked(db, subscription, panel, *, operation_key, reset_base, now=None):
-    """Admin switch retires old packages; resize preserves already spent base."""
+    """Replace the base of the old tariff; unexpired packages keep their remainder."""
     from app.services.traffic_accounting import Allowance, refresh_base
     from app.services.traffic_accounting_store import _aware, load_account, save_account
 
@@ -586,20 +653,21 @@ async def change_managed_tariff_locked(db, subscription, panel, *, operation_key
     consumed = max(0, state.base_budget_bytes - base_remaining)
     nominal = _base_bytes(subscription)
     amount = nominal if reset_base else max(0, nominal - consumed)
-    retired = replace(account, allowances=tuple(replace(a, remaining_bytes=0) for a in account.allowances))
+    retired = await _retire_except_packages(db, subscription.id, account)
     from zoneinfo import ZoneInfo
 
-    from app.services.panel_sync.traffic_strategy import get_traffic_reset_strategy
+    from app.services.panel_sync.traffic_strategy import get_business_reset_strategy
     from app.services.traffic_accounting_schedule import next_base_refresh
 
-    target_strategy = get_traffic_reset_strategy(subscription.tariff)
-    target_strategy = getattr(target_strategy, 'value', target_strategy)
+    target_strategy = get_business_reset_strategy(subscription.tariff)
     next_refresh = state.next_refresh_at
     if target_strategy != state.business_strategy or state.phase == 'unlimited':
+        anchor, next_anchor = calendar_anchors(target_strategy, state, subscription)
         next_refresh = next_base_refresh(
             target_strategy,
             now=moment,
-            anchor=_aware(state.calendar_anchor),
+            anchor=anchor,
+            next_anchor=next_anchor,
             timezone=ZoneInfo(state.calendar_timezone),
         )
     expiry = _aware(next_refresh) if next_refresh else datetime.max.replace(tzinfo=UTC)
@@ -793,6 +861,9 @@ async def stage_authorized_activation(db, subscription):
     from app.database.models import Subscription
     from app.services.traffic_accounting_store import load_account
 
+    # Явная активация снимает и отключение из панели (лимитер, админ в панели):
+    # кроме самой панели, его снимает только такое решение.
+    subscription.panel_disabled_at = None
     mode = await db.scalar(select(Subscription.traffic_accounting_mode).where(Subscription.id == subscription.id))
     if mode == 'legacy':
         return subscription

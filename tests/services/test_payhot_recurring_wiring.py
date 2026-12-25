@@ -98,7 +98,7 @@ async def test_first_callback_uses_agreement_scoped_canonical_refresh(monkeypatc
     assert await PayHotPaymentMixin().process_payhot_callback(
         db, {'event_type': 'payment.succeeded', 'data': {'merchant_order_reference': 'test'}}
     )
-    refresh.assert_awaited_once_with(db, 8, bot=None)
+    refresh.assert_awaited_once_with(db, 8, bot=None, event_type='payment.succeeded')
     remote.assert_not_awaited()
 
 

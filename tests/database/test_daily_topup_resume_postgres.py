@@ -246,3 +246,41 @@ async def test_failed_resume_rolls_back_payment(postgres_database, monkeypatch, 
         assert (sub.status, sub.end_date, sub.last_daily_charge_at) == before
         assert await payments(db) == []
         assert panel.calls == []
+
+
+@pytest.mark.parametrize('multi', [False, True])
+@pytest.mark.parametrize('status', ['disabled', 'expired'])
+async def test_channel_pause_is_lifted_by_return_and_not_by_money(postgres_database, monkeypatch, panel, status, multi):
+    """Вышедшего из обязательного канала не возобновляем и не списываем, пока он не вернулся."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.database.crud.subscription import (
+        get_disabled_daily_subscriptions_for_resume,
+        get_expired_daily_subscriptions_for_recovery,
+    )
+    from app.database.models import RequiredChannel, UserChannelSubscription
+
+    candidates = {
+        'disabled': get_disabled_daily_subscriptions_for_resume,
+        'expired': get_expired_daily_subscriptions_for_recovery,
+    }[status]
+    monkeypatch.setattr(settings, 'CHANNEL_IS_REQUIRED_SUB', True)
+    monkeypatch.setattr(settings, 'MULTI_TARIFF_ENABLED', multi)
+    async with postgres_session(postgres_database, TABLES) as db:
+        user, sub = await seed(db, status)
+        membership = UserChannelSubscription(telegram_id=user.telegram_id, channel_id='-1001', is_member=False)
+        db.add_all([RequiredChannel(channel_id='-1001', is_active=True, disable_paid_on_leave=True), membership])
+        sub.channel_paused_at = datetime.now(UTC) - timedelta(hours=2)
+        sub.updated_at = datetime.now(UTC) - timedelta(minutes=20)
+        await db.commit()
+
+        assert await candidates(db) == []
+        assert await auto_purchase.try_resume_disabled_daily_after_topup(db, user) is False
+        assert await payments(db) == []
+
+        membership.is_member = True
+        await db.commit()
+
+        assert [row.id for row in await candidates(db)] == [sub.id]
+        assert await auto_purchase.try_resume_disabled_daily_after_topup(db, user) is True
+        assert len(await payments(db)) == 1

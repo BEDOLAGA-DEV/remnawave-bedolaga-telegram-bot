@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.crud.rbac import SUPERADMIN_LEVEL, AdminRoleCRUD, UserRoleCRUD
 from app.database.models import User
-from app.services.permission_service import PERMISSION_REGISTRY, get_all_permissions
+from app.services.permission_service import PERMISSION_REGISTRY, PermissionService, get_all_permissions
 
 from ..dependencies import get_cabinet_db, require_permission
 
@@ -136,22 +136,7 @@ async def _get_admin_level(db: AsyncSession, admin: User) -> int:
     level 1000 so they can manage peer Superadmins.  Without this, the ``>=``
     hierarchy guard would block 999-vs-999 operations.
     """
-    from app.config import settings
-
-    _perms, _names, max_level = await UserRoleCRUD.get_user_permissions(db, admin.id)
-
-    # DB-assigned Superadmins can manage peers
-    if max_level >= SUPERADMIN_LEVEL:
-        max_level = SUPERADMIN_LEVEL + 1
-
-    # Legacy config-based admins always get the highest level
-    if settings.is_admin(
-        telegram_id=admin.telegram_id,
-        email=admin.email if admin.email_verified else None,
-    ):
-        max_level = max(max_level, SUPERADMIN_LEVEL + 1)
-
-    return max_level
+    return await PermissionService.get_management_level(db, admin)
 
 
 def _validate_permissions(permissions: list[str]) -> None:

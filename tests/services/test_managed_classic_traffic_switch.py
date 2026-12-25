@@ -26,6 +26,7 @@ GB = 1024**3
 async def switch_context(monkeypatch, endpoint, target=100):
     from app.cabinet.routes.subscription_modules import traffic as cabinet
     from app.cabinet.schemas.subscription import TrafficPurchaseRequest
+    from app.handlers.subscription import traffic as bot
     from app.webapi.routes import miniapp
     from app.webapi.schemas.miniapp import MiniAppSubscriptionTrafficUpdateRequest
 
@@ -67,12 +68,15 @@ async def switch_context(monkeypatch, endpoint, target=100):
             {'gb': 0, 'price': 3000, 'enabled': True},
         ],
     )
-    monkeypatch.setattr(type(settings), 'get_traffic_price', lambda _, gb: {80: 1000, 100: 2000, 50: 500, 0: 3000}[gb])
+    monkeypatch.setattr(
+        type(settings), 'get_traffic_price', lambda _, gb: {80: 1000, 100: 2000, 60: 800, 50: 500, 0: 3000}[gb]
+    )
     monkeypatch.setattr(type(settings), 'is_traffic_topup_blocked', lambda *_: False)
     monkeypatch.setattr('app.services.subscription_service.SubscriptionService', Service)
     monkeypatch.setattr('app.services.traffic_purchase_service.SubscriptionService', Service)
     monkeypatch.setattr(cabinet, 'SubscriptionService', Service)
-    monkeypatch.setattr(cabinet, 'should_create_panel_account', AsyncMock(return_value=False))
+    monkeypatch.setattr('app.services.panel_sync.should_create_panel_account', AsyncMock(return_value=False))
+    monkeypatch.setattr(bot, 'SubscriptionService', Service)
     monkeypatch.setattr(miniapp, 'SubscriptionService', Service)
     monkeypatch.setattr(miniapp, 'with_admin_notification_service', AsyncMock())
     monkeypatch.setattr('app.services.traffic_accounting_service.schedule_projection_after_commit', lambda *_: None)
@@ -116,10 +120,17 @@ async def switch_context(monkeypatch, endpoint, target=100):
         set_committed_value(user, 'subscriptions', [sub])
         monkeypatch.setattr(cabinet, 'resolve_subscription', AsyncMock(return_value=sub))
         monkeypatch.setattr(miniapp, '_authorize_miniapp_user', AsyncMock(return_value=user))
+        monkeypatch.setattr(bot, '_resolve_subscription', AsyncMock(return_value=(sub, 1)))
 
         async def invoke():
             if endpoint == 'cabinet':
                 return await cabinet.switch_traffic_package(TrafficPurchaseRequest(gb=target), user, db, 1)
+            if endpoint == 'bot':
+                callback = SimpleNamespace(
+                    data=f'confirm_switch_traffic_{target}_0', answer=AsyncMock(), message=AsyncMock(), bot=AsyncMock()
+                )
+                await bot.execute_switch_traffic(callback, user, db, None)
+                return callback
             return await miniapp.update_subscription_traffic_endpoint(
                 MiniAppSubscriptionTrafficUpdateRequest(init_data='test', traffic=target, subscriptionId=1), db
             )
@@ -127,7 +138,7 @@ async def switch_context(monkeypatch, endpoint, target=100):
         yield db, invoke, api, now
 
 
-@pytest.mark.parametrize('endpoint', ['cabinet', 'miniapp'])
+@pytest.mark.parametrize('endpoint', ['cabinet', 'miniapp', 'bot'])
 @pytest.mark.parametrize('target', [100, 50, 0])
 async def test_classic_switch_preserves_spent_base_and_existing_package_policy(monkeypatch, endpoint, target):
     async with switch_context(monkeypatch, endpoint, target) as (db, invoke, api, now):
@@ -151,7 +162,8 @@ async def test_classic_switch_preserves_spent_base_and_existing_package_policy(m
             )
         else:
             assert state.phase == 'unlimited'
-            assert account.remaining_bytes(now) == 0
+            # Остаток пакета ждёт на безлимите ровно там, где осталась его строка.
+            assert account.remaining_bytes(now) == (20 * GB if endpoint == 'miniapp' else 0)
 
 
 @pytest.mark.parametrize('endpoint', ['cabinet', 'miniapp'])
@@ -170,3 +182,52 @@ async def test_classic_switch_ledger_failure_rolls_back_debit_and_rights(monkeyp
         assert (await db.get(Subscription, 1)).traffic_limit_gb == 80
         assert len(list(await db.scalars(select(TrafficPurchase)))) == 1
         assert list(await db.scalars(select(Transaction))) == []
+
+
+@pytest.mark.parametrize('endpoint', ['cabinet', 'bot'])
+async def test_package_switch_charges_the_difference_from_the_current_package(monkeypatch, endpoint):
+    """60 GB package plus 20 GB bought separately: the old package is worth 800, not nothing."""
+    async with switch_context(monkeypatch, endpoint) as (db, invoke, _api, _now):
+        await invoke()
+        await db.rollback()
+        charged = await db.scalar(select(Transaction.amount_kopeks))
+        assert abs(charged) == 1200
+        assert (await db.get(User, 1, populate_existing=True)).balance_kopeks == 100_000 - 1200
+
+
+@pytest.mark.parametrize('endpoint', ['cabinet', 'bot'])
+async def test_panel_failure_after_a_paid_switch_leaves_delivery_to_the_queue(monkeypatch, endpoint):
+    from app.services.remnawave_retry_queue import remnawave_retry_queue
+
+    queued = []
+    monkeypatch.setattr(remnawave_retry_queue, 'enqueue', lambda **kwargs: queued.append(kwargs))
+    async with switch_context(monkeypatch, endpoint) as (db, invoke, _api, _now):
+        from app.services.subscription_service import SubscriptionService
+
+        async def panel_is_down(self, session, *args, **kwargs):
+            await session.rollback()  # the service reports a refused update this way
+
+        monkeypatch.setattr(SubscriptionService, 'update_remnawave_user', panel_is_down)
+        await invoke()
+        await db.rollback()
+        assert (await db.get(Subscription, 1, populate_existing=True)).traffic_limit_gb == 100
+        assert [item['subscription_id'] for item in queued] == [1]
+
+
+async def test_accounting_conflict_is_a_retryable_answer():
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from app.webserver.unified_app import _traffic_accounting_busy
+
+    app = FastAPI()
+    app.add_exception_handler(AccountingConflict, _traffic_accounting_busy)
+
+    @app.get('/switch')
+    async def switch():
+        raise AccountingConflict('Traffic accounting migration is not complete')
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+        response = await client.get('/switch')
+    assert response.status_code == 409
+    assert response.json()['detail']['code'] == 'traffic_accounting_busy'

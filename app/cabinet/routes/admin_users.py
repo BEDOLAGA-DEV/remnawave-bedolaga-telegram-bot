@@ -10,10 +10,12 @@ from sqlalchemy import Integer, delete as sa_delete, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.cabinet.routes.subscription_modules.helpers import _load_traffic_accounting_fields
 from app.cabinet.utils.device_ownership import verify_hwid_belongs_to_user
 from app.config import settings
 from app.database.crud.campaign import get_campaign_registration_by_user
 from app.database.crud.subscription import (
+    SubscriptionChangedUnderLock,
     extend_subscription,
 )
 from app.database.crud.subscription_segments import segment_condition, subscription_segment
@@ -65,11 +67,13 @@ from app.services.panel_sync import (
 )
 from app.services.panel_sync.fields import narrow_push_fields
 from app.services.permission_service import PermissionService
+from app.services.rbac_bootstrap_service import has_proven_email
 from app.services.user_activity_service import UnknownActivityTypes, UserActivityResponse, collect_user_activity
 from app.utils.subscription_time import local_days_until
 from app.utils.subscription_utils import coerce_panel_device_limit
 from app.utils.timezone import local_day_start, panel_datetime_to_utc
 
+from ..auth.session_lifecycle import revoke_all_cabinet_sessions
 from ..dependencies import get_cabinet_db, require_permission
 from ..schemas.users import (
     AdminUserGiftItem,
@@ -82,6 +86,8 @@ from ..schemas.users import (
     DeviceInfo,
     DisableUserRequest,
     DisableUserResponse,
+    DisputeDepositRequest,
+    DisputeDepositResponse,
     FullDeleteUserRequest,
     FullDeleteUserResponse,
     PanelSyncStatusResponse,
@@ -378,6 +384,18 @@ async def _build_subscription_info_async(db: AsyncSession, subscription: Subscri
     info = _build_subscription_info(subscription, tariff_name=tariff_name)
     info.purchased_traffic_gb = getattr(subscription, 'purchased_traffic_gb', 0) or 0
     info.traffic_purchases = traffic_purchase_items
+
+    # Управляемый учёт: расход и остаток — из учёта, как у пользователя. Сырой
+    # счётчик панели при этом не сбрасывается вместе с базой и показывается
+    # отдельно (UserPanelInfoResponse), а не как расход подписки.
+    # Во время миграции (``migrating``) учёт уже ведёт баланс, если его состояние
+    # готово (``traffic_accounting_summary`` тогда отвечает ``managed``); иначе
+    # остаётся классический расход.
+    accounting_mode = getattr(subscription, 'traffic_accounting_mode', None)
+    if accounting_mode in ('managed', 'migrating'):
+        accounting = await _load_traffic_accounting_fields(db, subscription)
+        if accounting_mode == 'managed' or accounting.get('traffic_accounting_mode') == 'managed':
+            info = info.model_copy(update={k: v for k, v in accounting.items() if k in type(info).model_fields})
 
     # Platega SBP auto-renewal status — admin-only, needs a DB query, so it
     # lives here rather than in the sync builder. Gated to avoid a needless
@@ -878,6 +896,8 @@ async def get_user_detail(
             payment_method=t.payment_method,
             is_completed=t.is_completed,
             created_at=t.created_at,
+            disputed_at=t.disputed_at,
+            dispute_reason=t.dispute_reason,
         )
         for t in transactions
     ]
@@ -904,6 +924,7 @@ async def get_user_detail(
         balance_rubles=user.balance_rubles,
         email=user.email,
         email_verified=user.email_verified,
+        email_proven=has_proven_email(user),
         created_at=user.created_at,
         updated_at=user.updated_at,
         last_activity=user.last_activity,
@@ -1308,7 +1329,16 @@ async def update_user_subscription(
         from app.services.cispay_recurrent_guard import require_no_cispay
 
         try:
-            await require_no_cispay(db, user_id=user_id, subscription_id=subscription.id)
+            # add_traffic first runs the accounting preflight in its own
+            # transactions, which take the same User lock; holding it here would
+            # make that preflight wait for this request. The branch rechecks
+            # under the User lock before it mutates the subscription.
+            await require_no_cispay(
+                db,
+                user_id=user_id,
+                subscription_id=subscription.id,
+                lock_user=request.action != 'add_traffic',
+            )
         except ValueError as error:
             await db.rollback()
             raise HTTPException(status_code=409, detail=str(error)) from None
@@ -1321,16 +1351,20 @@ async def update_user_subscription(
                 detail='User already has a subscription. Enable multi-tariff mode to add more.',
             )
 
-        # Проверка: нельзя создать вторую активную подписку с тем же тарифом
+        # Тариф у пользователя уже живёт: создание админом — явная новая подписка,
+        # она становится ещё одной копией тарифа.
+        copy_key = None
         if is_multi_tariff and request.tariff_id:
-            from app.database.crud.subscription import get_subscription_by_user_and_tariff
+            from app.database.crud.subscription import get_subscription_by_user_and_tariff, new_tariff_copy_key
 
-            existing = await get_subscription_by_user_and_tariff(db, user.id, request.tariff_id)
-            if existing:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail='User already has an active subscription for this tariff. Extend it instead.',
-                )
+            if await get_subscription_by_user_and_tariff(db, user.id, request.tariff_id):
+                from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
+
+                try:
+                    await ensure_tariff_copy_allowed(db, user.id)
+                except TariffCopyLimitError as error:
+                    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=error.as_detail()) from error
+                copy_key = new_tariff_copy_key()
 
         from app.database.crud.subscription import create_paid_subscription
 
@@ -1363,6 +1397,7 @@ async def update_user_subscription(
                 is_trial=is_trial,
                 tariff_id=request.tariff_id,
                 connected_squads=connected_squads,
+                copy_key=copy_key,
             )
         except IntegrityError:
             await db.rollback()
@@ -1395,7 +1430,14 @@ async def update_user_subscription(
                 detail='Days must be a positive integer',
             )
 
-        await extend_subscription(db, subscription, request.days)
+        try:
+            await extend_subscription(db, subscription, request.days)
+        except SubscriptionChangedUnderLock:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail='Subscription changed while it was being extended; reload it and try again',
+            ) from None
         await db.refresh(subscription)
 
         # Sync to Remnawave panel
@@ -1494,24 +1536,14 @@ async def update_user_subscription(
                 detail='Tariff not found',
             )
 
-        # Проверка: нельзя сменить тариф, если у пользователя уже есть
-        # другая активная подписка с целевым тарифом
-        if is_multi_tariff and request.tariff_id != subscription.tariff_id:
-            from app.database.crud.subscription import get_subscription_by_user_and_tariff
-
-            existing = await get_subscription_by_user_and_tariff(db, user.id, request.tariff_id)
-            if existing and existing.id != subscription.id:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail='User already has an active subscription for the target tariff',
-                )
-
         # Preserve extra purchased devices above the old tariff's base limit
         from app.database.crud.subscription import calc_device_limit_on_admin_tariff_change
-        from app.services.paid_traffic_reset_service import prepare_admin_tariff_accounting
+        from app.services.tariff_switch_policy import apply_tariff_traffic_limit
         from app.services.traffic_accounting_service import change_managed_tariff_locked
+        from app.services.traffic_purchase_service import prepare_user_tariff_switch
 
-        subscription, managed_panel = await prepare_admin_tariff_accounting(db, subscription)
+        await db.commit()  # учёт открывает свои сессии и ждал бы блокировку этой
+        subscription, managed_panel = await prepare_user_tariff_switch(db, subscription)
         if managed_panel is not None and subscription.tariff_id == tariff.id:
             return UpdateSubscriptionResponse(success=True, message='Tariff already selected')
         tariff_changed = subscription.tariff_id != tariff.id
@@ -1520,10 +1552,15 @@ async def update_user_subscription(
 
         if subscription.tariff_id != request.tariff_id:
             subscription.daily_devices_billing_version = 0
+            from app.database.crud.subscription import ensure_tariff_copy_key
+
+            # Тариф уже есть в другой подписке — эта станет его копией.
+            await ensure_tariff_copy_key(db, subscription, request.tariff_id)
         subscription.tariff_id = request.tariff_id
         if managed_panel is not None:
             subscription.tariff = tariff
-        subscription.traffic_limit_gb = tariff.traffic_limit_gb
+        # Оплаченный трафик живёт до своего срока и после смены тарифа администратором
+        await apply_tariff_traffic_limit(db, subscription, tariff)
         subscription.device_limit = calc_device_limit_on_admin_tariff_change(
             current_device_limit=subscription.device_limit,
             old_tariff_device_limit=old_tariff.device_limit if old_tariff else None,
@@ -1540,13 +1577,6 @@ async def update_user_subscription(
         # day expired, got picked up by try_auto_extend_expired_after_topup (which
         # only renews is_trial=False subs) and granted a full ~30-day tariff period.
         # A trial stays a trial across a tariff change and expires normally.
-
-        # Сбрасываем докупленный трафик при смене тарифа
-        from sqlalchemy import delete as sql_delete
-
-        await db.execute(sql_delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
-        subscription.purchased_traffic_gb = 0
-        subscription.traffic_reset_at = None
 
         if settings.RESET_TRAFFIC_ON_TARIFF_SWITCH and managed_panel is None:
             subscription.traffic_used_gb = 0.0
@@ -1782,17 +1812,10 @@ async def update_user_subscription(
         from app.services.traffic_accounting_service import stage_authorized_activation
 
         subscription = await stage_authorized_activation(db, subscription)
-        # Проверка: нельзя активировать, если у пользователя уже есть
-        # другая активная подписка с тем же тарифом
-        if is_multi_tariff and subscription.tariff_id:
-            from app.database.crud.subscription import get_subscription_by_user_and_tariff
+        # Рядом живёт обычная подписка того же тарифа — активируемая становится копией.
+        from app.database.crud.subscription import ensure_tariff_copy_key
 
-            existing = await get_subscription_by_user_and_tariff(db, user.id, subscription.tariff_id)
-            if existing and existing.id != subscription.id:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail='Cannot activate: user already has an active subscription for this tariff',
-                )
+        await ensure_tariff_copy_key(db, subscription, subscription.tariff_id)
 
         subscription.status = SubscriptionStatus.ACTIVE.value
         if subscription.end_date and subscription.end_date <= datetime.now(UTC):
@@ -1823,11 +1846,38 @@ async def update_user_subscription(
             )
 
         from app.database.crud.subscription import reactivate_subscription
+        from app.external.remnawave_errors import RemnaWaveAPIError
+        from app.services.cispay_recurrent_guard import require_no_cispay
+        from app.services.traffic_accounting import AccountingConflict
         from app.services.traffic_purchase_service import add_subscription_traffic, prepare_traffic_purchase
 
         accounting_panel = None
         if subscription.traffic_limit_gb:
-            subscription, accounting_panel = await prepare_traffic_purchase(db, subscription)
+            # Migration runs before any lock is held in this transaction; the
+            # returned subscription is locked User → grace → Subscription.
+            try:
+                subscription, accounting_panel = await prepare_traffic_purchase(db, subscription)
+            except AccountingConflict as error:
+                # Includes AccountingAccountMissing. The preflight stops before the
+                # grant; an accounting migration it already committed stays in place.
+                await db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f'Traffic was not added: {error}',
+                ) from error
+            except (RemnaWaveAPIError, TimeoutError) as error:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail='Traffic was not added: panel is unavailable, try again later',
+                ) from error
+        try:
+            # Recheck the unlocked preflight under the User lock (already held
+            # after prepare_traffic_purchase) before the Subscription row lock.
+            await require_no_cispay(db, user_id=user_id, subscription_id=subscription.id)
+        except ValueError as error:
+            await db.rollback()
+            raise HTTPException(status_code=409, detail=str(error)) from None
         await add_subscription_traffic(db, subscription, request.traffic_gb, panel=accounting_panel)
 
         # Реактивируем подписку если она была DISABLED/EXPIRED (например, после LIMITED/EXPIRED в RemnaWave)
@@ -2232,6 +2282,53 @@ async def get_user_available_tariffs(
 # === Status Management ===
 
 
+async def _ensure_can_manage_target(db: AsyncSession, admin: User, target: User) -> None:
+    """Status, block and delete actions need a target strictly below the actor.
+
+    Owners from ADMIN_IDS/ADMIN_EMAILS are never a target, and Superadmins are a target
+    only for those owners. Users without staff roles stay manageable by any role that
+    holds the permission.
+    """
+    from app.database.crud.rbac import SUPERADMIN_LEVEL, UserRoleCRUD
+    from app.services.rbac_bootstrap_service import is_user_admin_by_env
+
+    if is_user_admin_by_env(target).is_admin:
+        logger.warning('Refused staff action on an env owner account', admin_id=admin.id, user_id=target.id)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='This account is listed in ADMIN_IDS/ADMIN_EMAILS and cannot be changed here',
+        )
+
+    _perms, target_roles, target_level = await UserRoleCRUD.get_user_permissions(db, target.id)
+    if not target_roles:
+        return
+
+    actor_is_owner = is_user_admin_by_env(admin).is_admin
+    actor_level = await PermissionService.get_management_level(db, admin)
+    if (target_level >= SUPERADMIN_LEVEL and not actor_is_owner) or target_level >= actor_level:
+        logger.warning(
+            'Refused staff action on a user at or above own level',
+            admin_id=admin.id,
+            user_id=target.id,
+            target_level=target_level,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='Cannot change a user whose role level is at or above your own',
+        )
+
+
+async def _get_manageable_user(db: AsyncSession, admin: User, user_id: int) -> User:
+    user = await get_user_by_id(db, user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail='User not found',
+        )
+    await _ensure_can_manage_target(db, admin, user)
+    return user
+
+
 @router.post('/{user_id}/status', response_model=UpdateUserStatusResponse)
 async def update_user_status(
     user_id: int,
@@ -2240,12 +2337,7 @@ async def update_user_status(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Update user status (active, blocked, deleted)."""
-    user = await get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail='User not found',
-        )
+    user = await _get_manageable_user(db, admin, user_id)
 
     old_status = user.status
     new_status = request.status.value
@@ -2287,6 +2379,8 @@ async def block_user(
     """Block a user — sets DB status AND disables panel user in RemnaWave."""
     from app.services.user_service import UserService
 
+    await _get_manageable_user(db, admin, user_id)
+
     user_service = UserService()
     success = await user_service.block_user(
         db,
@@ -2313,6 +2407,8 @@ async def unblock_user(
 ):
     """Unblock a user — sets DB status AND re-enables panel user in RemnaWave."""
     from app.services.user_service import UserService
+
+    await _get_manageable_user(db, admin, user_id)
 
     user_service = UserService()
     success = await user_service.unblock_user(db, user_id, admin.id)
@@ -3044,12 +3140,7 @@ async def delete_user(
     - **soft_delete=True**: Mark user as deleted (default)
     - **soft_delete=False**: Permanently delete from database
     """
-    user = await get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail='User not found',
-        )
+    user = await _get_manageable_user(db, admin, user_id)
 
     if request.soft_delete:
         await soft_delete_user(db, user)
@@ -3098,12 +3189,7 @@ async def full_delete_user(
     """
     from app.services.user_service import UserService
 
-    user = await get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail='User not found',
-        )
+    await _get_manageable_user(db, admin, user_id)
 
     # Pre-fetch admin.id to avoid MissingGreenlet after transaction rollback
     admin_id_val = admin.id
@@ -3369,12 +3455,7 @@ async def disable_user(
     - Deactivate in Remnawave panel
     - Block user account
     """
-    user = await get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail='User not found',
-        )
+    user = await _get_manageable_user(db, admin, user_id)
 
     from app.services.rbac_bootstrap_service import is_protected_from_blocking
 
@@ -3442,6 +3523,7 @@ async def disable_user(
     # Block user account
     user.status = UserStatus.BLOCKED.value
     user.updated_at = datetime.now(UTC)
+    await revoke_all_cabinet_sessions(db, user, reason='admin_disable')
     await db.commit()
 
     reason_text = f' (reason: {request.reason})' if request.reason else ''
@@ -3548,6 +3630,8 @@ async def get_user_transactions(
             payment_method=t.payment_method,
             is_completed=t.is_completed,
             created_at=t.created_at,
+            disputed_at=t.disputed_at,
+            dispute_reason=t.dispute_reason,
         )
         for t in transactions
     ]
@@ -3558,6 +3642,65 @@ async def get_user_transactions(
         'offset': offset,
         'limit': limit,
     }
+
+
+@router.post('/{user_id}/transactions/{transaction_id}/dispute', response_model=DisputeDepositResponse)
+async def dispute_user_deposit(
+    user_id: int,
+    transaction_id: int,
+    request: DisputeDepositRequest | None = None,
+    admin: User = Depends(require_permission('users:balance')),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Mark the user's external payment as disputed and reverse referral commissions paid from it.
+
+    Commissions are taken from the inviter's wallet up to its current balance (never below
+    zero); reversed earnings stop counting toward the withdrawable amount. The payer's own
+    balance is not changed here. The body is optional: without it the reason stays empty.
+    Repeating the call keeps the first dispute (``already_disputed=true``) and reverses
+    commissions credited from the payment after it, if any.
+    """
+    from app.services.referral_commission_ledger import (
+        DepositNotFoundError,
+        NotADepositError,
+        mark_deposit_disputed,
+    )
+
+    try:
+        outcome = await mark_deposit_disputed(
+            db, transaction_id, user_id=user_id, reason=request.reason if request is not None else None
+        )
+    except DepositNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Transaction not found')
+    except NotADepositError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                'code': 'not_disputable',
+                'message': 'Only an external payment (top-up or direct subscription payment) can be disputed',
+            },
+        )
+
+    logger.info(
+        'Admin disputed user deposit',
+        admin_id=admin.id,
+        user_id=user_id,
+        transaction_id=transaction_id,
+        already_disputed=outcome.already_disputed,
+        earnings_reversed=outcome.reversal.earnings_reversed,
+        debited_kopeks=outcome.reversal.debited_kopeks,
+        shortfall_kopeks=outcome.reversal.shortfall_kopeks,
+    )
+
+    return DisputeDepositResponse(
+        transaction_id=outcome.transaction.id,
+        disputed_at=outcome.transaction.disputed_at,
+        already_disputed=outcome.already_disputed,
+        earnings_reversed=outcome.reversal.earnings_reversed,
+        reversed_kopeks=outcome.reversal.reversed_kopeks,
+        debited_kopeks=outcome.reversal.debited_kopeks,
+        shortfall_kopeks=outcome.reversal.shortfall_kopeks,
+    )
 
 
 @router.get('/{user_id}/activity', response_model=UserActivityResponse)
@@ -3667,6 +3810,7 @@ async def get_user_sync_status(
     # смогли прочитать» обязательно: первое зовёт оператора заводить учётку,
     # второе значит лишь обрыв связи, и заводить нечего.
     panel_read_ok = False
+    matched_by_unconfirmed_email = False
 
     try:
         from app.services.remnawave_service import RemnaWaveService
@@ -3691,6 +3835,7 @@ async def get_user_sync_status(
                     panel_users_by_email = await api.find_users_by_email(user.email)
                     if panel_users_by_email:
                         panel_user = panel_users_by_email[0]
+                        matched_by_unconfirmed_email = not has_proven_email(user)
 
                 if panel_user:
                     panel_found = True
@@ -3797,8 +3942,21 @@ async def get_user_sync_status(
         panel_squads=panel_squads,
         grace_open=grace_open,
         grace_until=grace_until,
+        matched_by_unconfirmed_email=matched_by_unconfirmed_email,
         has_differences=len(differences) > 0,
         differences=differences,
+    )
+
+
+def _unconfirmed_email_match_response() -> SyncFromPanelResponse:
+    return SyncFromPanelResponse(
+        success=False,
+        message=(
+            'Аккаунт в панели найден только по почте, которую пользователь не подтвердил: он может '
+            'принадлежать другому человеку. Привяжите его, только если уверены, что он этого пользователя.'
+        ),
+        errors=['Panel account matched only by an unconfirmed email'],
+        matched_by_unconfirmed_email=True,
     )
 
 
@@ -3871,6 +4029,14 @@ async def sync_user_from_panel(
                         candidates = list(await api.find_users_by_telegram_id(user.telegram_id) or [])
                     if not candidates and user.email:
                         candidates = list(await api.find_users_by_email(user.email) or [])
+                        if candidates and not has_proven_email(user):
+                            if not request.allow_unconfirmed_email:
+                                return _unconfirmed_email_match_response()
+                            logger.warning(
+                                'Admin binds a panel account found by an unconfirmed email',
+                                admin_id=admin.id,
+                                user_id=user.id,
+                            )
                     orphans = [pu for pu in candidates if pu.id not in linked_ids]
                     if len(orphans) == 1:
                         panel_user = orphans[0]
@@ -3907,6 +4073,17 @@ async def sync_user_from_panel(
             if not panel_user and user.email:
                 panel_users_by_email = await api.find_users_by_email(user.email)
                 if panel_users_by_email:
+                    if not has_proven_email(user):
+                        # Адрес не подтверждён: аккаунт панели с ним может быть чужим.
+                        # Привязать его можно только явным решением администратора.
+                        if not request.allow_unconfirmed_email:
+                            return _unconfirmed_email_match_response()
+                        logger.warning(
+                            'Admin binds a panel account found by an unconfirmed email',
+                            admin_id=admin.id,
+                            user_id=user.id,
+                            panel_user_id=panel_users_by_email[0].id,
+                        )
                     panel_user = panel_users_by_email[0]
 
             if not panel_user:

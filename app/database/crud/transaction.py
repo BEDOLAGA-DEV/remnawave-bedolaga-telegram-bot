@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database.local_date import as_date, local_date_expr
-from app.database.models import PaymentMethod, Transaction, TransactionType, User
+from app.database.models import PaymentMethod, Transaction, TransactionType, User, WithdrawalRequest
 from app.utils.timezone import local_day_bounds, local_day_start, local_month_start
 
 
@@ -71,6 +71,38 @@ def addon_description_clause(description_column):
     return or_(*(description_column.ilike(p) for p in ADDON_DESCRIPTION_PATTERNS))
 
 
+# ── Удержание суммы под заявку на вывод ────────────────────────────────────────
+#
+# Заявка на вывод при создании списывает сумму транзакцией WITHDRAWAL («Удержание
+# под заявку #N»), а при отказе или отмене возвращает её транзакцией REFUND
+# («Возврат удержания по заявке #N»). Это внутреннее движение по кошельку, а не
+# расход и не возврат платежа: пара «удержание + возврат» в сумме даёт ноль.
+# Отчёты, которые суммируют WITHDRAWAL как расход или REFUND как возврат,
+# исключают такие пары через подзапросы ниже. Подзапросы без NULL: NOT IN с NULL
+# в списке не вернул бы ни одной строки.
+
+
+def released_hold_transaction_ids(user_id: int | None = None):
+    """Удержания по заявкам, сумма которых вернулась на баланс (отказ или отмена)."""
+    query = select(WithdrawalRequest.hold_transaction_id).where(
+        WithdrawalRequest.hold_transaction_id.is_not(None),
+        WithdrawalRequest.release_transaction_id.is_not(None),
+    )
+    if user_id is not None:
+        query = query.where(WithdrawalRequest.user_id == user_id)
+    return query
+
+
+def hold_release_transaction_ids(user_id: int | None = None):
+    """Возвраты удержаний по заявкам на вывод (REFUND, не связанный с платежом)."""
+    query = select(WithdrawalRequest.release_transaction_id).where(
+        WithdrawalRequest.release_transaction_id.is_not(None)
+    )
+    if user_id is not None:
+        query = query.where(WithdrawalRequest.user_id == user_id)
+    return query
+
+
 async def create_transaction(
     db: AsyncSession,
     user_id: int,
@@ -83,7 +115,10 @@ async def create_transaction(
     created_at: datetime | None = None,
     *,
     commit: bool = True,
+    refunded_kopeks: int = 0,
 ) -> Transaction:
+    # ``refunded_kopeks`` — уже возвращённая провайдером доля (покупка на лендинге, возвращённая
+    # до активации): комиссия и билеты сразу считаются по остатку.
     # SUBSCRIPTION_PAYMENT / GIFT_PAYMENT — always store as negative (debit from user balance)
     # Keep original for downstream consumers (events, contests)
     stored_amount = (
@@ -106,6 +141,7 @@ async def create_transaction(
         external_id=external_id,
         is_completed=is_completed,
         completed_at=datetime.now(UTC) if is_completed else None,
+        refunded_kopeks=max(0, min(int(refunded_kopeks or 0), abs(int(stored_amount)))),
         **({'created_at': created_at} if created_at else {}),
     )
 
@@ -180,6 +216,14 @@ async def create_transaction(
             except Exception as exc:
                 logger.debug('Не удалось отправить Yandex purchase для пользователя', user_id=user_id, exc=exc)
 
+        # Розыгрыши: билеты за реальные платежи. Своя фоновая сессия, сбой не влияет на платёж.
+        try:
+            from app.services.raffle.accrual import notify_real_payment
+
+            notify_real_payment(transaction)
+        except Exception as exc:
+            logger.warning('Хук розыгрыша не сработал', transaction_id=transaction.id, exc=exc)
+
     return transaction
 
 
@@ -252,6 +296,15 @@ async def emit_transaction_side_effects(
         except Exception as exc:
             logger.debug('Не удалось отправить Yandex purchase для пользователя', user_id=user_id, exc=exc)
 
+    # Розыгрыши: билеты считаются по сохранённой строке (abs(amount_kopeks) провайдерской
+    # части), а не по сумме события — смешанная оплата не даёт билетов за доплату с баланса.
+    try:
+        from app.services.raffle.accrual import notify_real_payment
+
+        notify_real_payment(transaction)
+    except Exception as exc:
+        logger.warning('Хук розыгрыша не сработал', exc=exc)
+
 
 async def get_transaction_by_id(db: AsyncSession, transaction_id: int) -> Transaction | None:
     result = await db.execute(
@@ -294,10 +347,27 @@ async def get_user_transactions_count(
     return result.scalar()
 
 
+async def mark_transaction_reversed(db: AsyncSession, transaction: Transaction | None) -> None:
+    """Mark a charge as reversed in the caller's transaction (no commit).
+
+    Call it next to the REFUND that returns the money, before the same commit.
+    A reversed charge is no longer completed, so it stops counting as spent
+    (``get_user_total_spent_kopeks``: promo-group thresholds, revenue stats):
+    otherwise every charge-then-refund cycle inflated the total.
+    """
+    if transaction is None:
+        return
+    transaction.is_completed = False
+    transaction.completed_at = None
+    db.add(transaction)
+
+
 async def get_user_total_spent_kopeks(db: AsyncSession, user_id: int) -> int:
     """Sum of personal spending for promo group auto-assignment.
 
-    Only counts SUBSCRIPTION_PAYMENT (user's own subscriptions).
+    Only counts completed SUBSCRIPTION_PAYMENT (user's own subscriptions), so
+    it is net of refunds: a refunded charge is marked reversed
+    (``mark_transaction_reversed``) in the same commit as its REFUND.
     GIFT_PAYMENT is excluded — buying a gift for someone else is not personal spending.
     """
     result = await db.execute(
@@ -399,6 +469,13 @@ async def get_transactions_statistics(
                 Transaction.is_completed == True,
                 Transaction.created_at >= start_date,
                 Transaction.created_at <= end_date,
+                Transaction.id.not_in(released_hold_transaction_ids()),
+                # Списание с методом «баланс» — трата пользователя внутри сервиса
+                # (спин колеса за эквивалент Stars), а не расход: деньги не ушли.
+                or_(
+                    Transaction.payment_method.is_(None),
+                    Transaction.payment_method != PaymentMethod.BALANCE.value,
+                ),
             )
         )
     )

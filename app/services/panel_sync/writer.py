@@ -572,6 +572,27 @@ async def patch_panel_account(
     return await update(**kwargs)
 
 
+async def rotate_subscription_link(api, subscription, *, panel_user_id: int) -> bool:
+    """Выдать подписке новую ссылку: прежняя перестаёт работать, устройства сброшены.
+
+    Пишет новую ссылку в строку подписки без commit. Возвращает False, если панель
+    не вернула ссылку — тогда строка не меняется.
+    """
+    updated = await api.revoke_user_subscription(panel_user_id)
+    if not updated.subscription_url:
+        return False
+    subscription.remnawave_short_uuid = updated.short_uuid
+    subscription.subscription_url = updated.subscription_url
+    subscription.subscription_crypto_link = updated.happ_crypto_link
+    try:
+        await api.reset_user_devices(panel_user_id)
+    except Exception as error:
+        logger.warning(
+            'Subscription link rotated, devices were not reset', panel_user_id=panel_user_id, error=str(error)
+        )
+    return True
+
+
 async def patch_panel_squads(
     api,
     *,
@@ -617,6 +638,17 @@ async def patch_managed_traffic(api, *, user_id: int, limit_bytes: int | None = 
             raise AccountingConflict('Unsupported managed panel status')
         kwargs['status'] = status
     return await api.update_user(**kwargs)
+
+
+async def reset_panel_traffic_counter(api, *, user_id: int):
+    """Обнулить счётчик used в панели по границе цикла, который ведёт бот.
+
+    Не выдаёт квоту и не трогает лимит: управляемый учёт сразу после сброса
+    проецирует новый лимит, классический режим держит прежний. Вызывающий
+    отвечает за идемпотентность: сбрасывает, только если ``last_traffic_reset_at``
+    панели раньше границы. Транспорт сам запрос не повторяет.
+    """
+    return await api.reset_user_traffic(user_id, enrich=False)
 
 
 async def _push_managed_subscription(

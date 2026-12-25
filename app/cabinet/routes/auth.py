@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,7 @@ from app.cabinet.auth.registration_throttle import (
     enforce_verification_resend_throttle,
 )
 from app.config import settings
+from app.database.auth_methods import compute_auth_methods
 from app.database.crud.rbac import UserRoleCRUD
 from app.database.crud.system_setting import get_setting_value
 from app.database.crud.user import (
@@ -51,6 +52,8 @@ from app.services.panel_sync import (
 )
 from app.services.rbac_bootstrap_service import (
     ensure_superadmin_role_on_login,
+    has_proven_email,
+    is_admin_contact_email,
     is_user_admin_by_env,
 )
 from app.services.referral_service import process_referral_registration
@@ -62,21 +65,29 @@ from app.services.web_auth_service import (
     WEB_AUTH_TOKEN_TTL,
     consume_web_auth_token,
     create_web_auth_token,
+    is_administrator_account,
+    poll_secret_matches,
     poll_web_auth_token,
 )
 from app.utils.cache import RateLimitCache, TokenReplayCache
 from app.utils.subscription_utils import coerce_panel_device_limit
+from app.utils.validators import sanitize_telegram_name
 
 from ..auth import (
     create_access_token,
     create_refresh_token,
     get_token_payload,
-    hash_password,
     validate_telegram_init_data,
     validate_telegram_login_widget,
     validate_telegram_oidc_token,
-    verify_password,
 )
+from ..auth.account_handover import (
+    end_cabinet_sessions,
+    hand_over_to_email_owner,
+    lock_user_row,
+    rotate_subscription_links,
+)
+from ..auth.auto_login import consume_auto_login_token
 from ..auth.email_verification import (
     generate_email_change_code,
     generate_password_reset_token,
@@ -86,14 +97,30 @@ from ..auth.email_verification import (
     get_verification_expires_at,
     is_token_expired,
 )
-from ..auth.jwt_handler import get_refresh_token_expires_at
+from ..auth.jwt_handler import (
+    IDENTITY_AUTH_METHODS,
+    current_auth_version,
+    get_refresh_token_expires_at,
+    token_auth_method,
+    token_auth_version,
+    token_matches_auth_version,
+)
+from ..auth.login_throttle import clear_email_login_failures, ensure_email_login_not_locked, reject_email_login
 from ..auth.merge_service import (
     clear_email_merge_otp,
     create_merge_token,
     get_email_merge_otp,
     store_email_merge_otp,
 )
-from ..dependencies import get_cabinet_db, get_current_cabinet_user
+from ..auth.password_utils import hash_password_async, verify_password_async
+from ..auth.session_lifecycle import RefreshTokenRejected, revoke_all_cabinet_sessions, rotate_refresh_token
+from ..auth.telegram_auth import LOGIN_INIT_DATA_MAX_AGE_SECONDS
+from ..dependencies import (
+    current_cabinet_auth_method,
+    get_cabinet_db,
+    get_current_cabinet_user,
+    get_optional_cabinet_user,
+)
 from ..ip_utils import get_client_ip
 from ..schemas.auth import (
     AuthResponse,
@@ -263,6 +290,7 @@ def _user_to_response(user: User) -> UserResponse:
         last_name=user.last_name,
         email=user.email,
         email_verified=user.email_verified,
+        email_proven=has_proven_email(user),
         balance_kopeks=user.balance_kopeks,
         balance_rubles=user.balance_rubles,
         referral_code=user.referral_code,
@@ -272,8 +300,20 @@ def _user_to_response(user: User) -> UserResponse:
     )
 
 
-async def _create_auth_response(user: User, db: AsyncSession) -> AuthResponse:
-    """Create full auth response with tokens and RBAC permissions."""
+async def _create_auth_response(
+    user: User,
+    db: AsyncSession,
+    *,
+    auth_method: str | None,
+    auth_version: int | None = None,
+) -> AuthResponse:
+    """Create full auth response with tokens and RBAC permissions.
+
+    ``auth_method`` — чем открыт вход (``AUTH_METHOD_CLAIM``). ``auth_version`` —
+    версия входов на момент проверки учётных данных: если её не передать, берётся
+    текущая из объекта пользователя.
+    """
+    version = current_auth_version(user) if auth_version is None else auth_version
     # Idempotent Superadmin re-assignment for users in ADMIN_IDS / ADMIN_EMAILS.
     # Покрывает кейс: юзер был удалён через кабинет → пересоздан через /start
     # → у нового user.id нет роли, потому что RBAC bootstrap отрабатывает только
@@ -302,8 +342,10 @@ async def _create_auth_response(user: User, db: AsyncSession) -> AuthResponse:
         permissions=user_permissions,
         roles=user_role_names,
         role_level=user_role_level,
+        auth_version=version,
+        auth_method=auth_method,
     )
-    refresh_token = create_refresh_token(user.id)
+    refresh_token = create_refresh_token(user.id, auth_version=version, auth_method=auth_method)
     expires_in = settings.get_cabinet_access_token_expire_minutes() * 60
 
     return AuthResponse(
@@ -527,6 +569,131 @@ async def _process_referral_code(
         logger.error('Failed to process referral code', error=e, referral_code=referral_code)
 
 
+#: Писем подтверждения в час на один аккаунт (кнопка «Отправить ещё раз» в кабинете).
+_ACCOUNT_RESEND_PER_HOUR = 5
+
+_LOGIN_REQUIRED_TO_VERIFY_DETAIL = {
+    'code': 'login_required_to_verify',
+    'message': (
+        'This account also signs in with Telegram or a social login. '
+        'Sign in to it that way, then open the confirmation link again.'
+    ),
+}
+
+_EMAIL_CHANGE_LOGIN_REQUIRED_DETAIL = {
+    'code': 'login_required_to_verify',
+    'message': 'Sign in with Telegram or a linked social login to change the email of this account.',
+}
+
+
+def _has_other_login_methods(user: User) -> bool:
+    """У аккаунта есть вход помимо почты: Telegram или соцсеть."""
+    return bool(set(compute_auth_methods(user)) - {'email'})
+
+
+def _require_identity_session_for_email_proof(user: User, session_method: object) -> None:
+    """Адрес аккаунта с Telegram или соцсетью подтверждается только из входа через них.
+
+    Вход по почте и паролю или автовход у такого аккаунта мог открыть тот, кто
+    аккаунтом не владеет: пароль задаётся сбросом по ссылке из ящика.
+    """
+    if _has_other_login_methods(user) and session_method not in IDENTITY_AUTH_METHODS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_EMAIL_CHANGE_LOGIN_REQUIRED_DETAIL)
+
+
+def _rests_on_unproven_email(user: User) -> bool:
+    """Аккаунт входит только по email, и владение адресом не подтверждено.
+
+    Такому аккаунту не положено то, что выдаётся за регистрацию: бонус кампании и
+    реферальная регистрация. Вход через Telegram или OAuth сам по себе личность, и
+    аккаунты с ним под это правило не попадают.
+    """
+    if has_proven_email(user):
+        return False
+    return set(compute_auth_methods(user)) <= {'email'}
+
+
+async def _complete_email_referral_registration(db: AsyncSession, user: User) -> None:
+    """Реферальная регистрация email-аккаунта, отложенная до подтверждения адреса.
+
+    Регистрация по email только записывает пригласившего в ``referred_by_id``, а
+    награды за регистрацию, реферальный конкурс и уведомление пригласившему ждут
+    подтверждения ящика. ``process_referral_registration`` сама не повторяется: её
+    след — строка ``referral_registration_pending`` под частичным уникальным индексом,
+    поэтому повторное подтверждение второй раз ничего не выдаст. Never raises.
+    """
+    user_id = referrer_id = None
+    try:
+        user_id = user.id
+        referrer_id = user.referred_by_id
+        # Telegram- и OAuth-аккаунт проходит реферальную регистрацию при первом входе.
+        if not referrer_id or user.auth_type != 'email' or not has_proven_email(user):
+            return
+
+        from app.bot_factory import create_bot
+
+        async with create_bot() as bot:
+            await process_referral_registration(db, user_id, referrer_id, bot=bot)
+        await db.commit()
+        logger.info(
+            'Referral registration completed after email verification', user_id=user_id, referrer_id=referrer_id
+        )
+    except Exception as error:
+        logger.error(
+            'Failed to complete referral registration after email verification',
+            user_id=user_id,
+            referrer_id=referrer_id,
+            error=error,
+        )
+
+
+async def _complete_email_proof(
+    db: AsyncSession,
+    user: User,
+    *,
+    campaign_slug: str | None = None,
+) -> CampaignBonusInfo | None:
+    """Выдаёт то, что ждало подтверждения адреса. Общая для всех способов подтверждения.
+
+    Подтверждением считается письмо (ссылка из /email/verify или сброс пароля) и вход
+    через Google/Discord с тем же адресом. После него аккаунт получает подписку из
+    панели с этим email, бонус кампании, сохранённый при регистрации, и отложенную
+    реферальную регистрацию. Повторный вызов ничего не выдаёт второй раз: кампания
+    засчитывается один раз на пользователя, реферальную регистрацию защищает её
+    строка-маркер, а аккаунт панели, уже закреплённый за кем-то, не забирается.
+
+    Объект пользователя после вызова снова читаем. Возвращает бонус кампании, если он
+    выдан сейчас. Never raises.
+    """
+    user_id = None
+    bonus = None
+    try:
+        user_id = user.id
+        if not has_proven_email(user):
+            return None
+
+        await _sync_subscription_from_panel_by_email(db, user)
+
+        pending_slug = user.pending_campaign_slug
+        bonus = await _process_campaign_bonus(db, user, campaign_slug or pending_slug)
+        if pending_slug:
+            user.pending_campaign_slug = None
+            await db.commit()
+
+        # Последним: при гонке реферальная регистрация откатывает сессию.
+        await _complete_email_referral_registration(db, user)
+        await db.refresh(user)
+    except Exception as error:
+        logger.error('Failed to complete the steps that wait for email confirmation', user_id=user_id, error=error)
+        try:
+            await db.rollback()
+            await db.refresh(user)
+        except Exception:
+            # Соединение уже потеряно: бонус не критичен для входа.
+            pass
+    return bonus
+
+
 async def _issue_verification_email(
     db: AsyncSession,
     user: User,
@@ -583,8 +750,19 @@ async def _sync_subscription_from_panel_by_email(db: AsyncSession, user: User) -
     """
     Check if user has subscription in RemnaWave panel by email and sync it.
     Called after email verification to import existing subscriptions.
+
+    Подписку из панели привязываем только к подтверждённому email (``has_proven_email``):
+    адрес, отмеченный без проверки (выключенная верификация, VK, Yandex), — не повод
+    отдать аккаунт панели с тем же email.
     """
     if not user.email:
+        return
+    if not has_proven_email(user):
+        logger.info(
+            'Panel subscription lookup by email skipped: email ownership is not confirmed',
+            user_id=user.id,
+            email_verification_source=user.email_verification_source,
+        )
         return
 
     user_email = user.email  # Save before try block — ORM access may fail after rollback
@@ -605,25 +783,33 @@ async def _sync_subscription_from_panel_by_email(db: AsyncSession, user: User) -
                 logger.debug('No subscription found in panel for email', email=user.email)
                 return
 
-            # In multi-tariff mode, sync ALL panel users (each = one subscription)
-            # In single-tariff mode, process only the first
-            from app.database.crud.subscription import get_active_subscriptions_by_user_id, get_subscription_by_user_id
+            from app.database.crud.subscription import get_subscription_by_user_id
             from app.database.models import Subscription
+            from app.services.panel_sync import find_foreign_panel_owner
 
-            panel_users_to_sync = panel_users if settings.is_multi_tariff_enabled() else panel_users[:1]
+            multi_tariff = settings.is_multi_tariff_enabled()
+            own_subscriptions = (
+                (await db.execute(select(Subscription).where(Subscription.user_id == user.id))).scalars().all()
+            )
+            held_panel_ids = {sub.remnawave_id for sub in own_subscriptions if sub.remnawave_id}
 
-            for panel_user in panel_users_to_sync:
-                logger.info('Syncing panel subscription for email', email=user.email, panel_user_id=panel_user.id)
+            if not multi_tariff and (user.remnawave_id or held_panel_ids):
+                # Аккаунт панели у пользователя уже есть: по почте его не заменяем.
+                logger.info(
+                    'Panel subscription lookup by email skipped: the user already has a panel account',
+                    user_id=user.id,
+                )
+                return
 
+            candidates = []
+            for panel_user in panel_users:
+                if panel_user.id in held_panel_ids:
+                    continue
                 # Аккаунт уже закреплён за другим человеком — не забираем. Раньше в
                 # одиночном режиме смотрели только users.remnawave_id и пропускали
                 # аккаунт, который держит строка подписки второй записи того же
                 # человека (#3245): вход по почте забирал себе чужую оплату.
-                from app.services.panel_sync import find_foreign_panel_owner
-
-                owner = await find_foreign_panel_owner(
-                    db, user, None, panel_user.id, multi_tariff=settings.is_multi_tariff_enabled()
-                )
+                owner = await find_foreign_panel_owner(db, user, None, panel_user.id, multi_tariff=multi_tariff)
                 if owner is not None and owner.user_id != user.id:
                     logger.warning(
                         'Panel user already belongs to another bot user, skipping',
@@ -633,20 +819,34 @@ async def _sync_subscription_from_panel_by_email(db: AsyncSession, user: User) -
                         existing_owner_subscription_id=owner.subscription_id,
                     )
                     continue
+                candidates.append(panel_user)
+
+            if not candidates:
+                return
+
+            # В мультитарифе каждый свободный аккаунт панели — отдельная подписка. В
+            # одиночном режиме подписка одна: берём аккаунт с самой поздней датой
+            # окончания, при равенстве — с меньшим id.
+            if multi_tariff:
+                panel_users_to_sync = candidates
+            else:
+                far_past = datetime.min.replace(tzinfo=UTC)
+                panel_users_to_sync = [
+                    max(
+                        candidates,
+                        key=lambda candidate: (read_panel_user(candidate).expire_at or far_past, -candidate.id),
+                    )
+                ]
+
+            for panel_user in panel_users_to_sync:
+                logger.info('Syncing panel subscription for email', email=user.email, panel_user_id=panel_user.id)
 
                 # Link user to panel (only in single-tariff mode)
-                if not settings.is_multi_tariff_enabled():
+                if not multi_tariff:
                     user.remnawave_id = panel_user.id
 
-                # Find existing subscription
-                if settings.is_multi_tariff_enabled():
-                    active_subs = await get_active_subscriptions_by_user_id(db, user.id)
-                    existing_sub = next(
-                        (s for s in active_subs if s.remnawave_id == panel_user.id),
-                        None,
-                    )
-                else:
-                    existing_sub = await get_subscription_by_user_id(db, user.id)
+                # В мультитарифе занятые аккаунты отсеяны выше — подписка всегда новая.
+                existing_sub = None if multi_tariff else await get_subscription_by_user_id(db, user.id)
 
                 snapshot = read_panel_user(panel_user)
                 current_time = datetime.now(UTC)
@@ -733,11 +933,8 @@ async def auth_telegram(
             detail='Too many requests',
             headers={'Retry-After': '60'},
         )
-    # Telegram Desktop/iOS cache initData with stale auth_date (known Telegram bug:
-    # https://github.com/telegramdesktop/tdesktop/issues/28303).
-    # Use generous max_age: HMAC signature proves authenticity,
-    # JWT tokens handle actual session expiration after login.
-    user_data = validate_telegram_init_data(request.init_data, max_age_seconds=86400 * 30)
+    # initData is a bearer credential here: a leaked value must not open sessions for weeks.
+    user_data = validate_telegram_init_data(request.init_data, max_age_seconds=LOGIN_INIT_DATA_MAX_AGE_SECONDS)
 
     if not user_data:
         raise HTTPException(
@@ -763,8 +960,9 @@ async def auth_telegram(
 
     # Get user data from initData
     tg_username = user_data.get('username')
-    tg_first_name = user_data.get('first_name')
-    tg_last_name = user_data.get('last_name')
+    # Sanitized like AuthMiddleware does for the bot, so the stored name never holds live markup.
+    tg_first_name = sanitize_telegram_name(user_data.get('first_name'))
+    tg_last_name = sanitize_telegram_name(user_data.get('last_name'))
     tg_language = user_data.get('language_code', 'ru')
 
     # Resolve referral code to referrer ID for new users
@@ -844,7 +1042,7 @@ async def auth_telegram(
     user.cabinet_last_login = datetime.now(UTC)
     await db.commit()
 
-    response = await _create_auth_response(user, db)
+    response = await _create_auth_response(user, db, auth_method='telegram')
 
     # Store refresh token
     await _store_refresh_token(db, user.id, response.refresh_token)
@@ -1021,15 +1219,17 @@ async def auth_telegram_widget(
     # Update user info from widget data
     if request.username and request.username != user.username:
         user.username = request.username
-    if request.first_name and request.first_name != user.first_name:
-        user.first_name = request.first_name
-    if request.last_name != user.last_name:
-        user.last_name = request.last_name
+    widget_first_name = sanitize_telegram_name(request.first_name)
+    widget_last_name = sanitize_telegram_name(request.last_name)
+    if widget_first_name and widget_first_name != user.first_name:
+        user.first_name = widget_first_name
+    if widget_last_name != user.last_name:
+        user.last_name = widget_last_name
 
     user.cabinet_last_login = datetime.now(UTC)
     await db.commit()
 
-    response = await _create_auth_response(user, db)
+    response = await _create_auth_response(user, db, auth_method='telegram')
     await _store_refresh_token(db, user.id, response.refresh_token)
 
     # Process referral code (only for new users — existing users cannot be assigned a referrer)
@@ -1216,7 +1416,7 @@ async def auth_telegram_oidc(
     user.cabinet_last_login = datetime.now(UTC)
     await db.commit()
 
-    response = await _create_auth_response(user, db)
+    response = await _create_auth_response(user, db, auth_method='telegram')
     await _store_refresh_token(db, user.id, response.refresh_token)
 
     # Process referral code (only for new users — existing users cannot be assigned a referrer)
@@ -1297,7 +1497,7 @@ async def register_email(
     # so with email verification disabled this would be a no-proof superadmin grant.
     # Mirrors the /email/change guard.
     email_lower = (request.email or '').strip().lower()
-    if email_lower and email_lower in {e.lower() for e in settings.get_admin_emails()}:
+    if email_lower and is_admin_contact_email(email_lower):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail='This email address cannot be linked to your account.',
@@ -1370,14 +1570,29 @@ async def register_email(
             'merge_token': None,
         }
 
+    # Письмо с подтверждением отправить нечем — адрес остался бы неподтверждённым навсегда.
+    if settings.is_cabinet_email_verification_enabled() and not email_service.is_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail='Email service is not configured',
+        )
+
     # Update user
     user.email = request.email
-    user.password_hash = hash_password(request.password)
+    user.password_hash = await hash_password_async(request.password)
+    # Новый адрес ещё ничем не подтверждён: прежний источник проверки к нему не относится.
+    user.email_verification_source = None
+    user.password_reset_token = None
+    user.password_reset_expires = None
 
     if not settings.is_cabinet_email_verification_enabled():
-        # Верификация отключена — сразу помечаем email как verified
+        # Верификация отключена — помечаем email как verified, но без источника проверки:
+        # входить по нему можно, а подписку из панели и бонусы адрес не даёт.
         user.email_verified = True
         user.email_verified_at = datetime.now(UTC)
+        # Ссылка подтверждения, выданная для прежнего адреса, к новому не относится.
+        user.email_verification_token = None
+        user.email_verification_expires = None
         await db.commit()
     else:
         # Generate verification token
@@ -1549,6 +1764,15 @@ async def register_email_standalone(
             )
         logger.info('Test email registration', email=request.email)
 
+    # Верификация включена, а письмо отправить нечем: войти без подтверждения нельзя,
+    # и аккаунт навсегда остался бы неподтверждённым, заняв адрес. Отказываем до создания.
+    if not is_test_email and settings.is_cabinet_email_verification_enabled() and not email_service.is_configured():
+        logger.warning('Email registration refused: verification is enabled but SMTP is not configured')
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail='Email service is not configured',
+        )
+
     # Check for disposable email
     if disposable_email_service.is_disposable(request.email):
         raise HTTPException(
@@ -1561,7 +1785,7 @@ async def register_email_standalone(
     # and admin authority is keyed off email_verified — so an unverified ADMIN_EMAILS
     # registration would grant superadmin on first login. Mirrors the /email/change guard.
     email_lower = (request.email or '').strip().lower()
-    if email_lower and email_lower in {e.lower() for e in settings.get_admin_emails()}:
+    if email_lower and is_admin_contact_email(email_lower):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail='This email address cannot be used for registration.',
@@ -1590,7 +1814,7 @@ async def register_email_standalone(
         )
 
     # Хешировать пароль
-    password_hash = hash_password(request.password)
+    password_hash = await hash_password_async(request.password)
 
     # Найти реферера по коду (если указан)
     referrer = None
@@ -1630,26 +1854,20 @@ async def register_email_standalone(
         db, user, consent_documents, source='cabinet_email', ip_address=client_ip
     )
 
-    # Сохранить campaign_slug для обработки при верификации email
+    # Бонус кампании выдаётся после подтверждения email (/email/verify)
     if request.campaign_slug:
         user.pending_campaign_slug = request.campaign_slug
 
-    # Для тестового email или отключённой верификации - автоматически верифицировать
+    # Подписку из панели с тем же email, бонус кампании и реферальную регистрацию
+    # получает только подтверждённый адрес — всё это делает /email/verify. Пригласивший
+    # уже записан в referred_by_id: комиссии с оплат реферала идут как обычно.
     if is_test_email or not settings.is_cabinet_email_verification_enabled():
+        # Вход без подтверждения адреса. Источник проверки не ставим: владение ящиком
+        # не доказано, поэтому ничего из перечисленного выше аккаунт не получает.
         user.email_verified = True
         user.email_verified_at = datetime.now(UTC)
         await db.commit()
-        logger.info('Email auto-verified (test or verification disabled)', email=request.email, user_id=user.id)
-        # Sync existing panel subscription (same as manual verification flow)
-        try:
-            await _sync_subscription_from_panel_by_email(db, user)
-        except Exception:
-            logger.warning('Failed to sync panel subscription after auto-verify', user_id=user.id, exc_info=True)
-        # Process campaign bonus immediately for auto-verified users
-        if request.campaign_slug:
-            await _process_campaign_bonus(db, user, request.campaign_slug)
-            user.pending_campaign_slug = None
-            await db.commit()
+        logger.info('Email marked verified without a check', email=request.email, user_id=user.id)
     else:
         await _issue_verification_email(
             db,
@@ -1657,20 +1875,6 @@ async def register_email_standalone(
             language=user.language or request.language or 'ru',
             username=user.first_name or 'User',
         )
-
-    # Обработать реферальную регистрацию (если есть реферер)
-    if referrer:
-        try:
-            from app.bot_factory import create_bot
-
-            async with create_bot() as bot:
-                await process_referral_registration(db, user.id, referrer.id, bot=bot)
-            logger.info(
-                'Processed referral registration: user_id=, referrer_id', user_id=user.id, referrer_id=referrer.id
-            )
-        except Exception as e:
-            logger.error('Failed to process referral registration', error=e)
-            # Не прерываем регистрацию из-за ошибки реферальной системы
 
     # Для тестового email - сразу можно логиниться (уже verified)
     # Для обычного email - требуется верификация (если включена)
@@ -1687,8 +1891,18 @@ async def verify_email(
     request: EmailVerifyRequest,
     raw_request: Request,
     db: AsyncSession = Depends(get_cabinet_db),
+    session_user: User | None = Depends(get_optional_cabinet_user),
+    session_method: str | None = Depends(current_cabinet_auth_method),
 ):
-    """Verify email with token and return auth tokens."""
+    """Verify email with token and return auth tokens.
+
+    У аккаунта с другим способом входа (Telegram, соцсеть) адрес подтверждается
+    только изнутри него: запрос должен прийти с входом этого аккаунта через
+    Telegram или соцсеть, иначе 403 ``login_required_to_verify`` и ссылка остаётся
+    действительной. Аккаунт, который входит только по почте, подтверждается
+    ссылкой как раньше; если до этого им уже можно было пользоваться без
+    подтверждения, он переходит к владельцу ящика.
+    """
     await require_email_auth_enabled(db)
     client_ip = get_client_ip(raw_request)
     if await RateLimitCache.is_ip_rate_limited(client_ip, 'email_verify', limit=10, window=60, fail_closed=True):
@@ -1697,21 +1911,50 @@ async def verify_email(
             detail='Too many requests',
             headers={'Retry-After': '60'},
         )
-    # Find user with this token
-    result = await db.execute(select(User).where(User.email_verification_token == request.token))
-    user = result.scalar_one_or_none()
+    # Ссылка одноразовая: токен снимается одним UPDATE, и из нескольких запросов с
+    # одной ссылкой дальше проходит только тот, чей UPDATE его снял.
+    claimed = (
+        await db.execute(
+            update(User)
+            .where(User.email_verification_token == request.token)
+            .values(email_verification_token=None)
+            .returning(User.id, User.email_verification_expires)
+            .execution_options(synchronize_session=False)
+        )
+    ).first()
 
-    if not user:
+    if claimed is None:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='Invalid verification token',
         )
 
-    if is_token_expired(user.email_verification_expires):
+    user_id, token_expires = claimed
+    if is_token_expired(token_expires):
+        # Просроченную ссылку не гасим: повторное открытие снова скажет «истекла».
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='Verification token has expired',
         )
+
+    user = await lock_user_row(db, user_id)
+    own_session = getattr(session_user, 'id', None) == user.id
+    method = session_method if isinstance(session_method, str) else None
+
+    if _has_other_login_methods(user) and not (own_session and method in IDENTITY_AUTH_METHODS):
+        # Ссылка не гаснет: после входа в аккаунт её открывают снова.
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_LOGIN_REQUIRED_TO_VERIFY_DETAIL)
+
+    first_proof = not has_proven_email(user)
+    # Аккаунтом с этим адресом уже можно было пользоваться без подтверждения
+    # (покупка на лендинге, выключенная верификация). Открыл ссылку не из него —
+    # значит, это владелец ящика, и прежние входы ему не принадлежат.
+    hand_over = first_proof and not own_session and bool(user.email_verified)
+    if hand_over:
+        await hand_over_to_email_owner(db, user)
 
     # Mark email as verified through cabinet OTP — trusted source for admin
     # escalation (юзер реально получил code на email и ввёл его).
@@ -1723,28 +1966,27 @@ async def verify_email(
     user.cabinet_last_login = datetime.now(UTC)
 
     await db.commit()
-
-    # Check if user has subscription in RemnaWave panel by email
-    await _sync_subscription_from_panel_by_email(db, user)
+    if hand_over:
+        logger.info('Account handed over to the confirmed email owner', user_id=user.id, path='verify')
+        await rotate_subscription_links(db, user.id)
 
     # Return auth tokens so user is logged in after verification
-    response = await _create_auth_response(user, db)
+    response = await _create_auth_response(user, db, auth_method=method if own_session and method else 'email')
     await _store_refresh_token(db, user.id, response.refresh_token)
+    response.password_cleared = hand_over
 
-    # Process campaign bonus (prefer request param, fallback to saved slug from registration)
-    effective_campaign_slug = request.campaign_slug or user.pending_campaign_slug
-    response.campaign_bonus = await _process_campaign_bonus(db, user, effective_campaign_slug)
-    if user.pending_campaign_slug:
-        user.pending_campaign_slug = None
-        await db.commit()
-    if response.campaign_bonus:
-        response.user = _user_to_response(user)
+    # Подписка из панели, бонус кампании (из запроса или сохранённый при регистрации)
+    # и отложенная реферальная регистрация — один раз, при первом подтверждении.
+    if first_proof:
+        response.campaign_bonus = await _complete_email_proof(db, user, campaign_slug=request.campaign_slug)
+    response.user = _user_to_response(user)
 
     return response
 
 
 @router.post('/email/resend')
 async def resend_verification(
+    raw_request: Request,
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
@@ -1756,7 +1998,21 @@ async def resend_verification(
             detail='No email address to verify',
         )
 
-    if user.email_verified:
+    # Те же окна, что у кнопки на экране «Проверьте почту», и отдельно на аккаунт.
+    await enforce_verification_resend_throttle(get_client_ip(raw_request), user.email)
+    if await RateLimitCache.is_subject_rate_limited(
+        f'user:{user.id}', 'email_resend_account', limit=_ACCOUNT_RESEND_PER_HOUR, window=3600, fail_closed=True
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail='Too many requests',
+            headers={'Retry-After': '3600'},
+        )
+
+    # Адрес, отмеченный без письма (выключенная верификация, VK, Yandex, покупка на
+    # лендинге), подтвердить можно и позже: до этого он не даёт того, что выдаётся
+    # подтверждённой почте.
+    if has_proven_email(user):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='Email is already verified',
@@ -1833,6 +2089,7 @@ async def login_email(
 
     # Find user by email (case-insensitive)
     email_lower = (request.email or '').strip().lower()
+    await ensure_email_login_not_locked(email_lower)
     result = await db.execute(select(User).where(func.lower(User.email) == email_lower))
     user = result.scalar_one_or_none()
 
@@ -1853,7 +2110,7 @@ async def login_email(
                     detail='Invalid email or password',
                 )
             logger.info('Test email login creating new user', email=request.email)
-            password_hash = hash_password(request.password)
+            password_hash = await hash_password_async(request.password)
             user = await create_user_by_email(
                 db=db,
                 email=request.email,
@@ -1865,22 +2122,25 @@ async def login_email(
             user.email_verified_at = datetime.now(UTC)
             await db.commit()
         else:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail='Invalid email or password',
-            )
+            # Неизвестный адрес отвечает как неверный пароль и с той же проверкой bcrypt:
+            # ни текст, ни время ответа не говорят, есть ли аккаунт с этим адресом.
+            raise await reject_email_login(email_lower, request.password)
 
-    if not user.password_hash:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Password login not configured for this account',
-        )
-
-    if not verify_password(request.password, user.password_hash):
+    # Аккаунт без пароля (вход через Telegram или соцсеть) отвечает так же.
+    if not await verify_password_async(request.password, user.password_hash):
+        raise await reject_email_login(email_lower)
+    # Вход выдаётся с версией, при которой пароль был верен. Сброс пароля и переход
+    # аккаунта к владельцу ящика поднимают её под блокировкой строки: если они
+    # успели завершиться после проверки пароля, вход не выдаётся.
+    auth_version = current_auth_version(user)
+    locked_user = await lock_user_row(db, user.id)
+    if locked_user is None or current_auth_version(locked_user) != auth_version:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail='Invalid email or password',
         )
+    user = locked_user
 
     # Status check BEFORE email-verification gate:
     # 1. Security: emitting `account_deleted` here after correct
@@ -1907,14 +2167,23 @@ async def login_email(
             detail='Please verify your email first',
         )
 
+    # Решаем сейчас, пока объект пользователя свежий: дальше коммиты и чужие откаты.
+    campaign_slug = request.campaign_slug
+    if campaign_slug and _rests_on_unproven_email(user):
+        logger.info('Campaign bonus deferred until the email is confirmed', user_id=user.id)
+        if not user.pending_campaign_slug:
+            user.pending_campaign_slug = campaign_slug[:64]
+        campaign_slug = None
+
+    await clear_email_login_failures(email_lower)
     user.cabinet_last_login = datetime.now(UTC)
     await db.commit()
 
-    response = await _create_auth_response(user, db)
+    response = await _create_auth_response(user, db, auth_method='email', auth_version=auth_version)
     await _store_refresh_token(db, user.id, response.refresh_token)
 
     # Process campaign bonus
-    response.campaign_bonus = await _process_campaign_bonus(db, user, request.campaign_slug)
+    response.campaign_bonus = await _process_campaign_bonus(db, user, campaign_slug)
     if response.campaign_bonus:
         response.user = _user_to_response(user)
 
@@ -1943,28 +2212,6 @@ async def refresh_token(
             detail='Invalid token payload',
         ) from e
 
-    # Verify token exists in database and is not revoked
-    token_hash = hashlib.sha256(request.refresh_token.encode()).hexdigest()
-    result = await db.execute(
-        select(CabinetRefreshToken).where(
-            CabinetRefreshToken.token_hash == token_hash,
-            CabinetRefreshToken.revoked_at.is_(None),
-        )
-    )
-    token_record = result.scalar_one_or_none()
-
-    if not token_record:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Refresh token not found or revoked',
-        )
-
-    if not token_record.is_valid:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Refresh token is no longer valid',
-        )
-
     user = await get_user_by_id(db, user_id)
 
     if not user or user.status != 'active':
@@ -1973,6 +2220,28 @@ async def refresh_token(
             detail='User not found or inactive',
         )
 
+    if not token_matches_auth_version(payload, user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail='Refresh token is no longer valid',
+        )
+
+    # A client that stores it gets a new refresh token; a replaced one presented again
+    # ends all sessions of the user (see session_lifecycle).
+    try:
+        rotated = await rotate_refresh_token(
+            db,
+            request.refresh_token,
+            user,
+            auth_method=token_auth_method(payload),
+            replace=request.rotate,
+        )
+    except RefreshTokenRejected as rejected:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=rejected.detail,
+        ) from None
+
     user_permissions, user_role_names, user_role_level = await UserRoleCRUD.get_user_permissions(db, user.id)
     access_token = create_access_token(
         user.id,
@@ -1980,12 +2249,15 @@ async def refresh_token(
         permissions=user_permissions,
         roles=user_role_names,
         role_level=user_role_level,
+        auth_version=current_auth_version(user),
+        auth_method=token_auth_method(payload),
     )
     expires_in = settings.get_cabinet_access_token_expire_minutes() * 60
+    await db.commit()
 
     return TokenResponse(
         access_token=access_token,
-        refresh_token=request.refresh_token,
+        refresh_token=rotated.token,
         token_type='bearer',
         expires_in=expires_in,
     )
@@ -2013,6 +2285,41 @@ async def logout(
     return {'message': 'Logged out successfully'}
 
 
+@router.post('/logout/all')
+async def logout_all_sessions(
+    user: User = Depends(get_current_cabinet_user),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Sign out every cabinet session of the current user, this one included."""
+    revoked = await revoke_all_cabinet_sessions(db, user, reason='user_logout_all')
+    await db.commit()
+    return {'message': 'All sessions signed out', 'revoked_sessions': revoked}
+
+
+async def _reissue_session_after_revocation(
+    db: AsyncSession,
+    user: User,
+    *,
+    reason: str,
+    auth_method: str | None,
+) -> TokenResponse:
+    """End every session of ``user`` and open a new one for the current client. Commits.
+
+    The new session keeps ``auth_method`` of the session that asked for the change
+    and carries the account's new session version.
+    """
+    await revoke_all_cabinet_sessions(db, user, reason=reason)
+    await db.commit()
+    response = await _create_auth_response(user, db, auth_method=auth_method)
+    await _store_refresh_token(db, user.id, response.refresh_token)
+    return TokenResponse(
+        access_token=response.access_token,
+        refresh_token=response.refresh_token,
+        token_type=response.token_type,
+        expires_in=response.expires_in,
+    )
+
+
 @router.post('/login/auto', response_model=AuthResponse)
 async def auto_login(
     request: AutoLoginRequest,
@@ -2029,7 +2336,9 @@ async def auto_login(
         )
 
     payload = get_token_payload(request.token, expected_type='auto_login')
-    if not payload:
+    # Single use: the jti is recorded on first use, and only the short-lived tokens
+    # handed out by the purchase page are accepted.
+    if not payload or not await consume_auto_login_token(payload):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail='Invalid or expired auto-login token',
@@ -2050,6 +2359,13 @@ async def auto_login(
             detail='User not found',
         )
 
+    # Автовход, выданный до сброса пароля или перехода аккаунта к владельцу ящика.
+    if not token_matches_auth_version(payload, user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail='Invalid or expired auto-login token',
+        )
+
     if user.status != UserStatus.ACTIVE.value:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -2062,7 +2378,8 @@ async def auto_login(
     # и получить токен, ведущий к этому user. Запрещаем такой path для админов
     # из ADMIN_IDS / ADMIN_EMAILS — пусть проходят полную Telegram WebApp /
     # password аутентификацию.
-    if is_user_admin_by_env(user).is_admin:
+    # Роль в кабинете (RBAC) — тоже административный аккаунт, даже без ADMIN_IDS/ADMIN_EMAILS.
+    if is_user_admin_by_env(user).is_admin or await UserRoleCRUD.get_user_roles(db, user.id):
         logger.warning(
             'Auto-login blocked for admin account — must use full auth flow',
             user_id=user.id,
@@ -2074,7 +2391,7 @@ async def auto_login(
             detail='Administrator accounts cannot use auto-login. Please sign in via Telegram.',
         )
 
-    response = await _create_auth_response(user, db)
+    response = await _create_auth_response(user, db, auth_method='auto_login', auth_version=token_auth_version(payload))
     await _store_refresh_token(db, user.id, response.refresh_token)
     user.cabinet_last_login = datetime.now(UTC)
     await db.commit()
@@ -2105,13 +2422,16 @@ async def forgot_password(
     if not user:
         return {'message': 'If the email exists, a password reset link has been sent'}
 
-    # Auto-fix guest-created email users who have a password but weren't verified
-    if not user.email_verified and user.password_hash and user.auth_type == 'email':
-        user.email_verified = True
-        user.email_verified_at = datetime.now(UTC)
-        await db.commit()
-
-    if not user.email_verified:
+    # Письмо сброса уходит на адрес аккаунта. Неподтверждённый адрес годится, только
+    # если это email-аккаунт с паролем: ящик принадлежит тому, кто его получает, и сам
+    # сброс подтверждает адрес. Аккаунт с Telegram или соцсетью получает письмо только
+    # на подтверждённый адрес (подтверждается он изнутри аккаунта) — иначе вход в
+    # чужой аккаунт открывал бы любой, на чей ящик его записали.
+    if _has_other_login_methods(user):
+        mail_allowed = has_proven_email(user)
+    else:
+        mail_allowed = user.email_verified or (user.auth_type == 'email' and user.password_hash)
+    if not mail_allowed:
         return {'message': 'If the email exists, a password reset link has been sent'}
 
     # Generate reset token
@@ -2174,27 +2494,54 @@ async def reset_password(
             detail='Too many requests',
             headers={'Retry-After': '60'},
         )
-    result = await db.execute(select(User).where(User.password_reset_token == request.token))
-    user = result.scalar_one_or_none()
+    user_id = (await db.execute(select(User.id).where(User.password_reset_token == request.token))).scalar_one_or_none()
+    # Строка под блокировкой: вход по старому паролю, начатый одновременно со
+    # сбросом, получит уже поднятую версию входов и будет недействителен.
+    user = await lock_user_row(db, user_id) if user_id is not None else None
 
-    if not user:
+    if not user or user.password_reset_token != request.token:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='Invalid reset token',
         )
 
     if is_token_expired(user.password_reset_expires):
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='Reset token has expired',
         )
 
-    # Update password
-    user.password_hash = hash_password(request.password)
+    # Ссылка пришла на текущий адрес аккаунта (при смене адреса токен сбрасывается),
+    # значит владение ящиком подтверждено. Подтверждением это считается только у
+    # аккаунта, который входит лишь по почте: аккаунт с Telegram или соцсетью
+    # подтверждает адрес изнутри себя, а сброс у него только меняет пароль.
+    proves_email = not _has_other_login_methods(user)
+    first_proof = proves_email and not has_proven_email(user)
+    if first_proof:
+        # Аккаунт переходит к владельцу ящика: прежние входы, пригласивший и
+        # кампания, записанные до подтверждения, ему не принадлежат.
+        await hand_over_to_email_owner(db, user, keep_password=True)
+    else:
+        await end_cabinet_sessions(db, user)
+
+    user.password_hash = await hash_password_async(request.password)
     user.password_reset_token = None
     user.password_reset_expires = None
+    if proves_email:
+        user.email_verified = True
+        user.email_verified_at = datetime.now(UTC)
+        user.email_verification_source = 'cabinet'
+        user.email_verification_token = None
+        user.email_verification_expires = None
 
     await db.commit()
+
+    if first_proof:
+        logger.info('Account handed over to the confirmed email owner', user_id=user.id, path='password_reset')
+        await rotate_subscription_links(db, user.id)
+        await _complete_email_proof(db, user)
 
     return {'message': 'Password reset successfully'}
 
@@ -2251,7 +2598,7 @@ async def check_is_admin(
 ):
     """Check if current user is an admin (legacy config or RBAC)."""
     # Legacy check: config-based admin list
-    is_admin = settings.is_admin(telegram_id=user.telegram_id, email=user.email if user.email_verified else None)
+    is_admin = is_user_admin_by_env(user).is_admin
 
     if not is_admin:
         # RBAC check: user has any active role with level > 0
@@ -2268,6 +2615,7 @@ async def request_email_change(
     raw_request: Request,
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
+    session_method: str | None = Depends(current_cabinet_auth_method),
 ):
     """
     Request email change.
@@ -2295,6 +2643,8 @@ async def request_email_change(
             detail='No email address to change',
         )
 
+    _require_identity_session_for_email_proof(user, session_method)
+
     # Check if new email is the same as current
     if request.new_email.lower() == user.email.lower():
         raise HTTPException(
@@ -2306,7 +2656,7 @@ async def request_email_change(
     # does not already own. Verifying it sets email_verification_source='cabinet'
     # (a trusted source) and would auto-grant superadmin on next login.
     new_email_lower = request.new_email.strip().lower()
-    if new_email_lower in settings.get_admin_emails() and user.email.lower() != new_email_lower:
+    if is_admin_contact_email(new_email_lower):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail='This email address cannot be linked to your account.',
@@ -2328,9 +2678,18 @@ async def request_email_change(
 
     # Unverified email: replace directly and send verification to new address
     if not user.email_verified:
+        # Письмо с подтверждением отправить нечем — новый адрес остался бы неподтверждённым.
+        if settings.is_cabinet_email_verification_enabled() and not email_service.is_configured():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail='Email service is not configured',
+            )
         old_email = user.email
         user.email = request.new_email.lower()
         user.email_verified = False
+        user.email_verification_source = None
+        user.password_reset_token = None
+        user.password_reset_expires = None
 
         verification_token = generate_verification_token()
         verification_expires = get_verification_expires_at()
@@ -2456,6 +2815,7 @@ async def verify_email_change(
     raw_request: Request,
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
+    session_method: str | None = Depends(current_cabinet_auth_method),
 ):
     """
     Verify email change with code.
@@ -2483,6 +2843,8 @@ async def verify_email_change(
             detail='Too many invalid attempts. Please request a new code.',
         )
 
+    _require_identity_session_for_email_proof(user, session_method)
+
     success, message = await verify_and_apply_email_change(db, user, request.code)
 
     if not success:
@@ -2491,9 +2853,21 @@ async def verify_email_change(
             detail=message,
         )
 
+    # Код с нового адреса подтверждает его: подписка из панели, бонус кампании и
+    # отложенная реферальная регистрация, как при любом другом подтверждении.
+    await _complete_email_proof(db, user)
+    # Sessions opened under the old address end; this client gets a new one.
+    session = await _reissue_session_after_revocation(
+        db,
+        user,
+        reason='email_change',
+        auth_method=session_method if isinstance(session_method, str) else None,
+    )
+
     return {
         'message': message,
         'new_email': user.email,
+        'session': session,
     }
 
 
@@ -2558,7 +2932,10 @@ async def request_deep_link_token(
         )
 
     try:
-        token = await create_web_auth_token()
+        token, poll_secret = await create_web_auth_token(
+            requester_ip=client_ip,
+            requester_user_agent=raw_request.headers.get('user-agent'),
+        )
     except RuntimeError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2574,6 +2951,7 @@ async def request_deep_link_token(
 
     return DeepLinkTokenResponse(
         token=token,
+        poll_secret=poll_secret,
         bot_username=bot_username,
         expires_in=WEB_AUTH_TOKEN_TTL,
     )
@@ -2599,7 +2977,8 @@ async def poll_deep_link_token(
 
     data = await poll_web_auth_token(request.token)
 
-    if data is None:
+    # Only the browser that requested the link may collect the session.
+    if data is None or not poll_secret_matches(data, request.poll_secret):
         raise HTTPException(
             status_code=status.HTTP_410_GONE,
             detail='Token expired or not found',
@@ -2645,10 +3024,19 @@ async def poll_deep_link_token(
             detail='Account is deactivated',
         )
 
+    # Same rule as auto-login: a confirmation pressed in the bot must not hand an
+    # administrator session to whoever opened the link.
+    if await is_administrator_account(db, user):
+        logger.warning('Deep link auth refused for administrator account', user_id=user.id, client_ip=client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='Administrator accounts cannot sign in via a bot link. Please sign in via Telegram.',
+        )
+
     user.cabinet_last_login = datetime.now(UTC)
     await db.commit()
 
-    response = await _create_auth_response(user, db)
+    response = await _create_auth_response(user, db, auth_method='telegram')
     await _store_refresh_token(db, user.id, response.refresh_token, device_info='deep_link')
 
     # Deep link auth is always for existing users — referral code not applicable

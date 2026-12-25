@@ -17,9 +17,8 @@ from app.database.models import (
     Subscription,
     SubscriptionStatus,
     User,
-    WithdrawalRequest,
-    WithdrawalRequestStatus,
 )
+from app.services.referral_withdrawal_service import referral_withdrawal_service
 
 from ..dependencies import get_cabinet_db, get_current_cabinet_user, get_optional_cabinet_user
 from ..schemas.referral import (
@@ -72,7 +71,7 @@ async def get_referral_info(
     earnings_query = select(
         func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0),
         func.coalesce(func.sum(ReferralEarning.days_granted), 0),
-    ).where(ReferralEarning.user_id == user.id, not_referee_directed())
+    ).where(ReferralEarning.user_id == user.id, not_referee_directed(), ReferralEarning.reversed_at.is_(None))
     earnings_result = await db.execute(earnings_query)
     total_earnings, total_earning_days = earnings_result.one()
 
@@ -81,25 +80,11 @@ async def get_referral_info(
     if commission_percent is None:
         commission_percent = settings.REFERRAL_COMMISSION_PERCENT
 
-    # Get withdrawn amount (approved + completed withdrawal requests)
-    withdrawn_query = select(func.coalesce(func.sum(WithdrawalRequest.amount_kopeks), 0)).where(
-        WithdrawalRequest.user_id == user.id,
-        WithdrawalRequest.status.in_([WithdrawalRequestStatus.APPROVED.value, WithdrawalRequestStatus.COMPLETED.value]),
-    )
-    withdrawn_result = await db.execute(withdrawn_query)
-    withdrawn = withdrawn_result.scalar() or 0
-
-    # Get pending withdrawal amount
-    pending_query = select(func.coalesce(func.sum(WithdrawalRequest.amount_kopeks), 0)).where(
-        WithdrawalRequest.user_id == user.id,
-        WithdrawalRequest.status == WithdrawalRequestStatus.PENDING.value,
-    )
-    pending_result = await db.execute(pending_query)
-    pending = pending_result.scalar() or 0
-
-    # Доступный баланс: мин(кошелёк, заработано - выведено - в ожидании)
-    referral_entitlement = max(0, total_earnings - withdrawn - pending)
-    available_balance = min(user.balance_kopeks, referral_entitlement)
+    # Доступный реферальный баланс и выведенное — одной формулой сервиса вывода
+    # (удержание под заявку, созревание, сторно и тестовые начисления учтены там).
+    balance_stats = await referral_withdrawal_service.get_referral_balance_stats(db, user.id)
+    withdrawn = balance_stats['withdrawn']
+    available_balance = balance_stats['available_referral']
 
     # Build referral links
     referral_link = (settings.get_cabinet_referral_link(user.referral_code) or '') if user.referral_code else ''
@@ -118,6 +103,7 @@ async def get_referral_info(
         available_balance_kopeks=available_balance,
         available_balance_rubles=available_balance / 100,
         withdrawn_kopeks=withdrawn,
+        maturing_kopeks=balance_stats['maturing'],
     )
 
 

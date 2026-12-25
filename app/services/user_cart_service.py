@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -10,6 +11,18 @@ from app.utils.redis_client import create_redis
 
 
 logger = structlog.get_logger(__name__)
+
+
+CART_SAVED_AT_KEY = '_cart_saved_at'
+
+
+def cart_saved_at(cart_data: dict[str, Any]) -> datetime | None:
+    """Когда сохранили корзину; None у корзин, записанных до появления отметки."""
+    try:
+        saved_at = datetime.fromisoformat(cart_data[CART_SAVED_AT_KEY])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return saved_at if saved_at.tzinfo else saved_at.replace(tzinfo=UTC)
 
 
 class UserCartService:
@@ -72,6 +85,8 @@ class UserCartService:
             if cart_data.get('cart_mode') == 'tariff_purchase':
                 cart_data.setdefault('tariff_checkout_id', uuid4().hex)
             cart_data['_cart_revision'] = uuid4().hex
+            # Автопокупка сравнивает с ним время последней оплаты: оплата до сохранения корзины ей не помеха.
+            cart_data[CART_SAVED_AT_KEY] = datetime.now(UTC).isoformat()
             json_data = json.dumps(cart_data, ensure_ascii=False)
             # MULTI/EXEC publishes aliases and the intent in one server operation.
             # Separate SETEX calls could interleave two saves of the same source.

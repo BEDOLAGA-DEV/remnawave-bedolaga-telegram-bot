@@ -117,7 +117,7 @@ async def test_rejection_keeps_selection_and_shows_exact_enterable_range(
     assert await state.get_data() == selection
     message.answer.assert_awaited_once()
     text = message.answer.await_args.args[0]
-    minimum, maximum = ('100', '50000') if fixed_limits else ('50.55', '50.99')
+    minimum, maximum = ('100', '100000') if fixed_limits else ('50.55', '50.99')
     assert minimum in text
     assert maximum in text
     assert 'Например, отправьте: 51' not in text  # No whole-ruble value fits 50.55..50.99.
@@ -159,7 +159,7 @@ async def test_currency_rejection_offers_a_ruble_input_range(monkeypatch, langua
     assert await state.get_data() == selection
     text = message.answer.await_args.args[0]
     assert ('600' if provider == 'overpay' else '250' if bound == 'low' else '100') in text
-    assert ('50000' if bound == 'low' else '1000') in text
+    assert ('100000' if bound == 'low' else '1000') in text
     assert any(
         button.callback_data == 'balance_topup'
         for row in message.answer.await_args.kwargs['reply_markup'].inline_keyboard

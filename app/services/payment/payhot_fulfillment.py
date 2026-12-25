@@ -59,7 +59,13 @@ async def _referral_stage(db, payment_id):
                 Transaction.type == TransactionType.REFERRAL_REWARD.value
             )
             transaction_cursor = await stage.scalar(select(func.max(Transaction.id)).where(transaction_filter)) or 0
-            result = await process_referral_topup(stage, payment.user_id, payment.amount_kopeks, bot=None)
+            result = await process_referral_topup(
+                stage,
+                payment.user_id,
+                payment.amount_kopeks,
+                bot=None,
+                source_transaction_id=payment.transaction_id,
+            )
             if result is not True or stage.rolled_back:
                 raise RuntimeError('PayHot referral stage incomplete')
             user = await stage.get(User, payment.user_id)
@@ -135,9 +141,11 @@ async def fulfill_payhot_payment(db, service, payment_id):
             await _notify_once(db, service, payment_id)
         return
     if state.get('kind') == 'guest':
+        from app.database.models import GuestPurchaseStatus
         from app.services.guest_purchase_service import (
             _create_nalogo_receipt_for_purchase,
             fulfill_purchase,
+            is_delivered_to_existing_account,
             notify_gift_claim_available,
         )
 
@@ -149,6 +157,10 @@ async def fulfill_payhot_payment(db, service, payment_id):
         if purchase is None or purchase.payment_id != payment.order_id:
             raise ValueError('PayHot guest fulfillment mismatch')
         if purchase.is_gift:
+            # Розыгрыши: подарок, оплаченный провайдером, даёт билеты покупателю (commit уже сделан).
+            from app.services.raffle.accrual import notify_guest_gift
+
+            notify_guest_gift(purchase.id)
             if await _claim(db, payment_id, 'guest_notification') is None:
                 return
             try:
@@ -171,7 +183,14 @@ async def fulfill_payhot_payment(db, service, payment_id):
         else:
             # Shared guest fulfillment is keyed by its durable purchase token.
             result = await fulfill_purchase(db, purchase.token)
-            if result is None or result.status != 'delivered':
+            # Покупка на существующий аккаунт с активной подпиской ждёт его владельца:
+            # оплата зачислена, ждать дальше здесь нечего.
+            waits_for_owner = (
+                result is not None
+                and result.status == GuestPurchaseStatus.PENDING_ACTIVATION.value
+                and is_delivered_to_existing_account(result)
+            )
+            if not waits_for_owner and (result is None or result.status != GuestPurchaseStatus.DELIVERED.value):
                 raise RuntimeError('PayHot guest fulfillment pending')
             await _complete(db, payment_id, 'guest')
         return
@@ -310,16 +329,10 @@ async def _send_referral_receipts(db, service, payer_id, state):
         if user is None or (amount <= 0 and days <= 0):
             continue
         texts = get_texts(user.language)
-        reward = (
-            texts.t('REFERRAL_REWARD_DAYS', '{days} дн. подписки').format(days=days)
-            if days
-            else settings.format_price(amount)
-        )
+        reward = texts.t('REFERRAL_REWARD_DAYS').format(days=days) if days else settings.format_price(amount)
         if days and tariff_name:
             reward += f' ({html.escape(tariff_name)})'
-        message = texts.t(
-            'REFERRAL_GIFT_UI_006', '🎉 <b>Бонус по реферальной программе!</b>\n\n🎁 Начислено: {value1}'
-        ).format(value1=reward)
+        message = texts.t('REFERRAL_GIFT_UI_006').format(value1=reward)
         try:
             await send_referral_notification(
                 getattr(service, 'bot', None),

@@ -68,6 +68,7 @@ from app.database.models import (
     WelcomeText,
     WheelSpin,
     WithdrawalRequest,
+    WithdrawalRequestStatus,
     YooKassaPayment,
 )
 from app.external.remnawave_api import RemnaWaveAPI
@@ -111,6 +112,56 @@ async def _count_referrals(db: AsyncSession, user_id: int) -> int:
     result = await db.execute(select(func.count()).select_from(User).where(User.referred_by_id == user_id))
     value = result.scalar()
     return int(value) if isinstance(value, int) else 0
+
+
+async def _cancel_newer_pending_withdrawal(db: AsyncSession, primary: User, secondary: User) -> list[int]:
+    """Заявки на вывод в ожидании у обоих аккаунтов: после объединения допустима одна.
+
+    Остаётся более ранняя (без даты — считается поздней), более новая отменяется, и её
+    удержание возвращается на баланс своего аккаунта — до переноса баланса, так что
+    деньги приходят к основному аккаунту вместе с остальным балансом. Пользователи уже
+    заблокированы: порядок блокировок «пользователь → заявка» соблюдён.
+    """
+    from app.services.referral_withdrawal_service import AUTO_CANCEL_MERGE_COMMENT, referral_withdrawal_service
+
+    pending = (
+        (
+            await db.execute(
+                select(WithdrawalRequest)
+                .where(
+                    WithdrawalRequest.user_id.in_((primary.id, secondary.id)),
+                    WithdrawalRequest.status == WithdrawalRequestStatus.PENDING.value,
+                )
+                .order_by(WithdrawalRequest.created_at.asc().nulls_last(), WithdrawalRequest.id.asc())
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if len({request.user_id for request in pending}) < 2:
+        return []
+
+    cancelled: list[int] = []
+    for request in pending[1:]:
+        owner = primary if request.user_id == primary.id else secondary
+        if await referral_withdrawal_service.close_pending_request(
+            db,
+            request,
+            owner,
+            to_status=WithdrawalRequestStatus.CANCELLED.value,
+            comment=AUTO_CANCEL_MERGE_COMMENT,
+        ):
+            cancelled.append(request.id)
+    logger.warning(
+        'Объединение аккаунтов: более новая заявка на вывод отменена',
+        primary_id=primary.id,
+        secondary_id=secondary.id,
+        kept_request_id=pending[0].id,
+        cancelled_request_ids=cancelled,
+    )
+    return cancelled
 
 
 async def _promo_group_priority(db: AsyncSession, group_id: int | None) -> int:
@@ -491,18 +542,16 @@ async def _handle_subscription_merge(
         secondary: Вторичный пользователь.
         keep_subscription_from: 'primary' или 'secondary' — чью подписку оставить.
     """
-    # Multi-tariff mode: transfer ALL subscriptions from secondary to primary
-    # Handles uq_subscriptions_user_tariff_active: (user_id, tariff_id) WHERE status IN ('active','trial')
+    # Multi-tariff mode: transfer ALL subscriptions from secondary to primary.
+    # Живая подписка secondary того же тарифа, что живёт у primary, переезжает
+    # копией тарифа: оплаченное время обеих сохраняется, а частичный индекс
+    # uq_subscriptions_user_tariff_active копии не держит.
     if settings.is_multi_tariff_enabled():
-        secondary_subs = list(getattr(secondary, 'subscriptions', None) or [])
-        primary_subs = list(getattr(primary, 'subscriptions', None) or [])
-        secondary_legacy_panel_id = secondary.remnawave_id
+        from app.database.constants import ALIVE_SUBSCRIPTION_STATUSES
+        from app.database.crud.subscription import ensure_tariff_copy_key
 
-        # Build set of primary's active tariff_ids for conflict detection
-        primary_active_tariff_ids: set[int] = set()
-        for ps in primary_subs:
-            if ps.tariff_id is not None and ps.status in ('active', 'trial'):
-                primary_active_tariff_ids.add(ps.tariff_id)
+        secondary_subs = list(getattr(secondary, 'subscriptions', None) or [])
+        secondary_legacy_panel_id = secondary.remnawave_id
 
         transferred: list[Subscription] = []
         if secondary_subs:
@@ -510,56 +559,15 @@ async def _handle_subscription_merge(
                 sub_tariff_id = getattr(sub, 'tariff_id', None)
                 sub_remnawave_id = getattr(sub, 'remnawave_id', None)
 
-                # Check for tariff conflict: primary already has active sub for the same tariff
-                if (
-                    sub_tariff_id is not None
-                    and sub.status in ('active', 'trial')
-                    and sub_tariff_id in primary_active_tariff_ids
-                ):
-                    # Resolve conflict: keep the subscription with the later end_date
-                    primary_conflict = next(
-                        (
-                            ps
-                            for ps in primary_subs
-                            if ps.tariff_id == sub_tariff_id and ps.status in ('active', 'trial')
-                        ),
-                        None,
-                    )
-                    if primary_conflict:
-                        primary_end = getattr(primary_conflict, 'end_date', None)
-                        secondary_end = getattr(sub, 'end_date', None)
-                        # None end_date = lifetime/unlimited → always wins over a finite date
-                        secondary_wins = (secondary_end is None and primary_end is not None) or (
-                            secondary_end is not None and primary_end is not None and secondary_end > primary_end
+                if sub_tariff_id is not None and sub.status in ALIVE_SUBSCRIPTION_STATUSES:
+                    # Ключ — до смены владельца: иначе автосброс сессии упрётся в индекс.
+                    if await ensure_tariff_copy_key(db, sub, sub_tariff_id, user_id=primary.id):
+                        logger.info(
+                            'Account merge: same tariff on both accounts, subscription kept as a copy',
+                            tariff_id=sub_tariff_id,
+                            secondary_sub_id=sub.id,
+                            primary_id=primary.id,
                         )
-                        if secondary_wins:
-                            # Secondary sub is better — expire primary's, transfer secondary's
-                            logger.info(
-                                'Tariff conflict resolved: secondary sub wins, expiring primary sub',
-                                tariff_id=sub_tariff_id,
-                                primary_sub_id=primary_conflict.id,
-                                primary_end=str(primary_end),
-                                secondary_sub_id=sub.id,
-                                secondary_end=str(secondary_end),
-                            )
-                            primary_conflict.status = 'expired'
-                            primary_conflict.autopay_enabled = False
-                            await db.flush()
-                            sub.user_id = primary.id
-                            transferred.append(sub)
-                        else:
-                            # Primary sub is equal or better — expire secondary's, then transfer it as expired
-                            logger.info(
-                                'Tariff conflict resolved: primary sub kept, expiring secondary sub before transfer',
-                                tariff_id=sub_tariff_id,
-                                primary_sub_id=primary_conflict.id,
-                                secondary_sub_id=sub.id,
-                            )
-                            sub.status = 'expired'
-                            sub.autopay_enabled = False
-                            sub.user_id = primary.id
-                            transferred.append(sub)
-                        continue
 
                 sub.user_id = primary.id
                 transferred.append(sub)
@@ -749,6 +757,16 @@ async def execute_merge(
     # Refresh before transferring identity: with autoflush=False a later refresh
     # discards pending login changes. Stable order prevents opposing merge locks.
     if isinstance(primary, User):
+        # The secondary's transactions are reassigned below (FOR NO KEY UPDATE). Refund
+        # paths lock the source transaction before its payer (Transaction → User), so
+        # take those rows first: locking the users first would form a cycle with a
+        # refund of a secondary's payment holding its transaction and waiting for the user.
+        await db.execute(
+            select(Transaction.id)
+            .where(Transaction.user_id == secondary.id)
+            .order_by(Transaction.id)
+            .with_for_update(key_share=True)
+        )
         for account in sorted((primary, secondary), key=lambda account: account.id):
             await lock_user_for_update(db, account)
 
@@ -840,13 +858,15 @@ async def execute_merge(
         primary.email_verified_at = transferred_verified_at
         primary.email_verification_source = transferred_source
         primary.password_hash = transferred_password_hash
-        if replaced_email:
-            # Хвосты, привязанные к вытесненному адресу: смена email и сброс пароля.
-            primary.email_change_new = None
-            primary.email_change_code = None
-            primary.email_change_expires = None
-            primary.password_reset_token = None
-            primary.password_reset_expires = None
+        # Хвосты, выданные на прежний адрес primary (или без адреса): ссылка
+        # подтверждения, смена email и сброс пароля к перенесённому адресу не относятся.
+        primary.email_verification_token = None
+        primary.email_verification_expires = None
+        primary.email_change_new = None
+        primary.email_change_code = None
+        primary.email_change_expires = None
+        primary.password_reset_token = None
+        primary.password_reset_expires = None
         logger.info(
             'Перенесены email и пароль',
             primary_id=primary.id,
@@ -857,6 +877,12 @@ async def execute_merge(
     # Рефералов считаем ДО переназначения цепочки (§9): после него они все у primary.
     absorbed_referrals = await _count_referrals(db, secondary.id) if secondary.referral_code else 0
     keep_absorbed_referral_code = absorbed_referrals > 0 and await _count_referrals(db, primary.id) == 0
+
+    # 3a. Две заявки на вывод в ожидании: более новая отменяется, удержание — на
+    # баланс своего аккаунта до переноса баланса (иначе шаг 10 упрётся в индекс
+    # «одна заявка в ожидании на пользователя»).
+    if isinstance(primary, User):
+        await _cancel_newer_pending_withdrawal(db, primary, secondary)
 
     # 4. Суммируем баланс (включая отрицательный — долг не должен исчезать)
     transferred_kopeks = secondary.balance_kopeks
@@ -875,6 +901,14 @@ async def execute_merge(
         primary.has_had_paid_subscription = True
     if secondary.has_made_first_topup and not primary.has_made_first_topup:
         primary.has_made_first_topup = True
+    # Полученный триал тоже переносится (позднейшая отметка): объединение
+    # аккаунтов не должно открывать триал заново.
+    secondary_trial_used_at = getattr(secondary, 'trial_used_at', None)
+    primary_trial_used_at = getattr(primary, 'trial_used_at', None)
+    if secondary_trial_used_at is not None and (
+        primary_trial_used_at is None or secondary_trial_used_at > primary_trial_used_at
+    ):
+        primary.trial_used_at = secondary_trial_used_at
 
     # 4b. Объединение ограничений (берём наиболее строгое)
     if secondary.restriction_topup and not primary.restriction_topup:
@@ -1133,6 +1167,11 @@ async def execute_merge(
 
     # 10l. Переназначение wheel_spins
     await db.execute(update(WheelSpin).where(WheelSpin.user_id == secondary.id).values(user_id=primary.id))
+
+    # 10l-r. Розыгрыши: начисления, билеты, снимок, победы, участие (дедуп по PK), анкета
+    from app.services.raffle.account import merge_accounts as merge_raffle_accounts
+
+    await merge_raffle_accounts(db, primary.id, secondary.id)
 
     # 10m. Обновление FK ссылок в advertising_campaigns
     # partner_user_id — владение (переназначаем)

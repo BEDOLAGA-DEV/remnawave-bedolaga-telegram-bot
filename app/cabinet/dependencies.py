@@ -23,8 +23,12 @@ from app.services.registration_access_service import (
 from app.services.user_action_log_service import mark_user_seen, schedule_cabinet_action_log
 from app.services.user_revival_service import NotDeletedError, revive_deleted_user
 
-from .auth.jwt_handler import get_token_payload
-from .auth.telegram_auth import validate_telegram_init_data
+from .auth.jwt_handler import get_token_payload, token_auth_method, token_matches_auth_version
+from .auth.telegram_auth import (
+    IDENTITY_CHECK_INIT_DATA_MAX_AGE_SECONDS,
+    init_data_is_fresh,
+    validate_telegram_init_data,
+)
 from .ip_utils import get_client_ip
 
 
@@ -100,6 +104,16 @@ async def get_current_cabinet_user(
             detail='User not found',
         )
 
+    # Входы, открытые до сброса пароля или перехода аккаунта к владельцу ящика,
+    # больше не действуют.
+    if not token_matches_auth_version(payload, user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail='Invalid or expired token',
+            headers={'WWW-Authenticate': 'Bearer'},
+        )
+    request.state.cabinet_auth_method = token_auth_method(payload)
+
     # Validate Telegram initData first — we need its outcome both for the
     # cross-account guard (existing) and for the DELETED auto-revival
     # (new). Reading the header always; verification only when it's
@@ -108,9 +122,10 @@ async def get_current_cabinet_user(
     init_data_telegram_id: int | None = None
     init_data_matches_user = False
     if init_data_raw and user.telegram_id is not None:
-        # Use generous max_age: Telegram Desktop caches initData
-        # (https://github.com/telegramdesktop/tdesktop/issues/28303).
-        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=86400 * 30)
+        # Long window: Telegram Desktop caches initData
+        # (https://github.com/telegramdesktop/tdesktop/issues/28303). Stale data
+        # still exposes a different account; it only vouches for this one when fresh.
+        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=IDENTITY_CHECK_INIT_DATA_MAX_AGE_SECONDS)
         if tg_user is None:
             logger.warning(
                 'Telegram initData validation failed but header was present',
@@ -118,8 +133,7 @@ async def get_current_cabinet_user(
             )
         else:
             init_data_telegram_id = tg_user.get('id')
-            init_data_matches_user = init_data_telegram_id == user.telegram_id
-            if not init_data_matches_user:
+            if init_data_telegram_id != user.telegram_id:
                 # Defense in depth: cross-validate Telegram identity.
                 # The frontend sends X-Telegram-Init-Data on every request.
                 # This prevents cross-account token reuse when Telegram
@@ -136,6 +150,7 @@ async def get_current_cabinet_user(
                     detail='Session belongs to a different Telegram account. Please restart the app.',
                     headers={'WWW-Authenticate': 'Bearer'},
                 )
+            init_data_matches_user = init_data_is_fresh(init_data_raw)
 
     # Blacklist check happens BEFORE the status branching: a blacklisted
     # account must show as blacklisted regardless of whether it's also
@@ -236,9 +251,7 @@ async def get_current_cabinet_user(
 
     # Check maintenance mode (allow admins to pass)
     if maintenance_service.is_maintenance_active():
-        # Проверяем админа по telegram_id ИЛИ email
-        is_admin = settings.is_admin(telegram_id=user.telegram_id, email=user.email if user.email_verified else None)
-        if not is_admin:
+        if not is_user_admin_by_env(user).is_admin:
             status_info = maintenance_service.get_status_info()
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -255,13 +268,12 @@ async def get_current_cabinet_user(
         # Skip for email-only users (no telegram_id)
         if user.telegram_id is not None:
             # Skip admin check
-            is_admin = settings.is_admin(
-                telegram_id=user.telegram_id, email=user.email if user.email_verified else None
-            )
-            if not is_admin:
+            if not is_user_admin_by_env(user).is_admin:
                 from app.services.channel_subscription_service import channel_subscription_service
 
-                channels_with_status = await channel_subscription_service.get_channels_with_status(user.telegram_id)
+                channels_with_status = await channel_subscription_service.get_channels_with_status(
+                    user.telegram_id, recheck_missing=True
+                )
                 is_subscribed = (
                     all(ch['is_subscribed'] for ch in channels_with_status) if channels_with_status else True
                 )
@@ -323,13 +335,14 @@ async def get_optional_cabinet_user(
 
     user = await get_user_by_id(db, user_id)
 
-    if not user or user.status != 'active':
+    if not user or user.status != 'active' or not token_matches_auth_version(payload, user):
         return None
+    request.state.cabinet_auth_method = token_auth_method(payload)
 
     # Cross-validate Telegram identity (same as get_current_cabinet_user)
     init_data_raw = request.headers.get('X-Telegram-Init-Data')
     if init_data_raw and user.telegram_id is not None:
-        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=86400 * 30)
+        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=IDENTITY_CHECK_INIT_DATA_MAX_AGE_SECONDS)
         if tg_user and tg_user.get('id') != user.telegram_id:
             logger.warning(
                 'Telegram identity mismatch in optional auth',
@@ -340,6 +353,17 @@ async def get_optional_cabinet_user(
             return None
 
     return user
+
+
+def current_cabinet_auth_method(request: Request) -> str | None:
+    """Чем открыт вход текущего запроса (claim ``am``); None — неизвестно.
+
+    Заполняется зависимостью ``get_current_cabinet_user`` или
+    ``get_optional_cabinet_user``: в списке параметров ручки эта зависимость
+    должна идти после неё.
+    """
+    value = getattr(request.state, 'cabinet_auth_method', None)
+    return value if isinstance(value, str) else None
 
 
 async def get_current_admin_user(
@@ -449,21 +473,26 @@ def require_permission(*permissions: str):
                     detail=f'Permission denied: {reason}',
                 )
 
-        # Capture request details
+        # Capture request details. Bodies and query strings are redacted before they
+        # reach the audit log: audit_log:read holders must not see secrets (settings
+        # values, provider keys, passwords) that the APIs themselves mask.
+        from app.services.audit_log_redaction import redact_query_params, redact_request_body
+
+        request_path = str(request.url.path)
         details: dict = {
             'method': request.method,
-            'path': str(request.url.path),
+            'path': request_path,
         }
         query_params = dict(request.query_params)
         if query_params:
-            details['query_params'] = query_params
+            details['query_params'] = redact_query_params(query_params)
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             try:
                 body = await request.body()
                 if body:
                     import json
 
-                    details['request_body'] = json.loads(body)
+                    details['request_body'] = redact_request_body(request_path, json.loads(body))
             except Exception:
                 pass
 

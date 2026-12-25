@@ -99,6 +99,40 @@ async def checkpoint_managed_deletion(session_factory, api, panel_id, *, now=Non
     return True
 
 
+async def abandon_unstarted_migration(db, subscription_id) -> bool:
+    """Return to legacy when the account vanished before its migration finished.
+
+    A prepared ledger holds no allowances yet, so nothing is lost; keeping it would
+    leave the subscription ``migrating`` forever and refuse every later payment.
+    """
+    subscription, _ = await lock_accounting_subscription(db, subscription_id)
+    loaded = await load_account(db, subscription_id)
+    if subscription.traffic_accounting_mode != 'migrating' or loaded is None or loaded[1].phase != 'prepared':
+        return False
+    await db.delete(loaded[1])
+    subscription.traffic_accounting_mode = 'legacy'
+    await db.flush()
+    return True
+
+
+async def suspend_deleted_account(db, subscription_id) -> None:
+    """The panel reported the account as deleted: wait for the next paid intent.
+
+    Same state as ``checkpoint_managed_deletion``, but the account is already gone, so
+    the last confirmed remainder stays. A paid grant re-arms recreation from here.
+    """
+    if await abandon_unstarted_migration(db, subscription_id):
+        return
+    loaded = await load_account(db, subscription_id)
+    if loaded is None or loaded[1].phase not in {'ready', 'unlimited'}:
+        return
+    state = loaded[1]
+    state.recreation_previous_phase = state.phase
+    state.phase = 'suspended'
+    state.activation_requested = False
+    await db.flush()
+
+
 async def retire_managed_account(db, subscription_id, *, now=None):
     """Retire paid rights during the existing destructive subscription cleanup.
 
@@ -122,6 +156,8 @@ async def retire_managed_account(db, subscription_id, *, now=None):
     await save_account(db, subscription_id, retired, expected_revision=state.revision)
     state.phase = 'suspended'
     state.recreation_previous_phase = 'ready'
+    # Cleanup may interrupt a migration: nobody would finish it after this point.
+    subscription.traffic_accounting_mode = 'managed'
     state.base_budget_bytes = 0
     state.next_refresh_at = None
     state.activation_requested = False

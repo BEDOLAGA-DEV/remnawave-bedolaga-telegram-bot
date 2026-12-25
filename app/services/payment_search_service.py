@@ -50,7 +50,7 @@ from app.services.landing_payment_records import exclude_landing_duplicates, fet
 from app.services.payment_verification_service import (
     PendingPayment,
     _build_record,
-    _metadata_is_balance,
+    _metadata_is_checkable,
     _parse_cryptobot_amount_kopeks,
 )
 
@@ -267,7 +267,7 @@ async def _search_yookassa(db: AsyncSession, params: SearchParams) -> list[Pendi
     result = await db.execute(stmt)
     records: list[PendingPayment] = []
     for payment in result.scalars().all():
-        if not _metadata_is_balance(payment):
+        if not _metadata_is_checkable(payment):
             continue
         record = _build_record(
             PaymentMethod.YOOKASSA,

@@ -1,23 +1,30 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import structlog
 from aiogram import Bot, Dispatcher
-from fastapi import FastAPI, Response, status
+from fastapi import FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware import Middleware
 
 from app.cabinet.apple_iap import apple_iap_only_router
 from app.config import settings
+from app.localization.texts import get_texts
 from app.services.disposable_email_service import disposable_email_service
 from app.services.payment_service import PaymentService
-from app.webapi.docs import add_redoc_endpoint
+from app.services.traffic_accounting import AccountingConflict
+from app.webapi.dependencies import has_valid_api_token
+from app.webapi.docs import add_docs_endpoints
 
 from . import payments, telegram
+from .body_limit import RequestBodyLimitMiddleware
+from .security_headers import SecurityHeadersMiddleware
 
 
 logger = structlog.get_logger(__name__)
@@ -53,14 +60,15 @@ def _create_base_app(lifespan: Any = None) -> FastAPI:
         app = FastAPI(
             title='Bedolaga Unified Server',
             version=settings.WEB_API_VERSION,
-            docs_url=docs_config.get('docs_url'),
+            docs_url=None,
             redoc_url=None,
             openapi_url=docs_config.get('openapi_url'),
             lifespan=lifespan,
         )
 
-        add_redoc_endpoint(
+        add_docs_endpoints(
             app,
+            docs_url=docs_config.get('docs_url'),
             redoc_url=docs_config.get('redoc_url'),
             openapi_url=docs_config.get('openapi_url'),
             title='Bedolaga Unified Server',
@@ -95,20 +103,67 @@ def _create_base_app(lifespan: Any = None) -> FastAPI:
             else:
                 app.include_router(apple_iap_only_router)
 
+    _install_body_limit(app)
+    app.add_exception_handler(AccountingConflict, _traffic_accounting_busy)
     _attach_docs_alias(app, app.docs_url)
     return app
 
 
+async def _traffic_accounting_busy(request: Request, error: Exception) -> JSONResponse:
+    """Nothing was charged: accounting refuses before the money moves, and a retry is safe."""
+    logger.warning('Traffic accounting refused the request', path=request.url.path, error=str(error))
+    return JSONResponse(
+        {
+            'detail': {
+                'code': 'traffic_accounting_busy',
+                'message': get_texts(settings.DEFAULT_LANGUAGE).t('SUBSCRIPTION_UI_TRAFFIC_BALANCE_RETRY'),
+            }
+        },
+        status_code=status.HTTP_409_CONFLICT,
+    )
+
+
+def _install_body_limit(app: FastAPI) -> None:
+    """Cap request bodies per path before any route (and its auth) runs.
+
+    Appended as the innermost user middleware rather than via add_middleware
+    (which puts it outermost): CORS then still decorates the 413, so a cabinet on
+    another origin sees "too large" instead of an opaque network error.
+    """
+    app.user_middleware.append(Middleware(RequestBodyLimitMiddleware))
+
+
+# Only these subdirectories of MEDIA_UPLOAD_DIR are public (news media). Mounting the
+# whole directory would publish anything under it, .env and backups included, if the
+# setting ever pointed at the application root.
+_PUBLIC_UPLOAD_SUBDIRS: tuple[str, ...] = ('images', 'videos', 'thumbnails')
+
+
+class _PublicMediaFiles(StaticFiles):
+    """StaticFiles that never serves hidden files or anything inside hidden directories."""
+
+    def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:
+        if any(part.startswith('.') for part in PurePosixPath(path).parts):
+            return '', None
+        return super().lookup_path(path)
+
+
 def _mount_uploads_static(app: FastAPI) -> None:
-    """Mount the media uploads directory as a static file server at /uploads."""
+    """Mount the public media subdirectories of the uploads directory at /uploads."""
     uploads_path = settings.get_media_upload_path()
-    uploads_path.mkdir(parents=True, exist_ok=True)
     try:
-        app.mount('/uploads', StaticFiles(directory=uploads_path), name='media-uploads')
-        # The cabinet's standard reverse proxy only forwards /api/* to this app.
-        app.mount('/cabinet/uploads', StaticFiles(directory=uploads_path), name='cabinet-media-uploads')
+        for subdir in _PUBLIC_UPLOAD_SUBDIRS:
+            directory = uploads_path / subdir
+            directory.mkdir(parents=True, exist_ok=True)
+            app.mount(f'/uploads/{subdir}', _PublicMediaFiles(directory=directory), name=f'media-uploads-{subdir}')
+            # The cabinet's standard reverse proxy only forwards /api/* to this app.
+            app.mount(
+                f'/cabinet/uploads/{subdir}',
+                _PublicMediaFiles(directory=directory),
+                name=f'cabinet-media-uploads-{subdir}',
+            )
         logger.info('Media uploads static files mounted at /uploads', uploads_path=str(uploads_path))
-    except RuntimeError as error:  # pragma: no cover - defensive guard
+    except (RuntimeError, OSError) as error:  # pragma: no cover - defensive guard
         logger.warning('Failed to mount media uploads static files', error=error)
 
 
@@ -169,6 +224,8 @@ def create_unified_app(
                     )
 
     app = _create_base_app(lifespan=lifespan)
+    # Добавлен после CORS, поэтому оборачивает его: заголовки получают все ответы, включая статику.
+    app.add_middleware(SecurityHeadersMiddleware)
 
     app.state.bot = bot
     app.state.dispatcher = dispatcher
@@ -285,7 +342,11 @@ def create_unified_app(
     unified_health_path = '/health/unified' if settings.is_web_api_enabled() else '/health'
 
     @app.get(unified_health_path)
-    async def unified_health() -> JSONResponse:
+    async def unified_health(request: Request) -> JSONResponse:
+        # Публично — только статус; подробности конфигурации — по ключу Web API.
+        if not await has_valid_api_token(request):
+            return JSONResponse({'status': 'ok'})
+
         webhook_path = settings.get_telegram_webhook_path() if enable_telegram_webhook else None
 
         telegram_state = {
@@ -293,7 +354,7 @@ def create_unified_app(
             'running': bool(telegram_processor and telegram_processor.is_running),
             'url': settings.get_telegram_webhook_url(),
             'path': webhook_path,
-            'secret_configured': bool(settings.WEBHOOK_SECRET_TOKEN),
+            'secret_configured': bool(settings.get_telegram_webhook_secret()),
             'queue_maxsize': settings.get_webhook_queue_maxsize(),
             'workers': settings.get_webhook_worker_count(),
         }

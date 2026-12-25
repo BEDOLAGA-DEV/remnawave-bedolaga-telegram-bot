@@ -99,6 +99,7 @@ async def test_dependencies_auto_revives_deleted_user_with_valid_init_data(db: A
             'app.cabinet.dependencies.validate_telegram_init_data',
             return_value={'id': 555, 'username': 'returning_user'},
         ),
+        patch('app.cabinet.dependencies.init_data_is_fresh', return_value=True),
         patch(
             'app.cabinet.dependencies.blacklist_service.is_user_blacklisted',
             AsyncMock(return_value=(False, None)),
@@ -323,6 +324,7 @@ async def test_dependencies_auto_revive_persists_via_db_commit(db: AsyncMock) ->
             'app.cabinet.dependencies.validate_telegram_init_data',
             return_value={'id': 555, 'username': 'returning_user'},
         ),
+        patch('app.cabinet.dependencies.init_data_is_fresh', return_value=True),
         patch(
             'app.cabinet.dependencies.blacklist_service.is_user_blacklisted',
             AsyncMock(return_value=(False, None)),
@@ -413,4 +415,40 @@ async def test_dependencies_deleted_email_only_user_without_telegram_id(
     # to any specific user. An email-only user CAN go open the bot via
     # /start with their referral chain to bootstrap.
     assert detail['telegram_deep_link'] == 'https://t.me/mybot?start=revive'
+    assert user.status == UserStatus.DELETED.value
+
+
+@pytest.mark.asyncio
+async def test_dependencies_stale_init_data_does_not_revive(
+    db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Signed initData older than a day still identifies the account but never revives it."""
+    user = _make_user(status_value=UserStatus.DELETED.value, telegram_id=555)
+    from app.cabinet.dependencies import settings as deps_settings
+
+    monkeypatch.setattr(deps_settings, 'BOT_USERNAME', 'mybot', raising=False)
+
+    with (
+        patch('app.cabinet.dependencies.get_token_payload', return_value={'sub': '100', 'type': 'access'}),
+        patch('app.cabinet.dependencies.get_user_by_id', AsyncMock(return_value=user)),
+        patch(
+            'app.cabinet.dependencies.validate_telegram_init_data',
+            return_value={'id': 555, 'username': 'returning_user'},
+        ),
+        patch('app.cabinet.dependencies.init_data_is_fresh', return_value=False),
+        patch(
+            'app.cabinet.dependencies.blacklist_service.is_user_blacklisted',
+            AsyncMock(return_value=(False, None)),
+        ),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await get_current_cabinet_user(
+                request=_make_request(init_data='signed-but-two-days-old'),
+                credentials=_credentials(),
+                db=db,
+            )
+
+    assert exc.value.status_code == status.HTTP_403_FORBIDDEN
+    assert exc.value.detail['code'] == 'account_deleted'
     assert user.status == UserStatus.DELETED.value

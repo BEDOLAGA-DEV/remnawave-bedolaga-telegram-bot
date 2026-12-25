@@ -294,7 +294,10 @@ async def count_level_payments(db: AsyncSession, referrer_id: int, referral_id: 
     админ его задал: он ставит «не больше 5 выплат на реферала» и не получает ни
     одной. Считается то, что заплатил этот уровень, а не вся история пары.
     """
-    query = select(func.count(ReferralEarning.id)).where(
+    from app.database.crud.referral import earning_payment_count
+
+    # Выплаты, а не строки: сторно частичного возврата выделяет строку той же выплаты.
+    query = select(earning_payment_count()).where(
         ReferralEarning.user_id == referrer_id,
         ReferralEarning.referral_id == referral_id,
         ReferralEarning.level == level,
@@ -893,7 +896,7 @@ async def grant_reward_days(db: AsyncSession, user: User, days: int, tariff_id: 
     с ним он снял бы триальный флаг и превратил триал в фантомную платную подписку
     (баг #629889), а сама подписка уже и так нужного тарифа — мы её по нему нашли.
     """
-    from app.database.crud.subscription import extend_subscription
+    from app.database.crud.subscription import _lock_subscription_row, extend_subscription
     from app.services.subscription_service import SubscriptionService
 
     if days <= 0:
@@ -916,6 +919,20 @@ async def grant_reward_days(db: AsyncSession, user: User, days: int, tariff_id: 
             return DaysGrant(failure='no_subscription')
 
     if not created:
+        # Цель выбрана до lock'а: пока ждали строку, подписку могли отключить или
+        # перевести в черновик. Проверяем то же правило на перечитанной строке,
+        # иначе продление подняло бы отключённую подписку в ACTIVE.
+        await _lock_subscription_row(db, subscription)
+        blocked = _DAYS_TARGET_BLOCKED_STATUSES.get((subscription.status or '').lower())
+        if blocked:
+            logger.info(
+                'Дни не выданы: подписку изменили, пока выбирали её для награды',
+                user_id=user.id,
+                subscription_id=subscription.id,
+                status=subscription.status,
+                reason=blocked,
+            )
+            return DaysGrant(failure=blocked)
         await extend_subscription(db, subscription, days)
 
     # Всё, что нужно после похода в панель, снимаем ДО него: при ошибке панельный
@@ -1003,8 +1020,13 @@ async def award_referral_rewards(
     event: str,
     topup_amount_kopeks: int = 0,
     bot=None,
+    source_transaction_id: int | None = None,
 ) -> list[GrantOutcome]:
     """Посчитать и выдать награды всей цепочке. Возвращает фактически выданное.
+
+    При выключенной реферальной программе награды не выдаются вовсе — ни деньгами,
+    ни днями. ``source_transaction_id`` — пополнение, с которого идут награды:
+    строки ledger'а ссылаются на него, по нему комиссия сторнируется.
 
     Порядок внутри одного получателя — сначала дни, потом деньги. Это не вкусовщина:
     ``add_user_balance`` умеет триггерить авто-продление подписки с баланса, и если
@@ -1015,6 +1037,21 @@ async def award_referral_rewards(
     обрабатывается по звеньям, сбой звена логируется и не прерывает обход.
     """
     from app.database.crud.referral import get_user_campaign_id
+
+    if not settings.is_referral_program_enabled():
+        logger.info('Реферальная программа выключена, награды не выдаются', referee_id=referee.id, reward_event=event)
+        return []
+
+    from app.services.referral_commission_ledger import is_payment_disputed
+
+    if await is_payment_disputed(db, source_transaction_id):
+        logger.warning(
+            'Платёж оспорен, реферальные награды не выдаются',
+            referee_id=referee.id,
+            reward_event=event,
+            source_transaction_id=source_transaction_id,
+        )
+        return []
 
     components = await build_reward_components(db, referee, event=event, topup_amount_kopeks=topup_amount_kopeks)
     if not components:
@@ -1027,7 +1064,13 @@ async def award_referral_rewards(
     for component in components:
         try:
             outcome = await _grant_one(
-                db, component, referee_id=referee_id, event=event, campaign_id=campaign_id, bot=bot
+                db,
+                component,
+                referee_id=referee_id,
+                event=event,
+                campaign_id=campaign_id,
+                bot=bot,
+                source_transaction_id=source_transaction_id,
             )
         except Exception as error:
             # Изоляция по звеньям: сбой на одном получателе не должен съедать
@@ -1059,6 +1102,7 @@ async def _grant_one(
     event: str,
     campaign_id: int | None,
     bot=None,
+    source_transaction_id: int | None = None,
 ) -> GrantOutcome | None:
     """Выдать один компонент награды одному получателю.
 
@@ -1070,6 +1114,7 @@ async def _grant_one(
     from app.database.crud.referral import create_referral_earning
     from app.database.crud.user import add_user_balance
     from app.database.models import TransactionType
+    from app.services.referral_commission_ledger import credit_referral_commission
 
     recipient = await get_user_by_id(db, component.recipient_id)
     if recipient is None:
@@ -1108,6 +1153,7 @@ async def _grant_one(
                 level=component.level,
                 days_granted=grant.days,
                 tariff_id=component.tariff_id,
+                source_transaction_id=source_transaction_id,
             )
         else:
             outcome.failure = grant.failure
@@ -1125,38 +1171,56 @@ async def _grant_one(
             if component.is_referrer
             else 'Бонус по реферальной программе'
         )
-        credited = await add_user_balance(
-            db,
-            recipient,
-            component.money_kopeks,
-            description,
-            transaction_type=TransactionType.REFERRAL_REWARD,
-            bot=bot,
-        )
-        if credited:
-            outcome.money_credited = component.money_kopeks
-            # Порядок «сначала деньги, потом строка ledger'а» выбран осознанно.
-            # Атомарности между ними нет: add_user_balance коммитит сам. Если
-            # запись строки упадёт, у пользователя останутся деньги без записи —
-            # заработок будет НЕДОоценён. Обратный порядок при том же сбое дал бы
-            # строку без денег, то есть завысил бы сумму, доступную к выводу.
-            # Из двух расхождений безопасно только первое.
-            #
-            # Строка пишется ТОЛЬКО за пригласившего: приглашённому деньги идут
-            # транзакцией на баланс, и так было всегда — запись их в
-            # referral_earnings раздула бы его «реферальный доход» и, что хуже,
-            # сумму, доступную к выводу.
-            if component.is_referrer:
-                await create_referral_earning(
-                    db=db,
-                    user_id=referrer_id,
-                    referral_id=referee_id,
-                    amount_kopeks=component.money_kopeks,
-                    reason=_money_reason(event),
-                    campaign_id=campaign_id,
-                    reward_type=ReferralRewardType.MONEY.value,
-                    level=component.level,
+        # Пригласившему деньги и строка ledger'а пишутся одним commit: сбой между
+        # ними не оставит ни денег без строки, ни строки без денег.
+        #
+        # Строка пишется ТОЛЬКО за пригласившего: приглашённому деньги идут
+        # транзакцией на баланс, и так было всегда — запись их в
+        # referral_earnings раздула бы его «реферальный доход» и, что хуже,
+        # сумму, доступную к выводу.
+        if component.is_referrer:
+            credited = await credit_referral_commission(
+                db,
+                recipient=recipient,
+                referral_id=referee_id,
+                amount_kopeks=component.money_kopeks,
+                description=description,
+                reason=_money_reason(event),
+                campaign_id=campaign_id,
+                source_transaction_id=source_transaction_id,
+                level=component.level,
+            )
+        else:
+            from app.services.referral_commission_ledger import (
+                REFUSED_REFUNDED,
+                CommissionCredit,
+                is_payment_fully_refunded,
+            )
+
+            if await is_payment_fully_refunded(db, source_transaction_id):
+                # Платёж уже возвращён целиком: бонуса приглашённому за него нет.
+                credited = CommissionCredit(refused=REFUSED_REFUNDED)
+            else:
+                credited = await add_user_balance(
+                    db,
+                    recipient,
+                    component.money_kopeks,
+                    description,
+                    transaction_type=TransactionType.REFERRAL_REWARD,
+                    bot=bot,
                 )
+        if credited:
+            # Пригласившему после частичного возврата зачислен только остаток.
+            outcome.money_credited = getattr(credited, 'credited_kopeks', component.money_kopeks)
+        elif getattr(credited, 'refused', None):
+            outcome.failure = outcome.failure or f'source_{credited.refused}'
+            logger.info(
+                'Реферальные деньги не начислены: платёж-источник оспорен или возвращён',
+                recipient_id=recipient.id,
+                level=component.level,
+                amount_kopeks=component.money_kopeks,
+                refused=credited.refused,
+            )
         else:
             outcome.failure = outcome.failure or 'balance_failed'
             logger.error(
@@ -1311,7 +1375,7 @@ async def build_level_views(
             if config.trigger == ReferralRewardTrigger.REGISTRATION.value:
                 percent = 0
             if percent:
-                rewards.append(texts.t('REFERRAL_REWARD_PERCENT_OF_SUM', '{percent}% от суммы').format(percent=percent))
+                rewards.append(texts.t('REFERRAL_REWARD_PERCENT_OF_SUM').format(percent=percent))
             if config.referrer_fixed_kopeks:
                 rewards.append(settings.format_price(config.referrer_fixed_kopeks))
         if (
@@ -1323,9 +1387,7 @@ async def build_level_views(
             tariff_suffix = ''
             if config.referrer_tariff_id and config.referrer_tariff_id in names:
                 tariff_suffix = f' ({names[config.referrer_tariff_id]})'
-            rewards.append(
-                texts.t('REFERRAL_REWARD_DAYS', '{days} дн. подписки').format(days=config.referrer_days) + tariff_suffix
-            )
+            rewards.append(texts.t('REFERRAL_REWARD_DAYS').format(days=config.referrer_days) + tariff_suffix)
 
         # Ступень, по которой пригласившему ничего не причитается, из общего
         # перечня выпадает — обещать нечего. Но СВОЯ обязана остаться: в режиме
@@ -1339,7 +1401,7 @@ async def build_level_views(
             # обнуляет доход. Скрытая ступень делала этот обрыв необъяснимым.
             if not (tier_mode or is_current):
                 continue
-            rewards.append(texts.t('REFERRAL_TIER_NO_REFERRER_REWARD', 'вам не начисляется'))
+            rewards.append(texts.t('REFERRAL_TIER_NO_REFERRER_REWARD'))
 
         views.append(
             LevelView(
@@ -1412,7 +1474,7 @@ async def describe_reward_choice_sides(
         # а здесь получатель именно прямой, и в цепочке, и в рангах.
         percent = _resolve_percent(config, viewer, direct=True)
         if percent:
-            money_parts.append(texts.t('REFERRAL_REWARD_PERCENT_OF_SUM', '{percent}% от суммы').format(percent=percent))
+            money_parts.append(texts.t('REFERRAL_REWARD_PERCENT_OF_SUM').format(percent=percent))
         if config.referrer_fixed_kopeks:
             money_parts.append(settings.format_price(config.referrer_fixed_kopeks))
 
@@ -1425,7 +1487,7 @@ async def describe_reward_choice_sides(
         suffix = ''
         if config.referrer_tariff_id and config.referrer_tariff_id in names:
             suffix = f' ({names[config.referrer_tariff_id]})'
-        days_label = texts.t('REFERRAL_REWARD_DAYS', '{days} дн. подписки').format(days=config.referrer_days) + suffix
+        days_label = texts.t('REFERRAL_REWARD_DAYS').format(days=config.referrer_days) + suffix
 
     return (' + '.join(money_parts) or None), days_label
 
@@ -1443,7 +1505,7 @@ def _describe_referee_parts(config: LevelConfig, names: dict[int, str], texts) -
         suffix = ''
         if config.referee_tariff_id and config.referee_tariff_id in names:
             suffix = f' ({names[config.referee_tariff_id]})'
-        parts.append(texts.t('REFERRAL_REWARD_DAYS', '{days} дн. подписки').format(days=config.referee_days) + suffix)
+        parts.append(texts.t('REFERRAL_REWARD_DAYS').format(days=config.referee_days) + suffix)
     return ' + '.join(parts) or None
 
 
@@ -1518,10 +1580,10 @@ async def describe_active_levels(
         elif tier_mode:
             # Ступень с нулевым порогом — стартовая. Без пометки она в лестнице
             # выглядит как ступень, условие которой забыли указать.
-            line += texts.t('REFERRAL_TIER_BASE', ' — стартовый')
+            line += texts.t('REFERRAL_TIER_BASE')
 
         if view.is_current:
-            line += texts.t('REFERRAL_TIER_YOU_ARE_HERE', '  ← ваш уровень')
+            line += texts.t('REFERRAL_TIER_YOU_ARE_HERE')
 
         lines.append(line)
 
@@ -1614,9 +1676,7 @@ async def describe_referee_bonus(
             tariff_suffix = ''
             if config.referee_tariff_id and config.referee_tariff_id in names:
                 tariff_suffix = f' ({names[config.referee_tariff_id]})'
-            parts.append(
-                texts.t('REFERRAL_REWARD_DAYS', '{days} дн. подписки').format(days=config.referee_days) + tariff_suffix
-            )
+            parts.append(texts.t('REFERRAL_REWARD_DAYS').format(days=config.referee_days) + tariff_suffix)
 
         if parts:
             return f'{" + ".join(parts)} {_trigger_label(config.trigger, texts)}'
@@ -1706,16 +1766,12 @@ def format_tier_progress(progress: TierProgress | None, language: str | None = N
     lines: list[str] = []
 
     if progress.current_level is None:
-        lines.append(texts.t('REFERRAL_TIER_NONE', '🏅 Уровень пока не открыт'))
+        lines.append(texts.t('REFERRAL_TIER_NONE'))
     else:
-        lines.append(texts.t('REFERRAL_TIER_CURRENT', '🏅 Ваш уровень: {level}').format(level=progress.current_level))
+        lines.append(texts.t('REFERRAL_TIER_CURRENT').format(level=progress.current_level))
 
     if progress.next_level is not None:
-        lines.append(
-            texts.t('REFERRAL_TIER_NEXT', 'До уровня {level}: ещё {count}').format(
-                level=progress.next_level, count=progress.next_remaining
-            )
-        )
+        lines.append(texts.t('REFERRAL_TIER_NEXT').format(level=progress.next_level, count=progress.next_remaining))
 
     return lines
 
@@ -1736,7 +1792,7 @@ def format_reward_total(money_kopeks: int, days: int, language: str | None = Non
     from app.localization.texts import get_texts
 
     texts = get_texts(language) if language else get_texts()
-    days_label = texts.t('REFERRAL_DAYS_SHORT', '{days} дн.').format(days=days)
+    days_label = texts.t('REFERRAL_DAYS_SHORT').format(days=days)
 
     if days and not money:
         return days_label
@@ -1771,18 +1827,12 @@ def legacy_percent_for_import(language: str = 'ru') -> tuple[int, list[str]]:
     if first_payment is not None:
         percent = first_payment
         notes.append(
-            texts.t(
-                'ADMIN_REFERRAL_LEVEL_LEGACY_FIRST',
-                'Взят процент первого платежа ({first_payment}%), а не общий ({general_percent}%) — повод уровня «первое пополнение».',
-            ).format(first_payment=first_payment, general_percent=settings.REFERRAL_COMMISSION_PERCENT)
+            texts.t('ADMIN_REFERRAL_LEVEL_LEGACY_FIRST').format(
+                first_payment=first_payment, general_percent=settings.REFERRAL_COMMISSION_PERCENT
+            )
         )
 
     if (settings.REFERRAL_RECURRING_COMMISSION_TIERS or '').strip():
-        notes.append(
-            texts.t(
-                'ADMIN_REFERRAL_LEVEL_LEGACY_TIERS',
-                'Ступени комиссии (REFERRAL_RECURRING_COMMISSION_TIERS) НЕ перенесены: у уровня одна ставка, лестницы по числу рефералов в нём нет.',
-            )
-        )
+        notes.append(texts.t('ADMIN_REFERRAL_LEVEL_LEGACY_TIERS'))
 
     return max(0, min(100, int(percent or 0))), notes

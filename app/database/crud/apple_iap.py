@@ -162,7 +162,10 @@ async def get_apple_transaction_by_transaction_id_for_update(
 ) -> AppleTransaction | None:
     """Get apple transaction with FOR UPDATE lock for safe concurrent access."""
     result = await db.execute(
-        select(AppleTransaction).where(AppleTransaction.transaction_id == transaction_id).with_for_update()
+        select(AppleTransaction)
+        .where(AppleTransaction.transaction_id == transaction_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 

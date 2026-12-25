@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+from datetime import UTC, datetime
 
 import structlog
 from aiogram import Bot
@@ -19,6 +20,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.database.database import AsyncSessionLocal
 from app.services.remnawave_webhook_service import RemnaWaveWebhookService
+from app.webserver.body_limit import read_body_limited
 
 
 logger = structlog.get_logger(__name__)
@@ -31,6 +33,56 @@ def _verify_signature(raw_body: bytes, received_signature: str, secret: str) -> 
     """Verify HMAC-SHA256 signature from RemnaWave backend."""
     expected = hmac.new(secret.encode('utf-8'), raw_body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, received_signature)
+
+
+# Подпись покрывает только тело, без метки времени и nonce: перехваченное
+# подписанное событие (user.disabled, user.expired…) можно переиграть. Повтор
+# того же тела в пределах окна отсекается по хэшу в Redis, событие старше окна —
+# по его timestamp.
+_REPLAY_WINDOW_SECONDS = 24 * 60 * 60
+_REPLAY_KEY_PREFIX = 'remnawave_webhook:seen:'
+
+
+def _replay_key(raw_body: bytes) -> str:
+    return _REPLAY_KEY_PREFIX + hashlib.sha256(raw_body).hexdigest()
+
+
+def _is_stale_event(payload: dict) -> bool:
+    raw = payload.get('timestamp')
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    try:
+        sent_at = datetime.fromisoformat(raw.strip().replace('Z', '+00:00'))
+    except ValueError:
+        return False
+    if sent_at.tzinfo is None:
+        sent_at = sent_at.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - sent_at).total_seconds() > _REPLAY_WINDOW_SECONDS
+
+
+async def _mark_seen(raw_body: bytes) -> bool:
+    """True — тело встречается впервые. Без Redis не блокируем: синхронизация с панелью важнее."""
+    from app.utils.cache import cache
+
+    if not cache._connected or cache.redis_client is None:
+        return True
+    try:
+        return bool(await cache.redis_client.set(_replay_key(raw_body), '1', ex=_REPLAY_WINDOW_SECONDS, nx=True))
+    except Exception as error:
+        logger.warning('RemnaWave webhook: Redis недоступен для дедупликации', error=error)
+        return True
+
+
+async def _forget_seen(raw_body: bytes) -> None:
+    """Событие не обработано по инфраструктурной причине — повтор панели должен пройти."""
+    from app.utils.cache import cache
+
+    if not cache._connected or cache.redis_client is None:
+        return
+    try:
+        await cache.redis_client.delete(_replay_key(raw_body))
+    except Exception as error:
+        logger.warning('RemnaWave webhook: не удалось снять отметку дедупликации', error=error)
 
 
 def create_remnawave_webhook_router(bot: Bot, webhook_service: RemnaWaveWebhookService | None = None) -> APIRouter:
@@ -60,18 +112,18 @@ def create_remnawave_webhook_router(bot: Bot, webhook_service: RemnaWaveWebhookS
 
     @router.post(webhook_path)
     async def remnawave_webhook(request: Request) -> JSONResponse:
-        raw_body = await request.body()
+        raw_body = await read_body_limited(request, _MAX_BODY_SIZE)
+        if raw_body is None:
+            logger.warning('RemnaWave webhook: payload too large', content_length=request.headers.get('content-length'))
+            return JSONResponse(
+                {'status': 'error', 'reason': 'payload_too_large'},
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
+
         if not raw_body:
             return JSONResponse(
                 {'status': 'error', 'reason': 'empty_body'},
                 status_code=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if len(raw_body) > _MAX_BODY_SIZE:
-            logger.warning('RemnaWave webhook: payload too large', raw_body_count=len(raw_body))
-            return JSONResponse(
-                {'status': 'error', 'reason': 'payload_too_large'},
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             )
 
         # Verify HMAC-SHA256 signature (always required)
@@ -124,6 +176,14 @@ def create_remnawave_webhook_router(bot: Bot, webhook_service: RemnaWaveWebhookS
         if not scope and '.' in event:
             scope = event.split('.', 1)[0]
 
+        if _is_stale_event(payload):
+            logger.warning('RemnaWave webhook: событие старше окна повтора, пропускаем', event_name=event)
+            return JSONResponse({'status': 'ok', 'processed': False, 'reason': 'stale'})
+
+        if not await _mark_seen(raw_body):
+            logger.warning('RemnaWave webhook: повтор уже обработанного события, пропускаем', event_name=event)
+            return JSONResponse({'status': 'ok', 'processed': False, 'reason': 'duplicate'})
+
         if not isinstance(data, dict):
             data = {}
 
@@ -162,6 +222,7 @@ def create_remnawave_webhook_router(bot: Bot, webhook_service: RemnaWaveWebhookS
                     return JSONResponse({'status': 'ok', 'processed': False})
         except Exception:
             logger.error('RemnaWave webhook: failed to get database session')
+            await _forget_seen(raw_body)
             return JSONResponse(
                 {'status': 'error', 'reason': 'database_unavailable'},
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

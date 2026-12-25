@@ -8,13 +8,16 @@ On save, splits the payload back into two SystemSetting keys.
 import json
 import re
 from typing import Literal
+from urllib.parse import urlsplit
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database.models import User
+from app.services.settings_access_policy import is_env_admin
 from app.utils.button_styles_cache import (
     ALLOWED_STYLE_VALUES,
     BOT_LOCALES,
@@ -313,6 +316,49 @@ def _validate_update_payload(rows: list[RowConfig]) -> None:
                     )
 
 
+def _url_host(url: str | None) -> str:
+    try:
+        return (urlsplit((url or '').strip()).hostname or '').lower()
+    except ValueError:
+        return ''
+
+
+def _allowed_webapp_hosts() -> set[str]:
+    """Hosts of the cabinet and the Mini App: the only WebApp targets a delegated admin may use."""
+    candidates = [
+        settings.CABINET_URL,
+        getattr(settings, 'MINIAPP_CUSTOM_URL', ''),
+        getattr(settings, 'MINIAPP_PURCHASE_URL', ''),
+        getattr(settings, 'MENU_BUTTON_WEBAPP_URL', ''),
+    ]
+    return {host for host in (_url_host(url) for url in candidates) if host and host != 'example.com'}
+
+
+def _ensure_webapp_targets_allowed(rows: list[RowConfig], admin: User) -> None:
+    """A WebApp button receives the user's bot-signed initData, so it must open our own host.
+
+    Owners from ADMIN_IDS/ADMIN_EMAILS may point it anywhere. A button they saved stays
+    as is when a delegated admin re-saves the layout without touching it.
+    """
+    if is_env_admin(admin):
+        return
+    allowed = _allowed_webapp_hosts()
+    stored = get_cached_menu_layout().get('custom_buttons', {}) or {}
+    for row in rows:
+        for btn in row.buttons:
+            if btn.type != 'custom' or btn.open_in != 'webapp':
+                continue
+            if _url_host(btn.url) in allowed:
+                continue
+            previous = stored.get(btn.id) if isinstance(stored, dict) else None
+            if isinstance(previous, dict) and previous.get('open_in') == 'webapp' and previous.get('url') == btn.url:
+                continue
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f'Custom button "{btn.id}" in webapp mode must open the cabinet or Mini App host.',
+            )
+
+
 # ---- Routes ------------------------------------------------------------------
 
 
@@ -334,6 +380,7 @@ async def update_menu_layout(
 ):
     """Save full menu layout config. Splits into layout + button styles. Admin only."""
     _validate_update_payload(payload.rows)
+    _ensure_webapp_targets_allowed(payload.rows, admin)
 
     layout_data, button_styles_updates = _split_update(payload.rows)
 

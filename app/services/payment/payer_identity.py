@@ -16,6 +16,7 @@ MulenPay (письмо провайдера, 2026-09-15): поле ``client`` «
 from __future__ import annotations
 
 import hashlib
+import secrets
 import unicodedata
 from dataclasses import dataclass
 
@@ -126,9 +127,58 @@ def payer_from_user(record: PayerRecord) -> PayerIdentity:
     )
 
 
+#: Метка гостя в номере заказа: аккаунта нет, покупатель различается по суффиксу.
+GUEST_PAYER_REF = 'guest'
+#: Длина случайного суффикса номера заказа (48 бит): совпадение у одного
+#: плательщика практически исключено, а номер укладывается в лимит 64.
+ORDER_SUFFIX_HEX_LENGTH = 12
+#: Колонки ``order_id`` шлюзов — VARCHAR(64); TabPay и ParityPay ограничивают
+#: номер заказа тем же 64 на своей стороне.
+ORDER_ID_MAX_LENGTH = 64
+
+
+def account_payer_ref(user: object | None, user_id: int | None) -> str:
+    """Стабильный идентификатор аккаунта для номеров заказов и customer id шлюзов.
+
+    Telegram ID, если он есть; иначе ``u<id>`` — префикс не даёт спутать
+    внутренний номер с Telegram ID; без аккаунта — :data:`GUEST_PAYER_REF`.
+    Вебхуки ищут платёж по сохранённому номеру заказа целиком и эту часть не
+    разбирают, поэтому формат можно менять без миграции старых платежей.
+    """
+    if user is not None:
+        telegram_id = getattr(user, 'telegram_id', None)
+        if telegram_id:
+            return str(telegram_id)
+        account_id = getattr(user, 'id', None)
+        if account_id is not None:
+            return f'u{account_id}'
+    if user_id is not None:
+        return f'u{user_id}'
+    return GUEST_PAYER_REF
+
+
+def build_order_id(prefix: str, payer_ref: str, *, suffix_length: int = ORDER_SUFFIX_HEX_LENGTH) -> tuple[str, str]:
+    """Номер заказа ``<prefix><payer_ref>_<hex>``; возвращает его и случайный суффикс."""
+    suffix = secrets.token_hex((suffix_length + 1) // 2)[:suffix_length]
+    order_id = f'{prefix}{payer_ref}_{suffix}'
+    if len(order_id) > ORDER_ID_MAX_LENGTH:
+        raise ValueError('order_id длиннее допустимого')
+    return order_id, suffix
+
+
+def provider_customer_id(payer_ref: str, order_suffix: str) -> str:
+    """Customer id для шлюза: аккаунт — свой стабильный id, гость — id этой покупки."""
+    return f'guest-{order_suffix}' if payer_ref == GUEST_PAYER_REF else payer_ref
+
+
 def guest_payer_id(purchase_token: str) -> str:
     """Идентификатор гостя: сам токен покупки наружу не отдаём — по нему забирают подписку."""
     return 'guest-' + hashlib.sha256(purchase_token.encode()).hexdigest()[:16]
+
+
+def guest_email_payer_id(contact_value: str) -> str:
+    """Идентификатор гостя по оставленной почте: стабилен между покупками, саму почту не раскрывает."""
+    return 'guest-' + hashlib.sha256(('email:' + contact_value).encode(errors='replace')).hexdigest()[:32]
 
 
 def payer_from_guest(purchase_token: str, *, contact_type: str | None, contact_value: str | None) -> PayerIdentity:
@@ -138,7 +188,7 @@ def payer_from_guest(purchase_token: str, *, contact_type: str | None, contact_v
     platega_email = None
     if contact_type == 'email' and contact_value:
         platega_email = contact_value
-        user_id = 'guest-' + hashlib.sha256(('email:' + contact_value).encode(errors='replace')).hexdigest()[:32]
+        user_id = guest_email_payer_id(contact_value)
     # Гостевой username не подтверждает постоянный Telegram ID: его можно
     # сменить/передать. Для Platega требуется email либо аккаунт покупателя.
     return PayerIdentity(

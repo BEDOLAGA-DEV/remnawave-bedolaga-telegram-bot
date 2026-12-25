@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database.crud.tariff import get_tariff_by_id
 from app.database.models import User
+from app.services.remnawave_retry_queue import deliver_paid_change
 from app.services.subscription_service import SubscriptionService
 from app.services.traffic_reset_policy import lift_panel_traffic_limit, should_reset_traffic_on_daily_charge
 
@@ -57,6 +58,9 @@ async def toggle_subscription_pause(
         subscription = await lock_daily_accounting_subscription(db, subscription, user.id)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    # The accounting lock reloads the user row and drops its promo groups;
+    # load them again before pricing.
+    user = await lock_user_for_pricing(db, user.id)
 
     if subscription.is_trial:
         raise HTTPException(status_code=400, detail='Trial subscriptions must be converted through tariff purchase')
@@ -74,9 +78,14 @@ async def toggle_subscription_pause(
     new_paused_state = paused if paused is not None else (False if was_disabled else not is_currently_paused)
     if not new_paused_state and user.restriction_subscription:
         raise HTTPException(status_code=403, detail='Subscription renewal is restricted for this account')
+    if not new_paused_state and subscription.panel_disabled_at is not None:
+        # The model keeps a panel-disabled subscription DISABLED, so resuming would
+        # charge without restoring access. Refuse before any money moves.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail='Subscription was disabled by an administrator and cannot be resumed',
+        )
     transaction = None
-
-    subscription.is_daily_paused = new_paused_state
 
     # Apply group discount to daily price (consistent with DailySubscriptionService and miniapp resume)
     from app.services.pricing_engine import PricingEngine
@@ -138,6 +147,10 @@ async def toggle_subscription_pause(
             subscription.end_date = datetime.now(UTC) + timedelta(days=1)
             subscription.pending_panel_expire_at = subscription.end_date
 
+    # Set after the charge: the balance lock reloads the subscription from the
+    # database and would discard an earlier assignment.
+    subscription.is_daily_paused = new_paused_state
+
     if not new_paused_state and was_disabled:
         from app.services.traffic_purchase_service import stage_daily_resume_grant
 
@@ -166,29 +179,22 @@ async def toggle_subscription_pause(
         reset_traffic = subscription.traffic_accounting_mode != 'managed' and should_reset_traffic_on_daily_charge(
             tariff
         )
-        try:
-            subscription_service = SubscriptionService()
-            await subscription_service.create_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=reset_traffic,
-                reset_reason='суточное списание (возобновление)' if reset_traffic else None,
-            )
-            if reset_traffic:
-                subscription.traffic_used_gb = 0.0
-                await db.commit()
-                if was_limited:
-                    # PATCH сам по себе статус «трафик исчерпан» не снимает.
-                    await lift_panel_traffic_limit(db, subscription, service=subscription_service)
-        except Exception as e:
-            logger.error('Error syncing RemnaWave user on resume', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=user.id,
-                action='create',
-            )
+        subscription_service = SubscriptionService()
+        synced = await deliver_paid_change(
+            subscription_service,
+            db,
+            subscription,
+            user,
+            create=True,
+            reset_traffic=reset_traffic,
+            reset_reason='суточное списание (возобновление)' if reset_traffic else None,
+        )
+        if reset_traffic:
+            subscription.traffic_used_gb = 0.0
+            await db.commit()
+            if was_limited and synced is not None:
+                # PATCH сам по себе статус «трафик исчерпан» не снимает.
+                await lift_panel_traffic_limit(db, subscription, service=subscription_service)
 
     if new_paused_state:
         message = 'Daily subscription paused'

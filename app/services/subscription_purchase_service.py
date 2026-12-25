@@ -255,6 +255,9 @@ class PurchaseOptionsContext:
     period_map: dict[str, PurchasePeriodConfig]
     server_uuid_to_id: dict[str, int]
     payload: dict[str, Any]
+    # Серверы, которые уже есть у подписки: их можно оставить при продлении,
+    # даже если сервер с тех пор переполнен или закрыт для новых подключений.
+    owned_server_uuids: frozenset[str] = frozenset()
 
 
 class PurchaseValidationError(Exception):
@@ -497,6 +500,7 @@ class MiniAppSubscriptionPurchaseService:
             period_map=period_map,
             server_uuid_to_id=server_uuid_to_id,
             payload=payload,
+            owned_server_uuids=frozenset(own_squads),
         )
 
     def _build_traffic_config(
@@ -690,7 +694,18 @@ class MiniAppSubscriptionPurchaseService:
             raise PurchaseValidationError('Select at least one server', code='invalid_servers')
 
         if period.servers.max_selectable and len(servers) > period.servers.max_selectable:
-            servers = servers[: period.servers.max_selectable]
+            raise PurchaseValidationError('Too many servers selected', code='invalid_servers')
+
+        # Только предложенные серверы: каталог собран по промогруппе пользователя
+        # плюс его собственные серверы. Недоступный или переполненный сервер можно
+        # лишь оставить, если он уже есть у подписки, — но не подключить заново.
+        offered = {option.uuid: option for option in period.servers.options}
+        for uuid in servers:
+            option = offered.get(uuid)
+            if option is None:
+                raise PurchaseValidationError('Selected server is not available', code='invalid_servers')
+            if not option.is_available and uuid not in context.owned_server_uuids:
+                raise PurchaseValidationError('Selected server is not available', code='server_unavailable')
 
         devices = (
             selection_payload.get('devices')
@@ -726,16 +741,20 @@ class MiniAppSubscriptionPurchaseService:
 
         # PricingEngine — single source of truth (includes promo-offer internally).
         # Server validation is done via breakdown (avoids a duplicate DB query).
-        from app.services.pricing_engine import PricingEngine, pricing_engine
+        from app.services.pricing_engine import PricingEngine, ServerSelectionError, pricing_engine
 
-        pricing = await pricing_engine.calculate_classic_new_subscription_price(
-            db,
-            selection.period.days,
-            list(selection.servers),
-            selection.traffic_value,
-            selection.devices,
-            user=context.user,
-        )
+        try:
+            pricing = await pricing_engine.calculate_classic_new_subscription_price(
+                db,
+                selection.period.days,
+                list(selection.servers),
+                selection.traffic_value,
+                selection.devices,
+                user=context.user,
+                kept_squads=context.owned_server_uuids,
+            )
+        except ServerSelectionError as error:
+            raise PurchaseValidationError('Some selected servers are not available', code='invalid_servers') from error
 
         # Validate all requested servers were found
         server_ids = pricing.breakdown.get('server_ids', [])
@@ -800,10 +819,7 @@ class MiniAppSubscriptionPurchaseService:
         def build_discount_note(amount: int, percent: int) -> str | None:
             if not amount:
                 return None
-            return texts.t(
-                'MINIAPP_PURCHASE_BREAKDOWN_DISCOUNT_NOTE',
-                'Discount: -{amount} ({percent}%)',
-            ).format(
+            return texts.t('MINIAPP_PURCHASE_BREAKDOWN_DISCOUNT_NOTE').format(
                 amount=texts.format_price(amount),
                 percent=percent,
             )
@@ -846,10 +862,7 @@ class MiniAppSubscriptionPurchaseService:
 
         promo_discount_line = None
         if pricing.promo_discount_value:
-            promo_discount_line = texts.t(
-                'MINIAPP_PURCHASE_DISCOUNT_PROMO',
-                'Promo offer: -{amount} ({percent}%)',
-            ).format(
+            promo_discount_line = texts.t('MINIAPP_PURCHASE_DISCOUNT_PROMO').format(
                 amount=texts.format_price(pricing.promo_discount_value),
                 percent=pricing.promo_discount_percent,
             )
@@ -857,10 +870,7 @@ class MiniAppSubscriptionPurchaseService:
 
         breakdown = [
             {
-                'label': texts.t(
-                    'MINIAPP_PURCHASE_BREAKDOWN_BASE',
-                    'Base plan',
-                ),
+                'label': texts.t('MINIAPP_PURCHASE_BREAKDOWN_BASE'),
                 'value': texts.format_price(details.get('base_price', 0)),
             }
         ]
@@ -875,10 +885,7 @@ class MiniAppSubscriptionPurchaseService:
 
         if details.get('total_traffic_price'):
             traffic_item = {
-                'label': texts.t(
-                    'MINIAPP_PURCHASE_BREAKDOWN_TRAFFIC',
-                    'Traffic',
-                ),
+                'label': texts.t('MINIAPP_PURCHASE_BREAKDOWN_TRAFFIC'),
                 'value': texts.format_price(details['total_traffic_price']),
             }
             traffic_discount_note = build_discount_note(
@@ -892,10 +899,7 @@ class MiniAppSubscriptionPurchaseService:
 
         if details.get('total_servers_price'):
             servers_item = {
-                'label': texts.t(
-                    'MINIAPP_PURCHASE_BREAKDOWN_SERVERS',
-                    'Servers',
-                ),
+                'label': texts.t('MINIAPP_PURCHASE_BREAKDOWN_SERVERS'),
                 'value': texts.format_price(details['total_servers_price']),
             }
             servers_discount_note = build_discount_note(
@@ -909,10 +913,7 @@ class MiniAppSubscriptionPurchaseService:
 
         if details.get('total_devices_price'):
             devices_item = {
-                'label': texts.t(
-                    'MINIAPP_PURCHASE_BREAKDOWN_DEVICES',
-                    'Devices',
-                ),
+                'label': texts.t('MINIAPP_PURCHASE_BREAKDOWN_DEVICES'),
                 'value': texts.format_price(details['total_devices_price']),
             }
             devices_discount_note = build_discount_note(
@@ -926,10 +927,7 @@ class MiniAppSubscriptionPurchaseService:
 
         if pricing.promo_discount_value:
             promo_item = {
-                'label': texts.t(
-                    'MINIAPP_PURCHASE_BREAKDOWN_PROMO',
-                    'Promo discount',
-                ),
+                'label': texts.t('MINIAPP_PURCHASE_BREAKDOWN_PROMO'),
                 'value': f'- {texts.format_price(pricing.promo_discount_value)}',
             }
             if promo_discount_line:
@@ -940,10 +938,7 @@ class MiniAppSubscriptionPurchaseService:
         missing = max(0, pricing.final_total - context.balance_kopeks)
         status_message = ''
         if missing > 0:
-            status_message = texts.t(
-                'MINIAPP_PURCHASE_STATUS_INSUFFICIENT',
-                'Not enough funds on balance',
-            )
+            status_message = texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT')
 
         per_month_price = calculate_price_per_month(pricing.final_total, pricing.selection.period.days)
 
@@ -958,16 +953,14 @@ class MiniAppSubscriptionPurchaseService:
             'originalPriceLabel': texts.format_price(pricing.base_original_total) if total_discount else None,
             'discount_percent': overall_discount_percent,
             'discountPercent': overall_discount_percent,
-            'discount_label': texts.t(
-                'MINIAPP_PURCHASE_SUMMARY_DISCOUNT',
-                'You save {amount}',
-            ).format(amount=texts.format_price(total_discount))
+            'discount_label': texts.t('MINIAPP_PURCHASE_SUMMARY_DISCOUNT').format(
+                amount=texts.format_price(total_discount)
+            )
             if total_discount
             else None,
-            'discountLabel': texts.t(
-                'MINIAPP_PURCHASE_SUMMARY_DISCOUNT',
-                'You save {amount}',
-            ).format(amount=texts.format_price(total_discount))
+            'discountLabel': texts.t('MINIAPP_PURCHASE_SUMMARY_DISCOUNT').format(
+                amount=texts.format_price(total_discount)
+            )
             if total_discount
             else None,
             'discount_lines': discount_lines,
@@ -1015,12 +1008,7 @@ class MiniAppSubscriptionPurchaseService:
                 raise PurchaseValidationError('Invalid total amount', code='calculation_error')
 
             if pricing.final_total > 0 and user.balance_kopeks < pricing.final_total:
-                raise PurchaseBalanceError(
-                    texts.t(
-                        'MINIAPP_PURCHASE_STATUS_INSUFFICIENT',
-                        'Not enough funds on balance',
-                    )
-                )
+                raise PurchaseBalanceError(texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT'))
 
             subscription = context.subscription
             if subscription is not None and getattr(subscription, 'id', None):
@@ -1068,6 +1056,20 @@ class MiniAppSubscriptionPurchaseService:
                 if subscription is not None:
                     context.subscription = subscription
 
+            # Состав и срок тарифной подписки задаёт тариф — и в режиме classic
+            # тоже (бот ведёт её тарифным flow). Классическая покупка поверх неё
+            # переписала бы трафик, устройства и серверы по классическим ценам.
+            # Пробная подписка с тарифом триала по-прежнему конвертируется.
+            if (
+                subscription is not None
+                and getattr(subscription, 'tariff_id', None) is not None
+                and not getattr(subscription, 'is_trial', False)
+            ):
+                raise PurchaseValidationError(
+                    'This subscription is defined by its tariff. Renew it with the tariff instead.',
+                    code='tariff_subscription',
+                )
+
             description = f'Покупка подписки на {pricing.selection.period.days} дней'
             success = await subtract_user_balance(
                 db,
@@ -1079,12 +1081,7 @@ class MiniAppSubscriptionPurchaseService:
                 commit=False,
             )
             if not success:
-                raise PurchaseBalanceError(
-                    texts.t(
-                        'MINIAPP_PURCHASE_STATUS_INSUFFICIENT',
-                        'Not enough funds on balance',
-                    )
-                )
+                raise PurchaseBalanceError(texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT'))
 
             was_trial_conversion = False
             conversion_details = None
@@ -1117,7 +1114,14 @@ class MiniAppSubscriptionPurchaseService:
                     # подписки затирало бы выбор пользователя.
                     apply_trial_conversion_defaults(subscription)
                 subscription.status = SubscriptionStatus.ACTIVE.value
-                subscription.traffic_limit_gb = pricing.selection.traffic_value
+                # New base plus still-active purchased packages: they were paid for
+                # separately and keep their own expiry (#3384).
+                from app.database.crud.subscription import _apply_base_limit_preserving_active_purchases
+
+                await db.flush()
+                await _apply_base_limit_preserving_active_purchases(
+                    db, subscription, pricing.selection.traffic_value, now=now
+                )
                 subscription.device_limit = pricing.selection.devices
                 subscription.connected_squads = pricing.selection.servers
 
@@ -1127,16 +1131,24 @@ class MiniAppSubscriptionPurchaseService:
                 else:
                     subscription.start_date = now
 
+                subscription.last_purchased_period_days = pricing.selection.period.days
+                previous_end = subscription.end_date
                 subscription.end_date = (
                     extension_base_date + timedelta(days=pricing.selection.period.days) + bonus_period
                 )
                 subscription.pending_panel_expire_at = subscription.end_date
+                from app.services.traffic_paid_period import advance_paid_period
+
+                advance_paid_period(
+                    subscription, previous_end=previous_end, now=now, restarted=bool(was_trial_conversion)
+                )
                 subscription.updated_at = now
                 subscription.traffic_used_gb = 0.0
 
                 await db.flush()
             else:
                 subscription = await create_paid_subscription(
+                    remember_purchase_period=True,
                     db=db,
                     user_id=user.id,
                     duration_days=pricing.selection.period.days,
@@ -1179,7 +1191,14 @@ class MiniAppSubscriptionPurchaseService:
 
             from app.services.traffic_base_grant_service import stage_paid_base_grant
 
-            await stage_paid_base_grant(db, subscription, operation_key=f'miniapp-purchase:{transaction.id}')
+            # A trial's usage never carries into the paid quota; otherwise the
+            # global payment-reset setting decides, as on every other paid path.
+            await stage_paid_base_grant(
+                db,
+                subscription,
+                operation_key=f'miniapp-purchase:{transaction.id}',
+                reset_base=bool(settings.RESET_TRAFFIC_ON_PAYMENT or was_trial_conversion),
+            )
             await db.commit()
         except BaseException as error:
             await db.rollback()
@@ -1312,16 +1331,10 @@ class MiniAppSubscriptionPurchaseService:
         await db.refresh(user)
         await db.refresh(subscription)
 
-        message = texts.t(
-            'SUBSCRIPTION_PURCHASED',
-            '🎉 Subscription purchased successfully!',
-        )
+        message = texts.t('SUBSCRIPTION_PURCHASED')
 
         if pricing.promo_discount_value:
-            note = texts.t(
-                'SUBSCRIPTION_PROMO_DISCOUNT_NOTE',
-                '⚡ Extra discount {percent}%: -{amount}',
-            ).format(
+            note = texts.t('SUBSCRIPTION_PROMO_DISCOUNT_NOTE').format(
                 percent=pricing.promo_discount_percent,
                 amount=texts.format_price(pricing.promo_discount_value),
             )

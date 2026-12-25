@@ -9,11 +9,11 @@ from datetime import UTC, datetime
 import structlog
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.cabinet.auth.jwt_handler import get_token_payload
+from app.cabinet.auth.jwt_handler import get_token_payload, token_matches_auth_version
 from app.cabinet.ws_manager import CabinetConnectionManager, cabinet_ws_manager  # noqa: F401  реэкспорт
-from app.config import settings
 from app.database.crud.user import get_user_by_id
 from app.database.database import AsyncSessionLocal
+from app.services.rbac_bootstrap_service import is_user_admin_by_env
 from app.utils.websocket_errors import CLIENT_GONE_ERRORS, is_client_gone
 
 
@@ -44,13 +44,12 @@ async def verify_cabinet_ws_token(token: str) -> tuple[int | None, bool]:
     try:
         async with AsyncSessionLocal() as db:
             user = await get_user_by_id(db, user_id)
-            if not user or user.status != 'active':
+            if not user or user.status != 'active' or not token_matches_auth_version(payload, user):
                 return None, False
 
-            is_admin = settings.is_admin(
-                telegram_id=user.telegram_id, email=user.email if user.email_verified else None
-            )
-            return user_id, is_admin
+            # Только через trust guard: email, подтверждённый VK/Yandex, админом не делает,
+            # иначе такой пользователь получал бы рассылку send_to_admins (чужие тикеты).
+            return user_id, is_user_admin_by_env(user).is_admin
     except (TimeoutError, OSError, ConnectionRefusedError) as e:
         logger.error('Database connection error in WS token verification', e=str(e)[:200])
         return None, False

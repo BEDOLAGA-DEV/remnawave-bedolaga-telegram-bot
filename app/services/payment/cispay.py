@@ -141,6 +141,7 @@ class CisPayPaymentMixin:
         try:
             capabilities = await cispay_service.get_store_capabilities(config=config)
             if capabilities.get('store_id') != config.shop_id or capabilities.get('is_active') is not True:
+                logger.warning('CisPay invoice not created: the store is inactive or does not match', user_id=user_id)
                 return None
             active_methods = {
                 item.get('payment_method')
@@ -149,6 +150,11 @@ class CisPayPaymentMixin:
             }
             if method not in active_methods:
                 if payment_method_type is not None:
+                    logger.warning(
+                        'CisPay invoice not created: the store has this method switched off',
+                        user_id=user_id,
+                        method=method,
+                    )
                     return None
                 allowed_methods = {option['id'].upper() for option in policy['options']}
                 method = next(
@@ -161,7 +167,8 @@ class CisPayPaymentMixin:
                     policy['max_amount_kopeks'], 2_147_483_647
                 ):
                     return None
-        except CisPayAPIError:
+        except CisPayAPIError as error:
+            logger.warning('CisPay invoice not created: store settings unavailable', user_id=user_id, error=str(error))
             return None
         if not policy['min_amount_kopeks'] <= amount_kopeks <= min(policy['max_amount_kopeks'], 2_147_483_647):
             return None
@@ -228,9 +235,9 @@ class CisPayPaymentMixin:
                 'is_sandbox': local.is_sandbox,
                 'expires_at': local.expires_at.isoformat() if local.expires_at else None,
             }
-        except (CisPayAPIError, ValueError):
+        except (CisPayAPIError, ValueError) as error:
             await db.rollback()
-            logger.warning('CisPay invoice creation unresolved', local_payment_id=local_id)
+            logger.warning('CisPay invoice creation unresolved', local_payment_id=local_id, error=str(error))
             return None
 
     async def process_cispay_callback(self, db: AsyncSession, payload: dict) -> bool:
@@ -347,6 +354,7 @@ class CisPayPaymentMixin:
 
     async def _accept_cispay_state(self, db: AsyncSession, data: dict, *, require_store: bool) -> bool:
         followup = None
+        review_outcome = None
         try:
             payment = await db.scalar(select(CisPayPayment).where(CisPayPayment.order_id == data.get('order_id')))
             if payment is None:
@@ -453,11 +461,34 @@ class CisPayPaymentMixin:
                 payment.paid_at = now
             elif not payment.is_paid:
                 payment.status = CISPAY_STATUS_MAP[data['status']][0]
+            elif data['status'] == 'REFUNDED':
+                # Возврат после оплаты. Частичные возвраты у CisPay есть (/payments/refund с
+                # amount), а вебхук суммы возврата не несёт (api.cispay.app/openapi.json) —
+                # сколько вернули, не знаем: статус сохраняем, деньги и награды не трогаем,
+                # админам тревога один раз.
+                from app.services.payment.provider_reversals import mark_review
+
+                payment.status = 'refunded'
+                from app.services.payment.provider_reversals import event_key_from
+
+                # id операции возврата в вебхуке не документирован; если придёт — тревога
+                # по каждому возврату, иначе одна на статус.
+                review_outcome = mark_review(
+                    payment,
+                    provider='cispay',
+                    status='REFUNDED',
+                    event_key=event_key_from(data, 'refund_id', 'refund_transaction_id'),
+                    order_id=payment.order_id,
+                )
             payment.updated_at = datetime.now(UTC)
             await db.commit()
         except Exception:
             await db.rollback()
             raise
+        if review_outcome is not None:
+            from app.services.payment.provider_reversals import after_reversal_commit
+
+            await after_reversal_commit(db, review_outcome)
         if followup:
             try:
                 await self._after_cispay_payment(db, *followup)
@@ -478,6 +509,10 @@ class CisPayPaymentMixin:
 
             purchase = await db.get(GuestPurchase, target_id)
             if purchase.is_gift:
+                # Розыгрыши: подарок, оплаченный провайдером, даёт билеты покупателю (commit уже сделан).
+                from app.services.raffle.accrual import notify_guest_gift
+
+                notify_guest_gift(purchase.id)
                 if purchase.buyer:
                     try:
                         await _create_nalogo_receipt_for_purchase(db, purchase, purchase.buyer)
@@ -498,7 +533,10 @@ class CisPayPaymentMixin:
         from app.services.referral_service import process_referral_topup
 
         amount = payment.amount_kopeks
-        transaction = await db.get(Transaction, payment.transaction_id)
+        # Plain values captured up front: an effect's rollback expires ORM instances.
+        source_transaction_id = payment.transaction_id
+        is_test_payment = bool(payment.is_sandbox)
+        transaction = await db.get(Transaction, source_transaction_id)
 
         # A notification failure must not suppress independent referral/cart work.
         async def effects():
@@ -513,7 +551,14 @@ class CisPayPaymentMixin:
             )
 
         async def referral():
-            await process_referral_topup(db, target_id, amount, getattr(self, 'bot', None))
+            await process_referral_topup(
+                db,
+                target_id,
+                amount,
+                getattr(self, 'bot', None),
+                source_transaction_id=source_transaction_id,
+                is_test_payment=is_test_payment,
+            )
             fresh = await db.get(User, target_id)
             if not fresh.has_made_first_topup and not fresh.referred_by_id:
                 fresh.has_made_first_topup = True

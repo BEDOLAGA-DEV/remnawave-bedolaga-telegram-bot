@@ -269,18 +269,18 @@ def _progress_bar(seconds_left: float, total_seconds: float) -> str:
 
 def _rich_status_label(texts, actual_status: str, is_trial: bool) -> str:
     if actual_status == 'limited':
-        return texts.t('MAIN_MENU_RICH_STATUS_LIMITED', '🟡 Лимит трафика')
+        return texts.t('MAIN_MENU_RICH_STATUS_LIMITED')
     if actual_status == 'expired':
-        return texts.t('MAIN_MENU_RICH_STATUS_EXPIRED', '🔴 Истекла')
+        return texts.t('MAIN_MENU_RICH_STATUS_EXPIRED')
     if actual_status == 'disabled':
-        return texts.t('MAIN_MENU_RICH_STATUS_DISABLED', '⚫ Отключена')
+        return texts.t('MAIN_MENU_RICH_STATUS_DISABLED')
     if actual_status == 'pending':
-        return texts.t('MAIN_MENU_RICH_STATUS_PENDING', '⏳ Ожидает')
+        return texts.t('MAIN_MENU_RICH_STATUS_PENDING')
     if is_trial or actual_status == 'trial':
-        return texts.t('MAIN_MENU_RICH_STATUS_TRIAL', '🎁 Тестовая')
+        return texts.t('MAIN_MENU_RICH_STATUS_TRIAL')
     if actual_status == 'active':
-        return texts.t('MAIN_MENU_RICH_STATUS_ACTIVE', '🟢 Активна')
-    return texts.t('SUB_STATUS_UNKNOWN', '❓ Неизвестно')
+        return texts.t('MAIN_MENU_RICH_STATUS_ACTIVE')
+    return texts.t('SUB_STATUS_UNKNOWN')
 
 
 def _sanitize_rich_inline(value: str) -> str:
@@ -323,7 +323,7 @@ def _renew_link(subscription_id: int | None, texts) -> str:
     url = build_miniapp_startapp_url(start_param)
     if not url:
         return ''
-    label = _rich_text(texts.t('MAIN_MENU_RICH_RENEW', '🔄 Продлить'))
+    label = _rich_text(texts.t('MAIN_MENU_RICH_RENEW'))
     return f'<a href="{url}">{label}</a>'
 
 
@@ -404,7 +404,7 @@ def _connect_link(subscription, texts) -> str:
     url = _connect_url(subscription)
     if not url:
         return ''
-    label = _rich_text(texts.t('MAIN_MENU_RICH_CONNECT', '⚡ Подключить'))
+    label = _rich_text(texts.t('MAIN_MENU_RICH_CONNECT'))
     return f'<a href="{html.escape(url, quote=True)}"><b>{label}</b></a>'
 
 
@@ -435,23 +435,23 @@ def _trial_offer_link(user: User, texts) -> str:
     if not url:
         return ''
 
-    label = _rich_text(texts.t('MAIN_MENU_RICH_TRIAL_BUTTON', '🚀 Активировать триал'))
+    label = _rich_text(texts.t('MAIN_MENU_RICH_TRIAL_BUTTON'))
     return f'<a href="{html.escape(url, quote=True)}"><b>{label}</b></a>'
 
 
 def _build_subscriptions_table(subscriptions, texts) -> str:
     if not subscriptions:
-        return f'<p>{_rich_text(texts.t("SUB_STATUS_NONE", "❌ Отсутствует"))}</p>'
+        return f'<p>{_rich_text(texts.t("SUB_STATUS_NONE"))}</p>'
 
     current_time = datetime.now(UTC)
     header = (
         '<tr>'
-        f'<th>{_rich_text(texts.t("MAIN_MENU_RICH_TABLE_TARIFF", "Тариф"))}</th>'
-        f'<th>{_rich_text(texts.t("MAIN_MENU_RICH_TABLE_STATUS", "Статус"))}</th>'
-        f'<th>{_rich_text(texts.t("MAIN_MENU_RICH_TABLE_UNTIL", "Действует до"))}</th>'
+        f'<th>{_rich_text(texts.t("MAIN_MENU_RICH_TABLE_TARIFF"))}</th>'
+        f'<th>{_rich_text(texts.t("MAIN_MENU_RICH_TABLE_STATUS"))}</th>'
+        f'<th>{_rich_text(texts.t("MAIN_MENU_RICH_TABLE_UNTIL"))}</th>'
         '</tr>'
     )
-    tariff_fallback = texts.t('MAIN_MENU_RICH_TARIFF_FALLBACK', 'Подписка')
+    tariff_fallback = texts.t('MAIN_MENU_RICH_TARIFF_FALLBACK')
     rows = [header]
     for subscription in subscriptions:
         tariff_name = html.escape(subscription.tariff.name) if subscription.tariff else _rich_text(tariff_fallback)
@@ -462,7 +462,7 @@ def _build_subscriptions_table(subscriptions, texts) -> str:
         end_date_text = format_local_datetime(end_date, '%d.%m.%Y') if end_date else ''
         if end_date and end_date > current_time and actual_status in {'active', 'trial', 'limited'}:
             days_left = local_days_until(end_date, current_time)
-            days_text = texts.t('MAIN_MENU_RICH_DAYS_LEFT', 'осталось {days} дн.').replace('{days}', str(days_left))
+            days_text = texts.t('MAIN_MENU_RICH_DAYS_LEFT').replace('{days}', str(days_left))
             until_cell = f'{_tg_time(end_date, "d", end_date_text)} ({_rich_text(days_text)})'
         elif end_date:
             until_cell = _tg_time(end_date, 'd', end_date_text)
@@ -501,7 +501,7 @@ async def _build_single_subscription_block(user: User, texts, db: AsyncSession) 
 
     subscription = getattr(user, 'subscription', None)
     if not subscription:
-        return f'<p>{_rich_text(texts.t("SUB_STATUS_NONE", "❌ Отсутствует"))}</p>'
+        return f'<p>{_rich_text(texts.t("SUB_STATUS_NONE"))}</p>'
 
     is_daily_tariff = False
     tariff_line = ''
@@ -513,7 +513,7 @@ async def _build_single_subscription_block(user: User, texts, db: AsyncSession) 
             logger.debug('Не удалось загрузить тариф для rich-меню', error=str(error))
         if tariff:
             is_daily_tariff = bool(getattr(tariff, 'is_daily', False))
-            tariff_template = texts.t('MAIN_MENU_RICH_TARIFF', '📦 Тариф: {tariff}')
+            tariff_template = texts.t('MAIN_MENU_RICH_TARIFF')
             tariff_line = _rich_text(tariff_template).replace('{tariff}', f'<b>{html.escape(tariff.name)}</b>')
 
     status_text = _get_subscription_status(user, texts, is_daily_tariff)
@@ -528,21 +528,21 @@ async def _build_single_subscription_block(user: User, texts, db: AsyncSession) 
     if not is_daily_tariff and end_date and end_date > current_time and actual_status in {'active', 'trial'}:
         seconds_left = (end_date - current_time).total_seconds()
         total_seconds = (end_date - start_date).total_seconds() if start_date else 0
-        relative_template = texts.t('MAIN_MENU_RICH_EXPIRES_RELATIVE', '⏳ истекает {when}')
-        days_left_text = texts.t('MAIN_MENU_RICH_DAYS_LEFT', 'осталось {days} дн.').replace(
+        relative_template = texts.t('MAIN_MENU_RICH_EXPIRES_RELATIVE')
+        days_left_text = texts.t('MAIN_MENU_RICH_DAYS_LEFT').replace(
             '{days}', str(local_days_until(end_date, current_time))
         )
         relative_line = _rich_text(relative_template).replace('{when}', _tg_time(end_date, 'r', days_left_text))
         lines.append(f'<code>{_progress_bar(seconds_left, total_seconds)}</code> {relative_line}')
 
     if actual_status in {'active', 'trial', 'limited'}:
-        traffic_template = texts.t('MAIN_MENU_RICH_TRAFFIC', '📊 Трафик: {traffic}')
+        traffic_template = texts.t('MAIN_MENU_RICH_TRAFFIC')
         lines.append(
             _rich_text(traffic_template).replace('{traffic}', html.escape(_traffic_usage_text(subscription, texts)))
         )
         device_limit = getattr(subscription, 'device_limit', None)
         if device_limit is not None:
-            devices_template = texts.t('MAIN_MENU_RICH_DEVICES', '📱 Устройства: {devices}')
+            devices_template = texts.t('MAIN_MENU_RICH_DEVICES')
             lines.append(_rich_text(devices_template).replace('{devices}', Texts.format_device_limit(device_limit)))
         connect_link = _connect_link(subscription, texts)
         if connect_link:
@@ -573,7 +573,7 @@ async def build_main_menu_rich_html(user: User, texts, db: AsyncSession) -> str:
     blocks.append('<hr/>')
 
     if settings.is_multi_tariff_enabled():
-        heading = texts.t('MAIN_MENU_RICH_SUBSCRIPTIONS_HEADING', '📱 Подписки')
+        heading = texts.t('MAIN_MENU_RICH_SUBSCRIPTIONS_HEADING')
         subscriptions = await get_all_subscriptions_by_user_id(db, user.id)
         # Неоплаченные черновики триала не показываем как существующую подписку
         subscriptions = [sub for sub in subscriptions if not getattr(sub, 'is_pending_trial', False)]
@@ -587,7 +587,7 @@ async def build_main_menu_rich_html(user: User, texts, db: AsyncSession) -> str:
             blocks.append(f'<h6>{_rich_text(heading)}</h6>')
             blocks.append(subscription_block)
     else:
-        heading = texts.t('MAIN_MENU_RICH_SUBSCRIPTION_HEADING', '📱 Подписка')
+        heading = texts.t('MAIN_MENU_RICH_SUBSCRIPTION_HEADING')
         blocks.append(f'<h6>{_rich_text(heading)}</h6>')
         blocks.append(await _build_single_subscription_block(user, texts, db))
 
@@ -595,7 +595,7 @@ async def build_main_menu_rich_html(user: User, texts, db: AsyncSession) -> str:
     if trial_link:
         blocks.append(f'<p>{trial_link}</p>')
 
-    balance_template = texts.t('MAIN_MENU_RICH_BALANCE', '💰 Баланс: {balance}')
+    balance_template = texts.t('MAIN_MENU_RICH_BALANCE')
     balance_value = f'<b>{html.escape(settings.format_price(user.balance_kopeks))}</b>'
     blocks.append(f'<p>{_rich_text(balance_template).replace("{balance}", balance_value)}</p>')
 
@@ -614,7 +614,7 @@ async def build_main_menu_rich_html(user: User, texts, db: AsyncSession) -> str:
         logger.debug('Не удалось построить подсказку тестового доступа для rich-меню', test_error=test_error)
 
     if hint_sections:
-        summary = texts.t('MAIN_MENU_RICH_HINTS_SUMMARY', '💡 Акции и подсказки')
+        summary = texts.t('MAIN_MENU_RICH_HINTS_SUMMARY')
         # Строки подсказок содержат только inline-теги (<code>{bar}</code>) — переносы
         # превращаем в отдельные параграфы внутри details-блока.
         inner = ''.join(f'<p>{line}</p>' for section in hint_sections for line in section.split('\n') if line.strip())
@@ -631,7 +631,7 @@ async def build_main_menu_rich_html(user: User, texts, db: AsyncSession) -> str:
         blocks.append(f'<blockquote>{random_message_html}</blockquote>')
 
     blocks.append('<hr/>')
-    action_prompt = texts.t('MAIN_MENU_ACTION_PROMPT', 'Выберите действие:')
+    action_prompt = texts.t('MAIN_MENU_ACTION_PROMPT')
     blocks.append(f'<footer>{_rich_text(action_prompt)}</footer>')
 
     return ''.join(blocks)

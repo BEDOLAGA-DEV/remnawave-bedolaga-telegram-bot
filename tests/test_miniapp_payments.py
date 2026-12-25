@@ -921,6 +921,11 @@ async def test_resolve_pal24_status_includes_identifiers(monkeypatch):
         payment_method='sbp',
     )
 
+    async def fake_get_pal24_payment_by_id(db, local_id):
+        return payment
+
+    monkeypatch.setattr(miniapp, 'get_pal24_payment_by_id', fake_get_pal24_payment_by_id)
+
     class StubPal24Service:
         async def get_pal24_payment_status(self, db, local_id):
             assert local_id == 321
@@ -957,7 +962,7 @@ async def test_resolve_pal24_status_includes_identifiers(monkeypatch):
 
 
 @pytest.mark.anyio('asyncio')
-async def test_resolve_wata_payment_status_success():
+async def test_resolve_wata_payment_status_success(monkeypatch):
     paid_at = datetime.now(UTC)
     payment = types.SimpleNamespace(
         id=404,
@@ -973,6 +978,11 @@ async def test_resolve_wata_payment_status_success():
         updated_at=paid_at,
         created_at=paid_at - timedelta(minutes=1),
     )
+
+    async def fake_get_wata_payment_by_id(db, local_payment_id):
+        return payment
+
+    monkeypatch.setattr(miniapp, 'get_wata_payment_by_id', fake_get_wata_payment_by_id)
 
     class StubWataService:
         async def get_wata_payment_status(self, db, local_payment_id):

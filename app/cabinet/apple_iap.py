@@ -15,7 +15,7 @@ from app.services.apple_iap import AppleIAPFulfillmentService, apple_iap_fulfill
 from app.services.apple_iap_reconciliation_service import apple_iap_reconciliation_service
 from app.utils.redis_client import create_redis
 
-from .dependencies import get_cabinet_db, get_current_admin_user, get_current_cabinet_user
+from .dependencies import get_cabinet_db, get_current_cabinet_user, require_permission
 from .ip_utils import get_client_ip
 from .schemas.apple_iap import AppleAccountTokenResponse, ApplePurchaseRequest, ApplePurchaseResponse
 
@@ -182,7 +182,7 @@ async def apple_purchase(
 async def search_apple_iap_transactions(
     q: str = Query(..., min_length=1, max_length=128),
     limit: int = Query(20, ge=1, le=100),
-    user: User = Depends(get_current_admin_user),
+    user: User = Depends(require_permission('payments:read')),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Support lookup for Apple IAP ledger entries."""
@@ -208,7 +208,7 @@ async def search_apple_iap_transactions(
 @router.post('/admin/apple-iap/reconcile')
 async def reconcile_apple_iap_transactions(
     limit: int = Query(100, ge=1, le=500),
-    user: User = Depends(get_current_admin_user),
+    user: User = Depends(require_permission('payments:edit')),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Reconcile recent Apple IAP transactions against Apple's API."""

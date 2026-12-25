@@ -45,15 +45,8 @@ async def show_admin_panel(callback: types.CallbackQuery, db_user: User, db: Asy
         users_today = system_stats.get('users_last_day', 0)
         users_week = system_stats.get('users_last_week', 0)
         admin_text = admin_text.replace(
-            get_texts(db_user.language).t('ADMIN_MAIN_UI_006', '\n\nВыберите раздел для управления:'),
-            (
-                get_texts(db_user.language)
-                .t(
-                    'ADMIN_MAIN_UI_007',
-                    '\n\n- 🟢 Онлайн сейчас: {v0}\n- 📅 Онлайн сегодня: {v1}\n- 🗓️ На этой неделе: {v2}\n\nВыберите раздел для управления:',
-                )
-                .format(v0=users_online, v1=users_today, v2=users_week)
-            ),
+            get_texts(db_user.language).t('ADMIN_MAIN_UI_006'),
+            (get_texts(db_user.language).t('ADMIN_MAIN_UI_007').format(v0=users_online, v1=users_today, v2=users_week)),
         )
     except Exception as e:
         logger.error('Не удалось получить статистику Remnawave для админ-панели', error=e)
@@ -68,8 +61,7 @@ async def show_users_submenu(callback: types.CallbackQuery, db_user: User, db: A
     texts = get_texts(db_user.language)
 
     await callback.message.edit_text(
-        texts.t('ADMIN_USERS_SUBMENU_TITLE', '👥 **Управление пользователями и подписками**\n\n')
-        + texts.t('ADMIN_SUBMENU_SELECT_SECTION', 'Выберите нужный раздел:'),
+        texts.t('ADMIN_USERS_SUBMENU_TITLE') + texts.t('ADMIN_SUBMENU_SELECT_SECTION'),
         reply_markup=get_admin_users_submenu_keyboard(db_user.language),
         parse_mode='Markdown',
     )
@@ -82,8 +74,7 @@ async def show_promo_submenu(callback: types.CallbackQuery, db_user: User, db: A
     texts = get_texts(db_user.language)
 
     await callback.message.edit_text(
-        texts.t('ADMIN_PROMO_SUBMENU_TITLE', '💰 **Промокоды и статистика**\n\n')
-        + texts.t('ADMIN_SUBMENU_SELECT_SECTION', 'Выберите нужный раздел:'),
+        texts.t('ADMIN_PROMO_SUBMENU_TITLE') + texts.t('ADMIN_SUBMENU_SELECT_SECTION'),
         reply_markup=get_admin_promo_submenu_keyboard(db_user.language),
         parse_mode='Markdown',
     )
@@ -96,8 +87,7 @@ async def show_communications_submenu(callback: types.CallbackQuery, db_user: Us
     texts = get_texts(db_user.language)
 
     await callback.message.edit_text(
-        texts.t('ADMIN_COMMUNICATIONS_SUBMENU_TITLE', '📨 **Коммуникации**\n\n')
-        + texts.t('ADMIN_COMMUNICATIONS_SUBMENU_DESCRIPTION', 'Управление рассылками и текстами интерфейса:'),
+        texts.t('ADMIN_COMMUNICATIONS_SUBMENU_TITLE') + texts.t('ADMIN_COMMUNICATIONS_SUBMENU_DESCRIPTION'),
         reply_markup=get_admin_communications_submenu_keyboard(db_user.language),
         parse_mode='Markdown',
     )
@@ -118,20 +108,16 @@ async def show_support_submenu(callback: types.CallbackQuery, db_user: User, db:
         # Rebuild keyboard to include only tickets and back to main menu
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
-                [
-                    InlineKeyboardButton(
-                        text=texts.t('ADMIN_SUPPORT_TICKETS', '🎫 Тикеты поддержки'), callback_data='admin_tickets'
-                    )
-                ],
+                [InlineKeyboardButton(text=texts.t('ADMIN_SUPPORT_TICKETS'), callback_data='admin_tickets')],
                 [InlineKeyboardButton(text=texts.BACK, callback_data='back_to_menu')],
             ]
         )
     await callback.message.edit_text(
-        texts.t('ADMIN_SUPPORT_SUBMENU_TITLE', '🛟 **Поддержка**\n\n')
+        texts.t('ADMIN_SUPPORT_SUBMENU_TITLE')
         + (
-            texts.t('ADMIN_SUPPORT_SUBMENU_DESCRIPTION_MODERATOR', 'Доступ к тикетам.')
+            texts.t('ADMIN_SUPPORT_SUBMENU_DESCRIPTION_MODERATOR')
             if is_moderator_only
-            else texts.t('ADMIN_SUPPORT_SUBMENU_DESCRIPTION', 'Управление тикетами и настройками поддержки:')
+            else texts.t('ADMIN_SUPPORT_SUBMENU_DESCRIPTION')
         ),
         reply_markup=kb,
         parse_mode='Markdown',
@@ -146,22 +132,12 @@ async def show_moderator_panel(callback: types.CallbackQuery, db_user: User, db:
     texts = get_texts(db_user.language)
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text=texts.t('ADMIN_SUPPORT_TICKETS', '🎫 Тикеты поддержки'), callback_data='admin_tickets'
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text=texts.t('BACK_TO_MAIN_MENU_BUTTON', '⬅️ В главное меню'), callback_data='back_to_menu'
-                )
-            ],
+            [InlineKeyboardButton(text=texts.t('ADMIN_SUPPORT_TICKETS'), callback_data='admin_tickets')],
+            [InlineKeyboardButton(text=texts.t('BACK_TO_MAIN_MENU_BUTTON'), callback_data='back_to_menu')],
         ]
     )
     await callback.message.edit_text(
-        texts.t('ADMIN_SUPPORT_MODERATION_TITLE', '🧑‍⚖️ <b>Модерация поддержки</b>')
-        + '\n\n'
-        + texts.t('ADMIN_SUPPORT_MODERATION_DESCRIPTION', 'Доступ к тикетам поддержки.'),
+        texts.t('ADMIN_SUPPORT_MODERATION_TITLE') + '\n\n' + texts.t('ADMIN_SUPPORT_MODERATION_DESCRIPTION'),
         parse_mode='HTML',
         reply_markup=kb,
     )
@@ -187,42 +163,38 @@ async def show_support_audit(callback: types.CallbackQuery, db_user: User, db: A
     offset = (page - 1) * per_page
     logs = await TicketCRUD.list_support_audit(db, limit=per_page, offset=offset)
 
-    lines = [texts.t('ADMIN_SUPPORT_AUDIT_TITLE', '🧾 <b>Аудит модераторов</b>'), '']
+    lines = [texts.t('ADMIN_SUPPORT_AUDIT_TITLE'), '']
     if not logs:
-        lines.append(texts.t('ADMIN_SUPPORT_AUDIT_EMPTY', 'Пока пусто'))
+        lines.append(texts.t('ADMIN_SUPPORT_AUDIT_EMPTY'))
     else:
         for log in logs:
             role = (
-                texts.t('ADMIN_SUPPORT_AUDIT_ROLE_MODERATOR', 'Модератор')
+                texts.t('ADMIN_SUPPORT_AUDIT_ROLE_MODERATOR')
                 if getattr(log, 'is_moderator', False)
-                else texts.t('ADMIN_SUPPORT_AUDIT_ROLE_ADMIN', 'Админ')
+                else texts.t('ADMIN_SUPPORT_AUDIT_ROLE_ADMIN')
             )
             ts = format_local_datetime(log.created_at, '%d.%m.%Y %H:%M') if getattr(log, 'created_at', None) else ''
             action_map = {
-                'close_ticket': texts.t('ADMIN_SUPPORT_AUDIT_ACTION_CLOSE_TICKET', 'Закрытие тикета'),
-                'block_user_timed': texts.t('ADMIN_SUPPORT_AUDIT_ACTION_BLOCK_TIMED', 'Блокировка (время)'),
-                'block_user_perm': texts.t('ADMIN_SUPPORT_AUDIT_ACTION_BLOCK_PERM', 'Блокировка (навсегда)'),
-                'close_all_tickets': texts.t(
-                    'ADMIN_SUPPORT_AUDIT_ACTION_CLOSE_ALL_TICKETS', 'Массовое закрытие тикетов'
-                ),
-                'unblock_user': texts.t('ADMIN_SUPPORT_AUDIT_ACTION_UNBLOCK', 'Снятие блока'),
+                'close_ticket': texts.t('ADMIN_SUPPORT_AUDIT_ACTION_CLOSE_TICKET'),
+                'block_user_timed': texts.t('ADMIN_SUPPORT_AUDIT_ACTION_BLOCK_TIMED'),
+                'block_user_perm': texts.t('ADMIN_SUPPORT_AUDIT_ACTION_BLOCK_PERM'),
+                'close_all_tickets': texts.t('ADMIN_SUPPORT_AUDIT_ACTION_CLOSE_ALL_TICKETS'),
+                'unblock_user': texts.t('ADMIN_SUPPORT_AUDIT_ACTION_UNBLOCK'),
             }
             action_text = action_map.get(log.action, log.action)
             ticket_part = (
-                get_texts(db_user.language).t('ADMIN_MAIN_UI_010', ' тикет #{v0}').format(v0=log.ticket_id)
-                if log.ticket_id
-                else ''
+                get_texts(db_user.language).t('ADMIN_MAIN_UI_010').format(v0=log.ticket_id) if log.ticket_id else ''
             )
             details = log.details or {}
             extra = ''
             if log.action == 'block_user_timed' and 'minutes' in details:
-                extra = get_texts(db_user.language).t('ADMIN_MAIN_UI_011', ' ({v0} мин)').format(v0=details['minutes'])
+                extra = get_texts(db_user.language).t('ADMIN_MAIN_UI_011').format(v0=details['minutes'])
             elif log.action == 'close_all_tickets' and 'count' in details:
                 extra = f' ({details["count"]})'
             actor_id_display = (
                 log.actor_telegram_id or f'user#{log.actor_user_id}'
                 if log.actor_user_id
-                else texts.t('ADMIN_MAIN_UNKNOWN_ACTOR', 'неизвестен')
+                else texts.t('ADMIN_MAIN_UNKNOWN_ACTOR')
             )
             lines.append(f'{ts} • {role} <code>{actor_id_display}</code> — {action_text}{ticket_part}{extra}')
 
@@ -251,8 +223,7 @@ async def show_settings_submenu(callback: types.CallbackQuery, db_user: User, db
     texts = get_texts(db_user.language)
 
     await callback.message.edit_text(
-        texts.t('ADMIN_SETTINGS_SUBMENU_TITLE', '⚙️ **Настройки системы**\n\n')
-        + texts.t('ADMIN_SETTINGS_SUBMENU_DESCRIPTION', 'Управление Remnawave, мониторингом и другими настройками:'),
+        texts.t('ADMIN_SETTINGS_SUBMENU_TITLE') + texts.t('ADMIN_SETTINGS_SUBMENU_DESCRIPTION'),
         reply_markup=get_admin_settings_submenu_keyboard(db_user.language),
         parse_mode='Markdown',
     )
@@ -265,10 +236,7 @@ async def show_system_submenu(callback: types.CallbackQuery, db_user: User, db: 
     texts = get_texts(db_user.language)
 
     await callback.message.edit_text(
-        texts.t('ADMIN_SYSTEM_SUBMENU_TITLE', '🛠️ **Системные функции**\n\n')
-        + texts.t(
-            'ADMIN_SYSTEM_SUBMENU_DESCRIPTION', 'Отчеты, обновления, логи, резервные копии и системные операции:'
-        ),
+        texts.t('ADMIN_SYSTEM_SUBMENU_TITLE') + texts.t('ADMIN_SYSTEM_SUBMENU_DESCRIPTION'),
         reply_markup=get_admin_system_submenu_keyboard(db_user.language),
         parse_mode='Markdown',
     )
@@ -282,12 +250,7 @@ async def clear_rules_command(message: types.Message, db_user: User, db: AsyncSe
         stats = await get_rules_statistics(db)
 
         if stats['total_active'] == 0:
-            await message.reply(
-                get_texts(db_user.language).t(
-                    'ADMIN_MAIN_UI_014',
-                    'ℹ️ <b>Правила уже очищены</b>\n\nВ системе нет активных правил. Используются стандартные правила по умолчанию.',
-                )
-            )
+            await message.reply(get_texts(db_user.language).t('ADMIN_MAIN_UI_014'))
             return
 
         success = await clear_all_rules(db, db_user.language)
@@ -297,10 +260,7 @@ async def clear_rules_command(message: types.Message, db_user: User, db: AsyncSe
 
             await message.reply(
                 get_texts(db_user.language)
-                .t(
-                    'ADMIN_MAIN_UI_015',
-                    '✅ <b>Правила успешно очищены!</b>\n\n📊 <b>Статистика:</b>\n• Очищено правил: {v0}\n• Язык: {v1}\n• Выполнил: {v2}\n\nТеперь используются стандартные правила по умолчанию.',
-                )
+                .t('ADMIN_MAIN_UI_015')
                 .format(v0=stats['total_active'], v1=db_user.language, v2=html.escape(db_user.full_name or ''))
             )
 
@@ -308,22 +268,11 @@ async def clear_rules_command(message: types.Message, db_user: User, db: AsyncSe
                 'Правила очищены командой администратором', telegram_id=db_user.telegram_id, full_name=db_user.full_name
             )
         else:
-            await message.reply(
-                get_texts(db_user.language).t(
-                    'ADMIN_MAIN_UI_016', '⚠️ <b>Нет правил для очистки</b>\n\nАктивные правила не найдены.'
-                )
-            )
+            await message.reply(get_texts(db_user.language).t('ADMIN_MAIN_UI_016'))
 
     except Exception as e:
         logger.error('Ошибка при очистке правил командой', error=e)
-        await message.reply(
-            get_texts(db_user.language)
-            .t(
-                'ADMIN_MAIN_UI_017',
-                '❌ <b>Ошибка при очистке правил</b>\n\nПроизошла ошибка: {v0!s}\nПопробуйте через админ-панель или повторите позже.',
-            )
-            .format(v0=e)
-        )
+        await message.reply(get_texts(db_user.language).t('ADMIN_MAIN_UI_017').format(v0=e))
 
 
 @admin_required
@@ -333,73 +282,42 @@ async def rules_stats_command(message: types.Message, db_user: User, db: AsyncSe
         stats = await get_rules_statistics(db)
 
         if 'error' in stats:
-            await message.reply(
-                get_texts(db_user.language)
-                .t('ADMIN_MAIN_UI_018', '❌ Ошибка получения статистики: {v0}')
-                .format(v0=stats['error'])
-            )
+            await message.reply(get_texts(db_user.language).t('ADMIN_MAIN_UI_018').format(v0=stats['error']))
             return
 
-        text = get_texts(db_user.language).t('ADMIN_MAIN_UI_001', '📊 <b>Статистика правил сервиса</b>\n\n')
-        text += get_texts(db_user.language).t('ADMIN_MAIN_UI_002', '📋 <b>Общая информация:</b>\n')
-        text += (
-            get_texts(db_user.language)
-            .t('ADMIN_MAIN_UI_003', '• Активных правил: {v0}\n')
-            .format(v0=stats['total_active'])
-        )
-        text += (
-            get_texts(db_user.language)
-            .t('ADMIN_MAIN_UI_004', '• Всего в истории: {v0}\n')
-            .format(v0=stats['total_all_time'])
-        )
-        text += (
-            get_texts(db_user.language)
-            .t('ADMIN_MAIN_UI_005', '• Поддерживаемых языков: {v0}\n\n')
-            .format(v0=stats['total_languages'])
-        )
+        text = get_texts(db_user.language).t('ADMIN_MAIN_UI_001')
+        text += get_texts(db_user.language).t('ADMIN_MAIN_UI_002')
+        text += get_texts(db_user.language).t('ADMIN_MAIN_UI_003').format(v0=stats['total_active'])
+        text += get_texts(db_user.language).t('ADMIN_MAIN_UI_004').format(v0=stats['total_all_time'])
+        text += get_texts(db_user.language).t('ADMIN_MAIN_UI_005').format(v0=stats['total_languages'])
 
         if stats['languages']:
-            text += get_texts(db_user.language).t('ADMIN_MAIN_UI_008', '🌐 <b>По языкам:</b>\n')
+            text += get_texts(db_user.language).t('ADMIN_MAIN_UI_008')
             for lang, lang_stats in stats['languages'].items():
                 text += (
-                    get_texts(db_user.language)
-                    .t('ADMIN_MAIN_UI_012', '• <code>{v0}</code>: {v1} правил, ')
-                    .format(v0=lang, v1=lang_stats['active_count'])
+                    get_texts(db_user.language).t('ADMIN_MAIN_UI_012').format(v0=lang, v1=lang_stats['active_count'])
                 )
-                text += (
-                    get_texts(db_user.language)
-                    .t('ADMIN_MAIN_UI_013', '{v0} символов\n')
-                    .format(v0=lang_stats['content_length'])
-                )
+                text += get_texts(db_user.language).t('ADMIN_MAIN_UI_013').format(v0=lang_stats['content_length'])
                 if lang_stats['last_updated']:
                     text += (
                         get_texts(db_user.language)
-                        .t('ADMIN_MAIN_UI_019', '  Обновлено: {v0}\n')
+                        .t('ADMIN_MAIN_UI_019')
                         .format(v0=format_local_datetime(lang_stats['last_updated'], '%d.%m.%Y %H:%M'))
                     )
         else:
-            text += get_texts(db_user.language).t(
-                'ADMIN_MAIN_UI_009', 'ℹ️ Активных правил нет - используются правила по умолчанию'
-            )
+            text += get_texts(db_user.language).t('ADMIN_MAIN_UI_009')
 
         await message.reply(text)
 
     except Exception as e:
         logger.error('Ошибка при получении статистики правил', error=e)
-        await message.reply(
-            get_texts(db_user.language)
-            .t('ADMIN_MAIN_UI_020', '❌ <b>Ошибка получения статистики</b>\n\nПроизошла ошибка: {v0!s}')
-            .format(v0=e)
-        )
+        await message.reply(get_texts(db_user.language).t('ADMIN_MAIN_UI_020').format(v0=e))
 
 
 @admin_required
 @error_handler
 async def admin_commands_help(message: types.Message, db_user: User, db: AsyncSession):
-    help_text = get_texts(db_user.language).t(
-        'ADMIN_MAIN_UI_000',
-        '\n🔧 <b>Доступные админские команды:</b>\n\n<b>📋 Управление правилами:</b>\n• <code>/clear_rules</code> - очистить все правила\n• <code>/rules_stats</code> - статистика правил\n\n<b>ℹ️ Справка:</b>\n• <code>/admin_help</code> - это сообщение\n\n<b>📱 Панель управления:</b>\nИспользуйте кнопку "Админ панель" в главном меню для полного доступа ко всем функциям.\n\n<b>⚠️ Важно:</b>\nВсе команды логируются и требуют админских прав.\n',
-    )
+    help_text = get_texts(db_user.language).t('ADMIN_MAIN_UI_000')
 
     await message.reply(help_text)
 

@@ -12,6 +12,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton
 from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.config import settings
+from app.logging_safety import redact_callback_data
 from app.services.startup_notification_service import _get_error_recommendations
 from app.utils.rich_admin import RICH_TEXT_LIMIT, rich_footer_now, rich_traceback_details, try_send_rich_admin_message
 from app.utils.telegram_delivery import BOT_BLOCKED_PHRASE, CHAT_NOT_FOUND_PHRASE, USER_DEACTIVATED_PHRASE
@@ -110,7 +111,7 @@ class GlobalErrorMiddleware(BaseMiddleware):
             user_info = self._get_user_info(event)
             logger.warning(
                 '[GlobalErrorMiddleware] Игнорируем устаревший callback',
-                event_data=event.data,
+                event_data=redact_callback_data(event.data),
                 user_info=user_info,
             )
         else:
@@ -237,6 +238,29 @@ def _build_rich_error_report(now: datetime, error_type: str, context: str) -> st
     if len(rich_html) > RICH_TEXT_LIMIT:
         return None
     return rich_html
+
+
+async def send_alert_to_admin_chat(bot: Bot, title: str, details: list[str]) -> str:
+    """Денежная тревога: заголовок и поля прямо в сообщении, без отчёта о сбое.
+
+    Троттлинг отчётов об ошибках сюда не относится: отложенная тревога пришла бы
+    неизвестно когда, а повторы одного события отсекает TelegramNotifierProcessor.
+    Возвращает те же исходы, что и ``send_error_to_admin_chat``.
+    """
+    chat_id = settings.ADMIN_NOTIFICATIONS_CHAT_ID
+    if not settings.ADMIN_NOTIFICATIONS_ENABLED or not chat_id:
+        return 'skipped'
+    topic_id = settings.ADMIN_NOTIFICATIONS_ERRORS_TOPIC_ID or settings.ADMIN_NOTIFICATIONS_TOPIC_ID
+    lines = [f'⚠️ <b>{html.escape(title[:ERROR_MESSAGE_MAX_LENGTH])}</b>']
+    if details:
+        lines += ['', *(html.escape(line) for line in details)]
+    message_kwargs: dict[str, Any] = {'message_thread_id': topic_id} if topic_id else {}
+    try:
+        await bot.send_message(chat_id=chat_id, text='\n'.join(lines), parse_mode=ParseMode.HTML, **message_kwargs)
+        return 'sent'
+    except Exception as error:
+        logger.error('Не удалось отправить тревогу в админ-чат', error=error, _admin_notified=True)
+        return 'failed'
 
 
 async def send_error_to_admin_chat(

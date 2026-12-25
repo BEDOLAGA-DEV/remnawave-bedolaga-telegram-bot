@@ -1,4 +1,4 @@
-"""User tariff switches commit the debit and package retirement in one transaction."""
+"""User tariff switches commit the debit and new base in one transaction; paid packages survive."""
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -19,7 +19,7 @@ from tests.services.test_traffic_accounting_store import database
 @pytest.mark.parametrize('endpoint', ['cabinet', 'miniapp'])
 @pytest.mark.parametrize('reset_enabled,cost', [(True, 100), (False, 100), (True, 0)])
 @pytest.mark.parametrize('target_limit', [20, 0])
-async def test_managed_switch_retires_packages_using_existing_reset_policy(
+async def test_managed_switch_keeps_packages_using_existing_reset_policy(
     monkeypatch, endpoint, reset_enabled, cost, target_limit, multi
 ):
     async with switch_context(monkeypatch, endpoint, target_limit, cost, reset_enabled, multi=multi) as (db, invoke):
@@ -29,16 +29,21 @@ async def test_managed_switch_retires_packages_using_existing_reset_policy(
         account, state = await load_account(db, 1)
         assert sub.tariff_id == 2
         assert user.balance_kopeks == 1000 - cost
-        assert (await db.scalars(select(TrafficPurchase))).all() == []
+        assert [p.traffic_gb for p in (await db.scalars(select(TrafficPurchase))).all()] == [2]
         assert len((await db.scalars(select(Transaction))).all()) == 1
+        packages = sum(a.remaining_bytes for a in account.allowances if a.key.startswith('purchase:'))
+        base = account.remaining_bytes(datetime.now(UTC)) - packages
+        assert packages == 2 * 1024**3
         if target_limit:
             assert state.phase == 'ready'
-            expected = 20 if reset_enabled and cost > 0 else 15
-            assert account.remaining_bytes(datetime.now(UTC)) == expected * 1024**3
+            assert base == (20 if reset_enabled and cost > 0 else 15) * 1024**3
+            assert (sub.traffic_limit_gb, sub.purchased_traffic_gb) == (22, 2)
+            assert sub.traffic_reset_at is not None
         else:
+            # Безлимит: пакет ждёт возврата на лимитный тариф и в лимит не входит.
             assert state.phase == 'unlimited'
-            assert account.remaining_bytes(datetime.now(UTC)) == 0
-        assert all(a.remaining_bytes == 0 for a in account.allowances if a.key.startswith('purchase:'))
+            assert base == 0
+            assert (sub.traffic_limit_gb, sub.purchased_traffic_gb, sub.traffic_reset_at) == (0, 0, None)
         from fastapi import HTTPException
 
         with pytest.raises(HTTPException) as replay:
@@ -227,6 +232,9 @@ async def test_legacy_source_with_package_migrates_before_switch_charge(monkeypa
         assert sub.traffic_accounting_mode == 'managed'
         account, state = await load_account(db, 1)
         assert state.phase == 'ready'
-        assert account.remaining_bytes(datetime.now(UTC)) == 20 * 1024**3
-        assert (await db.scalars(select(TrafficPurchase))).all() == []
+        # Прежде израсходованное списано с пакета (он истекает раньше базы), новая база — полная.
+        packages = sum(a.remaining_bytes for a in account.allowances if a.key.startswith('purchase:'))
+        assert account.remaining_bytes(datetime.now(UTC)) - packages == 20 * 1024**3
+        assert 0 <= packages <= 2 * 1024**3
+        assert len((await db.scalars(select(TrafficPurchase))).all()) == 1
         assert len((await db.scalars(select(Transaction))).all()) == 1

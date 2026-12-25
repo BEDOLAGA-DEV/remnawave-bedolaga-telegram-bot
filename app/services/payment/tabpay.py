@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime
 from importlib import import_module
 from typing import Any
@@ -12,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
+from app.services.payment.payer_identity import account_payer_ref, build_order_id
 from app.services.tabpay_service import tabpay_service
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
@@ -140,13 +140,11 @@ class TabPayPaymentMixin:
             return None
 
         payment_module = import_module('app.services.payment_service')
-        if user_id is not None:
-            user = await payment_module.get_user_by_id(db, user_id)
-            tg_id = user.telegram_id if user else user_id
-        else:
-            tg_id = None
+        user = await payment_module.get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
-        order_id = f'tp{tg_id or "guest"}_{uuid.uuid4().hex[:8]}'
+        # orderId ≤ 64 символов (лимит API); при 12 hex укладываемся с запасом
+        order_id, _ = build_order_id('tp', payer_ref)
         amount_rubles = amount_kopeks / 100
         tabpay_method = resolve_tabpay_method(payment_method_type)
 
@@ -167,7 +165,7 @@ class TabPayPaymentMixin:
                 amount_kopecks=amount_kopeks,
                 description=description[:255] if description else None,
                 email=email,
-                telegram_id=tg_id,
+                telegram_id=getattr(user, 'telegram_id', None) or None,
                 metadata=metadata,
                 success_url=return_url,
                 fail_url=fail_url or return_url,
@@ -250,6 +248,12 @@ class TabPayPaymentMixin:
                 logger.info('TabPay callback: событие уже обработано', order_id=our_order_id, event_key=event_key)
                 return True
 
+            if tabpay_status == 'REFUNDED':
+                from app.database.models import TabPayPayment
+                from app.services.payment.provider_reversals import lock_payment_source
+
+                # Возврат: транзакция платежа — раньше плательщика и строки платежа.
+                await lock_payment_source(db, TabPayPayment, payment.id)
             locked = await tabpay_crud.get_tabpay_payment_by_id_for_update(db, payment.id)
             if not locked:
                 logger.error('TabPay: не удалось заблокировать платёж', payment_id=payment.id)
@@ -324,15 +328,31 @@ class TabPayPaymentMixin:
                     callback_payload=callback_payload,
                 )
 
-            if internal_status == 'refunded' and payment.is_paid:
-                # Деньги вернулись покупателю уже после зачисления баланса:
-                # автоматически списывать нельзя, но возврат должен быть виден.
-                logger.error(
-                    'TabPay: возврат по оплаченному платежу, требуется ручная сверка баланса',
-                    order_id=payment.order_id,
-                    user_id=payment.user_id,
-                    amount_kopeks=payment.amount_kopeks,
-                )
+            reversal_outcome = None
+            if internal_status == 'refunded':
+                # REFUNDED — окончательный и только полный возврат после SUCCESS
+                # (tabpay.org/docs/statuses: «Возврат только полный»). Подпись X-Signature
+                # покрывает тело целиком, сумма сверяется с платежом.
+                from app.database.models import PaymentMethod
+                from app.services.payment.provider_reversals import Reversal, apply_reversal, mark_review
+
+                received_kopeks = _extract_amount_kopecks(payload)
+                if received_kopeks is not None and received_kopeks != payment.amount_kopeks:
+                    reversal_outcome = mark_review(
+                        payment, provider='tabpay', status=tabpay_status, reason='amount_mismatch'
+                    )
+                else:
+                    reversal_outcome = await apply_reversal(
+                        db,
+                        payment,
+                        Reversal(
+                            provider='tabpay',
+                            payment_method=PaymentMethod.TABPAY,
+                            status=tabpay_status,
+                            key=event_key,
+                        ),
+                        payment_amount_kopeks=payment.amount_kopeks,
+                    )
 
             tabpay_crud.remember_tabpay_event(payment, event_key)
             await tabpay_crud.update_tabpay_payment_status(
@@ -343,6 +363,10 @@ class TabPayPaymentMixin:
                 tabpay_payment_id=str(tabpay_payment_id),
                 callback_payload=callback_payload,
             )
+            if reversal_outcome is not None:
+                from app.services.payment.provider_reversals import after_reversal_commit
+
+                await after_reversal_commit(db, reversal_outcome)
             return True
 
         except Exception as e:
@@ -550,6 +574,8 @@ class TabPayPaymentMixin:
                 user.id,
                 payment.amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
+                is_test_payment=bool(getattr(payment, 'is_test', False)),
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения TabPay', error=error)
@@ -584,10 +610,7 @@ class TabPayPaymentMixin:
                     user.telegram_id,
                     (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t(
-                            'PAYMENT_NOTICE_000',
-                            '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n💳 Способ: {v1}\n🆔 Транзакция: {v2}\n\nБаланс пополнен автоматически!',
-                        )
+                        .t('PAYMENT_NOTICE_000')
                         .format(v0=settings.format_price(payment.amount_kopeks), v1=display_name, v2=transaction.id)
                     ),
                     parse_mode='HTML',

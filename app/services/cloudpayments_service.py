@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import time
 from typing import Any
 from urllib.parse import unquote_plus
 
@@ -181,9 +180,13 @@ class CloudPaymentsService:
 
         return payment_url
 
-    def generate_invoice_id(self, user_id: int) -> str:
+    def generate_invoice_id(self, user_id: int | None) -> str:
         """Generate unique invoice ID for a payment using internal user ID."""
-        return f'cp_{user_id}_{int(time.time())}'
+        # Пакет payment сам импортирует этот модуль.
+        from app.services.payment.payer_identity import GUEST_PAYER_REF, build_order_id
+
+        payer_ref = GUEST_PAYER_REF if user_id is None else str(user_id)
+        return build_order_id('cp_', payer_ref)[0]
 
     async def charge_by_token(
         self,
@@ -302,7 +305,6 @@ class CloudPaymentsService:
             return True
 
         # Try with URL-decoded body (for X-Content-HMAC)
-        calculated_decoded = None
         try:
             decoded_body = unquote_plus(body.decode('utf-8')).encode('utf-8')
             calculated_decoded = calc_hmac(decoded_body)
@@ -311,12 +313,7 @@ class CloudPaymentsService:
         except Exception:
             pass
 
-        logger.warning(
-            'CloudPayments signature mismatch',
-            calculated_raw=calculated_raw[:20],
-            calculated_decoded=calculated_decoded[:20] if calculated_decoded else 'N/A',
-            signature=signature[:20],
-        )
+        logger.warning('CloudPayments signature mismatch', body_length=len(body))
         return False
 
     @staticmethod
@@ -333,7 +330,9 @@ class CloudPaymentsService:
         return {
             'transaction_id': int(form_data.get('TransactionId', 0)),
             'amount': float(form_data.get('Amount', 0)),
-            'currency': form_data.get('Currency', 'RUB'),
+            # Без значения по умолчанию: валюту сверяем со счётом, и её отсутствие —
+            # не «RUB», а несовпадение.
+            'currency': form_data.get('Currency'),
             'invoice_id': form_data.get('InvoiceId', ''),
             'account_id': form_data.get('AccountId', ''),
             'token': form_data.get('Token'),
@@ -349,4 +348,7 @@ class CloudPaymentsService:
             'card_holder_message': form_data.get('CardHolderMessage'),
             'auth_code': form_data.get('AuthCode'),  # Auth code present only in Pay notifications
             'data': form_data.get('Data'),  # JSON string with custom data
+            # Только в уведомлении Refund: TransactionId исходной оплаты и тип операции.
+            'payment_transaction_id': form_data.get('PaymentTransactionId'),
+            'operation_type': form_data.get('OperationType'),
         }

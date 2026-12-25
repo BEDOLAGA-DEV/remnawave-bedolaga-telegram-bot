@@ -56,7 +56,7 @@ from app.external.remnawave_api import (
 )
 from app.localization.texts import get_texts
 from app.services.autopay_guard import lock_autopay_target
-from app.services.autopay_period import resolve_autopay_period_candidate
+from app.services.autopay_period import resolve_subscription_autopay_period
 from app.services.grace_access_runtime import update_panel_user_grace_safe
 from app.services.notification_delivery_service import (
     NotificationType,
@@ -78,7 +78,7 @@ from app.services.panel_sync import (
 from app.services.promo_offer_service import promo_offer_service
 from app.services.subscription_service import SubscriptionService
 from app.utils.cache import cache
-from app.utils.formatters import format_username_link
+from app.utils.formatters import format_days_declension, format_username_link
 from app.utils.message_patch import caption_exceeds_telegram_limit
 from app.utils.miniapp_buttons import build_miniapp_or_callback_button, build_subscription_extend_button
 from app.utils.promo_offer import get_user_active_promo_discount_percent
@@ -599,11 +599,11 @@ class MonitoringService:
         elif not user.telegram_id:
             texts = get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
             if is_final:
-                reason_text = texts.t('MONITOR_AUTOPAY_FINAL_REASON', '')
+                reason_text = texts.t('MONITOR_AUTOPAY_FINAL_REASON')
             elif cause == 'charge_error':
-                reason_text = texts.t('MONITOR_AUTOPAY_CHARGE_REASON', '')
+                reason_text = texts.t('MONITOR_AUTOPAY_CHARGE_REASON')
             else:
-                reason_text = texts.t('MONITOR_AUTOPAY_BALANCE_REASON', '')
+                reason_text = texts.t('MONITOR_AUTOPAY_BALANCE_REASON')
             await notification_delivery_service.notify_autopay_failed(user=user, reason=reason_text)
 
         apply_autopay_fail_notification(state, reason, now_ts)
@@ -1249,7 +1249,9 @@ class MonitoringService:
                             if not should_disable:
                                 continue
 
-                            subscription = await deactivate_subscription(batch_db, subscription, commit=False)
+                            subscription = await deactivate_subscription(
+                                batch_db, subscription, commit=False, channel_pause=True
+                            )
                             disabled_count += 1
                             logger.info(
                                 'Subscription deactivated (channel unsubscribe)',
@@ -1306,18 +1308,13 @@ class MonitoringService:
                                 )
                                 continue
 
-                            # Guard: disabled by webhook, not by monitoring
-                            if (
-                                subscription.last_webhook_update_at
-                                and subscription.updated_at
-                                and subscription.last_webhook_update_at
-                                >= subscription.updated_at - timedelta(seconds=10)
-                            ):
+                            # Guard: снимаем только паузу за выход из канала. DISABLED от
+                            # админа, панели (лимитер, webhook user.disabled) и других
+                            # политик реподписка не отменяет.
+                            if subscription.channel_paused_at is None:
                                 logger.debug(
-                                    'Skipping reactivation: disabled by RemnaWave panel',
+                                    'Skipping reactivation: not paused by the channel policy',
                                     subscription_id=subscription.id,
-                                    last_webhook_at=subscription.last_webhook_update_at,
-                                    updated_at=subscription.updated_at,
                                 )
                                 continue
 
@@ -1661,7 +1658,7 @@ class MonitoringService:
                                 await self.bot.send_message(
                                     chat_id=user.telegram_id,
                                     text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                                        'MONITOR_LEGACY_AUTOPAY_NOTICE', ''
+                                        'MONITOR_LEGACY_AUTOPAY_NOTICE'
                                     ),
                                     parse_mode='HTML',
                                 )
@@ -1714,12 +1711,7 @@ class MonitoringService:
                     # без тарифа) settings.get_available_renewal_periods().
                     tariff = getattr(subscription, 'tariff', None)
 
-                    autopay_period = (
-                        resolve_autopay_period_candidate(getattr(subscription, 'autopay_period_days', None), tariff)
-                        or resolve_autopay_period_candidate(getattr(settings, 'DEFAULT_AUTOPAY_PERIOD_DAYS', 0), tariff)
-                        or (tariff.get_shortest_period() if tariff else None)
-                        or 30
-                    )
+                    autopay_period = resolve_subscription_autopay_period(subscription)
 
                     try:
                         from app.services.pricing_engine import pricing_engine
@@ -1787,6 +1779,7 @@ class MonitoringService:
                                 autopay_period,
                                 paid_traffic_reset=settings.RESET_TRAFFIC_ON_PAYMENT,
                                 commit=False,
+                                paid_period=True,
                             )
                             description = f'Автопродление подписки на {autopay_period} дней'
                             transaction = await create_transaction(
@@ -1965,18 +1958,14 @@ class MonitoringService:
                     tariff_label = f' «{html.escape(tariff_name)}»'
                 elif hasattr(subscription, 'tariff') and subscription.tariff:
                     tariff_label = f' «{html.escape(subscription.tariff.name)}»'
-            message = texts.t('MONITOR_SUBSCRIPTION_EXPIRED', '').format(tariff_label=tariff_label)
+            message = texts.t('MONITOR_SUBSCRIPTION_EXPIRED').format(tariff_label=tariff_label)
 
             from aiogram.types import InlineKeyboardMarkup
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [build_subscription_extend_button(texts.t('SUBSCRIPTION_EXTEND', ''), subscription.id)],
-                    [
-                        build_miniapp_or_callback_button(
-                            text=texts.t('BALANCE_TOPUP', ''), callback_data='balance_topup'
-                        )
-                    ],
+                    [build_subscription_extend_button(texts.t('SUBSCRIPTION_EXTEND'), subscription.id)],
+                    [build_miniapp_or_callback_button(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
                 ]
             )
 
@@ -2007,57 +1996,32 @@ class MonitoringService:
         self, user: User, subscription: Subscription, days: int, *, has_saved_card: bool = False
     ) -> bool:
         try:
-            from app.utils.formatters import format_days_declension
-
             texts = get_texts(user.language)
             days_text = format_days_declension(days, user.language)
 
             if subscription.autopay_enabled and has_saved_card:
-                autopay_status = texts.t(
-                    'AUTOPAY_STATUS_CARD_ACTIVE',
-                    '✅ Включен — будет автоматическое списание с карты',
+                autopay_status = texts.t('AUTOPAY_STATUS_CARD_ACTIVE')
+                action_text = texts.t('AUTOPAY_ACTION_CHECK_BALANCE').format(
+                    balance=texts.format_price(user.balance_kopeks)
                 )
-                action_text = texts.t(
-                    'AUTOPAY_ACTION_CHECK_BALANCE',
-                    '💰 Убедитесь, что на балансе достаточно средств: {balance}',
-                ).format(balance=texts.format_price(user.balance_kopeks))
             elif subscription.autopay_enabled:
-                autopay_status = texts.t(
-                    'AUTOPAY_STATUS_NO_CARD',
-                    '✅ Включен — подписка продлится автоматически',
+                autopay_status = texts.t('AUTOPAY_STATUS_NO_CARD')
+                action_text = texts.t('AUTOPAY_ACTION_CHECK_BALANCE').format(
+                    balance=texts.format_price(user.balance_kopeks)
                 )
-                action_text = texts.t(
-                    'AUTOPAY_ACTION_CHECK_BALANCE',
-                    '💰 Убедитесь, что на балансе достаточно средств: {balance}',
-                ).format(balance=texts.format_price(user.balance_kopeks))
             else:
-                autopay_status = texts.t(
-                    'AUTOPAY_STATUS_OFF',
-                    '❌ Отключен — не забудьте продлить вручную!',
-                )
+                autopay_status = texts.t('AUTOPAY_STATUS_OFF')
                 if settings.ENABLE_AUTOPAY:
-                    action_text = texts.t(
-                        'AUTOPAY_ACTION_ENABLE',
-                        '💡 Включите автоплатеж или продлите подписку вручную',
-                    )
+                    action_text = texts.t('AUTOPAY_ACTION_ENABLE')
                 else:
-                    action_text = texts.t(
-                        'AUTOPAY_ACTION_RENEW',
-                        '💡 Продлите подписку вручную',
-                    )
+                    action_text = texts.t('AUTOPAY_ACTION_RENEW')
 
             end_date = format_local_datetime(subscription.end_date, '%d.%m.%Y %H:%M')
             # Add tariff name for multi-subscription clarity
             tariff_label = ''
             if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
                 tariff_label = f' «{subscription.tariff.name}»'
-            message = texts.t(
-                'SUBSCRIPTION_EXPIRING_PAID',
-                '\n⚠️ <b>Подписка{tariff_label} истекает через {days_text}!</b>\n\n'
-                'Ваша платная подписка истекает {end_date}.\n\n'
-                '💳 <b>Автоплатеж:</b> {autopay_status}\n\n'
-                '{action_text}\n',
-            ).format(
+            message = texts.t('SUBSCRIPTION_EXPIRING_PAID').format(
                 # Кастомные/старые локали используют {days} вместо {days_text} —
                 # передаём оба, иначе .format() падает с KeyError('days') (#2737).
                 days=days,
@@ -2078,13 +2042,13 @@ class MonitoringService:
                 inline_keyboard=[
                     [
                         build_subscription_extend_button(
-                            texts.t('BTN_RENEW_SUBSCRIPTION', '⏰ Продлить подписку'),
+                            texts.t('BTN_RENEW_SUBSCRIPTION'),
                             subscription.id,
                         )
                     ],
                     [
                         build_miniapp_or_callback_button(
-                            text=texts.t('BTN_TOPUP_BALANCE', '💳 Пополнить баланс'),
+                            text=texts.t('BTN_TOPUP_BALANCE'),
                             callback_data='balance_topup',
                         )
                     ],
@@ -2133,7 +2097,7 @@ class MonitoringService:
             tariff_label = ''
             if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
                 tariff_label = f' «{html.escape(subscription.tariff.name)}»'
-            message = texts.t('MONITOR_TRIAL_ENDING', '').format(
+            message = texts.t('MONITOR_TRIAL_ENDING').format(
                 tariff_label=tariff_label, hours=settings.get_trial_warning_hours()
             )
 
@@ -2141,16 +2105,8 @@ class MonitoringService:
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        build_miniapp_or_callback_button(
-                            text=texts.t('MENU_BUY_SUBSCRIPTION', ''), callback_data='menu_buy'
-                        )
-                    ],
-                    [
-                        build_miniapp_or_callback_button(
-                            text=texts.t('BALANCE_TOPUP', ''), callback_data='balance_topup'
-                        )
-                    ],
+                    [build_miniapp_or_callback_button(text=texts.t('MENU_BUY_SUBSCRIPTION'), callback_data='menu_buy')],
+                    [build_miniapp_or_callback_button(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
                 ]
             )
 
@@ -2190,16 +2146,9 @@ class MonitoringService:
     async def _send_trial_channel_unsubscribed_notification(self, user: User) -> bool:
         try:
             texts = get_texts(user.language)
-            template = texts.get(
-                'TRIAL_CHANNEL_UNSUBSCRIBED',
-                (
-                    '🚫 <b>Доступ приостановлен</b>\n\n'
-                    'Мы не нашли вашу подписку на наш канал, поэтому тестовая подписка отключена.\n\n'
-                    'Подпишитесь на канал и нажмите «{check_button}», чтобы вернуть доступ.'
-                ),
-            )
+            template = texts.get('TRIAL_CHANNEL_UNSUBSCRIBED')
 
-            check_button = texts.t('CHANNEL_CHECK_BUTTON', '✅ Я подписался')
+            check_button = texts.t('CHANNEL_CHECK_BUTTON')
             message = template.format(check_button=check_button)
 
             from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -2212,7 +2161,7 @@ class MonitoringService:
             for ch in unsubscribed:
                 link = ch.get('channel_link')
                 if link:
-                    title = ch.get('title') or texts.t('CHANNEL_SUBSCRIBE_BUTTON', '🔗 Подписаться')
+                    title = ch.get('title') or texts.t('CHANNEL_SUBSCRIBE_BUTTON')
                     buttons.append([InlineKeyboardButton(text=f'🔗 {title}', url=link)])
             buttons.append(
                 [
@@ -2287,13 +2236,7 @@ class MonitoringService:
                 )
                 renewal_price_kopeks = settings.PRICE_30_DAYS
 
-            template = texts.get(
-                'SUBSCRIPTION_EXPIRED_1D',
-                (
-                    '⛔ <b>Подписка{tariff_label} закончилась</b>\n\n'
-                    'Доступ был отключён {end_date}. Продлите подписку, чтобы вернуться в сервис.'
-                ),
-            )
+            template = texts.get('SUBSCRIPTION_EXPIRED_1D')
             message = template.format(
                 end_date=format_local_datetime(subscription.end_date, '%d.%m.%Y %H:%M'),
                 price=settings.format_price(renewal_price_kopeks),
@@ -2306,21 +2249,17 @@ class MonitoringService:
                 inline_keyboard=[
                     [
                         build_subscription_extend_button(
-                            texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'),
+                            texts.t('SUBSCRIPTION_EXTEND'),
                             subscription.id,
                         )
                     ],
                     [
                         build_miniapp_or_callback_button(
-                            text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'),
+                            text=texts.t('BALANCE_TOPUP'),
                             callback_data='balance_topup',
                         )
                     ],
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('SUPPORT_BUTTON', '🆘 Поддержка'), callback_data='menu_support'
-                        )
-                    ],
+                    [InlineKeyboardButton(text=texts.t('SUPPORT_BUTTON'), callback_data='menu_support')],
                 ]
             )
 
@@ -2380,23 +2319,9 @@ class MonitoringService:
                 tariff_label = f' «{subscription.tariff.name}»'
 
             if wave == 'second':
-                template = texts.get(
-                    'SUBSCRIPTION_EXPIRED_SECOND_WAVE',
-                    (
-                        '🔥 <b>Скидка {percent}% на продление{tariff_label}</b>\n\n'
-                        'Активируйте предложение, чтобы получить дополнительную скидку. '
-                        'Она суммируется с вашей промогруппой и действует до {expires_at}.'
-                    ),
-                )
+                template = texts.get('SUBSCRIPTION_EXPIRED_SECOND_WAVE')
             else:
-                template = texts.get(
-                    'SUBSCRIPTION_EXPIRED_THIRD_WAVE',
-                    (
-                        '🎁 <b>Индивидуальная скидка {percent}%{tariff_label}</b>\n\n'
-                        'Прошло {trigger_days} дней без подписки — возвращайтесь и активируйте дополнительную скидку. '
-                        'Она суммируется с промогруппой и действует до {expires_at}.'
-                    ),
-                )
+                template = texts.get('SUBSCRIPTION_EXPIRED_THIRD_WAVE')
 
             message = template.format(
                 percent=percent,
@@ -2411,27 +2336,23 @@ class MonitoringService:
                 inline_keyboard=[
                     [
                         build_miniapp_or_callback_button(
-                            text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_019', ''),
+                            text=texts.t('ADMIN_MONITORING_UI_BUILD_NOTIFICATION_PREVIEW_MESSAGE_019'),
                             callback_data=f'claim_discount_{offer_id}',
                         )
                     ],
                     [
                         build_subscription_extend_button(
-                            texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'),
+                            texts.t('SUBSCRIPTION_EXTEND'),
                             subscription.id,
                         )
                     ],
                     [
                         build_miniapp_or_callback_button(
-                            text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'),
+                            text=texts.t('BALANCE_TOPUP'),
                             callback_data='balance_topup',
                         )
                     ],
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('SUPPORT_BUTTON', '🆘 Поддержка'), callback_data='menu_support'
-                        )
-                    ],
+                    [InlineKeyboardButton(text=texts.t('SUPPORT_BUTTON'), callback_data='menu_support')],
                 ]
             )
 
@@ -2472,9 +2393,11 @@ class MonitoringService:
                 and subscription.tariff
             ):
                 tariff_label = f' «{html.escape(subscription.tariff.name)}»'
-            message = texts.AUTOPAY_SUCCESS.format(days=days, amount=settings.format_price(amount))
+            message = texts.AUTOPAY_SUCCESS.format(
+                days=days, days_text=format_days_declension(days, texts.language), amount=settings.format_price(amount)
+            )
             if tariff_label:
-                message += texts.t('MONITOR_TARIFF_LINE', '').format(tariff_label=tariff_label)
+                message += texts.t('MONITOR_TARIFF_LINE').format(tariff_label=tariff_label)
             await self._send_message_with_logo(
                 chat_id=user.telegram_id,
                 text=message,
@@ -2506,13 +2429,7 @@ class MonitoringService:
         try:
             texts = get_texts(user.language)
             if is_final:
-                template = texts.t(
-                    'AUTOPAY_FAILED_FINAL',
-                    '\n⏰ <b>Последнее напоминание</b>\n\n'
-                    'Подписка скоро отключится — автоплатёж не прошёл из-за нехватки средств.\n'
-                    'Баланс: {balance}\nТребуется: {required}\n\n'
-                    'Пополните баланс сейчас, чтобы не потерять доступ.\n',
-                )
+                template = texts.t('AUTOPAY_FAILED_FINAL')
             else:
                 template = texts.AUTOPAY_FAILED
             message = template.format(balance=settings.format_price(balance), required=settings.format_price(required))
@@ -2522,7 +2439,7 @@ class MonitoringService:
                 and hasattr(subscription, 'tariff')
                 and subscription.tariff
             ):
-                message += texts.t('MONITOR_TARIFF_LINE', '').format(
+                message += texts.t('MONITOR_TARIFF_LINE').format(
                     tariff_label=f' «{html.escape(subscription.tariff.name)}»'
                 )
 
@@ -2530,14 +2447,10 @@ class MonitoringService:
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
+                    [build_miniapp_or_callback_button(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
                     [
                         build_miniapp_or_callback_button(
-                            text=texts.t('BALANCE_TOPUP', ''), callback_data='balance_topup'
-                        )
-                    ],
-                    [
-                        build_miniapp_or_callback_button(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', ''), callback_data='menu_subscription'
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'), callback_data='menu_subscription'
                         )
                     ],
                 ]
@@ -2653,12 +2566,7 @@ class MonitoringService:
                 try:
                     language = getattr(user, 'language', 'ru') or 'ru'
                     texts = get_texts(language)
-                    message = texts.get(
-                        'TRAFFIC_WARNING_ALERT',
-                        '⚠️ <b>Предупреждение о трафике</b>\n\n'
-                        'Использовано: {used:.1f} / {limit} ГБ ({percent:.0f}%)\n\n'
-                        'Ваш лимит трафика почти исчерпан.',
-                    )
+                    message = texts.get('TRAFFIC_WARNING_ALERT')
                     message = message.format(
                         used=traffic_used,
                         limit=traffic_limit,
@@ -2757,13 +2665,7 @@ class MonitoringService:
                     texts = get_texts(language)
                     threshold_rub = threshold / 100
                     balance_rub = balance / 100
-                    message = texts.get(
-                        'LOW_BALANCE_ALERT',
-                        '⚠️ <b>Низкий баланс</b>\n\n'
-                        'Ваш баланс: {balance} ₽\n'
-                        'Порог уведомления: {threshold} ₽\n\n'
-                        'Пополните баланс, чтобы автопродление подписки прошло успешно.',
-                    )
+                    message = texts.get('LOW_BALANCE_ALERT')
                     message = message.format(
                         balance=f'{balance_rub:.0f}',
                         threshold=f'{threshold_rub:.0f}',
@@ -2940,6 +2842,8 @@ class MonitoringService:
         Platega отсекается ниже по is_configured.
         """
         try:
+            import time
+
             from app.database.crud import platega_subscription as sub_crud
             from app.services.platega_recurrent import platega_reconcile_decision
             from app.services.platega_service import PlategaService
@@ -2947,13 +2851,79 @@ class MonitoringService:
             service = PlategaService()
             if not service.is_configured:
                 return
+            # Фоновая сверка не утраивает таймауты: неудавшийся вызов повторит следующий тик.
+            service._max_retries = 1
+
+            checked_at: dict[int, float] = getattr(self, '_platega_sub_checked_at', None)
+            if checked_at is None:
+                checked_at = {}
+                self._platega_sub_checked_at = checked_at
+            cancelled_checked_at: dict[int, float] = getattr(self, '_platega_cancelled_checked_at', None)
+            if cancelled_checked_at is None:
+                cancelled_checked_at = {}
+                self._platega_cancelled_checked_at = cancelled_checked_at
+
+            min_interval_by_status = {'PENDING': 0.0, 'PAST_DUE': 900.0, 'ACTIVE': 1800.0}
+            cancelled_recheck_sec = 21600.0
+            max_active_http_per_tick = 15
+            max_cancelled_http_per_tick = 10
+            inter_request_delay_sec = 0.25
+            http_calls = 0
+            consecutive_timeouts = 0
 
             records = await sub_crud.list_platega_subscriptions_by_statuses(db, ['PENDING', 'ACTIVE', 'PAST_DUE'])
+            live_active_ids = {rec.id for rec in records}
+            for stale_id in list(checked_at):
+                if stale_id not in live_active_ids:
+                    checked_at.pop(stale_id, None)
+            now_mono = time.monotonic()
+            now_utc = datetime.now(UTC)
 
-            for record in records:
+            def _reconcile_priority(rec) -> tuple[int, float]:
+                # Под лимитом вызовов на тик первыми идут записи, где потерянный
+                # коллбек бьёт по доступу: PENDING и наступивший next_charge_at
+                # (при потерянном CONFIRMED поле остаётся старым).
+                next_charge = rec.next_charge_at
+                if next_charge is not None and next_charge.tzinfo is None:
+                    next_charge = next_charge.replace(tzinfo=UTC)
+                urgent = rec.status == 'PENDING' or (next_charge is not None and next_charge <= now_utc)
+                return (0 if urgent else 1, checked_at.get(rec.id, 0.0))
+
+            due_ids: list[int] = []
+            for rec in sorted(records, key=_reconcile_priority):
+                if not rec.platega_subscription_id:
+                    due_ids.append(rec.id)
+                    continue
+                min_gap = min_interval_by_status.get(rec.status or '', 900.0)
+                if now_mono - checked_at.get(rec.id, -1e9) >= min_gap:
+                    due_ids.append(rec.id)
+
+            active_http_done = 0
+            for record_id in due_ids:
+                if consecutive_timeouts >= 2:
+                    logger.warning(
+                        'Прерван обход Platega-подписок до следующего цикла из-за таймаутов API',
+                        consecutive_timeouts=consecutive_timeouts,
+                    )
+                    break
                 try:
-                    if record.platega_subscription_id:
-                        remote, http_status = await service.get_subscription_status(record.platega_subscription_id)
+                    record = await sub_crud.get_platega_subscription_by_id(db, record_id)
+                    if record is None:
+                        continue
+                    platega_sub_id = record.platega_subscription_id
+                    http_status: int | None = None
+                    if platega_sub_id:
+                        if active_http_done >= max_active_http_per_tick:
+                            continue
+                        if http_calls > 0:
+                            await asyncio.sleep(inter_request_delay_sec)
+                        http_calls += 1
+                        active_http_done += 1
+                        remote, http_status = await service.get_subscription_status(platega_sub_id)
+                        if http_status is None:
+                            consecutive_timeouts += 1
+                        else:
+                            consecutive_timeouts = 0
                         # 404 = провайдер достоверно не знает подписку; None-статус =
                         # транспортный сбой — зависший PENDING хоронить рано.
                         remote_missing = http_status == 404
@@ -2970,6 +2940,15 @@ class MonitoringService:
                         else 0.0
                     )
 
+                    # Перечитываем строку под блокировкой после сетевого GET:
+                    # пока ждали ответ провайдера, пользователь мог отменить привязку.
+                    record = await sub_crud.get_platega_subscription_by_id_for_update(db, record_id)
+                    if record is None:
+                        await db.rollback()
+                        continue
+                    # Снимаем скаляр до commit/replay: синк панели внутри replay при ошибке
+                    # делает db.rollback(), экспайря атрибуты record (MissingGreenlet).
+                    platega_sub_id = record.platega_subscription_id
                     new_status = platega_reconcile_decision(
                         record.status, remote_status, age_minutes, remote_missing=remote_missing
                     )
@@ -2978,12 +2957,14 @@ class MonitoringService:
                         await sub_crud.update_platega_subscription(db, record, status=new_status)
                         logger.info(
                             'Platega-подписка реконсилирована',
-                            local_id=record.id,
-                            platega_subscription_id=record.platega_subscription_id,
+                            local_id=record_id,
+                            platega_subscription_id=platega_sub_id,
                             old_status=previous_status,
                             new_status=new_status,
                             remote_status=remote_status,
                         )
+                    else:
+                        await db.commit()
 
                     # Потерянный CONFIRMED при живом remote: статус чинится выше,
                     # а деньги — здесь. Порядок важен: сначала статус-решение
@@ -2994,10 +2975,13 @@ class MonitoringService:
                         from app.services.payment.platega import replay_missed_platega_charges
 
                         await replay_missed_platega_charges(db, record, remote)
+                    if platega_sub_id and http_status is not None:
+                        checked_at[record_id] = time.monotonic()
                 except Exception as record_error:
+                    await db.rollback()
                     logger.warning(
                         'Не удалось реконсилировать Platega-подписку',
-                        local_id=getattr(record, 'id', None),
+                        local_id=record_id,
                         error=record_error,
                     )
 
@@ -3007,28 +2991,75 @@ class MonitoringService:
             cancelled_records = await sub_crud.list_recently_cancelled_platega_subscriptions(
                 db, datetime.now(UTC) - timedelta(days=30)
             )
-            for record in cancelled_records:
+            live_cancelled_ids = {rec.id for rec in cancelled_records}
+            for stale_id in list(cancelled_checked_at):
+                if stale_id not in live_cancelled_ids:
+                    cancelled_checked_at.pop(stale_id, None)
+            now_mono = time.monotonic()
+            cancelled_ids = [
+                rec.id
+                for rec in sorted(cancelled_records, key=lambda r: cancelled_checked_at.get(r.id, 0.0))
+                if not rec.platega_subscription_id
+                or now_mono - cancelled_checked_at.get(rec.id, -1e9) >= cancelled_recheck_sec
+            ]
+            cancelled_http_done = 0
+            for record_id in cancelled_ids:
+                if consecutive_timeouts >= 2 or cancelled_http_done >= max_cancelled_http_per_tick:
+                    break
                 try:
-                    remote = await service.get_subscription(record.platega_subscription_id)
+                    record = await sub_crud.get_platega_subscription_by_id(db, record_id)
+                    if record is None or record.status != 'CANCELLED':
+                        continue
+                    platega_id = record.platega_subscription_id
+                    remote = None
+                    http_status: int | None = None
+                    if platega_id:
+                        if http_calls > 0:
+                            await asyncio.sleep(inter_request_delay_sec)
+                        http_calls += 1
+                        cancelled_http_done += 1
+                        remote, http_status = await service.get_subscription_status(platega_id)
+                        # Таймаут — только транспортный сбой; 4xx (например, 404 по
+                        # неоплаченной привязке) — ответ провайдера, свип не прерывает.
+                        if http_status is None:
+                            consecutive_timeouts += 1
+                        else:
+                            consecutive_timeouts = 0
+                        if http_status is None or http_status >= 400:
+                            remote = None
                     remote_status = (
                         str(remote.get('status')).strip().lower()
                         if remote and remote.get('status') is not None
                         else None
                     )
-                    if remote_status in (None, 'cancelled', 'canceled', 'failed'):
-                        continue
-                    cancel_result = await service.cancel_subscription(record.platega_subscription_id)
-                    logger.warning(
-                        'Platega-подписка осталась активной после локальной отмены — повторил отмену',
-                        local_id=record.id,
-                        platega_subscription_id=record.platega_subscription_id,
-                        remote_status=remote_status,
-                        cancel_confirmed=cancel_result is not None,
-                    )
+                    cancel_ok = True
+                    if remote_status not in (None, 'cancelled', 'canceled', 'failed', 'expired'):
+                        if http_calls > 0:
+                            await asyncio.sleep(inter_request_delay_sec)
+                        http_calls += 1
+                        cancel_result = await service.cancel_subscription(platega_id)
+                        cancel_ok = cancel_result is not None
+                        logger.warning(
+                            'Platega-подписка осталась активной после локальной отмены — повторил отмену',
+                            local_id=record_id,
+                            platega_subscription_id=platega_id,
+                            remote_status=remote_status,
+                            cancel_confirmed=cancel_ok,
+                        )
+                    if remote is not None:
+                        from app.services.payment.platega import replay_missed_platega_charges
+
+                        await replay_missed_platega_charges(db, record, remote)
+                    # Любой ответ провайдера (и 4xx тоже) штампует запись: она уходит
+                    # на перепроверку через cancelled_recheck_sec и не стоит первой в
+                    # очереди каждый тик, вытесняя остальные отмены.
+                    if http_status is not None and cancel_ok:
+                        cancelled_checked_at[record_id] = time.monotonic()
                 except Exception as record_error:
+                    await db.rollback()
                     logger.warning(
                         'Не удалось досверить отменённую Platega-подписку',
-                        local_id=getattr(record, 'id', None),
+                        local_id=record_id,
                         error=record_error,
                     )
         except Exception as e:

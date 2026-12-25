@@ -14,6 +14,8 @@ from app.config import settings
 from app.database.models import PaymentMethod, Subscription, TransactionType
 from app.localization.texts import get_texts
 from app.services.lava_service import lava_service
+from app.services.payment.payer_identity import account_payer_ref, build_order_id
+from app.services.raffle.classifier import LAVA_FIRST_CHARGE_DESCRIPTION
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -87,15 +89,11 @@ class LavaPaymentMixin:
             return None
 
         payment_module = import_module('app.services.payment_service')
-        if user_id is not None:
-            user = await payment_module.get_user_by_id(db, user_id)
-            tg_id = user.telegram_id if user else user_id
-        else:
-            user = None
-            tg_id = 'guest'
+        user = await payment_module.get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
-        # 32 hex char (128 бит) суффикс — order_id уникален даже при публичном tg_id
-        order_id = f'lava{tg_id}_{uuid.uuid4().hex}'
+        # 32 hex char (128 бит) суффикс — order_id уникален даже при публичном id плательщика
+        order_id, _ = build_order_id('lava', payer_ref, suffix_length=32)
         amount_rubles = amount_kopeks / 100
         currency = settings.LAVA_CURRENCY
 
@@ -510,6 +508,7 @@ class LavaPaymentMixin:
                 user.id,
                 payment.amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения Lava', error=error)
@@ -544,10 +543,7 @@ class LavaPaymentMixin:
                     user.telegram_id,
                     (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t(
-                            'PAYMENT_NOTICE_000',
-                            '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n💳 Способ: {v1}\n🆔 Транзакция: {v2}\n\nБаланс пополнен автоматически!',
-                        )
+                        .t('PAYMENT_NOTICE_000')
                         .format(v0=settings.format_price(payment.amount_kopeks), v1=display_name, v2=transaction.id)
                     ),
                     parse_mode='HTML',
@@ -686,9 +682,9 @@ class LavaPaymentMixin:
 
             texts = get_texts(user.language)
             messages = {
-                'confirmed': texts.t('LAVA_RECURRING_NOTIFY_CONFIRMED', '✅ Подписка продлена автосписанием Lava.'),
-                'failed': texts.t('LAVA_RECURRING_NOTIFY_FAILED', '⚠️ Не удалось списать оплату по автопродлению Lava.'),
-                'cancelled': texts.t('LAVA_RECURRING_NOTIFY_CANCELLED', 'ℹ️ Автопродление Lava отменено.'),
+                'confirmed': texts.t('LAVA_RECURRING_NOTIFY_CONFIRMED'),
+                'failed': texts.t('LAVA_RECURRING_NOTIFY_FAILED'),
+                'cancelled': texts.t('LAVA_RECURRING_NOTIFY_CANCELLED'),
             }
             text = messages.get(kind)
             if text:
@@ -1103,6 +1099,10 @@ class LavaPaymentMixin:
             subscription.extend_subscription(record.charge_days)
             # Условия тарифа на новый период: база тарифа + активные докупки.
             await reconcile_tariff_traffic_limit(db, subscription)
+            # Как CRUD-продление с paid_period: подтянуть обновление управляемой квоты к новому циклу.
+            from app.services.traffic_paid_period import align_managed_paid_period_refresh
+
+            await align_managed_paid_period_refresh(db, subscription, now=datetime.now(UTC))
 
             # Списание по локально ОТМЕНЁННОЙ записи = удалённая отмена не
             # прошла. Деньги взяты — продлеваем честно, но запись НЕ воскрешаем
@@ -1114,6 +1114,10 @@ class LavaPaymentMixin:
             if not was_cancelled:
                 record.status = 'ACTIVE'
             record.last_charge_at = charged_at
+            # Первое списание подписки подтверждает сам пользователь, следующие — автосписания;
+            # описание различает их для розыгрышей (count_recurrent_payments).
+            is_first_charge = (record.charges_success or 0) == 0
+            charge_description = LAVA_FIRST_CHARGE_DESCRIPTION if is_first_charge else 'Автопродление Lava'
             record.charges_success += 1
             # Вебхук Lava не несёт дату следующего списания (в отличие от
             # NextChargeAt у Platega) — считаем по каденсу продукта, иначе
@@ -1126,15 +1130,15 @@ class LavaPaymentMixin:
                 user_id=record.user_id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 amount_kopeks=record.amount_kopeks,
-                description='Автопродление Lava',
+                description=charge_description,
                 payment_method=PaymentMethod.LAVA,
                 external_id=charge_id,
                 commit=False,
             )
 
-            from app.services.traffic_base_grant_service import stage_paid_base_grant
+            from app.services.traffic_base_grant_service import stage_collected_payment_grant
 
-            await stage_paid_base_grant(
+            await stage_collected_payment_grant(
                 db,
                 subscription,
                 operation_key=f'lava:payment:{tx.id}',
@@ -1153,7 +1157,7 @@ class LavaPaymentMixin:
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 payment_method=PaymentMethod.LAVA,
                 external_id=charge_id,
-                description='Автопродление Lava',
+                description=charge_description,
             )
 
             await self._notify_lava_recurring(db, record, 'confirmed')
@@ -1180,22 +1184,19 @@ class LavaPaymentMixin:
             # закоммичено, а при сбое update_remnawave_user делает внутренний
             # rollback, экспайрящий атрибуты сессии (чтения record.* выше
             # упали бы MissingGreenlet).
-            subscription_id_for_log = subscription.id
-            try:
-                from app.services.subscription_service import SubscriptionService
+            from app.database.models import User
+            from app.services.remnawave_retry_queue import deliver_paid_change
+            from app.services.subscription_service import SubscriptionService
 
-                await SubscriptionService().update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
-                    reset_reason='Автопродление Lava',
-                )
-            except Exception as sync_error:  # best-effort: продление уже в БД
-                logger.warning(
-                    'Синк панели после автопродления Lava не удался',
-                    error=str(sync_error),
-                    subscription_id=subscription_id_for_log,
-                )
+            await deliver_paid_change(
+                SubscriptionService(),
+                db,
+                subscription,
+                await db.get(User, record.user_id),
+                create=False,
+                reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
+                reset_reason='Автопродление Lava',
+            )
             return True
 
         if lava_status in lr.CHARGE_FAILED:
@@ -1255,8 +1256,12 @@ async def purchase_tariff_with_lava_recurring(
     quote_id=None,
     checkout_id=None,
     channel: str = 'cabinet',
+    as_copy: bool = False,
 ) -> dict[str, Any]:
     """Оформление подписки на тариф оплатой через автопродление Lava.
+
+    ``as_copy`` — ещё одна копия тарифа, который у человека уже живёт: под неё
+    заводится своя заготовка с ключом копии, живые подписки тарифа не трогаются.
 
     Первое списание Lava = оплата первого счёта по ссылке из subscribe, поэтому
     «купить с автооплатой» — это привязка + первый чардж, который продлит и
@@ -1288,6 +1293,7 @@ async def purchase_tariff_with_lava_recurring(
             checkout_id=checkout_id,
             subscription_id=subscription_id,
             channel=channel,
+            as_copy=as_copy,
         )
         result = await enable_lava_recurring(db, user_id=user.id, subscription=subscription, tariff=tariff)
         return {**result, 'subscription_id': subscription.id}
@@ -1298,7 +1304,13 @@ async def purchase_tariff_with_lava_recurring(
         get_subscription_by_user_id,
     )
 
-    if subscription_id is not None:
+    if as_copy:
+        if subscription_id is not None or not settings.is_multi_tariff_enabled():
+            raise ValueError('checkout_conflict')
+        from app.services.recurrent_purchase_selection import resolve_new_copy_placeholder
+
+        subscription = await resolve_new_copy_placeholder(db, user_id=user.id, tariff=tariff)
+    elif subscription_id is not None:
         from app.services.recurrent_purchase_selection import resolve_recurrent_purchase_selection
 
         subscription = await resolve_recurrent_purchase_selection(

@@ -11,10 +11,38 @@ from app.database.crud.user import get_user_by_telegram_id
 from app.external.telegram_stars import TelegramStarsService
 from app.localization.loader import DEFAULT_LANGUAGE
 from app.localization.texts import Texts, get_texts
+from app.logging_safety import redact_link_tokens
 from app.services.payment_service import PaymentService
+from app.states import BalanceStates
+from app.utils.formatters import format_days_declension
 
 
 logger = structlog.get_logger(__name__)
+
+
+async def _credit_wheel_stars(db: AsyncSession, user, stars_amount: int, reason: str) -> int:
+    """Спина не будет, а Stars уже списаны: зачислить их на баланс. Возвращает сумму в копейках."""
+    from app.database.crud.user import add_user_balance
+    from app.database.models import TransactionType
+
+    rubles = TelegramStarsService.calculate_rubles_from_stars(stars_amount)
+    kopeks = int((rubles * Decimal(100)).to_integral_value(rounding=ROUND_HALF_UP))
+    await add_user_balance(
+        db,
+        user,
+        kopeks,
+        f'Возврат за спин колеса ({reason}, {stars_amount} Stars)',
+        transaction_type=TransactionType.REFUND,
+    )
+    await db.commit()
+    logger.warning(
+        'Wheel spin is impossible, Stars refunded to balance',
+        user_id=user.id,
+        stars_amount=stars_amount,
+        refund_kopeks=kopeks,
+        reason=reason,
+    )
+    return kopeks
 
 
 async def _handle_wheel_spin_payment(
@@ -49,9 +77,10 @@ async def _handle_wheel_spin_payment(
         config = await get_or_create_wheel_config(db)
 
         if not config.is_enabled:
+            refund_kopeks = await _credit_wheel_stars(db, user, stars_amount, 'колесо отключено')
             await message.answer(
-                texts.t(
-                    'STARS_WHEEL_UNAVAILABLE_REFUND', '❌ Колесо удачи временно недоступно. Звезды будут возвращены.'
+                texts.t('STARS_WHEEL_UNAVAILABLE_REFUND').format(
+                    stars=stars_amount, amount=format(refund_kopeks / 100, '.0f')
                 ),
             )
             return False
@@ -85,10 +114,9 @@ async def _handle_wheel_spin_payment(
             )
             await db.commit()
             await message.answer(
-                texts.t(
-                    'STARS_WHEEL_SUBSCRIPTION_REFUND',
-                    '❌ Для использования колеса удачи необходима активная подписка.\n💰 {stars} Stars возвращены на баланс в виде {amount} ₽.',
-                ).format(stars=stars_amount, amount=format(kopeks_fallback / 100, '.0f')),
+                texts.t('STARS_WHEEL_SUBSCRIPTION_REFUND').format(
+                    stars=stars_amount, amount=format(kopeks_fallback / 100, '.0f')
+                ),
             )
             logger.warning(
                 'Wheel spin without subscription, refunded to balance',
@@ -102,8 +130,9 @@ async def _handle_wheel_spin_payment(
         prizes = await get_wheel_prizes(db, config.id, active_only=True)
 
         if not prizes:
+            refund_kopeks = await _credit_wheel_stars(db, user, stars_amount, 'призы не настроены')
             await message.answer(
-                texts.t('STARS_WHEEL_NO_PRIZES', '❌ Призы не настроены. Обратитесь в поддержку.'),
+                texts.t('STARS_WHEEL_NO_PRIZES').format(stars=stars_amount, amount=format(refund_kopeks / 100, '.0f')),
             )
             return False
 
@@ -127,10 +156,9 @@ async def _handle_wheel_spin_payment(
                 )
                 await db.commit()
                 await message.answer(
-                    texts.t(
-                        'STARS_WHEEL_LIMIT_REFUND',
-                        '❌ Достигнут дневной лимит спинов.\n💰 {stars} Stars возвращены на баланс в виде {amount} ₽.',
-                    ).format(stars=stars_amount, amount=format(kopeks_fallback / 100, '.0f')),
+                    texts.t('STARS_WHEEL_LIMIT_REFUND').format(
+                        stars=stars_amount, amount=format(kopeks_fallback / 100, '.0f')
+                    ),
                 )
                 logger.warning(
                     'Wheel spin over daily limit, refunded to balance',
@@ -227,10 +255,7 @@ async def _handle_wheel_spin_payment(
 
         emoji = selected_prize.emoji or '🎁'
         await message.answer(
-            texts.t(
-                'STARS_WHEEL_RESULT',
-                '🎰 <b>Колесо удачи!</b>\n\n{emoji} <b>{prize}</b>\n\n{message}\n\n⭐ Потрачено: {stars} Stars',
-            ).format(
+            texts.t('STARS_WHEEL_RESULT').format(
                 emoji=emoji, prize=html.escape(selected_prize.display_name), message=prize_message, stars=stars_amount
             ),
             parse_mode='HTML',
@@ -247,7 +272,7 @@ async def _handle_wheel_spin_payment(
     except Exception as e:
         logger.error('Ошибка обработки wheel spin payment', error=e, exc_info=True)
         await message.answer(
-            texts.t('STARS_WHEEL_ERROR', '❌ Произошла ошибка при обработке спина. Обратитесь в поддержку.'),
+            texts.t('STARS_WHEEL_ERROR'),
         )
         return False
 
@@ -265,6 +290,7 @@ async def _handle_trial_payment(
     from app.database.crud.transaction import create_transaction
     from app.database.models import PaymentMethod, TransactionType
     from app.services.admin_notification_service import AdminNotificationService
+    from app.services.remnawave_retry_queue import deliver_paid_change
     from app.services.subscription_service import SubscriptionService
 
     try:
@@ -273,7 +299,7 @@ async def _handle_trial_payment(
         if len(parts) < 2:
             logger.error('Невалидный trial payload', payload=payload)
             await message.answer(
-                texts.t('STARS_TRIAL_INVALID_PAYMENT', '❌ Ошибка: неверный формат платежа. Обратитесь в поддержку.'),
+                texts.t('STARS_TRIAL_INVALID_PAYMENT'),
             )
             return False
 
@@ -282,7 +308,7 @@ async def _handle_trial_payment(
         except ValueError:
             logger.error('Невалидный subscription_id в trial payload', payload=payload)
             await message.answer(
-                texts.t('STARS_TRIAL_INVALID_SUBSCRIPTION', '❌ Ошибка: неверный ID подписки. Обратитесь в поддержку.'),
+                texts.t('STARS_TRIAL_INVALID_SUBSCRIPTION'),
             )
             return False
 
@@ -326,28 +352,12 @@ async def _handle_trial_payment(
                 transaction_type=TransactionType.REFUND,
             )
             await message.answer(
-                texts.t(
-                    'STARS_TRIAL_ACTIVATION_REFUND',
-                    '❌ Не удалось активировать пробную подписку. Средства возвращены на баланс.',
-                ),
+                texts.t('STARS_TRIAL_ACTIVATION_REFUND'),
             )
             return False
 
         # Создаем пользователя в RemnaWave
-        subscription_service = SubscriptionService()
-        try:
-            await subscription_service.create_remnawave_user(db, subscription)
-        except Exception as rw_error:
-            logger.error('Ошибка создания пользователя RemnaWave для триала', rw_error=rw_error)
-            # Не откатываем подписку, просто логируем - RemnaWave может быть временно недоступен
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-                remnawave_retry_queue.enqueue(
-                    subscription_id=subscription.id,
-                    user_id=subscription.user_id,
-                    action='create',
-                )
+        await deliver_paid_change(SubscriptionService(), db, subscription, user, create=True)
 
         await db.commit()
         await db.refresh(user)
@@ -356,22 +366,20 @@ async def _handle_trial_payment(
         try:
             admin_notification_service = AdminNotificationService(message.bot)
             await admin_notification_service.send_trial_activation_notification(
-                user=user,
-                subscription=subscription,
-                paid_amount=amount_kopeks,
-                payment_method='Telegram Stars',
+                db,
+                user,
+                subscription,
+                charged_amount_kopeks=amount_kopeks,
             )
         except Exception as admin_error:
             logger.warning('Ошибка отправки уведомления админам о триале', admin_error=admin_error)
 
         # Отправляем сообщение пользователю
         await message.answer(
-            texts.t(
-                'STARS_TRIAL_ACTIVATED',
-                '🎉 <b>Пробная подписка активирована!</b>\n\n⭐ Потрачено: {stars} Stars\n📅 Период: {days} дней\n📱 Устройств: {devices}\n\nИспользуйте меню для подключения к VPN.',
-            ).format(
+            texts.t('STARS_TRIAL_ACTIVATED').format(
                 stars=stars_amount,
                 days=settings.TRIAL_DURATION_DAYS,
+                days_text=format_days_declension(settings.TRIAL_DURATION_DAYS, texts.language),
                 devices=Texts.format_device_limit(subscription.device_limit),
             ),
             parse_mode='HTML',
@@ -388,10 +396,7 @@ async def _handle_trial_payment(
     except Exception as e:
         logger.error('Ошибка обработки trial payment', error=e, exc_info=True)
         await message.answer(
-            texts.t(
-                'STARS_TRIAL_ACTIVATION_ERROR',
-                '❌ Произошла ошибка при активации пробной подписки. Обратитесь в поддержку.',
-            ),
+            texts.t('STARS_TRIAL_ACTIVATION_ERROR'),
         )
         return False
 
@@ -416,8 +421,8 @@ async def _handle_guest_purchase_payment(
     try:
         purchase_token = payload[len('guest_purchase_') :]
         if not purchase_token or not _PURCHASE_TOKEN_RE.match(purchase_token):
-            logger.error('Invalid purchase_token format in guest_purchase payload', payload=payload)
-            await message.answer(texts.t('STARS_GIFT_INVALID_PAYMENT', '❌ Ошибка: неверный формат платежа.'))
+            logger.error('Invalid purchase_token format in guest_purchase payload', payload=redact_link_tokens(payload))
+            await message.answer(texts.t('STARS_GIFT_INVALID_PAYMENT'))
             return
 
         # Verify Stars amount matches expected price (±5% tolerance for conversion rounding)
@@ -432,7 +437,7 @@ async def _handle_guest_purchase_payment(
                     expected_stars=expected_stars,
                     purchase_id=existing.id,
                 )
-                await message.answer(texts.t('STARS_GIFT_AMOUNT_MISMATCH', '❌ Сумма оплаты не совпадает с ожидаемой.'))
+                await message.answer(texts.t('STARS_GIFT_AMOUNT_MISMATCH'))
                 return
 
         # Calculate kopeks from stars
@@ -456,10 +461,7 @@ async def _handle_guest_purchase_payment(
 
         if result is True:
             await message.answer(
-                texts.t(
-                    'STARS_GIFT_PAID',
-                    '🎁 <b>Подарочная подписка успешно оплачена!</b>\n\n⭐ Потрачено: {stars} Stars\n\nПодарок будет доставлен получателю.',
-                ).format(stars=stars_amount),
+                texts.t('STARS_GIFT_PAID').format(stars=stars_amount),
                 parse_mode='HTML',
             )
             logger.info(
@@ -469,17 +471,13 @@ async def _handle_guest_purchase_payment(
                 purchase_id=existing.id if existing else None,
             )
         else:
-            logger.error('try_fulfill_guest_purchase returned None for Stars gift', payload=payload)
-            await message.answer(
-                texts.t('STARS_GIFT_PROCESSING_ERROR', '❌ Ошибка обработки платежа. Обратитесь в поддержку.')
-            )
+            logger.error('try_fulfill_guest_purchase returned None for Stars gift', payload=redact_link_tokens(payload))
+            await message.answer(texts.t('STARS_GIFT_PROCESSING_ERROR'))
 
     except Exception as e:
         logger.error('Error handling guest purchase Stars payment', error=e, exc_info=True)
         await message.answer(
-            texts.t(
-                'STARS_GIFT_ERROR', '❌ Произошла ошибка при обработке подарочной подписки. Обратитесь в поддержку.'
-            ),
+            texts.t('STARS_GIFT_ERROR'),
         )
 
 
@@ -491,19 +489,16 @@ async def handle_pre_checkout_query(query: types.PreCheckoutQuery):
             '📋 Pre-checkout query',
             from_user_id=query.from_user.id,
             total_amount=query.total_amount,
-            invoice_payload=query.invoice_payload,
+            invoice_payload=redact_link_tokens(query.invoice_payload),
         )
 
         allowed_prefixes = ('balance_', 'admin_stars_test_', 'simple_sub_', 'wheel_spin_', 'trial_', 'guest_purchase_')
 
         if not query.invoice_payload or not query.invoice_payload.startswith(allowed_prefixes):
-            logger.warning('Невалидный payload', invoice_payload=query.invoice_payload)
+            logger.warning('Невалидный payload', invoice_payload=redact_link_tokens(query.invoice_payload))
             await query.answer(
                 ok=False,
-                error_message=texts.t(
-                    'STARS_PRECHECK_INVALID_PAYLOAD',
-                    'Ошибка валидации платежа. Попробуйте еще раз.',
-                ),
+                error_message=texts.t('STARS_PRECHECK_INVALID_PAYLOAD'),
             )
             return
 
@@ -516,10 +511,7 @@ async def handle_pre_checkout_query(query: types.PreCheckoutQuery):
                     logger.warning('Пользователь не найден в БД', from_user_id=query.from_user.id)
                     await query.answer(
                         ok=False,
-                        error_message=texts.t(
-                            'STARS_PRECHECK_USER_NOT_FOUND',
-                            'Пользователь не найден. Обратитесь в поддержку.',
-                        ),
+                        error_message=texts.t('STARS_PRECHECK_USER_NOT_FOUND'),
                     )
                     return
                 texts = get_texts(user.language or DEFAULT_LANGUAGE)
@@ -527,10 +519,7 @@ async def handle_pre_checkout_query(query: types.PreCheckoutQuery):
             logger.error('Ошибка подключения к БД в pre_checkout_query', db_error=db_error)
             await query.answer(
                 ok=False,
-                error_message=texts.t(
-                    'STARS_PRECHECK_TECHNICAL_ERROR',
-                    'Техническая ошибка. Попробуйте позже.',
-                ),
+                error_message=texts.t('STARS_PRECHECK_TECHNICAL_ERROR'),
             )
             return
 
@@ -541,10 +530,7 @@ async def handle_pre_checkout_query(query: types.PreCheckoutQuery):
         logger.error('Ошибка в pre_checkout_query', error=e, exc_info=True)
         await query.answer(
             ok=False,
-            error_message=texts.t(
-                'STARS_PRECHECK_TECHNICAL_ERROR',
-                'Техническая ошибка. Попробуйте позже.',
-            ),
+            error_message=texts.t('STARS_PRECHECK_TECHNICAL_ERROR'),
         )
 
 
@@ -559,7 +545,7 @@ async def handle_successful_payment(message: types.Message, db: AsyncSession, st
             '💳 Успешный Stars платеж',
             user_id=user_id,
             total_amount=payment.total_amount,
-            invoice_payload=payment.invoice_payload,
+            invoice_payload=redact_link_tokens(payment.invoice_payload),
             telegram_payment_charge_id=payment.telegram_payment_charge_id,
         )
 
@@ -568,12 +554,7 @@ async def handle_successful_payment(message: types.Message, db: AsyncSession, st
 
         if not user:
             logger.error('Пользователь не найден при обработке Stars платежа', user_id=user_id)
-            await message.answer(
-                texts.t(
-                    'STARS_PAYMENT_USER_NOT_FOUND',
-                    '❌ Ошибка: пользователь не найден. Обратитесь в поддержку.',
-                )
-            )
+            await message.answer(texts.t('STARS_PAYMENT_USER_NOT_FOUND'))
             return
 
         # Обработка оплаты спина колеса удачи
@@ -647,6 +628,9 @@ async def handle_successful_payment(message: types.Message, db: AsyncSession, st
             stars_invoice_message_id=None,
             stars_invoice_chat_id=None,
         )
+        # Запрос суммы удалён выше — ждать ответа на него больше не нужно.
+        if await state.get_state() == BalanceStates.waiting_for_amount.state:
+            await state.set_state(None)
 
         if success:
             rubles_amount = TelegramStarsService.calculate_rubles_from_stars(payment.total_amount)
@@ -658,14 +642,7 @@ async def handle_successful_payment(message: types.Message, db: AsyncSession, st
             transaction_id_short = payment.telegram_payment_charge_id[:8]
 
             await message.answer(
-                texts.t(
-                    'STARS_PAYMENT_SUCCESS',
-                    '🎉 <b>Платеж успешно обработан!</b>\n\n'
-                    '⭐ Потрачено звезд: {stars_spent}\n'
-                    '💰 Зачислено на баланс: {amount} ₽\n'
-                    '🆔 ID транзакции: {transaction_id}...\n\n'
-                    'Спасибо за пополнение! 🚀',
-                ).format(
+                texts.t('STARS_PAYMENT_SUCCESS').format(
                     stars_spent=payment.total_amount,
                     amount=amount_text,
                     transaction_id=transaction_id_short,
@@ -682,22 +659,11 @@ async def handle_successful_payment(message: types.Message, db: AsyncSession, st
             )
         else:
             logger.error('Ошибка обработки Stars платежа для пользователя', user_id=user.id)
-            await message.answer(
-                texts.t(
-                    'STARS_PAYMENT_ENROLLMENT_ERROR',
-                    '❌ Произошла ошибка при зачислении средств. '
-                    'Обратитесь в поддержку, платеж будет проверен вручную.',
-                )
-            )
+            await message.answer(texts.t('STARS_PAYMENT_ENROLLMENT_ERROR'))
 
     except Exception as e:
         logger.error('Ошибка в successful_payment', error=e, exc_info=True)
-        await message.answer(
-            texts.t(
-                'STARS_PAYMENT_PROCESSING_ERROR',
-                '❌ Техническая ошибка при обработке платежа. Обратитесь в поддержку для решения проблемы.',
-            )
-        )
+        await message.answer(texts.t('STARS_PAYMENT_PROCESSING_ERROR'))
 
 
 def register_stars_handlers(dp: Dispatcher):

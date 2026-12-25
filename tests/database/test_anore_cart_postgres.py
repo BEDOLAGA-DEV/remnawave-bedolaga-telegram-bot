@@ -19,7 +19,6 @@ from app.services.payment import common
 from app.services.payment.anore import AnorePaymentMixin
 from app.services.subscription_service import SubscriptionService
 from tests.database.test_classic_device_migration_postgres import Panel
-from tests.database.test_topup_classic_cart_postgres import cart_service  # noqa: F401
 from tests.fixtures.postgres_db import postgres_session
 
 

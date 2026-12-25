@@ -83,7 +83,9 @@ async def test_approval_error_keeps_service_arguments_and_localizes_feedback(mon
     while hasattr(handler, '__wrapped__'):
         handler = handler.__wrapped__
     await handler(callback, SimpleNamespace(id=123, language=language), db)
-    approve.assert_awaited_once_with(db, 7, 123)
+    approve.assert_awaited_once_with(db, 7, 123, confirm_risk=False)
+    # Заявку до сервиса не читаем: иначе устаревший статус оседает в identity map.
+    db.execute.assert_not_awaited()
     callback.answer.assert_awaited_once_with(
         '❌ ' + localize_withdrawal_detail('Заявка уже обработана', language), show_alert=True
     )

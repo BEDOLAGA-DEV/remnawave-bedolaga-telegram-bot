@@ -63,12 +63,12 @@ class TelegramStarsMixin:
                 raise ValueError('Stars amount must be positive')
 
             invoice_link = await self.bot.create_invoice_link(
-                title=texts.t('STARS_INVOICE_TITLE', 'Пополнение баланса VPN'),
+                title=texts.t('STARS_INVOICE_TITLE'),
                 description=f'{description} (≈{stars_amount} ⭐)',
                 payload=payload or f'balance_topup_{amount_kopeks}',
                 provider_token='',
                 currency='XTR',
-                prices=[LabeledPrice(label=texts.t('STARS_INVOICE_LABEL', 'Пополнение'), amount=stars_amount)],
+                prices=[LabeledPrice(label=texts.t('STARS_INVOICE_LABEL'), amount=stars_amount)],
             )
 
             logger.info(
@@ -417,30 +417,10 @@ class TelegramStarsMixin:
         except Exception as promo_error:
             logger.warning('Ошибка потребления промо-оффера при Stars оплате', user_id=user.id, error=promo_error)
 
-        try:
-            from app.services.subscription_service import SubscriptionService
+        from app.services.remnawave_retry_queue import deliver_paid_change
+        from app.services.subscription_service import SubscriptionService
 
-            subscription_service = SubscriptionService()
-            remnawave_user = await subscription_service.create_remnawave_user(
-                db,
-                subscription,
-            )
-            if remnawave_user:
-                await db.refresh(subscription)
-        except Exception as sync_error:  # pragma: no cover - диагностический лог
-            logger.error(
-                'Ошибка синхронизации подписки с RemnaWave для пользователя',
-                user_id=user.id,
-                sync_error=sync_error,
-                exc_info=True,
-            )
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='create',
-            )
+        await deliver_paid_change(SubscriptionService(), db, subscription, user, create=True)
 
         period_display = period_days
         if not period_display and getattr(subscription, 'start_date', None) and getattr(subscription, 'end_date', None):
@@ -458,12 +438,10 @@ class TelegramStarsMixin:
                 get_texts(user.language)
                 traffic_limit = getattr(subscription, 'traffic_limit_gb', 0) or 0
                 traffic_label = (
-                    get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                        'PAYMENT_NOTICE_016', 'Безлимит'
-                    )
+                    get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t('PAYMENT_NOTICE_016')
                     if traffic_limit == 0
                     else get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                    .t('PAYMENT_NOTICE_017', '{v0} ГБ')
+                    .t('PAYMENT_NOTICE_017')
                     .format(v0=int(traffic_limit))
                 )
 
@@ -476,17 +454,14 @@ class TelegramStarsMixin:
                         if _t:
                             tariff_line = (
                                 get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                                .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                                .t('PAYMENT_NOTICE_010')
                                 .format(v0=_t.name)
                             )
                     except Exception:
                         pass
                 success_message = (
                     get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                    .t(
-                        'PAYMENT_NOTICE_015',
-                        "✅ <b>Подписка успешно активирована!</b>\n\n📅 Период: {v0} дней\n📱 Устройства: {v1}\n📊 Трафик: {v2}\n⭐ Оплата: {v3} ⭐ ({v4}){v5}\n\n🔗 Для подключения перейдите в раздел 'Моя подписка'",
-                    )
+                    .t('PAYMENT_NOTICE_015')
                     .format(
                         v0=period_display,
                         v1=getattr(subscription, 'device_limit', 1),
@@ -502,7 +477,7 @@ class TelegramStarsMixin:
                         [
                             types.InlineKeyboardButton(
                                 text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                                    'MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'
+                                    'MY_SUBSCRIPTION_BUTTON'
                                 ),
                                 callback_data='menu_subscription',
                             )
@@ -510,7 +485,7 @@ class TelegramStarsMixin:
                         [
                             types.InlineKeyboardButton(
                                 text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                                    'MAIN_MENU_BUTTON', '🏠 Главное меню'
+                                    'MAIN_MENU_BUTTON'
                                 ),
                                 callback_data='back_to_menu',
                             )
@@ -570,6 +545,7 @@ class TelegramStarsMixin:
                 user.id,
                 amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as ref_error:
             logger.error('Ошибка реферального начисления при покупке подписки через Stars', ref_error=ref_error)
@@ -647,6 +623,7 @@ class TelegramStarsMixin:
                     user.id,
                     amount_kopeks,
                     getattr(self, 'bot', None),
+                    source_transaction_id=transaction.id,
                 )
             except Exception as error:  # pragma: no cover - диагностический лог
                 logger.error('Ошибка обработки реферального пополнения', error=error)

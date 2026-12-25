@@ -6,6 +6,7 @@ from typing import Any
 import structlog
 
 from app.config import settings
+from app.logging_safety import webhook_fields
 
 
 logger = structlog.get_logger(__name__)
@@ -54,6 +55,12 @@ class TributeService:
             logger.error('Ошибка проверки подписи webhook', error=e)
             return False
 
+    @staticmethod
+    def _event_fingerprint(webhook_data: dict[str, Any]) -> str:
+        stable = {key: value for key, value in webhook_data.items() if key != 'sent_at'}
+        digest = hashlib.sha256(json.dumps(stable, sort_keys=True, ensure_ascii=False, default=str).encode())
+        return f'evt_{digest.hexdigest()[:32]}'
+
     async def process_webhook(self, payload_or_data) -> dict[str, Any] | None:
         try:
             logger.info('🔄 Начинаем обработку Tribute webhook')
@@ -61,7 +68,7 @@ class TributeService:
             if isinstance(payload_or_data, str):
                 try:
                     webhook_data = json.loads(payload_or_data)
-                    logger.info('📊 Распарсенные данные', webhook_data=webhook_data)
+                    logger.info('📊 Распарсенные данные', **webhook_fields(webhook_data))
                 except json.JSONDecodeError as e:
                     logger.error('❌ Ошибка парсинга JSON', error=e)
                     return None
@@ -77,6 +84,7 @@ class TributeService:
             payment_id = webhook_data.get('id') or webhook_data.get('payment_id')
             status = webhook_data.get('status')
             amount_kopeks = webhook_data.get('amount', 0)
+            currency = webhook_data.get('currency')
             telegram_user_id = webhook_data.get('telegram_user_id')
             trb_user_id = webhook_data.get('trb_user_id')
 
@@ -85,13 +93,19 @@ class TributeService:
                 payment_id = data.get('id') or data.get('payment_id')
                 status = data.get('status')
                 amount_kopeks = data.get('amount', 0)
+                currency = data.get('currency') or currency
                 telegram_user_id = data.get('telegram_user_id')
                 trb_user_id = data.get('trb_user_id')
 
+            # Автосписание подписки на донат приходит событием recurrent_donation
+            # (period monthly/quarterly/yearly); первый платёж — new_donation (period once
+            # или период подписки), его пользователь подтверждает сам.
+            recurrent = webhook_data.get('name') == 'recurrent_donation'
             if not payment_id and 'name' in webhook_data:
                 event_name = webhook_data.get('name')
                 data = webhook_data.get('payload', {})
                 amount_kopeks = data.get('amount', 0)
+                currency = data.get('currency') or currency
                 telegram_user_id = data.get('telegram_user_id')
                 trb_user_id = data.get('trb_user_id')
 
@@ -105,8 +119,7 @@ class TributeService:
                 if donation_request_id is not None and created_at:
                     payment_id = f'{donation_request_id}_{telegram_user_id}_{amount_kopeks}_{created_at}'
                 elif donation_request_id is not None:
-                    # Без created_at ключ не уникален — уходим в fallback tribute_<tg>_<amount>,
-                    # который дедуп-слой считает неуникальным и не блокирует повторные донаты.
+                    # Без created_at ключ собирается ниже из содержимого события.
                     payment_id = None
 
                 if event_name in ('new_donation', 'recurrent_donation'):
@@ -129,9 +142,7 @@ class TributeService:
                 logger.error(
                     '❌ Не найден telegram_user_id в webhook данных',
                     trb_user_id=trb_user_id,
-                )
-                logger.error(
-                    '🔍 Полные данные для отладки', dumps=json.dumps(webhook_data, ensure_ascii=False, indent=2)
+                    **webhook_fields(webhook_data),
                 )
                 return None
 
@@ -141,23 +152,31 @@ class TributeService:
                 logger.error('❌ Некорректный telegram_user_id', telegram_user_id=telegram_user_id)
                 return None
 
+            if not payment_id:
+                # Без id события ключ идемпотентности — хэш подписанного тела без sent_at
+                # (sent_at меняется от доставки к доставке). Повтор того же события, даже
+                # через сутки, даёт тот же ключ и второй раз не зачисляется. Прежний
+                # ключ tribute_<tg>_<amount> был неуникальным и защищал только 24 ч.
+                payment_id = self._event_fingerprint(webhook_data)
+
             result = {
                 'event_type': 'payment',
-                'payment_id': payment_id or f'tribute_{telegram_user_id}_{amount_kopeks}',
+                'payment_id': payment_id,
                 'user_id': telegram_user_id,
                 'trb_user_id': trb_user_id,
                 'amount_kopeks': int(amount_kopeks) if amount_kopeks else 0,
                 'status': status or 'paid',
-                'external_id': f'donation_{payment_id or "unknown"}',
+                'external_id': f'donation_{payment_id}',
                 'payment_system': 'tribute',
+                'currency': str(currency).strip().upper() if currency else None,
+                'recurrent': recurrent,
             }
 
             logger.info('✅ Tribute webhook обработан успешно', result=result)
             return result
 
         except Exception as e:
-            logger.error('❌ Ошибка обработки Tribute webhook', error=e, exc_info=True)
-            logger.error('🔍 Webhook data для отладки', dumps=json.dumps(webhook_data, ensure_ascii=False, indent=2))
+            logger.error('❌ Ошибка обработки Tribute webhook', error=e, exc_info=True, **webhook_fields(webhook_data))
             return None
 
     async def get_payment_status(self, payment_id: str) -> dict[str, Any] | None:

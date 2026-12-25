@@ -129,7 +129,6 @@ class WebhookServer:
     async def _tribute_webhook_handler(self, request: web.Request) -> web.Response:
         try:
             logger.info('Получен Tribute webhook', method=request.method, path=request.path)
-            logger.info('Headers', value=dict(request.headers))
 
             raw_body = await request.read()
 
@@ -138,17 +137,14 @@ class WebhookServer:
                 return web.json_response({'status': 'error', 'reason': 'empty_body'}, status=400)
 
             payload = raw_body.decode('utf-8')
-            logger.info('Payload', payload=payload)
 
             try:
-                webhook_data = json.loads(payload)
-                logger.info('Распарсенные данные', webhook_data=webhook_data)
+                json.loads(payload)
             except json.JSONDecodeError as e:
                 logger.error('Ошибка парсинга JSON', error=e)
                 return web.json_response({'status': 'error', 'reason': 'invalid_json'}, status=400)
 
             signature = request.headers.get('trbt-signature')
-            logger.info('Signature', signature=signature)
 
             if not signature:
                 logger.error('Отсутствует заголовок подписи Tribute webhook')
@@ -177,7 +173,6 @@ class WebhookServer:
     async def _cryptobot_webhook_handler(self, request: web.Request) -> web.Response:
         try:
             logger.info('Получен CryptoBot webhook', method=request.method, path=request.path)
-            logger.info('Headers', value=dict(request.headers))
 
             raw_body = await request.read()
 
@@ -186,17 +181,14 @@ class WebhookServer:
                 return web.json_response({'status': 'error', 'reason': 'empty_body'}, status=400)
 
             payload = raw_body.decode('utf-8')
-            logger.info('CryptoBot Payload', payload=payload)
 
             try:
                 webhook_data = json.loads(payload)
-                logger.info('CryptoBot данные', webhook_data=webhook_data)
             except json.JSONDecodeError as e:
                 logger.error('Ошибка парсинга CryptoBot JSON', error=e)
                 return web.json_response({'status': 'error', 'reason': 'invalid_json'}, status=400)
 
             signature = request.headers.get('Crypto-Pay-API-Signature')
-            logger.info('CryptoBot Signature', signature=signature)
 
             if settings.CRYPTOBOT_API_TOKEN:
                 if not signature:
@@ -258,9 +250,9 @@ class WebhookServer:
             logger.info('Получен Freekassa webhook', method=request.method, path=request.path)
 
             # Получаем IP клиента
-            client_ip = request.headers.get('X-Forwarded-For', '').split(',')[0].strip()
-            if not client_ip:
-                client_ip = request.remote or 'unknown'
+            from app.external.yookassa_webhook import resolve_webhook_sender_ip
+
+            client_ip = resolve_webhook_sender_ip(request.remote, request.headers)
             logger.info('Freekassa webhook IP', client_ip=client_ip)
 
             # Freekassa отправляет form-data
@@ -269,8 +261,6 @@ class WebhookServer:
             except Exception as e:
                 logger.error('Ошибка парсинга Freekassa form-data', error=e)
                 return web.Response(text='NO', status=400)
-
-            logger.info('Freekassa webhook data', value=dict(form_data))
 
             # Извлекаем параметры
             merchant_id = int(form_data.get('MERCHANT_ID', 0))

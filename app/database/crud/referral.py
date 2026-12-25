@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import and_, func, select
+from sqlalchemy import String, and_, cast, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -61,6 +61,8 @@ async def create_referral_earning(
     level: int = 1,
     days_granted: int = 0,
     tariff_id: int | None = None,
+    source_transaction_id: int | None = None,
+    commit: bool = True,
 ) -> ReferralEarning:
     """Строка реферального ledger'а.
 
@@ -71,6 +73,10 @@ async def create_referral_earning(
     Награда в днях пишется с ``amount_kopeks=0``: дни не деньги, и подмешивать их
     в денежную сумму нельзя — на ней построены и статистика, и расчёт доступного
     к выводу реферального баланса.
+
+    ``source_transaction_id`` — пополнение приглашённого, с которого начислена
+    награда (по нему комиссия сторнируется). ``commit=False`` — только flush:
+    вызывающий фиксирует строку одним commit с зачислением денег.
     """
     earning = ReferralEarning(
         user_id=user_id,
@@ -78,6 +84,7 @@ async def create_referral_earning(
         amount_kopeks=amount_kopeks,
         reason=reason,
         referral_transaction_id=referral_transaction_id,
+        source_transaction_id=source_transaction_id,
         campaign_id=campaign_id,
         reward_type=reward_type,
         level=level,
@@ -86,8 +93,11 @@ async def create_referral_earning(
     )
 
     db.add(earning)
-    await db.commit()
-    await db.refresh(earning)
+    if commit:
+        await db.commit()
+        await db.refresh(earning)
+    else:
+        await db.flush()
 
     if reward_type == ReferralRewardType.DAYS.value:
         logger.info(
@@ -102,10 +112,28 @@ async def create_referral_earning(
     return earning
 
 
+def earning_payment_key():
+    """Ключ «одно начисление за один платёж»: (платёж-источник, причина, уровень).
+
+    Частичный возврат выделяет сторнированную часть начисления в отдельную строку
+    с тем же источником — это всё ещё одна выплата, а не две. Строка без источника
+    считается сама по себе (по своему id).
+    """
+    source = func.coalesce(
+        cast(ReferralEarning.source_transaction_id, String), literal('e') + cast(ReferralEarning.id, String)
+    )
+    return source + literal(':') + ReferralEarning.reason + literal(':') + cast(ReferralEarning.level, String)
+
+
+def earning_payment_count():
+    """``COUNT`` выплат, а не строк ``referral_earnings`` (см. ``earning_payment_key``)."""
+    return func.count(func.distinct(earning_payment_key()))
+
+
 async def get_commission_payment_count(db: AsyncSession, referrer_id: int, referral_id: int) -> int:
     """Подсчитать количество комиссионных начислений реферера за платежи конкретного реферала."""
     result = await db.execute(
-        select(func.count(ReferralEarning.id)).where(
+        select(earning_payment_count()).where(
             and_(
                 ReferralEarning.user_id == referrer_id,
                 ReferralEarning.referral_id == referral_id,
@@ -312,7 +340,7 @@ async def get_referral_statistics(db: AsyncSession) -> dict:
             ReferralEarning.level,
             func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0).label('money'),
             func.coalesce(func.sum(ReferralEarning.days_granted), 0).label('days'),
-            func.count(ReferralEarning.id).label('rows'),
+            earning_payment_count().label('rows'),
         )
         .group_by(ReferralEarning.level)
         .order_by(ReferralEarning.level.asc())

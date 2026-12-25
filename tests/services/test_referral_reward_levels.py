@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.config import settings
+from app.database.models import TransactionType
 from app.services import referral_reward_service as engine
 from app.services.referral_reward_service import (
     LevelConfig,
@@ -346,6 +347,27 @@ def granting(chain, monkeypatch):
         earnings.append(kwargs)
         return SimpleNamespace(id=len(earnings))
 
+    async def fake_credit_commission(
+        _db, *, recipient, referral_id, amount_kopeks, description, reason, campaign_id, source_transaction_id, level
+    ):
+        # Пригласившему деньги и строка ledger'а пишутся одним commit (credit_referral_commission).
+        balance_credits.append(
+            {'user_id': recipient.id, 'amount': amount_kopeks, 'type': TransactionType.REFERRAL_REWARD}
+        )
+        earnings.append(
+            {
+                'user_id': recipient.id,
+                'referral_id': referral_id,
+                'amount_kopeks': amount_kopeks,
+                'reason': reason,
+                'campaign_id': campaign_id,
+                'reward_type': 'money',
+                'level': level,
+                'source_transaction_id': source_transaction_id,
+            }
+        )
+        return True
+
     async def fake_get_campaign(_db, _user_id):
         return None
 
@@ -355,6 +377,7 @@ def granting(chain, monkeypatch):
 
     monkeypatch.setattr('app.database.crud.user.add_user_balance', fake_add_user_balance)
     monkeypatch.setattr('app.database.crud.referral.create_referral_earning', fake_create_referral_earning)
+    monkeypatch.setattr('app.services.referral_commission_ledger.credit_referral_commission', fake_credit_commission)
     monkeypatch.setattr('app.database.crud.referral.get_user_campaign_id', fake_get_campaign)
     monkeypatch.setattr(engine, 'grant_reward_days', fake_grant_days)
     monkeypatch.setattr(engine, 'count_level_payments', _no_prior_payments)
@@ -444,12 +467,13 @@ class TestGranting:
             order.append('days')
             return engine.DaysGrant(days=days, subscription_id=1, tariff_name=None)
 
-        async def track_money(_db, user, amount, description, **kwargs):
+        async def track_money(_db, **kwargs):
             order.append('money')
             return True
 
         monkeypatch.setattr(engine, 'grant_reward_days', track_days)
-        monkeypatch.setattr('app.database.crud.user.add_user_balance', track_money)
+        # Деньги пригласившему идут атомарным зачислением вместе со строкой ledger'а.
+        monkeypatch.setattr('app.services.referral_commission_ledger.credit_referral_commission', track_money)
         _install_levels(monkeypatch, {1: _level(1, reward_mode='both', referrer_percent=10, referrer_days=7)})
         await engine.award_referral_rewards(
             _FakeSession(), granting.users[4], event=RewardEvent.REPEAT_TOPUP, topup_amount_kopeks=1000_00

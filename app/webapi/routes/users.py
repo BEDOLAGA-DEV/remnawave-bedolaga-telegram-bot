@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Security, status
@@ -496,12 +496,42 @@ def _open_bot() -> Any | None:
         return None
 
 
+DepositUserIdType = Literal['auto', 'id', 'telegram_id']
+
+
+async def _resolve_deposit_user(db: AsyncSession, user_id: int, id_type: DepositUserIdType) -> User:
+    """Кого пополняем. Для денег неоднозначность недопустима.
+
+    ``id``/``telegram_id`` — явный тип идентификатора. ``auto`` (прежнее поведение)
+    сначала ищет по Telegram ID, и если число одновременно — внутренний ID другого
+    пользователя, отвечает 409 вместо того, чтобы молча пополнить одного из двух.
+    """
+    if id_type == 'id':
+        user = await get_user_by_id(db, user_id)
+    elif id_type == 'telegram_id':
+        user = await get_user_by_telegram_id(db, user_id)
+    else:
+        user = await _get_user_by_id_or_telegram_id(db, user_id)
+        if user.telegram_id == user_id:
+            by_internal_id = await get_user_by_id(db, user_id)
+            if by_internal_id is not None and by_internal_id.id != user.id:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    f"{user_id} is both a Telegram ID and another user's internal ID; "
+                    'pass id_type=id or id_type=telegram_id',
+                )
+    if not user:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'User not found')
+    return user
+
+
 @router.post('/{user_id}/deposit', response_model=BalanceDepositResponse)
 async def deposit_balance(
     user_id: int,
     payload: BalanceDepositRequest,
     token: Any = Security(require_api_token),
     db: AsyncSession = Depends(get_db_session),
+    id_type: Annotated[DepositUserIdType, Query()] = 'auto',
 ) -> BalanceDepositResponse:
     """Ручное пополнение баланса — как настоящий платёж, но инициированное поддержкой.
 
@@ -516,6 +546,8 @@ async def deposit_balance(
     * сумма ограничена `WEB_API_MANUAL_DEPOSIT_MAX_KOPEKS`.
 
     `user_id` — внутренний ID либо Telegram ID (как и в остальных `/users` эндпоинтах).
+    `id_type=id|telegram_id` задаёт тип явно; без него число, которое у разных
+    пользователей одновременно Telegram ID и внутренний ID, даёт 409.
     Кого именно пополнили, видно в ответе (`user_id` + `telegram_id`).
     """
     max_kopeks = settings.WEB_API_MANUAL_DEPOSIT_MAX_KOPEKS
@@ -526,7 +558,7 @@ async def deposit_balance(
             f'(raise WEB_API_MANUAL_DEPOSIT_MAX_KOPEKS or use POST /users/{{id}}/balance)',
         )
 
-    found_user = await _get_user_by_id_or_telegram_id(db, user_id)
+    found_user = await _resolve_deposit_user(db, user_id, id_type)
     # Снимаем идентификаторы ДО начисления: в ветке гонки по ключу идемпотентности
     # внутри делается rollback, а он экспирирует ORM-объект — обращение к атрибуту
     # после этого ушло бы в ленивую подгрузку и упало бы MissingGreenlet.

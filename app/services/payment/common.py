@@ -113,7 +113,7 @@ class PaymentCommonMixin:
                     keyboard_rows.append(
                         [
                             build_miniapp_or_callback_button(
-                                text=texts.t('GIFT_RETURN_TO_CART_BUTTON', '🎁 Вернуться к подарку'),
+                                text=texts.t('GIFT_RETURN_TO_CART_BUTTON'),
                                 callback_data='return_to_gift_cart',
                             )
                         ]
@@ -214,16 +214,13 @@ class PaymentCommonMixin:
         try:
             payment_method = payment_method_title or get_texts(
                 getattr(user_snapshot, 'language', None) or settings.DEFAULT_LANGUAGE
-            ).t('PAYMENT_NOTICE_011', 'Банковская карта (YooKassa)')
+            ).t('PAYMENT_NOTICE_011')
 
             # Стандартное сообщение с полной клавиатурой
             keyboard = await self.build_topup_success_keyboard(user_snapshot)
             message = (
                 get_texts(getattr(user_snapshot, 'language', None) or settings.DEFAULT_LANGUAGE)
-                .t(
-                    'PAYMENT_NOTICE_018',
-                    '✅ <b>Платеж успешно завершен!</b>\n\n💰 Сумма: {v0}\n💳 Способ: {v1}\n\nСредства зачислены на ваш баланс!',
-                )
+                .t('PAYMENT_NOTICE_018')
                 .format(v0=settings.format_price(amount_kopeks), v1=payment_method)
             )
 
@@ -391,6 +388,27 @@ async def send_cart_notification_after_topup(
     авто-действия (ручное пополнение с выключенным уведомлением). Провайдеры
     оставляют значение по умолчанию.
     """
+    try:
+        return await _run_after_topup(user, amount_kopeks, db, bot, notify_email=notify_email)
+    finally:
+        # Отказ в оформлении откатывает сессию, а деньги уже зачислены: провайдер дальше
+        # читает пользователя и платёж, поэтому погашенные откатом строки перечитываем.
+        from app.services.remnawave_retry_queue import refresh_expired_rows
+
+        try:
+            await refresh_expired_rows(db)
+        except Exception as error:
+            logger.warning('Не удалось перечитать данные после пополнения', error=error)
+
+
+async def _run_after_topup(
+    user: Any,
+    amount_kopeks: int,
+    db: AsyncSession,
+    bot: Any | None,
+    *,
+    notify_email: bool,
+) -> bool:
     # Единственная общая точка после зачисления во ВСЕХ провайдерах — поэтому
     # email/WS-канал для юзеров без Telegram подключён здесь, а не в 18+
     # webhook-обработчиках. Уходит до автопокупки, чтобы уведомления пришли в
@@ -574,6 +592,13 @@ async def try_fulfill_guest_purchase(
                 purchase_id=existing.id,
                 provider=provider_name,
             )
+            # Розыгрыши: подарок, оплаченный провайдером, даёт билеты покупателю (после commit).
+            try:
+                from app.services.raffle.accrual import notify_guest_gift
+
+                notify_guest_gift(existing.id)
+            except Exception:
+                logger.warning('Raffle hook for paid gift failed', purchase_id=existing.id)
             # NaloGO receipt: payment received, fulfillment deferred until code activation
             try:
                 await db.refresh(existing)

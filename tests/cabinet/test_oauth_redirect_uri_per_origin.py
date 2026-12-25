@@ -97,6 +97,7 @@ def test_wildcard_in_the_list_does_not_open_everything(monkeypatch):
 class _FakeRequest:
     def __init__(self, origin: str | None):
         self.headers = {'origin': origin} if origin else {}
+        self.client = SimpleNamespace(host='203.0.113.5')
 
 
 @pytest.mark.asyncio

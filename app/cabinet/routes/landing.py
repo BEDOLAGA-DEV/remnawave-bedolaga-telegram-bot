@@ -1,5 +1,6 @@
 """Public landing page routes for guest quick-purchase flow."""
 
+import hashlib
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -9,31 +10,42 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cabinet.auth.auto_login import create_single_use_auto_login_token, hand_out_auto_login_token
+from app.cabinet.auth.jwt_handler import AUTH_VERSION_CLAIM, current_auth_version
 from app.cabinet.auth.registration_access import (
     evaluate_public_registration,
     raise_for_registration_decision,
 )
-from app.cabinet.dependencies import get_cabinet_db
+from app.cabinet.dependencies import get_cabinet_db, get_current_cabinet_user
 from app.cabinet.ip_utils import get_client_ip
 from app.cabinet.utils.locale import DEFAULT_LOCALE, resolve_locale_text
 from app.config import settings
 from app.database.crud.landing import get_active_landing_by_slug, get_purchase_by_token
 from app.database.crud.tariff import get_tariff_by_id
 from app.database.crud.user import get_user_by_email
-from app.database.models import GuestPurchase, GuestPurchaseStatus, LandingPage, Tariff
+from app.database.models import GuestPurchase, GuestPurchaseStatus, LandingPage, Tariff, User
 from app.services.gift_claim_service import (
     GiftClaimAlreadyOwnedError,
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
+    GiftClaimRefundedError,
     GiftClaimSelfActivationError,
     claim_gift_for_user,
 )
 from app.services.guest_purchase_service import (
+    SEPARATE_ACCOUNT_WARNING,
     GuestPurchaseError,
+    GuestPurchaseLoginRequiredError,
+    GuestPurchaseRefundedError,
+    TariffChoiceRequiredError,
     _find_or_create_user,
     activate_purchase as activate_guest_purchase,
     create_purchase,
     evaluate_guest_purchase_registration,
+    fill_missing_delivery_links,
+    is_admin_contact_email,
+    is_closed_by_refund,
+    is_delivered_to_existing_account,
     validate_and_calculate,
 )
 from app.services.payment_method_config_service import _get_method_defaults
@@ -238,6 +250,51 @@ class PurchaseStatusResponse(BaseModel):
     gift_code: str | None = None
     bot_claim_url: str | None = None
     cabinet_claim_url: str | None = None
+    # Оплата зачислена на аккаунт, существовавший до покупки. Ссылки подписки, входа и
+    # пароля в ответе нет: владелец видит покупку, войдя в кабинет или бот, а ожидающую
+    # активации активирует оттуда же.
+    account_login_required: bool = False
+    # Покупке заведён отдельный аккаунт без почты: адрес из заказа записан на
+    # аккаунт, где он не подтверждён. Вход — только автовходом с этой страницы.
+    separate_account: bool = False
+    # Статус ``failed`` из-за возврата денег: «оплата не прошла» здесь неверно.
+    refunded: bool = False
+
+
+class PendingLandingPurchaseResponse(BaseModel):
+    """Покупка с лендинга на аккаунт пользователя, ждущая его активации."""
+
+    token: str
+    tariff_name: str | None = None
+    period_days: int
+    paid_at: datetime | None = None
+
+
+def _check_public_tariff_choice(as_copy: bool, extend_existing: bool) -> None:
+    if as_copy and extend_existing:
+        raise ValueError('as_copy and extend_existing are mutually exclusive')
+
+
+def _public_tariff_choice_kwargs(*, as_copy: bool, extend_existing: bool, ask_tariff_choice: bool) -> dict:
+    """Tariff-copy answer on an unauthenticated landing path.
+
+    The token holder or whoever typed the email is not proven to own the account,
+    so a specific subscription is never named here: ``extend_existing`` adds the
+    days to the live row with the latest end date (the rule without a question),
+    ``as_copy`` activates a separate copy, ``ask_tariff_choice`` asks first.
+    """
+    return {
+        'as_copy': as_copy,
+        'ask_tariff_choice': ask_tariff_choice and not extend_existing,
+    }
+
+
+def _public_tariff_choice_conflict(exc: TariffChoiceRequiredError) -> HTTPException:
+    """409 for public paths: the question without the account's subscription ids and dates."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=exc.as_detail(include_subscriptions=False),
+    )
 
 
 class GiftClaimRequest(BaseModel):
@@ -245,6 +302,15 @@ class GiftClaimRequest(BaseModel):
     account the gift binds to. No auth — whoever holds the link can claim."""
 
     email: str = Field(min_length=3, max_length=255)
+    # Мультитариф, тариф подарка у получателя уже жив: см. PublicTariffChoice.
+    as_copy: bool = Field(default=False, strict=True)
+    extend_existing: bool = Field(default=False, strict=True)
+    ask_tariff_choice: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_tariff_choice(self) -> 'GiftClaimRequest':
+        _check_public_tariff_choice(self.as_copy, self.extend_existing)
+        return self
 
     @model_validator(mode='after')
     def validate_email(self) -> 'GiftClaimRequest':
@@ -263,6 +329,20 @@ class GiftClaimResponse(BaseModel):
     subscription_url: str | None = None
     subscription_crypto_link: str | None = None
     auto_login_token: str | None = None
+    # Почта принадлежит существующему аккаунту: подарок не принят, его владелец
+    # принимает его сам, войдя в кабинет (код подарка) или в бот (ссылка подарка).
+    account_login_required: bool = False
+
+
+_ACCOUNT_LOGIN_REQUIRED_DETAIL = {
+    'code': 'account_login_required',
+    'message': 'This purchase is credited to an existing account. Sign in to the cabinet to activate it.',
+}
+
+#: Сколько раз на одну ссылку подарка можно ввести адрес за сутки. Ответ для адреса
+#: существующего аккаунта отличается от ответа для нового, и ссылка подарка не должна
+#: служить перебором зарегистрированных адресов.
+_GIFT_CLAIM_ADDRESSES_PER_DAY = 5
 
 
 # ============ Helpers ============
@@ -283,14 +363,23 @@ def _mask_contact(value: str) -> str:
 _SUBSCRIPTION_URL_EXPIRY_HOURS = 24
 
 
-def _build_purchase_status_response(purchase: GuestPurchase) -> PurchaseStatusResponse:
-    """Build a PurchaseStatusResponse from a GuestPurchase record."""
+def _build_purchase_status_response(
+    purchase: GuestPurchase, *, viewer_is_owner: bool = False
+) -> PurchaseStatusResponse:
+    """Build a PurchaseStatusResponse from a GuestPurchase record.
+
+    ``viewer_is_owner`` — ответ получает вошедший владелец аккаунта, на который
+    зачислена покупка: ему ссылка подписки положена всегда.
+    """
     tariff_name = purchase.tariff.name if purchase.tariff else None
+    # Покупка на существующий аккаунт: тому, у кого есть только токен покупки, не
+    # отдаются ни ссылка подписки, ни вход в этот аккаунт.
+    account_login_required = is_delivered_to_existing_account(purchase) and not viewer_is_owner
 
     within_ttl = False
     subscription_url = None
     subscription_crypto_link = None
-    if purchase.delivered_at and purchase.subscription_url and not purchase.is_gift:
+    if purchase.delivered_at and purchase.subscription_url and not purchase.is_gift and not account_login_required:
         age = datetime.now(UTC) - purchase.delivered_at
         if age < timedelta(hours=_SUBSCRIPTION_URL_EXPIRY_HOURS):
             within_ttl = True
@@ -319,8 +408,10 @@ def _build_purchase_status_response(purchase: GuestPurchase) -> PurchaseStatusRe
     is_terminal = purchase.status in (GuestPurchaseStatus.DELIVERED.value, GuestPurchaseStatus.PENDING_ACTIVATION.value)
     is_email_self_purchase = effective_contact_type == 'email' and not purchase.is_gift
 
-    if is_terminal and is_email_self_purchase:
-        cabinet_email = purchase.contact_value
+    separate_account = not purchase.is_gift and purchase.recipient_warning == SEPARATE_ACCOUNT_WARNING
+    if is_terminal and is_email_self_purchase and not account_login_required and not viewer_is_owner:
+        # У отдельного аккаунта покупки почты нет: адрес из заказа к нему не относится.
+        cabinet_email = None if separate_account else purchase.contact_value
         # For PENDING_ACTIVATION: cap credential exposure at 72h from paid_at
         pending_within_ttl = (
             purchase.status == GuestPurchaseStatus.PENDING_ACTIVATION.value
@@ -388,6 +479,7 @@ def _build_purchase_status_response(purchase: GuestPurchase) -> PurchaseStatusRe
         cabinet_email=cabinet_email,
         cabinet_password=cabinet_password,
         auto_login_token=auto_login_token,
+        separate_account=separate_account,
         recipient_in_bot=recipient_in_bot,
         bot_link=bot_link,
         is_claimable=is_claimable,
@@ -396,6 +488,8 @@ def _build_purchase_status_response(purchase: GuestPurchase) -> PurchaseStatusRe
         gift_code=gift_code,
         bot_claim_url=bot_claim_url,
         cabinet_claim_url=cabinet_claim_url,
+        account_login_required=account_login_required,
+        refunded=is_closed_by_refund(purchase),
     )
 
 
@@ -533,6 +627,14 @@ async def _load_landing_tariffs(
 # (FastAPI checks routes in definition order; "purchase" would match {slug})
 
 
+async def _hand_out_auto_login_once(
+    db: AsyncSession, purchase: GuestPurchase, response: PurchaseStatusResponse
+) -> None:
+    """The page gets a short single-use auto-login token once; the stored one is cleared."""
+    if response.auto_login_token:
+        response.auto_login_token = await hand_out_auto_login_token(db, purchase)
+
+
 @router.get('/purchase/{token}', response_model=PurchaseStatusResponse)
 async def get_purchase_status(
     token: str,
@@ -553,8 +655,10 @@ async def get_purchase_status(
             status_code=status.HTTP_404_NOT_FOUND,
             detail='Purchase not found',
         )
+    await fill_missing_delivery_links(db, purchase)
 
     response = _build_purchase_status_response(purchase)
+    await _hand_out_auto_login_once(db, purchase, response)
 
     # Cleanup: null expired credentials from DB
     needs_cleanup = False
@@ -578,26 +682,142 @@ async def get_purchase_status(
     return response
 
 
+class ActivatePurchaseRequest(BaseModel):
+    """Optional answer for a multi-tariff purchase whose tariff is already live.
+
+    ``as_copy`` — a separate copy of the tariff; ``extend_existing`` — add the days
+    to the existing live subscription (the server picks the latest one);
+    ``ask_tariff_choice`` — the client can show the question, answer 409 first.
+    Without flags (cabinet before tariff copies) the old rule applies silently.
+    """
+
+    as_copy: bool = Field(default=False, strict=True)
+    extend_existing: bool = Field(default=False, strict=True)
+    ask_tariff_choice: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_tariff_choice(self) -> 'ActivatePurchaseRequest':
+        _check_public_tariff_choice(self.as_copy, self.extend_existing)
+        return self
+
+
 @router.post('/activate/{token}', response_model=PurchaseStatusResponse)
 async def activate_purchase(
     token: str,
     raw_request: Request,
+    body: ActivatePurchaseRequest | None = None,
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Activate a pending guest purchase, replacing the user's current subscription.
 
-    No authentication required (token is the secret).
+    No authentication required (token is the secret). Multi-tariff: when the
+    purchased tariff is already live for the account and the client asks, answers
+    409 ``tariff_choice_required`` (without the account's subscriptions) until the
+    body says ``extend_existing`` or ``as_copy``.
     """
     client_ip = get_client_ip(raw_request)
     if await RateLimitCache.is_ip_rate_limited(client_ip, 'activate_purchase', limit=5, window=60, fail_closed=True):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='Too many requests')
 
+    choice = body or ActivatePurchaseRequest()
     try:
-        purchase = await activate_guest_purchase(db, token)
+        purchase = await activate_guest_purchase(
+            db,
+            token,
+            by_link_only=True,
+            **_public_tariff_choice_kwargs(
+                as_copy=choice.as_copy,
+                extend_existing=choice.extend_existing,
+                ask_tariff_choice=choice.ask_tariff_choice,
+            ),
+        )
+    except GuestPurchaseRefundedError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.as_detail()) from exc
+    except GuestPurchaseLoginRequiredError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_ACCOUNT_LOGIN_REQUIRED_DETAIL) from exc
+    except TariffChoiceRequiredError as exc:
+        raise _public_tariff_choice_conflict(exc) from exc
     except GuestPurchaseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    return _build_purchase_status_response(purchase)
+    response = _build_purchase_status_response(purchase)
+    await _hand_out_auto_login_once(db, purchase, response)
+    return response
+
+
+@router.get('/purchases/pending', response_model=list[PendingLandingPurchaseResponse])
+async def list_my_pending_purchases(
+    user: User = Depends(get_current_cabinet_user),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Покупки с лендинга на аккаунт вошедшего пользователя, ждущие активации."""
+    result = await db.execute(
+        select(GuestPurchase)
+        .where(
+            GuestPurchase.user_id == user.id,
+            GuestPurchase.is_gift.is_(False),
+            GuestPurchase.status == GuestPurchaseStatus.PENDING_ACTIVATION.value,
+        )
+        .order_by(GuestPurchase.created_at.desc())
+        .limit(50)
+    )
+    return [
+        PendingLandingPurchaseResponse(
+            token=purchase.token,
+            tariff_name=purchase.tariff.name if purchase.tariff else None,
+            period_days=purchase.period_days,
+            paid_at=purchase.paid_at,
+        )
+        for purchase in result.scalars().all()
+    ]
+
+
+class ActivateMyPurchaseRequest(BaseModel):
+    """Выбор при активации своей покупки: владелец вошёл, поэтому можно назвать подписку."""
+
+    # Мультитариф, тариф покупки у владельца уже жив: куда добавить дни
+    # (id живой подписки этого тарифа) или активировать отдельной копией.
+    target_subscription_id: int | None = Field(default=None, ge=1, strict=True)
+    as_copy: bool = Field(default=False, strict=True)
+    # Клиент умеет показать выбор; без флага — прежнее правило без вопроса.
+    ask_tariff_choice: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_tariff_choice(self) -> 'ActivateMyPurchaseRequest':
+        if self.as_copy and self.target_subscription_id is not None:
+            raise ValueError('as_copy and target_subscription_id are mutually exclusive')
+        return self
+
+
+@router.post('/purchase/{token}/activate', response_model=PurchaseStatusResponse)
+async def activate_my_purchase(
+    token: str,
+    body: ActivateMyPurchaseRequest | None = None,
+    user: User = Depends(get_current_cabinet_user),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Активировать покупку с лендинга, зачисленную на аккаунт вошедшего пользователя."""
+    if await RateLimitCache.is_rate_limited(user.id, 'landing_owner_activate', limit=10, window=60):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='Too many requests')
+
+    choice = body or ActivateMyPurchaseRequest()
+    try:
+        purchase = await activate_guest_purchase(
+            db,
+            token,
+            owner_user_id=user.id,
+            target_subscription_id=choice.target_subscription_id,
+            as_copy=choice.as_copy,
+            ask_tariff_choice=choice.ask_tariff_choice,
+        )
+    except TariffChoiceRequiredError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.as_detail()) from exc
+    except GuestPurchaseRefundedError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.as_detail()) from exc
+    except GuestPurchaseError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    return _build_purchase_status_response(purchase, viewer_is_owner=True)
 
 
 @router.get('/gift/{token}', response_model=PurchaseStatusResponse)
@@ -661,6 +881,21 @@ async def claim_gift(
     ):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='This gift cannot be activated')
 
+    if await RateLimitCache.is_subject_rate_limited(
+        hashlib.sha256(token.encode()).hexdigest(),
+        'gift_claim_email',
+        limit=_GIFT_CLAIM_ADDRESSES_PER_DAY,
+        window=86400,
+        fail_closed=True,
+    ):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='Too many requests')
+
+    if is_admin_contact_email(body.email):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='This email address cannot be used to receive a gift',
+        )
+
     # Resolve the activator by email WITHOUT creating an account yet, so a
     # rejected claim (self-gift / already-claimed) never leaves an orphan account.
     existing_user = await get_user_by_email(db, body.email)
@@ -673,6 +908,19 @@ async def claim_gift(
     # Ownership guard — already claimed by a different account.
     if purchase.user_id is not None and (existing_user is None or purchase.user_id != existing_user.id):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='This gift has already been claimed')
+
+    if existing_user is not None:
+        # Введённая почта принадлежит существующему аккаунту. Подарок на него
+        # принимает только владелец, войдя в кабинет или бот: здесь ничего не
+        # привязывается и не активируется. Ответ одинаков при подтверждённой и
+        # неподтверждённой почте: он не говорит, как устроен чужой аккаунт.
+        tariff = await get_tariff_by_id(db, purchase.tariff_id)
+        return GiftClaimResponse(
+            status=purchase.status,
+            tariff_name=tariff.name if tariff else None,
+            period_days=purchase.period_days,
+            account_login_required=True,
+        )
 
     # Public web claim cannot create or revive an account while invite-only is
     # enabled — the typed email is not proof of an administrative identity. The
@@ -690,8 +938,20 @@ async def claim_gift(
     )
     raise_for_registration_decision(decision)
 
-    # Guards passed — now create/finalize the account the gift binds to.
-    user, _is_new = await _find_or_create_user(db, 'email', body.email, purchase=purchase, tariff_id=purchase.tariff_id)
+    # Guards passed — now create the account the gift binds to.
+    user, created = await _find_or_create_user(db, 'email', body.email, purchase=purchase, tariff_id=purchase.tariff_id)
+    if not created:
+        # Аккаунт с этой почтой появился одновременно с запросом — это уже чужой
+        # аккаунт: ответ тот же, что для любого существующего.
+        purchase.cabinet_password = None
+        tariff = await get_tariff_by_id(db, purchase.tariff_id)
+        await db.commit()
+        return GiftClaimResponse(
+            status=purchase.status,
+            tariff_name=tariff.name if tariff else None,
+            period_days=purchase.period_days,
+            account_login_required=True,
+        )
 
     try:
         purchase = await claim_gift_for_user(
@@ -699,18 +959,36 @@ async def claim_gift(
             claimant_user_id=user.id,
             claim_input=token,
             allow_legacy_short=False,
+            **_public_tariff_choice_kwargs(
+                as_copy=body.as_copy,
+                extend_existing=body.extend_existing,
+                ask_tariff_choice=body.ask_tariff_choice,
+            ),
         )
+    except TariffChoiceRequiredError as exc:
+        await db.commit()
+        raise _public_tariff_choice_conflict(exc) from exc
     except GiftClaimNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Gift not found') from exc
     except GiftClaimAlreadyOwnedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='This gift has already been claimed') from exc
     except GiftClaimSelfActivationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Cannot activate your own gift') from exc
+    except GiftClaimRefundedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=GuestPurchaseRefundedError().as_detail()
+        ) from exc
     except GiftClaimNotActivatableError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='This gift cannot be activated') from exc
     except GuestPurchaseError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
+    # Аккаунт заведён этим запросом — вход в него получает тот, кто принял подарок.
+    # Вход выдаётся один раз и ненадолго, как и для покупки на лендинге.
+    auto_login_token = create_single_use_auto_login_token(
+        user.id,
+        extra_claims={AUTH_VERSION_CLAIM: current_auth_version(user)},
+    )
     tariff = await get_tariff_by_id(db, purchase.tariff_id)
     return GiftClaimResponse(
         status=purchase.status,
@@ -718,7 +996,7 @@ async def claim_gift(
         period_days=purchase.period_days,
         subscription_url=purchase.subscription_url,
         subscription_crypto_link=purchase.subscription_crypto_link,
-        auto_login_token=purchase.auto_login_token,
+        auto_login_token=auto_login_token,
     )
 
 
@@ -908,6 +1186,15 @@ async def create_landing_purchase(
             detail=f'Amount exceeds the maximum ({settings.format_price(max_amount)}) for this payment method',
         )
 
+    # На адрес из ADMIN_EMAILS покупка и подарок не оформляются.
+    recipient_type = body.gift_recipient_type if body.is_gift else body.contact_type
+    recipient_value = body.gift_recipient_value if body.is_gift else body.contact_value
+    if recipient_type == 'email' and is_admin_contact_email(recipient_value):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='This email address cannot be used for a purchase',
+        )
+
     # A non-gift landing purchase would create or revive the recipient after
     # payment. Enforce the current policy before creating any payment record;
     # fulfillment repeats the check immediately before mutating User.
@@ -919,6 +1206,9 @@ async def create_landing_purchase(
             contact_value=body.contact_value,
         )
         raise_for_registration_decision(decision)
+        # Покупка на адрес аккаунта с неподтверждённой почтой оформляется так же, как
+        # на любой другой: отказ до оплаты выдавал бы, что адрес зарегистрирован. При
+        # доставке такой аккаунт покупку не получает — её получает отдельный аккаунт.
 
     # Create purchase record (no commit yet — wait for payment creation)
     purchase = await create_purchase(

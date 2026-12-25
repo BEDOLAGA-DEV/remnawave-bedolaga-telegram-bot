@@ -45,6 +45,7 @@ GOOGLE_ADS_ID_KEY = 'CABINET_GOOGLE_ADS_ID'  # Stores conversion ID (e.g. "AW-12
 GOOGLE_ADS_LABEL_KEY = 'CABINET_GOOGLE_ADS_LABEL'  # Stores conversion label (alphanumeric)
 LITE_MODE_ENABLED_KEY = 'CABINET_LITE_MODE_ENABLED'  # Stores "true" or "false"
 ANIMATION_CONFIG_KEY = 'CABINET_ANIMATION_CONFIG'  # Stores JSON with animation config
+SNOW_ENABLED_KEY = 'CABINET_SNOW_ENABLED'  # Stores "true" or "false"
 TELEGRAM_WIDGET_SIZE_KEY = 'TELEGRAM_WIDGET_SIZE'
 TELEGRAM_WIDGET_RADIUS_KEY = 'TELEGRAM_WIDGET_RADIUS'
 TELEGRAM_WIDGET_USERPIC_KEY = 'TELEGRAM_WIDGET_USERPIC'
@@ -141,6 +142,18 @@ class AnimationEnabledResponse(BaseModel):
 
 class AnimationEnabledUpdate(BaseModel):
     """Request to update animation setting."""
+
+    enabled: bool
+
+
+class SnowEnabledResponse(BaseModel):
+    """Snow layer enabled setting."""
+
+    enabled: bool = False
+
+
+class SnowEnabledUpdate(BaseModel):
+    """Request to update snow layer setting."""
 
     enabled: bool
 
@@ -673,6 +686,52 @@ async def get_maskable_app_icon(
     return await _app_icon_response(size, maskable=True, db=db)
 
 
+_BOT_LOGO_MAX_BYTES = 10 * 1024 * 1024
+
+
+def _detect_image_type(head: bytes) -> str | None:
+    """Media type by signature: only PNG, JPEG and WebP are served as the bot logo."""
+    if head.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'image/png'
+    if head.startswith(b'\xff\xd8\xff'):
+        return 'image/jpeg'
+    if len(head) >= 12 and head[:4] == b'RIFF' and head[8:12] == b'WEBP':
+        return 'image/webp'
+    return None
+
+
+def _resolve_bot_logo() -> tuple[Path, str] | None:
+    """The logo file and its detected media type, or ``None`` if it must not be served.
+
+    A LOGO_FILE written through the admin settings (a DB override) must stay inside the
+    application directory and must not be a hidden file. A path from the environment is
+    the operator's own choice and is taken as is. Either way only a real image is served.
+    """
+    from app.services.settings_access_policy import confine_path
+    from app.services.system_settings_service import bot_configuration_service
+
+    raw = settings.LOGO_FILE
+    if not raw:
+        return None
+    if bot_configuration_service.has_override('LOGO_FILE'):
+        logo_path = confine_path(raw)
+        if logo_path is None:
+            return None
+    else:
+        logo_path = Path(raw)
+    try:
+        if not logo_path.is_file() or logo_path.stat().st_size > _BOT_LOGO_MAX_BYTES:
+            return None
+        with logo_path.open('rb') as handle:
+            head = handle.read(16)
+    except OSError:
+        return None
+    media_type = _detect_image_type(head)
+    if media_type is None:
+        return None
+    return logo_path, media_type
+
+
 @router.get('/bot-logo')
 async def get_bot_logo():
     """
@@ -683,19 +742,10 @@ async def get_bot_logo():
     the rich main menu can embed it by public URL (rich media accepts only
     HTTP(S) URLs). Public like /logo. 404 if the file is missing.
     """
-    logo_path = Path(settings.LOGO_FILE)
-
-    if not settings.LOGO_FILE or not await asyncio.to_thread(logo_path.is_file):
+    resolved = await asyncio.to_thread(_resolve_bot_logo)
+    if resolved is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Bot logo is not configured')
-
-    suffix = logo_path.suffix.lower()
-    media_types = {
-        '.png': 'image/png',
-        '.jpg': 'image/jpeg',
-        '.jpeg': 'image/jpeg',
-        '.webp': 'image/webp',
-    }
-    media_type = media_types.get(suffix, 'image/png')
+    logo_path, media_type = resolved
 
     return FileResponse(
         logo_path,
@@ -853,8 +903,8 @@ async def upload_logo(
             status_code=status.HTTP_400_BAD_REQUEST, detail='Invalid file type. Allowed: PNG, JPEG, WebP, SVG'
         )
 
-    # Read file content
-    content = await file.read()
+    # Read at most one byte over the limit, never the whole upload.
+    content = await file.read(MAX_FILE_SIZE + 1)
 
     # Validate file size
     if len(content) > MAX_FILE_SIZE:
@@ -1178,6 +1228,41 @@ async def update_animation_config(
     )
 
     return AnimationConfigResponse(**current)
+
+
+# ============ Snow Routes ============
+
+
+@router.get('/snow', response_model=SnowEnabledResponse)
+async def get_snow_enabled(
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """
+    Get snow layer enabled setting.
+    This is a public endpoint - no authentication required.
+    """
+    snow_value = await get_setting_value(db, SNOW_ENABLED_KEY)
+
+    if snow_value is not None:
+        enabled = snow_value.lower() == 'true'
+        return SnowEnabledResponse(enabled=enabled)
+
+    # Default: disabled
+    return SnowEnabledResponse(enabled=False)
+
+
+@router.patch('/snow', response_model=SnowEnabledResponse)
+async def update_snow_enabled(
+    payload: SnowEnabledUpdate,
+    admin: User = Depends(require_permission('settings:edit')),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    """Update snow layer enabled setting. Admin only."""
+    await set_setting_value(db, SNOW_ENABLED_KEY, str(payload.enabled).lower())
+
+    logger.info('Admin set snow enabled', telegram_id=admin.telegram_id, enabled=payload.enabled)
+
+    return SnowEnabledResponse(enabled=payload.enabled)
 
 
 # ============ Fullscreen Routes ============

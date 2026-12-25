@@ -78,6 +78,8 @@ def _normalize_language_code(language: str | None, fallback: str = 'ru') -> str:
     normalized = (language or '').strip().lower()
     if '-' in normalized:
         normalized = normalized.split('-', 1)[0]
+    if normalized == 'uk':  # Telegram sends the ISO code, the bot's locale is called 'ua'
+        normalized = 'ua'
     return normalized or fallback
 
 
@@ -1879,6 +1881,11 @@ async def verify_and_apply_email_change(db: AsyncSession, user: User, code: str)
     user.email_change_new = None
     user.email_change_code = None
     user.email_change_expires = None
+    # Ссылки сброса пароля и подтверждения ушли на прежний адрес: к новому они не относятся.
+    user.password_reset_token = None
+    user.password_reset_expires = None
+    user.email_verification_token = None
+    user.email_verification_expires = None
     user.updated_at = datetime.now(UTC)
 
     await db.commit()

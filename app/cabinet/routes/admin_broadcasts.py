@@ -548,7 +548,8 @@ async def search_audience_users(
 @router.post('', response_model=BroadcastResponse, status_code=status.HTTP_201_CREATED)
 async def create_broadcast(
     request: BroadcastCreateRequest,
-    admin: User = Depends(require_permission('broadcasts:create')),
+    # This endpoint starts delivery right away, so creating alone is not enough.
+    admin: User = Depends(require_permission('broadcasts:create', 'broadcasts:send')),
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> BroadcastResponse:
     """Create and start a broadcast."""

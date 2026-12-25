@@ -13,12 +13,21 @@
 
 WebSocket endpoint доступен по адресу: `ws://your-api-host:port/ws`
 
-Для подключения требуется токен API (передается через query параметр):
+Для подключения требуется токен API. Его передают в заголовке `X-API-Key`
+(или `Authorization: Bearer`), а из браузера, где заголовки задать нельзя, —
+подпротоколом `bedolaga.api-key`. В query-строке токен не принимается: URL
+попадает в журналы прокси.
 
 ```javascript
-const ws = new WebSocket('ws://localhost:8080/ws?token=YOUR_API_TOKEN');
-// или
-const ws = new WebSocket('ws://localhost:8080/ws?api_key=YOUR_API_TOKEN');
+// Браузер: подпротокол bedolaga.api-key и сам токен вторым элементом
+const ws = new WebSocket('ws://localhost:8080/ws', ['bedolaga.api-key', 'YOUR_API_TOKEN']);
+```
+
+```python
+# Сервер или скрипт: заголовок
+import websockets
+
+ws = await websockets.connect('ws://localhost:8080/ws', additional_headers={'X-API-Key': 'YOUR_API_TOKEN'})
 ```
 
 ### Формат сообщений
@@ -212,7 +221,7 @@ GET /webhooks/{webhook_id}/deliveries?status=failed&limit=50&offset=0
 ### JavaScript WebSocket клиент
 
 ```javascript
-const ws = new WebSocket('ws://localhost:8080/ws?token=YOUR_TOKEN');
+const ws = new WebSocket('ws://localhost:8080/ws', ['bedolaga.api-key', 'YOUR_TOKEN']);
 
 ws.onopen = () => {
   console.log('Connected');

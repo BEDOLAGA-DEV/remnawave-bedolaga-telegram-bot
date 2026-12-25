@@ -129,6 +129,8 @@ async def test_prepare_auto_extend_context_skips_inactive_target_tariff(monkeypa
     """Cart-driven autopay path — the inactive-target guard belongs there too."""
     from app.services import subscription_auto_purchase_service as svc
 
+    monkeypatch.setattr(svc, '_paid_since_cart_saved', AsyncMock(return_value=False))
+
     inactive_tariff = SimpleNamespace(
         id=99,
         name='ТЕСТОВЫЙ',

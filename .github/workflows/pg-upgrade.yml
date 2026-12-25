@@ -7,7 +7,7 @@ name: PostgreSQL upgrade
 
 on:
   push:
-    branches: ['**']
+    branches: [main, dev]
     paths:
       - docker-compose.yml
       - docker-compose.local.yml
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -156,7 +156,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: .env как у пользователя
         run: cp .env.example .env

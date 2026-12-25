@@ -2,6 +2,7 @@ from typing import Any
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from app.config import settings
 from app.localization.texts import get_texts
 
 
@@ -12,6 +13,14 @@ def _t(texts, key: str, default: str) -> str:
 
 def get_admin_main_keyboard(language: str = 'ru') -> InlineKeyboardMarkup:
     texts = get_texts(language)
+    promo_row = [
+        InlineKeyboardButton(
+            text=_t(texts, 'ADMIN_MAIN_PROMO_STATS', '💰 Промокоды/Статистика'),
+            callback_data='admin_submenu_promo',
+        ),
+    ]
+    if settings.RAFFLES_ENABLED:
+        promo_row.append(InlineKeyboardButton(text=texts.t('ADMIN_MAIN_RAFFLES'), callback_data='admin_raffles'))
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -35,12 +44,7 @@ def get_admin_main_keyboard(language: str = 'ru') -> InlineKeyboardMarkup:
                     callback_data='admin_pricing',
                 ),
             ],
-            [
-                InlineKeyboardButton(
-                    text=_t(texts, 'ADMIN_MAIN_PROMO_STATS', '💰 Промокоды/Статистика'),
-                    callback_data='admin_submenu_promo',
-                ),
-            ],
+            promo_row,
             [
                 InlineKeyboardButton(
                     text=_t(texts, 'ADMIN_MAIN_SUPPORT', '🛟 Поддержка'),
@@ -195,7 +199,7 @@ def get_admin_settings_submenu_keyboard(language: str = 'ru') -> InlineKeyboardM
             ],
             [
                 InlineKeyboardButton(
-                    text=texts.t('ADMIN_MONITORING_SETTINGS', '⚙️ Настройки мониторинга'),
+                    text=texts.t('ADMIN_MONITORING_SETTINGS'),
                     callback_data='admin_mon_settings',
                 )
             ],
@@ -264,7 +268,7 @@ def get_admin_system_submenu_keyboard(language: str = 'ru') -> InlineKeyboardMar
                 InlineKeyboardButton(text=_t(texts, 'ADMIN_SYSTEM_BACKUPS', '🗄️ Бекапы'), callback_data='backup_panel'),
             ],
             [InlineKeyboardButton(text=_t(texts, 'ADMIN_SYSTEM_LOGS', '🧾 Логи'), callback_data='admin_system_logs')],
-            [InlineKeyboardButton(text=texts.t('ADMIN_REPORTS', '📊 Отчеты'), callback_data='admin_reports')],
+            [InlineKeyboardButton(text=texts.t('ADMIN_REPORTS'), callback_data='admin_reports')],
             [InlineKeyboardButton(text=texts.BACK, callback_data='admin_panel')],
         ]
     )
@@ -315,9 +319,7 @@ def get_admin_report_result_keyboard(language: str = 'ru') -> InlineKeyboardMark
     texts = get_texts(language)
 
     return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text=texts.t('REPORT_CLOSE', '❌ Закрыть'), callback_data='admin_close_report')]
-        ]
+        inline_keyboard=[[InlineKeyboardButton(text=texts.t('REPORT_CLOSE'), callback_data='admin_close_report')]]
     )
 
 

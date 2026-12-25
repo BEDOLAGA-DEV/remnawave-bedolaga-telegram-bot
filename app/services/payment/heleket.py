@@ -169,6 +169,38 @@ class HeleketPaymentMixin:
             'discount_percent': discount_percent,
         }
 
+    async def _reverse_heleket_refund(self, db: AsyncSession, payment: HeleketPayment) -> None:
+        """refund_paid по зачисленному счёту: возвращённая сумма списывается с баланса.
+
+        Heleket возвращает счёт целиком. FOR UPDATE по платежу уже взят вызывающим.
+        """
+        from app.services.payment.provider_refunds import (
+            alert_provider_refund,
+            apply_provider_refund,
+            emit_provider_refund_side_effects,
+        )
+        from app.services.payment.provider_reversals import reverse_guest_refund
+
+        # Покупка на лендинге: Heleket возвращает счёт целиком — сторно наград её покупки.
+        if await reverse_guest_refund(
+            db, payment, provider='heleket', payment_method=PaymentMethod.HELEKET, key=f'heleket_refund:{payment.uuid}'
+        ):
+            return
+
+        result = await apply_provider_refund(
+            db,
+            user_id=payment.user_id if payment.transaction_id else None,
+            payment_method=PaymentMethod.HELEKET,
+            refund_external_id=f'heleket_refund:{payment.uuid}',
+            refund_kopeks=payment.amount_kopeks,
+            description=f'Возврат платежа Heleket {payment.order_id}',
+            source_transaction_id=payment.transaction_id,
+        )
+        await db.commit()
+
+        await emit_provider_refund_side_effects(db, result, PaymentMethod.HELEKET)
+        alert_provider_refund('heleket', result, uuid=payment.uuid, order_id=payment.order_id)
+
     async def _process_heleket_payload(
         self,
         db: AsyncSession,
@@ -289,6 +321,10 @@ class HeleketPaymentMixin:
             return None
         updated_payment = locked
 
+        if status_normalized == 'refund_paid':
+            await self._reverse_heleket_refund(db, updated_payment)
+            return updated_payment
+
         if updated_payment.transaction_id:
             logger.info(
                 'Heleket платеж уже связан с транзакцией',
@@ -389,6 +425,7 @@ class HeleketPaymentMixin:
                 user.id,
                 amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:  # pragma: no cover - defensive
             logger.error('Ошибка реферального начисления Heleket', error=error)
@@ -433,27 +470,23 @@ class HeleketPaymentMixin:
                     exchange_rate_value = updated_payment.exchange_rate or 0
                     rate_text = (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t('PAYMENT_NOTICE_001', '💱 Курс: 1 RUB = {v0:.4f} {v1}')
+                        .t('PAYMENT_NOTICE_001')
                         .format(v0=1 / exchange_rate_value, v1=updated_payment.payer_currency)
                         if exchange_rate_value and updated_payment.payer_currency
                         else None
                     )
 
                     message_lines = [
-                        get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                            'PAYMENT_NOTICE_002', '✅ <b>Пополнение успешно!</b>'
-                        ),
+                        get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t('PAYMENT_NOTICE_002'),
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t('PAYMENT_NOTICE_003', '💰 Сумма: {v0}')
+                        .t('PAYMENT_NOTICE_003')
                         .format(v0=settings.format_price(amount_kopeks)),
-                        get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                            'PAYMENT_NOTICE_004', '💳 Способ: Heleket'
-                        ),
+                        get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t('PAYMENT_NOTICE_004'),
                     ]
                     if updated_payment.payer_amount and updated_payment.payer_currency:
                         message_lines.append(
                             get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                            .t('PAYMENT_NOTICE_005', '🪙 Оплата: {v0} {v1}')
+                            .t('PAYMENT_NOTICE_005')
                             .format(v0=updated_payment.payer_amount, v1=updated_payment.payer_currency)
                         )
                     if rate_text:

@@ -326,3 +326,9 @@ class ReferralWithdrawalStates(StatesGroup):
     waiting_for_amount = State()
     waiting_for_payment_details = State()
     confirming = State()
+
+
+class RaffleProfileStates(StatesGroup):
+    """Ввод поля анкеты розыгрыша (код поля — в данных состояния)."""
+
+    waiting_for_value = State()

@@ -22,6 +22,12 @@ from app.services.subscription_renewal_service import (
     SubscriptionRenewalChargeError,
     SubscriptionRenewalService,
 )
+from app.services.tariff_period_validation import (
+    TariffPeriodError,
+    ensure_tariff_total_payable,
+    get_subscription_renewal_periods,
+    validate_subscription_renewal_period,
+)
 from app.services.user_cart_service import user_cart_service
 
 from ...dependencies import get_cabinet_db, get_current_cabinet_user
@@ -58,19 +64,19 @@ async def get_renewal_options(
     if _actual_status in _non_renewable:
         return []
 
-    # Determine available periods
-    # Скрытый/неактивный тариф (например, триальный после промокода) —
-    # не показываем его периоды, используем стандартные
+    # Determine available periods (общее правило с Mini App): у активного
+    # тарифа — его периоды; у скрытого/неактивного (например, триального после
+    # промокода) — стандартные, но только те, что тариф умеет оценить.
+    # Суточный тариф периодами не продлевается.
+    periods = get_subscription_renewal_periods(subscription)
     if (
         subscription.tariff_id
         and subscription.tariff
         and subscription.tariff.is_active
         and subscription.tariff.period_prices
     ):
-        periods = sorted(int(k) for k in subscription.tariff.period_prices.keys())
         highlighted_period = subscription.tariff.highlight_period_days
     else:
-        periods = settings.get_available_renewal_periods()
         highlighted_period = None
 
     options = []
@@ -173,21 +179,13 @@ async def renew_subscription(
             detail=f'Cannot renew subscription with status: {_actual_status}',
         )
 
-    if (
-        subscription.tariff_id
-        and subscription.tariff
-        and subscription.tariff.is_active
-        and subscription.tariff.period_prices
-    ):
-        available_periods = [int(p) for p in subscription.tariff.period_prices.keys()]
-    else:
-        available_periods = settings.get_available_renewal_periods()
-
-    if request.period_days not in available_periods:
+    try:
+        validate_subscription_renewal_period(subscription, request.period_days)
+    except TariffPeriodError as error:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='Selected renewal period is not available',
-        )
+        ) from error
 
     # Unified pricing via PricingEngine
     pricing = await pricing_engine.calculate_renewal_price(
@@ -200,14 +198,19 @@ async def renew_subscription(
     promo_offer_discount_value = pricing.promo_offer_discount
     promo_offer_discount_percent = pricing.breakdown.get('offer_discount_pct', 0)
 
-    if price_kopeks <= 0 and pricing.original_total <= 0:
-        # Бесплатный тариф продлевается штатно — см. get_renewal_options.
-        renewal_tariff = subscription.tariff if subscription.tariff_id else None
-        if renewal_tariff is None or not renewal_tariff.has_configured_price_for_period(request.period_days):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Invalid renewal period',
-            )
+    # Бесплатный тариф продлевается штатно — см. get_renewal_options.
+    try:
+        ensure_tariff_total_payable(
+            subscription.tariff if subscription.tariff_id else None,
+            request.period_days,
+            final_total=price_kopeks,
+            original_total=pricing.original_total,
+        )
+    except TariffPeriodError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Invalid renewal period',
+        ) from error
 
     original_price_kopeks = pricing.original_total
     discount_percent = 0

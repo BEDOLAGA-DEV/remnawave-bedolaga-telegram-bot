@@ -60,10 +60,10 @@ async def test_tariff_renewal_preserves_base_and_only_active_purchases(
         await extend_subscription(db, sub, 30, **kwargs)
         await db.refresh(sub)
         assert sub.traffic_limit_gb == (base + 20 if base else 0)
-        # Existing unlimited policy removes now-redundant purchases.
+        # На безлимите пакет не входит в лимит, но строка ждёт возврата на лимитный тариф.
         assert sub.purchased_traffic_gb == (20 if base else 0)
         assert sub.traffic_used_gb == (0 if reset else 17.5)
         purchases = (await db.scalars(select(TrafficPurchase))).all()
-        assert [(p.id, p.traffic_gb) for p in purchases] == ([(9, 20)] if base else [])
+        assert [(p.id, p.traffic_gb) for p in purchases] == [(9, 20)]
         assert sub.tariff_id == 1
         assert sub.device_limit == 2

@@ -21,6 +21,11 @@ from tests.fixtures.postgres_db import postgres_session
 pytestmark = pytest.mark.postgres
 
 
+def _client_request():
+    """Запрос кабинета с адресом клиента: маршрут учитывает попытки по IP."""
+    return SimpleNamespace(client=SimpleNamespace(host='203.0.113.5'), headers={})
+
+
 @pytest.mark.parametrize('flow', ['service', 'cabinet'])
 @pytest.mark.parametrize('multi', [False, True])
 @pytest.mark.parametrize('expired', [False, True])
@@ -85,7 +90,10 @@ async def test_daily_promo_days_defer_charge_and_keep_access(
         service = PromoCodeService()
         if flow == 'cabinet':
             result = await cabinet.activate_promocode(
-                cabinet.PromocodeActivateRequest(code='FREE3', subscription_id=10), user, db
+                cabinet.PromocodeActivateRequest(code='FREE3', subscription_id=10),
+                http_request=_client_request(),
+                user=user,
+                db=db,
             )
             assert result.success
         else:

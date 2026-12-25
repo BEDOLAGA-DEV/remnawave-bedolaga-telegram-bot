@@ -10,6 +10,7 @@ def _aware(dt: datetime | None) -> datetime | None:
 
 from enum import Enum, StrEnum
 
+import structlog
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -33,8 +34,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import Mapped, backref, mapped_column, relationship
+from sqlalchemy.orm import Mapped, backref, mapped_column, relationship, validates
 from sqlalchemy.sql import func
+
+
+logger = structlog.get_logger(__name__)
 
 
 class AwareDateTime(TypeDecorator):
@@ -2369,7 +2373,7 @@ class Tariff(Base):
     # Видимость в разделе подарков
     show_in_gift = Column(Boolean, default=True, server_default='true', nullable=False)
 
-    # Режим сброса трафика: DAY, WEEK, MONTH, MONTH_ROLLING, NO_RESET (по умолчанию берётся из конфига)
+    # Режим сброса трафика: DAY, WEEK, MONTH, MONTH_ROLLING, MONTH_PAID_PERIOD, NO_RESET (по умолчанию берётся из конфига)
     traffic_reset_mode = Column(String(20), nullable=True, default=None)  # None = использовать глобальную настройку
 
     # Внешний сквад RemnaWave (UUID) — назначается пользователю при создании подписки
@@ -2580,6 +2584,10 @@ class User(Base):
     # перекрывает её ровно до того момента, пока у человека снова не появится
     # подписка: взял новый триал — и он снова закрыт обычным правилом.
     trial_reset_at = Column(AwareDateTime(), nullable=True)
+    # Когда человек последний раз получил триал. Живёт отдельно от строк подписок:
+    # удалённая подписка не должна возвращать право на триал. Админский сброс
+    # (`trial_reset_at` позже этой даты) открывает триал заново.
+    trial_used_at = Column(AwareDateTime(), nullable=True)
     referred_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
     referral_code = Column(String(20), unique=True, nullable=True)
     created_at = Column(AwareDateTime(), default=func.now())
@@ -2594,11 +2602,11 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=True, index=True)
     email_verified = Column(Boolean, default=False, nullable=False)
     email_verified_at = Column(AwareDateTime(), nullable=True)
-    # Источник верификации email — используется как trust signal для admin escalation.
-    # 'cabinet'/'oauth_google'/'oauth_discord' доверяем (real ownership proof);
-    # 'oauth_vk'/'oauth_yandex' — email используется, но НЕ trusted для ADMIN_EMAILS match.
-    # NULL для legacy строк до миграции 0079 (трактуется так же, как 'cabinet' для
-    # bootstrap-compat — см. is_user_admin_by_env).
+    # Источник отметки email — признак того, что владение ящиком подтверждено
+    # (has_proven_email). 'cabinet'/'oauth_google'/'oauth_discord'/'admin_override' —
+    # подтверждено; 'oauth_vk'/'oauth_yandex'/'guest_purchase' и NULL — адрес отмечен
+    # без проверки: входить по нему можно, но ни подписку из панели, ни права из
+    # ADMIN_EMAILS он не даёт.
     email_verification_source = Column(String(32), nullable=True)
     password_hash = Column(String(255), nullable=True)
     email_verification_token = Column(String(255), nullable=True)
@@ -2606,6 +2614,11 @@ class User(Base):
     password_reset_token = Column(String(255), nullable=True)
     password_reset_expires = Column(AwareDateTime(), nullable=True)
     cabinet_last_login = Column(AwareDateTime(), nullable=True)
+    # Версия входов в кабинет. Каждый токен кабинета (access, refresh, автовход,
+    # состояние привязки соцсети) несёт версию, с которой выдан, и годен, пока она
+    # совпадает с этой. Сброс пароля и переход аккаунта к владельцу ящика увеличивают
+    # её — все выданные раньше токены перестают действовать.
+    cabinet_auth_version = Column(Integer, nullable=False, default=0, server_default='0')
     # Campaign slug saved at registration, consumed at email verification
     pending_campaign_slug = Column(String(64), nullable=True)
     # Email change fields
@@ -2652,11 +2665,18 @@ class User(Base):
         оплаты того же триала). Проверяются ВСЕ подписки (multi-tariff-safe). Требует
         загруженного `subscriptions`.
 
+        Факт получения триала хранится и отдельно от подписок (`trial_used_at`):
+        удаление строки подписки право на триал не возвращает.
+
         Исключение — админский сброс (`trial_reset_at`): он открывает триал заново
-        тому, кто когда-то платил, и «сгорает» сам, как только у человека снова
-        появляется подписка.
+        тому, кто когда-то платил или уже брал триал, и «сгорает» сам, как только
+        у человека снова появляется подписка или новый триал.
         """
-        if self.has_had_paid_subscription and self.trial_reset_at is None:
+        reset_at = _aware(self.trial_reset_at)
+        used_at = _aware(self.trial_used_at)
+        if used_at is not None and (reset_at is None or used_at > reset_at):
+            return True
+        if self.has_had_paid_subscription and reset_at is None:
             return True
         return any(not sub.is_pending_trial for sub in (self.subscriptions or []))
 
@@ -2800,13 +2820,23 @@ class Subscription(Base):
         Index('ix_subscriptions_user_tariff_status', 'user_id', 'tariff_id', 'status'),
         Index('ix_subscriptions_grace_expiry_scan', 'status', 'is_trial', 'end_date'),
         Index('ix_subscriptions_grace_candidate', 'grace_candidate_at', 'grace_candidate_reason'),
+        # Одна живая обычная подписка на тариф. Копии тарифа (``copy_key`` задан)
+        # индекс не держит: каждая копия — отдельная явная покупка со своим ключом.
+        # Для обычных строк индекс остаётся сторожем гонок: двойной клик или
+        # повторный вебхук не заведут вторую подписку молча.
         Index(
             'uq_subscriptions_user_tariff_active',
             'user_id',
             'tariff_id',
             unique=True,
-            postgresql_where=text("tariff_id IS NOT NULL AND status IN ('active', 'trial', 'limited')"),
+            postgresql_where=text(
+                "tariff_id IS NOT NULL AND copy_key IS NULL AND status IN ('active', 'trial', 'limited')"
+            ),
+            sqlite_where=text(
+                "tariff_id IS NOT NULL AND copy_key IS NULL AND status IN ('active', 'trial', 'limited')"
+            ),
         ),
+        Index('uq_subscriptions_copy_key', 'copy_key', unique=True),
         # Панельная идентичность подписки. Уникальность частичная: непривязанных
         # подписок (remnawave_id IS NULL) может быть сколько угодно, а вот две
         # подписки на одного панельного пользователя — всегда ошибка. Код это и
@@ -2859,12 +2889,39 @@ class Subscription(Base):
     autopay_days_before = Column(Integer, default=3)
     # NULL → fall back to settings.DEFAULT_AUTOPAY_PERIOD_DAYS, then tariff shortest period
     autopay_period_days = Column(Integer, nullable=True)
+    # Last paid period (purchase or manual extension). Autopay uses it only when
+    # AUTOPAY_USE_LAST_PURCHASED_PERIOD is on and autopay_period_days is NULL.
+    last_purchased_period_days = Column(Integer, nullable=True)
+    # Режим сброса MONTH_PAID_PERIOD: начало текущего оплаченного периода и
+    # начало уже оплаченного следующего (досрочное продление). NULL у старых
+    # строк — якорем служит start_date.
+    traffic_cycle_anchor_at = Column(AwareDateTime(), nullable=True)
+    traffic_cycle_next_anchor_at = Column(AwareDateTime(), nullable=True)
+    # Последняя граница цикла, обработанная классическим сбросом (traffic_paid_period).
+    # NULL — режим только что включён: первая граница лишь записывается.
+    last_paid_reset_boundary_at = Column(AwareDateTime(), nullable=True)
 
     created_at = Column(AwareDateTime(), default=func.now())
     updated_at = Column(AwareDateTime(), default=func.now(), onupdate=func.now())
 
     last_webhook_update_at = Column(AwareDateTime(), nullable=True)
     last_revoke_at = Column(AwareDateTime(), nullable=True)
+
+    # Когда текущий DISABLED поставила политика обязательного канала (выход из
+    # канала). Только такую паузу снимает возвращение в канал: DISABLED от
+    # админа, панели (webhook user.disabled) или другой политики после
+    # реподписки не должен включаться. Любая смена статуса метку сбрасывает
+    # (см. _guard_status_change), ставит её только
+    # deactivate_subscription(channel_pause=True).
+    channel_paused_at = Column(AwareDateTime(), nullable=True)
+
+    # Когда текущий DISABLED пришёл из панели: подписку отключили там (лимитер
+    # устройств, админ в панели), а не бот. Пока метка стоит, статус остаётся
+    # DISABLED, что бы бот ни присвоил — продление, покупка, промокод, докупка,
+    # возвращение в канал (см. _guard_status_change). Снимают её только
+    # включение в панели (webhook user.enabled, сверка с панелью) и явная
+    # активация админом (stage_authorized_activation).
+    panel_disabled_at = Column(AwareDateTime(), nullable=True)
 
     # Grace-access ingress marker.  Only trusted status transitions set the
     # candidate timestamp; generic updated_at/webhooks must not resurrect old
@@ -2901,6 +2958,11 @@ class Subscription(Base):
     remnawave_short_id = Column(
         String(16), nullable=False, unique=True, server_default=''
     )  # Permanent short ID for username suffix
+    # Ключ покупки копии тарифа: задан у подписки, купленной (или переведённой на
+    # тариф) рядом с уже живой подпиской того же тарифа. Уникален, поэтому
+    # повторная обработка той же покупки упирается в базу так же, как обычная
+    # покупка упирается в ``uq_subscriptions_user_tariff_active``.
+    copy_key = Column(String(64), nullable=True)
 
     # Тариф (для режима продаж "Тарифы")
     tariff_id = Column(Integer, ForeignKey('tariffs.id', ondelete='RESTRICT'), nullable=True, index=True)
@@ -2924,6 +2986,26 @@ class Subscription(Base):
     grace_access_sessions = relationship(
         'GraceAccessSessionModel', back_populates='subscription', passive_deletes=True, lazy='noload'
     )
+
+    @validates('status')
+    def _guard_status_change(self, _key: str, value: str) -> str:
+        # Статус присваивается напрямую во многих местах (покупка, продление,
+        # промокод, докупка, синхронизация с панелью, учёт трафика), поэтому обе
+        # метки отключения стережёт одна эта точка.
+        if self.panel_disabled_at is not None and value != SubscriptionStatus.DISABLED.value:
+            # Отключение из панели снимают только панель и админ (см. panel_disabled_at).
+            logger.info(
+                'Подписка отключена из панели: статус остаётся DISABLED',
+                subscription_id=self.id,
+                requested_status=value,
+            )
+            value = SubscriptionStatus.DISABLED.value
+        # Метка паузы за канал верна, только пока статус не менялся после неё:
+        # иначе устаревшая метка от прошлой паузы позволила бы реподписке снять
+        # чужое отключение.
+        if value != self.status:
+            self.channel_paused_at = None
+        return value
 
     @property
     def is_active(self) -> bool:
@@ -3055,11 +3137,20 @@ class Subscription(Base):
         return min((used / self.traffic_limit_gb) * 100, 100.0)
 
     def extend_subscription(self, days: int):
+        """Оплаченное рекуррентное продление (Lava, Platega, Cashera, CisPay).
+
+        Только оплаченные списания: якоря цикла MONTH_PAID_PERIOD двигаются здесь же.
+        """
+        now = datetime.now(UTC)
         end = _aware(self.end_date)
-        if end and end > datetime.now(UTC):
+        if end and end > now:
             self.end_date = end + timedelta(days=days)
         else:
-            self.end_date = datetime.now(UTC) + timedelta(days=days)
+            self.end_date = now + timedelta(days=days)
+        if days > 0:
+            from app.services.traffic_cycle_anchor import advance_paid_period
+
+            advance_paid_period(self, previous_end=end, now=now, restarted=False)
 
         if days > 0:
             self.pending_panel_expire_at = self.end_date
@@ -3224,6 +3315,9 @@ class TrafficAccountingState(Base):
     calendar_timezone = Column(String(64), nullable=False)
     calendar_anchor = Column(AwareDateTime(), nullable=False)
     next_refresh_at = Column(AwareDateTime(), nullable=True, index=True)
+    # Calendar base refresh committed; the panel counter must show a reset at or
+    # after this boundary. Delivery resets it once, then clears the marker.
+    counter_reset_after = Column(AwareDateTime(), nullable=True)
     migrated_at = Column(AwareDateTime(), nullable=False, default=func.now())
     updated_at = Column(AwareDateTime(), nullable=False, default=func.now(), onupdate=func.now())
 
@@ -3337,6 +3431,17 @@ class Transaction(Base):
 
     created_at = Column(AwareDateTime(), default=func.now())
     completed_at = Column(AwareDateTime(), nullable=True)
+
+    # Пополнение, оспоренное админом (платёж отозван или не подтверждён провайдером).
+    # Комиссии пригласившему с такого пополнения сторнируются, повторная пометка
+    # ничего не меняет. Баланс плательщика пометка не трогает: его админ при
+    # необходимости корректирует отдельно. Кто пометил — в журнале действий админов.
+    disputed_at = Column(AwareDateTime(), nullable=True)
+    dispute_reason = Column(Text, nullable=True)
+    # Сколько из платежа провайдер вернул (сумма возвратов по его данным, не больше
+    # платежа). По этой доле сторнируются комиссии пригласивших и пересчитываются
+    # билеты розыгрышей при частичном возврате (app.services.payment_refund_share).
+    refunded_kopeks = Column(Integer, nullable=False, default=0, server_default='0')
 
     user = relationship('User', back_populates='transactions')
 
@@ -3676,15 +3781,39 @@ class ReferralEarning(Base):
     tariff_id = Column(Integer, ForeignKey('tariffs.id', ondelete='SET NULL'), nullable=True)
 
     referral_transaction_id = Column(Integer, ForeignKey('transactions.id'), nullable=True)
+    # Внешний платёж приглашённого (DEPOSIT или SUBSCRIPTION_PAYMENT прямой покупки),
+    # с которого начислена награда. По нему комиссия сторнируется при возврате или
+    # оспаривании платежа.
+    source_transaction_id = Column(
+        Integer, ForeignKey('transactions.id', ondelete='SET NULL'), nullable=True, index=True
+    )
     campaign_id = Column(
         Integer, ForeignKey('advertising_campaigns.id', ondelete='SET NULL'), nullable=True, index=True
     )
 
+    # Сторнированное начисление не входит ни в «заработано», ни в доступное к выводу.
+    reversed_at = Column(AwareDateTime(), nullable=True)
+    reversal_reason = Column(String(50), nullable=True)
+
     created_at = Column(AwareDateTime(), default=func.now())
+
+    __table_args__ = (
+        # Реферальная регистрация засчитывается один раз на пару (миграция 0085):
+        # вторая строка-маркер той же пары — IntegrityError, а не второе начисление.
+        Index(
+            'uq_referral_earnings_registration_pending',
+            'user_id',
+            'referral_id',
+            unique=True,
+            postgresql_where=text("reason = 'referral_registration_pending'"),
+            sqlite_where=text("reason = 'referral_registration_pending'"),
+        ),
+    )
 
     user = relationship('User', foreign_keys=[user_id], back_populates='referral_earnings')
     referral = relationship('User', foreign_keys=[referral_id])
-    referral_transaction = relationship('Transaction')
+    referral_transaction = relationship('Transaction', foreign_keys=[referral_transaction_id])
+    source_transaction = relationship('Transaction', foreign_keys=[source_transaction_id])
     campaign = relationship('AdvertisingCampaign')
 
     @property
@@ -3706,12 +3835,44 @@ class WithdrawalRequest(Base):
     """Заявка на вывод реферального баланса."""
 
     __tablename__ = 'withdrawal_requests'
+    __table_args__ = (
+        # Не больше одной заявки на рассмотрении у пользователя — на уровне БД,
+        # а не только проверкой «последней заявки» в сервисе.
+        Index(
+            'uq_withdrawal_requests_user_pending',
+            'user_id',
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
 
     amount_kopeks = Column(Integer, nullable=False)  # Сумма к выводу
     status = Column(String(50), default=WithdrawalRequestStatus.PENDING.value, nullable=False, index=True)
+
+    # Удержание суммы под заявку: списание с баланса при создании (WITHDRAWAL)
+    # и возврат при отказе или отмене (REFUND). Удержанная сумма хранится явно в
+    # held_amount_kopeks: ссылки на транзакции — только ссылки (при удалении
+    # транзакций они обнуляются). У заявок, созданных до удержания,
+    # held_amount_kopeks = 0 — их одобрение списывает сумму, как раньше.
+    held_amount_kopeks = Column(Integer, nullable=False, default=0, server_default='0')
+    hold_transaction_id = Column(Integer, ForeignKey('transactions.id', ondelete='SET NULL'), nullable=True)
+    release_transaction_id = Column(Integer, ForeignKey('transactions.id', ondelete='SET NULL'), nullable=True)
+
+    @property
+    def is_amount_held(self) -> bool:
+        return int(self.held_amount_kopeks or 0) > 0
+
+    @property
+    def is_hold_released(self) -> bool:
+        """Удержание вернулось на баланс: заявка с удержанием отклонена или отменена."""
+        return self.is_amount_held and self.status in (
+            WithdrawalRequestStatus.REJECTED.value,
+            WithdrawalRequestStatus.CANCELLED.value,
+        )
 
     # Данные для вывода (заполняет пользователь)
     payment_details = Column(Text, nullable=True)  # Реквизиты для перевода
@@ -4560,7 +4721,15 @@ class Ticket(Base):
 
     # Связи
     user = relationship('User', backref='tickets')
-    messages = relationship('TicketMessage', back_populates='ticket', cascade='all, delete-orphan')
+    # Порядок задан явно: без ORDER BY PostgreSQL отдаёт строки в порядке их
+    # размещения в таблице, и новое сообщение, записанное на освободившееся
+    # место, показывается в переписке раньше старых.
+    messages = relationship(
+        'TicketMessage',
+        back_populates='ticket',
+        cascade='all, delete-orphan',
+        order_by='[TicketMessage.created_at, TicketMessage.id]',
+    )
 
     @property
     def is_open(self) -> bool:
@@ -4660,6 +4829,16 @@ class WebApiToken(Base):
     def __repr__(self) -> str:
         status = 'active' if self.is_active else 'revoked'
         return f"<WebApiToken id={self.id} name='{self.name}' status={status}>"
+
+
+class WebApiTokenTombstone(Base):
+    """Hash of a deleted Web API token: the bootstrap token from env is never re-created."""
+
+    __tablename__ = 'web_api_token_tombstones'
+
+    id = Column(Integer, primary_key=True)
+    token_hash = Column(String(128), nullable=False, unique=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
 
 
 class MainMenuButton(Base):
@@ -4813,6 +4992,10 @@ class CabinetRefreshToken(Base):
     expires_at = Column(AwareDateTime(), nullable=False)
     created_at = Column(AwareDateTime(), default=func.now())
     revoked_at = Column(AwareDateTime(), nullable=True)
+    # Rotation: /refresh swaps token_hash for the new token and keeps the replaced
+    # one here, so a replaced token presented again is recognised as reuse.
+    previous_token_hash = Column(String(255), nullable=True, index=True)
+    rotated_at = Column(AwareDateTime(), nullable=True)
 
     user = relationship('User', backref='cabinet_tokens')
 
@@ -5320,6 +5503,9 @@ class GuestPurchase(Base):
     tariff_id = Column(Integer, ForeignKey('tariffs.id', ondelete='SET NULL'), nullable=True)
     period_days = Column(Integer, nullable=False)
     amount_kopeks = Column(Integer, nullable=False)
+    # Сколько из покупки провайдер вернул (возврат до или после выдачи). Транзакция покупки
+    # создаётся при активации с этой долей, а билеты подарка считаются по остатку.
+    refunded_kopeks = Column(Integer, nullable=False, default=0, server_default='0')
     currency = Column(String(3), nullable=False, default='RUB')
     payment_method = Column(String(50), nullable=True)
     payment_id = Column(String(255), nullable=True)
@@ -5801,3 +5987,444 @@ class SubscriptionRenewalOperation(Base):
     expected_end_date = Column(DateTime(timezone=True), nullable=False)
     response = Column(JSON, nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+# ==================== RAFFLES ====================
+#
+# Розыгрыши призов за реальные платежи. Спека:
+# .claude/specs/2026-12-24-raffle-module-spec.md. Модели совпадают с миграцией
+# 0153_raffles и 0156_raffle_owner_decisions: свежая база ставится через create_all + stamp head.
+
+
+class Raffle(Base):
+    """Розыгрыш: период начисления, дата эфира, пороги, призы и настройки."""
+
+    __tablename__ = 'raffles'
+    __table_args__ = (
+        CheckConstraint('accrual_ends_at > accrual_starts_at', name='ck_raffles_accrual_window'),
+        CheckConstraint('draw_at >= accrual_ends_at', name='ck_raffles_draw_after_accrual'),
+        CheckConstraint("status IN ('draft', 'active', 'frozen', 'completed', 'cancelled')", name='ck_raffles_status'),
+        CheckConstraint("profile_mode IN ('none', 'before_draw', 'at_handover')", name='ck_raffles_profile_mode'),
+        Index('ix_raffles_status_published', 'status', 'is_published'),
+        Index('ix_raffles_accrual_window', 'accrual_starts_at', 'accrual_ends_at'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    status = Column(String(16), nullable=False, default='draft', server_default='draft')
+    is_published = Column(Boolean, nullable=False, default=False, server_default=text('false'))
+    title_i18n = Column(JSON, nullable=False, default=dict)
+    description_i18n = Column(JSON, nullable=True)
+    rules_i18n = Column(JSON, nullable=True)
+    pd_consent_text_i18n = Column(JSON, nullable=True)
+    banner_media_path = Column(String(500), nullable=True)
+    accrual_starts_at = Column(AwareDateTime(), nullable=False)
+    accrual_ends_at = Column(AwareDateTime(), nullable=False)
+    draw_at = Column(AwareDateTime(), nullable=False)
+    stream_url = Column(String(500), nullable=True)
+    timezone = Column(String(64), nullable=False, default='UTC', server_default='UTC')
+    profile_mode = Column(String(16), nullable=False, default='none', server_default='none')
+    profile_fields = Column(JSON, nullable=False, default=dict)
+    one_prize_per_user = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    carry_over_mode = Column(String(8), nullable=False, default='burn', server_default='burn')
+    winner_carry_over_mode = Column(String(8), nullable=False, default='burn', server_default='burn')
+    carry_over_target_id = Column(Integer, ForeignKey('raffles.id', ondelete='SET NULL'), nullable=True)
+    excluded_payment_methods = Column(JSON, nullable=False, default=lambda: ['apple_iap'])
+    exclude_admins = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    auto_freeze_minutes_before_draw = Column(Integer, nullable=True, default=30)
+    publish_numbers_after_draw = Column(Boolean, nullable=False, default=False, server_default=text('false'))
+    # Автосписания провайдеров (рекуррент) дают билеты — настройка розыгрыша (решение владельца №2).
+    count_recurrent_payments = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    # Лимит билетов на человека в розыгрыше; NULL — без лимита (решение №18).
+    max_tickets_per_user = Column(Integer, nullable=True)
+    # Когда розыгрыш сняли с публикации; при обратной публикации админ решает,
+    # догонять ли платежи за время выключения (решение №17).
+    unpublished_at = Column(AwareDateTime(), nullable=True)
+    # Окна [start, end) без начисления: выключение без догонки. Список пар ISO-строк.
+    accrual_gaps = Column(JSON, nullable=True)
+    frozen_at = Column(AwareDateTime(), nullable=True)
+    frozen_by_user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    snapshot_hash = Column(String(64), nullable=True)
+    frozen_entries_count = Column(Integer, nullable=True)
+    completed_at = Column(AwareDateTime(), nullable=True)
+    created_by_user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    updated_at = Column(
+        AwareDateTime(), nullable=False, default=func.now(), onupdate=func.now(), server_default=func.now()
+    )
+    version = Column(Integer, nullable=False, default=1, server_default='1')
+
+
+class RaffleThreshold(Base):
+    """Порог «от суммы X копеек → N билетов». За платёж берётся наибольший достигнутый."""
+
+    __tablename__ = 'raffle_thresholds'
+    __table_args__ = (
+        UniqueConstraint('raffle_id', 'min_amount_kopeks', name='uq_raffle_thresholds_amount'),
+        CheckConstraint('min_amount_kopeks > 0', name='ck_raffle_thresholds_amount_positive'),
+        CheckConstraint('tickets_count > 0', name='ck_raffle_thresholds_tickets_positive'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    min_amount_kopeks = Column(Integer, nullable=False)
+    tickets_count = Column(Integer, nullable=False)
+
+
+class RafflePrize(Base):
+    """Приз (только текст). Слоты нумеруются 1..quantity."""
+
+    __tablename__ = 'raffle_prizes'
+    __table_args__ = (
+        CheckConstraint('quantity >= 1', name='ck_raffle_prizes_quantity'),
+        Index('ix_raffle_prizes_raffle_position', 'raffle_id', 'position'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    position = Column(Integer, nullable=False, default=0, server_default='0')
+    title_i18n = Column(JSON, nullable=False, default=dict)
+    description_i18n = Column(JSON, nullable=True)
+    quantity = Column(Integer, nullable=False, default=1, server_default='1')
+
+
+class RafflePaymentAward(Base):
+    """Начисление «платёж → розыгрыш → N билетов»: ровно одно на пару (розыгрыш, платёж)."""
+
+    __tablename__ = 'raffle_payment_awards'
+    __table_args__ = (
+        UniqueConstraint('raffle_id', 'source_key', name='uq_raffle_payment_awards_source'),
+        CheckConstraint("status IN ('active', 'annulled', 'late')", name='ck_raffle_payment_awards_status'),
+        CheckConstraint("source_kind IN ('transaction', 'guest_gift')", name='ck_raffle_payment_awards_kind'),
+        Index('ix_raffle_payment_awards_transaction', 'transaction_id'),
+        Index('ix_raffle_payment_awards_guest_purchase', 'guest_purchase_id'),
+        Index('ix_raffle_payment_awards_raffle_user', 'raffle_id', 'user_id'),
+        Index('ix_raffle_payment_awards_raffle_created', 'raffle_id', 'created_at'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    source_kind = Column(String(16), nullable=False)
+    source_key = Column(String(300), nullable=False)
+    transaction_id = Column(Integer, ForeignKey('transactions.id', ondelete='SET NULL'), nullable=True)
+    guest_purchase_id = Column(Integer, ForeignKey('guest_purchases.id', ondelete='SET NULL'), nullable=True)
+    payment_method = Column(String(50), nullable=True)
+    amount_kopeks = Column(Integer, nullable=False)
+    paid_at = Column(AwareDateTime(), nullable=False)
+    threshold_min_kopeks = Column(Integer, nullable=True)
+    # Пороги розыгрыша на момент начисления: [[min_amount_kopeks, tickets], ...].
+    # По ним частичный возврат пересчитывает, сколько билетов оставить, даже если
+    # пороги потом поменяли. NULL — начисление до появления колонки (берутся текущие).
+    thresholds_snapshot = Column(JSON, nullable=True)
+    tickets_count = Column(Integer, nullable=False, default=0, server_default='0')
+    status = Column(String(16), nullable=False, default='active', server_default='active')
+    annulled_at = Column(AwareDateTime(), nullable=True)
+    annul_reason = Column(String(32), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+
+
+class RaffleTicket(Base):
+    """Билет: внутренний id и публичный код. Эфирный номер — в raffle_draw_entries."""
+
+    __tablename__ = 'raffle_tickets'
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'pending_profile', 'won', 'burned', 'annulled', 'carried')",
+            name='ck_raffle_tickets_status',
+        ),
+        Index('ix_raffle_tickets_raffle_status', 'raffle_id', 'status'),
+        Index('ix_raffle_tickets_user_raffle', 'user_id', 'raffle_id'),
+        Index('ix_raffle_tickets_award', 'award_id'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    public_code = Column(String(12), nullable=False, unique=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    origin_raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='SET NULL'), nullable=True)
+    award_id = Column(Integer, ForeignKey('raffle_payment_awards.id', ondelete='SET NULL'), nullable=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    status = Column(String(16), nullable=False, default='active', server_default='active')
+    issued_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    status_changed_at = Column(AwareDateTime(), nullable=True)
+
+
+class RaffleDrawEntry(Base):
+    """Неизменяемый снимок эфирной нумерации. Строки пишет только заморозка."""
+
+    __tablename__ = 'raffle_draw_entries'
+    __table_args__ = (UniqueConstraint('raffle_id', 'ticket_id', name='uq_raffle_draw_entries_ticket'),)
+
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), primary_key=True)
+    live_number = Column(Integer, primary_key=True, autoincrement=False)
+    ticket_id = Column(Integer, ForeignKey('raffle_tickets.id', ondelete='SET NULL'), nullable=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    # Код билета в момент заморозки: по нему пересчитывается хэш снимка, даже
+    # если сам билет позже удалён вместе с аккаунтом.
+    public_code = Column(String(12), nullable=False)
+    excluded_at = Column(AwareDateTime(), nullable=True)
+    excluded_reason = Column(String(32), nullable=True)
+
+
+class RaffleDrawEvent(Base):
+    """Журнал эфира и доступа к ПДн. Только INSERT; строки сцеплены sha256.
+
+    Ссылки (ticket/winner/prize/actor) — простые числа без внешних ключей:
+    ``SET NULL`` при удалении изменил бы строку и порвал цепочку хэшей.
+    """
+
+    __tablename__ = 'raffle_draw_events'
+    __table_args__ = (
+        Index('ix_raffle_draw_events_raffle_id', 'raffle_id', 'id'),
+        Index('ix_raffle_draw_events_actor_action', 'raffle_id', 'actor_user_id', 'action'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    actor_user_id = Column(Integer, nullable=True)
+    action = Column(String(32), nullable=False)
+    input_raw = Column(String(64), nullable=True)
+    live_number = Column(Integer, nullable=True)
+    result = Column(String(32), nullable=True)
+    ticket_id = Column(Integer, nullable=True)
+    winner_id = Column(Integer, nullable=True)
+    prize_id = Column(Integer, nullable=True)
+    details = Column(JSON, nullable=True)
+    ip = Column(String(64), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False)
+    prev_hash = Column(String(64), nullable=True)
+    hash = Column(String(64), nullable=False)
+
+
+class RaffleWinner(Base):
+    """Победа: приз (слот) ← эфирный номер ← билет ← пользователь."""
+
+    __tablename__ = 'raffle_winners'
+    __table_args__ = (
+        CheckConstraint("status IN ('confirmed', 'revoked')", name='ck_raffle_winners_status'),
+        CheckConstraint(
+            "handover_status IN ('pending', 'contacted', 'handed_over', 'refused')",
+            name='ck_raffle_winners_handover_status',
+        ),
+        Index(
+            'uq_raffle_winners_confirmed_ticket',
+            'raffle_id',
+            'ticket_id',
+            unique=True,
+            postgresql_where=text("status = 'confirmed'"),
+            sqlite_where=text("status = 'confirmed'"),
+        ),
+        Index(
+            'uq_raffle_winners_confirmed_slot',
+            'prize_id',
+            'slot_no',
+            unique=True,
+            postgresql_where=text("status = 'confirmed'"),
+            sqlite_where=text("status = 'confirmed'"),
+        ),
+        Index(
+            'uq_raffle_winners_confirmed_user',
+            'raffle_id',
+            'unique_user_key',
+            unique=True,
+            postgresql_where=text("status = 'confirmed'"),
+            sqlite_where=text("status = 'confirmed'"),
+        ),
+        Index('ix_raffle_winners_raffle_status', 'raffle_id', 'status'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    prize_id = Column(Integer, ForeignKey('raffle_prizes.id', ondelete='CASCADE'), nullable=False)
+    slot_no = Column(Integer, nullable=False)
+    live_number = Column(Integer, nullable=False)
+    ticket_id = Column(Integer, ForeignKey('raffle_tickets.id', ondelete='SET NULL'), nullable=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    # = user_id при one_prize_per_user, иначе NULL. Без внешнего ключа: после
+    # удаления или слияния аккаунта ключ не меняется, и индекс не ломается.
+    unique_user_key = Column(Integer, nullable=True)
+    status = Column(String(16), nullable=False, default='confirmed', server_default='confirmed')
+    revoked_reason = Column(String(32), nullable=True)
+    needs_redraw = Column(Boolean, nullable=False, default=False, server_default=text('false'))
+    lookup_id = Column(Integer, ForeignKey('raffle_draw_events.id', ondelete='SET NULL'), nullable=True)
+    fixed_by_user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    fixed_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    revoked_at = Column(AwareDateTime(), nullable=True)
+    handover_status = Column(String(16), nullable=False, default='pending', server_default='pending')
+    handover_note = Column(String(500), nullable=True)
+    handed_over_at = Column(AwareDateTime(), nullable=True)
+    handover_by_user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+
+
+class RaffleParticipantProfile(Base):
+    """Анкета участника (ПДн). Одна на пользователя, общая для всех розыгрышей.
+
+    Поля ФИО, телефон, ник и WhatsApp хранятся зашифрованными (``enc1:`` + Fernet,
+    ``app/services/raffle/pii.py``). Читать их только через ``pii.view``.
+    ``*_search_hash`` — HMAC нормализованного значения для точного поиска в админке.
+    """
+
+    __tablename__ = 'raffle_participant_profiles'
+    __table_args__ = (
+        Index('ix_raffle_profiles_phone_hash', 'phone_search_hash'),
+        Index('ix_raffle_profiles_whatsapp_hash', 'whatsapp_search_hash'),
+        Index('ix_raffle_profiles_last_name_hash', 'last_name_search_hash'),
+    )
+
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    last_name = Column(String(512), nullable=True)
+    first_name = Column(String(512), nullable=True)
+    middle_name = Column(String(512), nullable=True)
+    phone = Column(String(512), nullable=True)
+    telegram_username = Column(String(512), nullable=True)
+    whatsapp = Column(String(512), nullable=True)
+    preferred_contact = Column(String(16), nullable=True)
+    # Отпечаток ключа, которым зашифрована строка; NULL — старая открытая запись.
+    pii_key_id = Column(String(16), nullable=True)
+    # Отпечаток ключа поиска, которым посчитаны *_search_hash.
+    search_key_id = Column(String(16), nullable=True)
+    phone_search_hash = Column(String(64), nullable=True)
+    whatsapp_search_hash = Column(String(64), nullable=True)
+    last_name_search_hash = Column(String(64), nullable=True)
+    pd_consent_at = Column(AwareDateTime(), nullable=True)
+    pd_consent_source = Column(String(32), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    updated_at = Column(
+        AwareDateTime(), nullable=False, default=func.now(), onupdate=func.now(), server_default=func.now()
+    )
+
+
+class AdminTestPayment(Base):
+    """Метка тестового платежа админа (создаётся вместе со счётом): билетов розыгрышей нет."""
+
+    __tablename__ = 'admin_test_payments'
+    __table_args__ = (Index('ix_admin_test_payments_user_method', 'user_id', 'method'),)
+
+    id = Column(Integer, primary_key=True)
+    method = Column(String(32), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    # id строки провайдера (yookassa_payments.id и т. п.); NULL — сопоставление по окну.
+    local_payment_id = Column(Integer, nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    expires_at = Column(AwareDateTime(), nullable=False)
+
+
+class RafflePiiKey(Base):
+    """Ключи анкет, сгенерированные ботом (см. ``app/services/raffle/pii.py``).
+
+    Строка ``id = 1`` создаётся при первой надобности, если ключа нет в окружении
+    (``ON CONFLICT DO NOTHING`` — гонка даёт один ключ), и шифрует. Остальные
+    строки — только для расшифровки (ключи из восстановленных бэкапов).
+    Восстановление строки не перезаписывает. Ключи не логируются и не отдаются через API.
+    """
+
+    __tablename__ = 'raffle_pii_keys'
+    __table_args__ = (UniqueConstraint('encryption_key', name='uq_raffle_pii_keys_encryption_key'),)
+
+    id = Column(Integer, primary_key=True, autoincrement=False)
+    encryption_key = Column(String(64), nullable=False)
+    search_key = Column(String(64), nullable=False)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+
+
+class RafflePdConsentPage(Base):
+    """Текст согласия на обработку ПДн для анкеты розыгрыша (юридическая страница, по языкам)."""
+
+    __tablename__ = 'raffle_pd_consent_pages'
+    __table_args__ = (UniqueConstraint('language', name='uq_raffle_pd_consent_pages_language'),)
+
+    id = Column(Integer, primary_key=True)
+    language = Column(String(10), nullable=False)
+    content = Column(Text, nullable=False)
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    updated_at = Column(
+        AwareDateTime(), nullable=False, default=func.now(), onupdate=func.now(), server_default=func.now()
+    )
+
+
+class RaffleParticipation(Base):
+    """Участие пользователя в розыгрыше и согласие с его правилами."""
+
+    __tablename__ = 'raffle_participations'
+
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    rules_accepted_at = Column(AwareDateTime(), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+
+
+class RaffleNotificationRule(Base):
+    """Правило уведомления розыгрыша. text_i18n = NULL → текст из локали."""
+
+    __tablename__ = 'raffle_notification_rules'
+    __table_args__ = (
+        UniqueConstraint('raffle_id', 'event_key', 'offset_days', name='uq_raffle_notification_rules_event'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    event_key = Column(String(32), nullable=False)
+    # 5/3/1/0 для reminder; у остальных событий — 0 (NOT NULL, чтобы UNIQUE работал).
+    offset_days = Column(Integer, nullable=False, default=0, server_default='0')
+    send_time = Column(Time(), nullable=True)
+    enabled = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    channel_telegram = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    channel_email = Column(Boolean, nullable=False, default=True, server_default=text('true'))
+    text_i18n = Column(JSON, nullable=True)
+
+
+class RaffleNotificationLog(Base):
+    """Очередь и журнал уведомлений розыгрыша. dedupe_key — защита от повторов."""
+
+    __tablename__ = 'raffle_notification_log'
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'claimed', 'sent', 'failed', 'skipped')", name='ck_raffle_notification_log_status'
+        ),
+        Index('ix_raffle_notification_log_status_created', 'status', 'created_at'),
+        Index('ix_raffle_notification_log_raffle_user', 'raffle_id', 'user_id'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    raffle_id = Column(Integer, ForeignKey('raffles.id', ondelete='CASCADE'), nullable=False)
+    rule_id = Column(Integer, ForeignKey('raffle_notification_rules.id', ondelete='SET NULL'), nullable=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    event_key = Column(String(32), nullable=False)
+    channel = Column(String(16), nullable=False)
+    dedupe_key = Column(String(160), nullable=False, unique=True)
+    status = Column(String(16), nullable=False, default='queued', server_default='queued')
+    attempts = Column(Integer, nullable=False, default=0, server_default='0')
+    error = Column(String(200), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    claimed_at = Column(AwareDateTime(), nullable=True)
+    sent_at = Column(AwareDateTime(), nullable=True)
+
+
+class RaffleAnnulRequest(Base):
+    """Отложенное аннулирование (или отмена возврата) по платежу: одна строка на (платёж, причина).
+
+    Платёжный код пишет строку в своём commit и не трогает строки розыгрышей;
+    билеты аннулирует обработчик после commit и цикл сервиса (повтор до успеха).
+    """
+
+    __tablename__ = 'raffle_annul_requests'
+    __table_args__ = (
+        UniqueConstraint('transaction_id', 'reason', name='uq_raffle_annul_requests_tx_reason'),
+        CheckConstraint("action IN ('annul', 'restore')", name='ck_raffle_annul_requests_action'),
+        Index(
+            'ix_raffle_annul_requests_pending',
+            'id',
+            postgresql_where=text('processed_at IS NULL'),
+            sqlite_where=text('processed_at IS NULL'),
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    transaction_id = Column(Integer, ForeignKey('transactions.id', ondelete='CASCADE'), nullable=False)
+    reason = Column(String(32), nullable=False)
+    action = Column(String(16), nullable=False)
+    version = Column(Integer, nullable=False, default=1, server_default='1')
+    attempts = Column(Integer, nullable=False, default=0, server_default='0')
+    last_error = Column(String(200), nullable=True)
+    requested_at = Column(AwareDateTime(), nullable=False, default=func.now(), server_default=func.now())
+    processed_at = Column(AwareDateTime(), nullable=True)

@@ -1,8 +1,9 @@
 name: Tests
 
 on:
+  # Ветки проверяет их PR: запуск ещё и на push дублировал его и отменялся с письмом о сбое.
   push:
-    branches: ['**']
+    branches: [main, dev]
   pull_request:
     branches: ['**']
 
@@ -19,7 +20,8 @@ jobs:
   pytest:
     name: pytest (PostgreSQL ${{ matrix.postgres }}, shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Шард обычно идёт 15–40 минут, на медленном раннере — дольше: лимит ловит только зависание.
+    timeout-minutes: 75
 
     # Each shard gets its own PostgreSQL service: no shared test schemas.
     # Stable nodeid partitions preserve the complete suite on both versions.
@@ -56,13 +58,13 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.0.1
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
 

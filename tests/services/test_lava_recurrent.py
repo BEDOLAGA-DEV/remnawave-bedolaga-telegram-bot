@@ -852,3 +852,29 @@ async def test_managed_charge_persists_base_intent_even_if_panel_delivery_fails(
         assert intents[0].operation_key.startswith('lava:payment:')
         assert await agent.process_lava_subscription_callback(db, _charge(order_id, 'managed-charge')) is True
         assert len(list((await db.scalars(select(TrafficBaseGrantIntent))).all())) == 1
+
+
+async def test_first_charge_and_auto_charges_are_labelled_for_raffles(monkeypatch):
+    """Первое списание подписки — платёж пользователя, следующие — автосписания (count_recurrent_payments)."""
+    from sqlalchemy import select
+
+    from app.services.raffle.classifier import LAVA_FIRST_CHARGE_DESCRIPTION, LAVA_RECURRENT_DESCRIPTION
+
+    async with memory_session(monkeypatch, TABLES) as db:
+        user, tariff, subscription = await _seed(db)
+        agent, service = _agent(monkeypatch)
+        monkeypatch.setattr(settings, 'RESET_TRAFFIC_ON_PAYMENT', False)
+        await agent.create_lava_recurrent_subscription(db, user_id=user.id, subscription=subscription, tariff=tariff)
+        order_id = service.subscribe_recurrent.await_args.kwargs['order_id']
+        await agent.process_lava_subscription_callback(db, _charge(order_id, 'inv-1'))
+        await agent.process_lava_subscription_callback(db, _charge(order_id, 'inv-2'))
+        rows = dict(
+            (
+                await db.execute(
+                    select(Transaction.external_id, Transaction.description).where(
+                        Transaction.external_id.in_(('inv-1', 'inv-2'))
+                    )
+                )
+            ).all()
+        )
+    assert rows == {'inv-1': LAVA_FIRST_CHARGE_DESCRIPTION, 'inv-2': LAVA_RECURRENT_DESCRIPTION}

@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import time
 import uuid
 from typing import Any
 
@@ -12,6 +13,9 @@ from app.config import settings
 
 
 logger = structlog.get_logger(__name__)
+
+# Окно свежести X-Timestamp вебхука (в обе стороны). Требует синхронных часов (NTP).
+ROLLYPAY_WEBHOOK_MAX_AGE_SECONDS = 300
 
 API_BASE_URL = 'https://rollypay.io/api/v1'
 
@@ -176,8 +180,30 @@ class RollyPayService:
         Headers: X-Signature, X-Timestamp
         """
         try:
+            if not self.signing_secret.strip():
+                # Пустой ключ подписи — отказ: HMAC с ключом b'' посчитает кто угодно.
+                logger.warning('RollyPay webhook: секрет подписи не задан, отклоняем')
+                return False
             if not received_signature or not timestamp:
                 logger.warning('RollyPay webhook: отсутствует signature или timestamp')
+                return False
+
+            # Метка входит в подпись, но без проверки свежести перехваченный
+            # вебхук можно переиграть когда угодно.
+            raw_timestamp = str(timestamp).strip()
+            if not raw_timestamp.isdigit():
+                logger.warning('RollyPay webhook: некорректный X-Timestamp', timestamp=raw_timestamp[:32])
+                return False
+            sent_at = int(raw_timestamp)
+            if sent_at > 10**12:  # миллисекунды
+                sent_at //= 1000
+            age = abs(time.time() - sent_at)
+            if age > ROLLYPAY_WEBHOOK_MAX_AGE_SECONDS:
+                logger.warning(
+                    'RollyPay webhook: метка времени вне окна допуска (проверьте синхронизацию часов по NTP)',
+                    age_seconds=int(age),
+                    window_seconds=ROLLYPAY_WEBHOOK_MAX_AGE_SECONDS,
+                )
                 return False
 
             raw_body_str = raw_body.decode('utf-8')

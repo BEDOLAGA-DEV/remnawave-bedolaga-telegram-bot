@@ -18,11 +18,13 @@ from app.database.models import SubscriptionStatus, UserStatus
 from app.keyboards.inline import get_channel_sub_keyboard
 from app.localization.loader import DEFAULT_LANGUAGE
 from app.localization.texts import get_texts
+from app.logging_safety import redact_link_tokens
 from app.services.admin_notification_service import AdminNotificationService
 from app.services.channel_subscription_service import channel_subscription_service
 from app.services.subscription_service import SubscriptionService
 from app.utils.cache import cache
-from app.utils.check_reg_process import is_registration_process
+from app.utils.check_reg_process import is_registration_handler_event
+from app.utils.payment_confirmation import is_payment_confirmation
 from app.utils.support_access import is_support_handler
 from app.utils.telegram_delivery import is_user_unreachable
 
@@ -45,7 +47,7 @@ async def save_pending_payload_to_redis(telegram_id: int, payload: str) -> bool:
         key = f'{REDIS_PAYLOAD_KEY_PREFIX}{telegram_id}'
         result = await cache.set(key, payload, expire=REDIS_PAYLOAD_TTL)
         if result:
-            logger.info('Saved pending payload to Redis', payload=payload, telegram_id=telegram_id)
+            logger.info('Saved pending payload to Redis', payload=redact_link_tokens(payload), telegram_id=telegram_id)
         return result
     except Exception as e:
         logger.error('Failed to save payload to Redis', telegram_id=telegram_id, error=e)
@@ -94,7 +96,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
-        if is_support_handler(event, data):
+        if is_payment_confirmation(event) or is_support_handler(event, data):
             return await handler(event, data)
 
         # Runtime check (supports toggling without restart)
@@ -137,7 +139,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
 
         state: FSMContext = data.get('state')
         current_state = await state.get_state() if state else None
-        if is_registration_process(event, current_state):
+        # Only updates addressed to the registration handlers skip the check:
+        # being in a registration state must not open every other handler.
+        if is_registration_handler_event(event, current_state):
             return await handler(event, data)
 
         # Ensure service has bot reference for API fallback
@@ -175,7 +179,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
             # Re-check via API for immediate feedback (invalidate cache first)
             await channel_subscription_service.invalidate_user_cache(telegram_id)
 
-            all_channels_fresh = await channel_subscription_service.get_channels_with_status(telegram_id)
+            all_channels_fresh = await channel_subscription_service.get_channels_with_status(
+                telegram_id, force_api=True
+            )
             unsubscribed_fresh = [ch for ch in all_channels_fresh if not ch.get('is_subscribed', False)]
 
             if not unsubscribed_fresh:
@@ -195,11 +201,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
             normalized = _normalize_channels(all_channels_fresh)
             texts = get_texts(user_lang)
             channel_sub_kb = get_channel_sub_keyboard(normalized, language=user_lang)
-            text = texts.t(
-                'CHANNEL_REQUIRED_TEXT',
-                '🔒 Для использования бота подпишитесь на новостной канал, '
-                'чтобы получать уведомления о новых возможностях и обновлениях бота. Спасибо!',
-            )
+            text = texts.t('CHANNEL_REQUIRED_TEXT')
 
             try:
                 await event.message.edit_text(text, reply_markup=channel_sub_kb)
@@ -219,10 +221,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
 
             try:
                 await event.answer(
-                    texts.t(
-                        'CHANNEL_CHECK_NOT_SUBSCRIBED',
-                        'You are not subscribed to all required channels. Please subscribe and try again.',
-                    ),
+                    texts.t('CHANNEL_CHECK_NOT_SUBSCRIBED'),
                     show_alert=True,
                 )
             except TelegramAPIError:
@@ -256,11 +255,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
 
         texts = get_texts(language)
         channel_sub_kb = get_channel_sub_keyboard(normalized, language=language)
-        text = texts.t(
-            'CHANNEL_REQUIRED_TEXT',
-            '🔒 Для использования бота подпишитесь на новостной канал, '
-            'чтобы получать уведомления о новых возможностях и обновлениях бота. Спасибо!',
-        )
+        text = texts.t('CHANNEL_REQUIRED_TEXT')
 
         try:
             if isinstance(event, Message):
@@ -356,7 +351,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                         except Exception as _check_err:
                             logger.warning(
                                 'Не удалось проверить кампанию payload (первое касание)',
-                                existing_payload=existing_payload,
+                                existing_payload=redact_link_tokens(existing_payload),
                                 error=_check_err,
                             )
                             _db_check_failed = True
@@ -376,8 +371,8 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                 if existing_is_campaign:
                     logger.info(
                         '🔒 Payload кампании сохранён, перезапись пропущена',
-                        existing_payload=existing_payload,
-                        new_payload=payload,
+                        existing_payload=redact_link_tokens(existing_payload),
+                        new_payload=redact_link_tokens(payload),
                         telegram_id=telegram_id,
                     )
                     # Обновляем Redis-бэкап первого касания, чтобы он не протух
@@ -404,7 +399,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                 await state.set_data(state_data)
                 logger.info(
                     'Saved start payload for user (FSM)',
-                    payload=payload,
+                    payload=redact_link_tokens(payload),
                     telegram_id=telegram_id,
                 )
         else:
@@ -435,7 +430,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
         try:
             state_data = await state.get_data() or {}
         except Exception as error:
-            logger.error('Failed to get state data for campaign notification', payload=payload, error=error)
+            logger.error(
+                'Failed to get state data for campaign notification', payload=redact_link_tokens(payload), error=error
+            )
             return
 
         if state_data.get('campaign_notification_sent'):
@@ -470,7 +467,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                     await state.update_data(campaign_notification_sent=True)
                 await db.commit()
             except Exception as error:
-                logger.error('Error sending campaign visit notification', payload=payload, error=error)
+                logger.error(
+                    'Error sending campaign visit notification', payload=redact_link_tokens(payload), error=error
+                )
                 await db.rollback()
 
     # -- _deactivate (multi-channel) -------------------------------------------
@@ -505,7 +504,7 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                     if not should_disable:
                         continue
 
-                    await deactivate_subscription(db, subscription)
+                    await deactivate_subscription(db, subscription, channel_pause=True)
                     deactivated_subs.append(subscription)
                     sub_type = 'trial' if subscription.is_trial else 'paid'
                     logger.info(
@@ -537,17 +536,9 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                         normalized = _normalize_channels(channels)
                         texts = get_texts(user.language or DEFAULT_LANGUAGE)
                         if settings.is_multi_tariff_enabled() and len(deactivated_subs) > 1:
-                            notification_text = texts.t(
-                                'SUBSCRIPTION_DEACTIVATED_CHANNEL_UNSUBSCRIBE_MULTI',
-                                '🚫 Ваши подписки приостановлены, так как вы отписались от обязательного канала.\n\n'
-                                'Подпишитесь на все каналы для восстановления доступа к VPN.',
-                            )
+                            notification_text = texts.t('SUBSCRIPTION_DEACTIVATED_CHANNEL_UNSUBSCRIBE_MULTI')
                         else:
-                            notification_text = texts.t(
-                                'SUBSCRIPTION_DEACTIVATED_CHANNEL_UNSUBSCRIBE',
-                                '🚫 Ваша подписка приостановлена, так как вы отписались от канала.\n\n'
-                                'Подпишитесь на канал снова, чтобы восстановить доступ к VPN.',
-                            )
+                            notification_text = texts.t('SUBSCRIPTION_DEACTIVATED_CHANNEL_UNSUBSCRIBE')
                         channel_kb = get_channel_sub_keyboard(normalized, language=user.language)
                         await bot.send_message(telegram_id, notification_text, reply_markup=channel_kb)
                     except Exception as notify_error:
@@ -583,22 +574,31 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                 if not user or not subs:
                     return
 
-                # Do NOT reactivate for blocked users
-                if user.status == UserStatus.BLOCKED.value:
-                    logger.info('Skipping reactivation for blocked user', telegram_id=telegram_id)
+                # Do NOT reactivate for blocked (or otherwise inactive) users
+                if user.status != UserStatus.ACTIVE.value:
+                    logger.info('Skipping reactivation for inactive user', telegram_id=telegram_id, status=user.status)
                     return
 
+                # Только пауза за выход из канала: DISABLED от админа, панели
+                # (лимитер, webhook user.disabled) и других политик не трогаем.
                 disabled_subs = [
                     s
                     for s in subs
                     if s.status == SubscriptionStatus.DISABLED.value
+                    and s.channel_paused_at is not None
                     and (not s.end_date or s.end_date > datetime.now(UTC))
                 ]
                 if not disabled_subs:
                     return
 
+                reactivated_subs = []
                 for subscription in disabled_subs:
-                    await reactivate_subscription(db, subscription)
+                    await reactivate_subscription(db, subscription, commit=False)
+                    if subscription.status != SubscriptionStatus.ACTIVE.value:
+                        # reactivate_subscription refused (managed traffic accounting,
+                        # panel disable): the panel account must stay disabled too.
+                        continue
+                    reactivated_subs.append(subscription)
                     # Штамп для защиты от echo-webhook user.disabled
                     subscription.last_webhook_update_at = datetime.now(UTC)
                     sub_type = 'trial' if subscription.is_trial else 'paid'
@@ -608,9 +608,13 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                         telegram_id=telegram_id,
                     )
 
+                if not reactivated_subs:
+                    return
+                await db.commit()
+
                 # Enable in RemnaWave
                 service = SubscriptionService()
-                for subscription in disabled_subs:
+                for subscription in reactivated_subs:
                     panel_user_id = (
                         subscription.remnawave_id
                         if settings.is_multi_tariff_enabled() and subscription.remnawave_id
@@ -632,16 +636,10 @@ class ChannelCheckerMiddleware(BaseMiddleware):
                         await db.commit()
                         return
                     texts = get_texts(user.language or DEFAULT_LANGUAGE)
-                    if settings.is_multi_tariff_enabled() and len(disabled_subs) > 1:
-                        notification_text = texts.t(
-                            'SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE_MULTI',
-                            '✅ Ваши подписки восстановлены!\n\nСпасибо, что подписались на канал. VPN снова работает.',
-                        )
+                    if settings.is_multi_tariff_enabled() and len(reactivated_subs) > 1:
+                        notification_text = texts.t('SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE_MULTI')
                     else:
-                        notification_text = texts.t(
-                            'SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE',
-                            '✅ Ваша подписка восстановлена!\n\nСпасибо, что подписались на канал. VPN снова работает.',
-                        )
+                        notification_text = texts.t('SUBSCRIPTION_REACTIVATED_CHANNEL_SUBSCRIBE')
                     await bot.send_message(telegram_id, notification_text)
                 except Exception as notify_error:
                     logger.warning(

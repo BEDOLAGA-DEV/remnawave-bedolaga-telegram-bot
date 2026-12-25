@@ -9,10 +9,13 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.database.crud.referral import earning_payment_count
+from app.database.crud.transaction import released_hold_transaction_ids
 from app.database.models import (
     ReferralEarning,
     Transaction,
@@ -22,9 +25,30 @@ from app.database.models import (
     WithdrawalRequestStatus,
 )
 from app.localization.texts import get_texts
+from app.services.referral_withdrawal_ledger import (
+    TEST_EARNING_REASON,  # тестовое начисление админа: видно в статистике, к выводу не идёт
+    compute_referral_ledger,
+)
 
 
 logger = structlog.get_logger(__name__)
+
+# Машиночитаемый ответ approve_request: риск заявки не ниже порога, нужно явное
+# подтверждение админа (бот — вторая кнопка, кабинет — confirm_risk=true).
+RISK_CONFIRMATION_REQUIRED = 'risk_confirmation_required'
+
+# Ответы cancel_request (кабинет переводит их в 404 и 400).
+CANCEL_NOT_FOUND = 'Заявка не найдена'
+CANCEL_NOT_PENDING = 'Можно отменить только заявку в ожидании'
+ALREADY_PROCESSED = 'Заявка уже обработана'
+
+# Комментарии заявок, решённых без админа.
+AUTO_REJECT_REVERSAL_COMMENT = 'Отклонена автоматически: сторно реферального начисления'
+AUTO_CANCEL_CLEANUP_COMMENT = 'Отменена автоматически: очистка данных пользователя'
+AUTO_CANCEL_MERGE_COMMENT = 'Отменена автоматически: объединение аккаунтов'
+
+# Заявки, отклонённые сторно в этой сессии БД: уведомления уходят после commit.
+_AUTO_REJECTED_SESSION_KEY = 'referral_withdrawal_auto_rejected'
 
 
 _WITHDRAWAL_DETAIL_KEYS = {
@@ -70,6 +94,11 @@ _WITHDRAWAL_DETAIL_PATTERNS = [
         'ADMIN_WITHDRAWAL_DETAIL_INSUFFICIENT',
         'Недостаточно средств на балансе. Баланс: {v0}₽',
     ),
+    (
+        'Сумма\\ заявки\\ больше\\ доступного\\ к\\ выводу:\\ (?P<v0>-?\\d+(?:\\.\\d+)?)₽\\.\\ Отклоните\\ заявку',
+        'ADMIN_WITHDRAWAL_DETAIL_EXCEEDS_AVAILABLE',
+        'Сумма заявки больше доступного к выводу: {v0}₽. Отклоните заявку',
+    ),
 ]
 
 
@@ -92,12 +121,49 @@ class ReferralWithdrawalService:
     async def get_total_referral_earnings(self, db: AsyncSession, user_id: int) -> int:
         """
         Получает ОБЩУЮ сумму реферальных начислений (за всё время).
-        Возвращает сумму в копейках.
+        Сторнированные начисления не входят. Возвращает сумму в копейках.
         """
         result = await db.execute(
-            select(func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0)).where(ReferralEarning.user_id == user_id)
+            select(func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0)).where(
+                ReferralEarning.user_id == user_id, ReferralEarning.reversed_at.is_(None)
+            )
         )
         return result.scalar() or 0
+
+    @staticmethod
+    def earning_hold_days() -> int:
+        """Сколько дней начисление «созревает», прежде чем стать доступным к выводу."""
+        return max(0, int(settings.REFERRAL_WITHDRAWAL_EARNING_HOLD_DAYS or 0))
+
+    async def get_withdrawable_earnings(self, db: AsyncSession, user_id: int) -> tuple[int, int]:
+        """Начисления, идущие в право на вывод: ``(созревшие, созревающие)``.
+
+        Не входят сторнированные начисления и тестовые начисления админа. Созревающие —
+        моложе ``REFERRAL_WITHDRAWAL_EARNING_HOLD_DAYS`` дней: тратить их можно сразу,
+        выводить — после созревания.
+        """
+        conditions = (
+            ReferralEarning.user_id == user_id,
+            ReferralEarning.reversed_at.is_(None),
+            ReferralEarning.reason != TEST_EARNING_REASON,
+        )
+        hold_days = self.earning_hold_days()
+        if hold_days == 0:
+            result = await db.execute(
+                select(func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0)).where(*conditions)
+            )
+            return result.scalar() or 0, 0
+
+        cutoff = datetime.now(UTC) - timedelta(days=hold_days)
+        is_mature = or_(ReferralEarning.created_at.is_(None), ReferralEarning.created_at <= cutoff)
+        result = await db.execute(
+            select(
+                func.coalesce(func.sum(case((is_mature, ReferralEarning.amount_kopeks), else_=0)), 0),
+                func.coalesce(func.sum(case((is_mature, 0), else_=ReferralEarning.amount_kopeks)), 0),
+            ).where(*conditions)
+        )
+        matured, maturing = result.one()
+        return int(matured or 0), int(maturing or 0)
 
     async def get_user_own_deposits(self, db: AsyncSession, user_id: int) -> int:
         """
@@ -114,43 +180,17 @@ class ReferralWithdrawalService:
         )
         return result.scalar() or 0
 
-    async def get_first_referral_earning_date(self, db: AsyncSession, user_id: int) -> datetime | None:
-        """
-        Получает дату первого реферального начисления.
-        """
-        result = await db.execute(
-            select(func.min(ReferralEarning.created_at)).where(ReferralEarning.user_id == user_id)
-        )
-        return result.scalar()
-
     async def get_user_spending(self, db: AsyncSession, user_id: int) -> int:
         """
         Получает сумму трат пользователя (покупки подписок, сброс трафика и т.д.).
+        Удержание по отклонённой или отменённой заявке тратой не считается: сумма вернулась.
         """
         result = await db.execute(
             select(func.coalesce(func.sum(Transaction.amount_kopeks), 0)).where(
                 Transaction.user_id == user_id,
                 Transaction.type.in_([TransactionType.SUBSCRIPTION_PAYMENT.value, TransactionType.WITHDRAWAL.value]),
                 Transaction.is_completed == True,
-            )
-        )
-        return abs(result.scalar() or 0)
-
-    async def get_user_spending_after_first_earning(self, db: AsyncSession, user_id: int) -> int:
-        """
-        Получает сумму трат ПОСЛЕ первого реферального начисления.
-        Только эти траты могут быть засчитаны как "потрачено из реф. баланса".
-        """
-        first_earning_date = await self.get_first_referral_earning_date(db, user_id)
-        if not first_earning_date:
-            return 0
-
-        result = await db.execute(
-            select(func.coalesce(func.sum(Transaction.amount_kopeks), 0)).where(
-                Transaction.user_id == user_id,
-                Transaction.type.in_([TransactionType.SUBSCRIPTION_PAYMENT.value, TransactionType.WITHDRAWAL.value]),
-                Transaction.is_completed == True,
-                Transaction.created_at >= first_earning_date,
+                Transaction.id.not_in(released_hold_transaction_ids(user_id)),
             )
         )
         return abs(result.scalar() or 0)
@@ -169,60 +209,127 @@ class ReferralWithdrawalService:
         )
         return result.scalar() or 0
 
+    async def get_pending_withdrawal_amounts(
+        self, db: AsyncSession, user_id: int, *, excluding_request_id: int | None = None
+    ) -> tuple[int, int]:
+        """Заявки в ожидании: ``(вся сумма, сумма без удержания)``.
+
+        Удержанная сумма (``held_amount_kopeks``) уже списана с баланса. Без
+        удержания — заявки, созданные до его появления: их сумма ещё лежит в кошельке.
+        """
+        conditions = [
+            WithdrawalRequest.user_id == user_id,
+            WithdrawalRequest.status == WithdrawalRequestStatus.PENDING.value,
+        ]
+        if excluding_request_id is not None:
+            conditions.append(WithdrawalRequest.id != excluding_request_id)
+        result = await db.execute(
+            select(
+                func.coalesce(func.sum(WithdrawalRequest.amount_kopeks), 0),
+                func.coalesce(func.sum(WithdrawalRequest.amount_kopeks - WithdrawalRequest.held_amount_kopeks), 0),
+            ).where(*conditions)
+        )
+        total, unheld = result.one()
+        return int(total or 0), max(0, int(unheld or 0))
+
     async def get_pending_withdrawal_amount(self, db: AsyncSession, user_id: int) -> int:
         """
         Получает сумму заявок в ожидании (заморожено).
         """
-        result = await db.execute(
-            select(func.coalesce(func.sum(WithdrawalRequest.amount_kopeks), 0)).where(
-                WithdrawalRequest.user_id == user_id, WithdrawalRequest.status == WithdrawalRequestStatus.PENDING.value
-            )
-        )
-        return result.scalar() or 0
+        total, _unheld = await self.get_pending_withdrawal_amounts(db, user_id)
+        return total
 
-    async def get_referral_balance_stats(self, db: AsyncSession, user_id: int) -> dict:
+    @staticmethod
+    def _empty_stats() -> dict:
+        return {
+            'total_earned': 0,
+            'withdrawable_earned': 0,
+            'maturing': 0,
+            'earning_hold_days': ReferralWithdrawalService.earning_hold_days(),
+            'own_deposits': 0,
+            'spending': 0,
+            'referral_spent': 0,
+            'withdrawn': 0,
+            'pending': 0,
+            'pending_held': 0,
+            'available_referral': 0,
+            'available_total': 0,
+            'only_referral_mode': settings.REFERRAL_WITHDRAWAL_ONLY_REFERRAL_BALANCE,
+        }
+
+    async def get_referral_balance_stats(
+        self, db: AsyncSession, user_id: int, *, excluding: WithdrawalRequest | None = None
+    ) -> dict:
         """
-        Получает полную статистику реферального баланса.
+        Получает полную статистику реферального баланса — единая формула для бота,
+        кабинета, проверки при создании заявки и при её одобрении.
 
-        Доступный реферальный баланс = min(баланс кошелька, заработано - выведено - в ожидании).
-        Партнёр не может вывести больше, чем реально лежит в кошельке (User.balance_kopeks),
-        и не больше, чем заработал минус уже выведенные/замороженные средства.
+        ``excluding`` — заявка в ожидании, которую считать несуществующей: её удержание
+        как будто вернулось на баланс. Так одобрение проверяет, покрыта ли сумма заявки
+        правом на вывод на момент решения.
+
+        Реферальный остаток считается хронологически (referral_withdrawal_ledger):
+        траты берут сначала свои деньги, доступные на момент траты, и только остаток —
+        реферальный доход; удержание и вывод берут сначала реферальный доход.
+        Право на вывод = созревший остаток − заявки без удержания (сумма с удержанием
+        уже вычтена из остатка и из баланса — двойного вычитания нет). Сверху право
+        ограничено прежней формулой «созревшие начисления − выведено − в ожидании»:
+        хронология может только уменьшить сумму к выводу, но не увеличить.
+        Доступно = min(баланс кошелька, право).
+
+        В режиме «весь кошелёк» доступен баланс минус заявки без удержания (созданные
+        до появления удержания): их сумма ещё лежит в кошельке.
         """
         total_earned = await self.get_total_referral_earnings(db, user_id)
+        withdrawable_earned, _maturing_earned = await self.get_withdrawable_earnings(db, user_id)
         own_deposits = await self.get_user_own_deposits(db, user_id)
         spending = await self.get_user_spending(db, user_id)
-        spending_after_earning = await self.get_user_spending_after_first_earning(db, user_id)
         withdrawn = await self.get_withdrawn_amount(db, user_id)
-        pending = await self.get_pending_withdrawal_amount(db, user_id)
+        excluded_id = excluding.id if excluding is not None else None
+        pending, pending_unheld = await self.get_pending_withdrawal_amounts(
+            db, user_id, excluding_request_id=excluded_id
+        )
+        ledger = await compute_referral_ledger(
+            db, user_id, hold_days=self.earning_hold_days(), excluding_request_id=excluded_id
+        )
+        maturing = ledger.maturing
 
         # Текущий баланс кошелька — реальный ограничитель вывода
         user = await db.get(User, user_id)
         user_balance = user.balance_kopeks if user else 0
+        if excluding is not None:
+            user_balance += int(excluding.held_amount_kopeks or 0)
+        user_balance = max(0, user_balance)
 
-        # referral_spent — для аналитики/отображения, больше НЕ влияет на available_referral
-        referral_spent = min(spending_after_earning, total_earned)
+        # Сколько реферального дохода ушло на траты (по хронологии)
+        referral_spent = min(ledger.spent_from_referral, total_earned)
 
-        # Реферальное право: сколько заработано минус выведено/заморожено
-        referral_entitlement = max(0, total_earned - withdrawn - pending)
+        # Реферальное право: созревший остаток в кошельке − заявки без удержания,
+        # не больше прежней формулы (заработано и созрело − выведено − в ожидании)
+        referral_entitlement = max(
+            0,
+            min(ledger.matured - pending_unheld, withdrawable_earned - withdrawn - pending),
+        )
 
         # Доступный реферальный баланс: мин(кошелёк, реферальное право)
-        # Нельзя вывести больше, чем лежит в кошельке
         available_referral = min(user_balance, referral_entitlement)
 
-        # Если разрешено выводить и свой баланс
         if not settings.REFERRAL_WITHDRAWAL_ONLY_REFERRAL_BALANCE:
-            # Весь кошелёк доступен к выводу (уже ограничен user_balance)
-            available_total = user_balance
+            available_total = max(0, user_balance - pending_unheld)
         else:
             available_total = available_referral
 
         return {
-            'total_earned': total_earned,  # Всего заработано с рефералов
+            'total_earned': total_earned,  # Всего заработано с рефералов (без сторнированных)
+            'withdrawable_earned': withdrawable_earned,  # Из них идёт в право на вывод
+            'maturing': maturing,  # Созревает: станет доступно к выводу позже
+            'earning_hold_days': self.earning_hold_days(),
             'own_deposits': own_deposits,  # Собственные пополнения
             'spending': spending,  # Потрачено на подписки и пр.
             'referral_spent': referral_spent,  # Сколько реф. баланса потрачено (аналитика)
             'withdrawn': withdrawn,  # Уже выведено
             'pending': pending,  # На рассмотрении
+            'pending_held': pending - pending_unheld,  # Из них удержано с баланса
             'available_referral': available_referral,  # Доступно реф. баланса
             'available_total': available_total,  # Всего доступно к выводу
             'only_referral_mode': settings.REFERRAL_WITHDRAWAL_ONLY_REFERRAL_BALANCE,
@@ -236,14 +343,26 @@ class ReferralWithdrawalService:
     # ==================== ПРОВЕРКИ ====================
 
     async def get_last_withdrawal_request(self, db: AsyncSession, user_id: int) -> WithdrawalRequest | None:
-        """Получает последнюю заявку на вывод пользователя."""
+        """Получает последнюю заявку на вывод пользователя (строки без даты — в конце)."""
         result = await db.execute(
             select(WithdrawalRequest)
             .where(WithdrawalRequest.user_id == user_id)
-            .order_by(WithdrawalRequest.created_at.desc())
+            .order_by(WithdrawalRequest.created_at.desc().nulls_last(), WithdrawalRequest.id.desc())
             .limit(1)
         )
         return result.scalar_one_or_none()
+
+    async def get_pending_request(self, db: AsyncSession, user_id: int) -> WithdrawalRequest | None:
+        """Заявка пользователя в ожидании, если есть (по индексу — не больше одной)."""
+        return await db.scalar(
+            select(WithdrawalRequest)
+            .where(
+                WithdrawalRequest.user_id == user_id,
+                WithdrawalRequest.status == WithdrawalRequestStatus.PENDING.value,
+            )
+            .order_by(WithdrawalRequest.id)
+            .limit(1)
+        )
 
     async def can_request_withdrawal(
         self, db: AsyncSession, user_id: int, *, stats: dict | None = None
@@ -254,46 +373,35 @@ class ReferralWithdrawalService:
         Принимает предвычисленные stats для избежания повторного запроса.
         """
         if not settings.is_referral_withdrawal_enabled():
-            return (
-                False,
-                'Функция вывода реферального баланса отключена',
-                {
-                    'total_earned': 0,
-                    'own_deposits': 0,
-                    'spending': 0,
-                    'referral_spent': 0,
-                    'withdrawn': 0,
-                    'pending': 0,
-                    'available_referral': 0,
-                    'available_total': 0,
-                    'only_referral_mode': settings.REFERRAL_WITHDRAWAL_ONLY_REFERRAL_BALANCE,
-                },
-            )
+            return False, 'Функция вывода реферального баланса отключена', self._empty_stats()
 
-        # Проверяем доступный баланс
         if stats is None:
             stats = await self.get_referral_balance_stats(db, user_id)
+
+        # Любая заявка в ожидании, а не только последняя: после объединения аккаунтов
+        # или разбора дублей в ожидании может остаться не самая новая заявка.
+        if await self.get_pending_request(db, user_id) is not None:
+            return False, 'У вас уже есть активная заявка на рассмотрении', stats
+
+        # Проверяем доступный баланс
         available = stats['available_total']
         min_amount = settings.REFERRAL_WITHDRAWAL_MIN_AMOUNT_KOPEKS
 
         if available < min_amount:
             return False, f'Минимальная сумма вывода: {min_amount / 100:.0f}₽. Доступно: {available / 100:.0f}₽', stats
 
-        # Проверяем cooldown (пропускаем в тестовом режиме)
-        last_request = await self.get_last_withdrawal_request(db, user_id)
-        if last_request:
-            # В тестовом режиме пропускаем проверку cooldown
-            if not settings.REFERRAL_WITHDRAWAL_TEST_MODE:
-                cooldown_days = settings.REFERRAL_WITHDRAWAL_COOLDOWN_DAYS
-                cooldown_end = last_request.created_at + timedelta(days=cooldown_days)
-
+        # Проверяем cooldown (пропускаем в тестовом режиме); заявки без даты не учитываются
+        if not settings.REFERRAL_WITHDRAWAL_TEST_MODE:
+            last_created_at = await db.scalar(
+                select(func.max(WithdrawalRequest.created_at)).where(WithdrawalRequest.user_id == user_id)
+            )
+            if last_created_at is not None:
+                if last_created_at.tzinfo is None:
+                    last_created_at = last_created_at.replace(tzinfo=UTC)
+                cooldown_end = last_created_at + timedelta(days=settings.REFERRAL_WITHDRAWAL_COOLDOWN_DAYS)
                 if datetime.now(UTC) < cooldown_end:
                     days_left = (cooldown_end - datetime.now(UTC)).days + 1
                     return False, f'Следующий запрос на вывод будет доступен через {days_left} дн.', stats
-
-            # Проверяем, нет ли активной заявки
-            if last_request.status == WithdrawalRequestStatus.PENDING.value:
-                return False, 'У вас уже есть активная заявка на рассмотрении', stats
 
         return True, 'OK', stats
 
@@ -419,7 +527,7 @@ class ReferralWithdrawalService:
         earnings = await db.execute(
             select(
                 ReferralEarning.reason,
-                func.count().label('count'),
+                earning_payment_count().label('count'),
                 func.sum(ReferralEarning.amount_kopeks).label('total'),
             )
             .where(ReferralEarning.user_id == user_id)
@@ -431,7 +539,7 @@ class ReferralWithdrawalService:
         # 5. Проверка: много начислений за последнюю неделю
         week_ago = datetime.now(UTC) - timedelta(days=7)
         recent_earnings = await db.execute(
-            select(func.count(), func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0)).where(
+            select(earning_payment_count(), func.coalesce(func.sum(ReferralEarning.amount_kopeks), 0)).where(
                 ReferralEarning.user_id == user_id, ReferralEarning.created_at >= week_ago
             )
         )
@@ -480,20 +588,39 @@ class ReferralWithdrawalService:
         self, db: AsyncSession, user_id: int, amount_kopeks: int, payment_details: str
     ) -> tuple[WithdrawalRequest | None, str]:
         """
-        Создаёт заявку на вывод с анализом на отмывание.
+        Создаёт заявку на вывод с анализом на отмывание и удерживает её сумму.
+
+        Под блокировкой пользователя сумма списывается с баланса транзакцией
+        «Удержание под заявку #N» — одним commit с заявкой. Пока заявка ждёт админа,
+        потратить удержанное нельзя; отказ или отмена возвращают сумму.
         Возвращает (request, error_message).
         """
-        # Блокируем строку пользователя для предотвращения параллельного создания заявок
-        await db.execute(select(User).where(User.id == user_id).with_for_update())
+        # Блокируем строку пользователя для предотвращения параллельного создания заявок.
+        # populate_existing обязателен: объект пользователя мог быть загружен раньше в
+        # этой же сессии (авторизация), и без него расчёт шёл бы по устаревшему балансу.
+        user = (
+            await db.execute(
+                select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if user is None:
+            return None, 'Пользователь не найден'
+
+        if amount_kopeks <= 0:
+            return None, 'Сумма вывода должна быть больше нуля'
 
         # Проверяем возможность вывода (stats возвращаются для переиспользования)
         can_request, reason, stats = await self.can_request_withdrawal(db, user_id)
         if not can_request:
             return None, reason
 
+        min_amount = settings.REFERRAL_WITHDRAWAL_MIN_AMOUNT_KOPEKS
+        if amount_kopeks < min_amount:
+            return None, f'Минимальная сумма вывода: {min_amount / 100:.0f}₽'
+
         available = stats['available_total']
 
-        if amount_kopeks > available:
+        if amount_kopeks > available or amount_kopeks > user.balance_kopeks:
             return None, f'Недостаточно средств. Доступно: {available / 100:.0f}₽'
 
         # В режиме "только реф. баланс" проверяем реф. баланс
@@ -512,11 +639,44 @@ class ReferralWithdrawalService:
             risk_score=analysis['risk_score'],
             risk_analysis=json.dumps(analysis, ensure_ascii=False, default=str),
         )
-
         db.add(request)
-        await db.commit()
-        await db.refresh(request)
 
+        try:
+            # Номер заявки нужен в описании удержания. Вторую заявку на рассмотрении
+            # отсекает и частичный уникальный индекс — на случай, если блокировка
+            # строки не сработала (SQLite).
+            await db.flush()
+
+            now = datetime.now(UTC)
+            hold_tx = Transaction(
+                user_id=user_id,
+                type=TransactionType.WITHDRAWAL.value,
+                amount_kopeks=-amount_kopeks,
+                description=f'Удержание под заявку #{request.id}',
+                is_completed=True,
+                completed_at=now,
+            )
+            db.add(hold_tx)
+            user.balance_kopeks -= amount_kopeks
+            user.updated_at = now
+            await db.flush()
+            request.held_amount_kopeks = amount_kopeks
+            request.hold_transaction_id = hold_tx.id
+
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            logger.warning('Параллельная заявка на вывод отклонена уникальным индексом', user_id=user_id)
+            return None, 'У вас уже есть активная заявка на рассмотрении'
+
+        await db.refresh(request)
+        logger.info(
+            'Заявка на вывод создана, сумма удержана',
+            request_id=request.id,
+            user_id=user_id,
+            amount_kopeks=amount_kopeks,
+            hold_transaction_id=request.hold_transaction_id,
+        )
         return request, ''
 
     async def get_pending_requests(self, db: AsyncSession) -> list[WithdrawalRequest]:
@@ -535,51 +695,281 @@ class ReferralWithdrawalService:
         )
         return result.scalars().all()
 
+    @staticmethod
+    def risk_confirm_threshold() -> int:
+        """Порог оценки риска, с которого одобрение требует явного подтверждения; 0 — выключено."""
+        return max(0, int(settings.REFERRAL_WITHDRAWAL_RISK_CONFIRM_THRESHOLD or 0))
+
+    def requires_risk_confirmation(self, request: WithdrawalRequest) -> bool:
+        """Нужно ли явное подтверждение админа, чтобы одобрить заявку.
+
+        Оценивается сохранённый при создании ``risk_score`` — тот же, что админ видит
+        в карточке заявки. Пересчёт при одобрении дал бы другое число, чем показано,
+        а после удержания баланс в анализе и вовсе уже другой.
+        """
+        threshold = self.risk_confirm_threshold()
+        return threshold > 0 and int(request.risk_score or 0) >= threshold
+
+    @staticmethod
+    async def _lock_for_decision(db: AsyncSession, request_id: int) -> tuple[WithdrawalRequest | None, User | None]:
+        """Блокирует пользователя, затем заявку — тот же порядок, что при создании.
+
+        populate_existing на обоих select обязателен: заявка или пользователь могли
+        быть загружены раньше в этой сессии, и без него проверка статуса и баланса
+        шла бы по устаревшему объекту из identity map.
+
+        Владелец читается до блокировки, поэтому после неё сверяется: если заявку
+        за это время перенесли на другой аккаунт (объединение), блокировки
+        отпускаются (commit без изменений) и последовательность повторяется один
+        раз с новым владельцем. Не сошлось и со второго раза — ``(None, None)``.
+        """
+        for _attempt in range(2):
+            user_id = await db.scalar(select(WithdrawalRequest.user_id).where(WithdrawalRequest.id == request_id))
+            if user_id is None:
+                return None, None
+            user = await db.scalar(
+                select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)
+            )
+            request = await db.scalar(
+                select(WithdrawalRequest)
+                .where(WithdrawalRequest.id == request_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if request is None or request.user_id == user_id:
+                return request, user
+            logger.warning(
+                'Владелец заявки на вывод сменился до блокировки, повторяем',
+                request_id=request_id,
+                locked_user_id=user_id,
+                owner_id=request.user_id,
+            )
+            await db.commit()
+        return None, None
+
+    @staticmethod
+    async def _refuse(db: AsyncSession, error: str) -> tuple[bool, str]:
+        """Отказ после блокировки: строки отпускаются до любых сетевых вызовов.
+
+        Сервис к этому моменту ничего не изменил, поэтому транзакция завершается
+        commit'ом, а не откатом: откат просрочил бы объекты сессии (пользователь
+        бот-хендлера, админ кабинета), и следующее обращение к ним упало бы.
+        """
+        await db.commit()
+        return False, error
+
+    @staticmethod
+    async def _transition(
+        db: AsyncSession, request: WithdrawalRequest, from_status: str, to_status: str, **values
+    ) -> bool:
+        """Переход статуса условным UPDATE: проходит ровно у одного из конкурентов."""
+        result = await db.execute(
+            update(WithdrawalRequest)
+            .where(WithdrawalRequest.id == request.id, WithdrawalRequest.status == from_status)
+            .values(status=to_status, **values)
+        )
+        if result.rowcount != 1:
+            logger.warning(
+                'Заявка на вывод уже обработана конкурентным запросом',
+                request_id=request.id,
+                from_status=from_status,
+                to_status=to_status,
+            )
+            return False
+        return True
+
+    @staticmethod
+    async def _release_hold(db: AsyncSession, request: WithdrawalRequest, user: User, now: datetime) -> None:
+        """Возвращает удержанную сумму на баланс (отказ или отмена заявки).
+
+        Сумма берётся из ``held_amount_kopeks``: ссылка на транзакцию удержания могла
+        обнулиться при удалении транзакций, а сама сумма с баланса уже списана.
+        """
+        held = int(request.held_amount_kopeks or 0)
+        if held <= 0 or request.release_transaction_id is not None:
+            return
+        release_tx = Transaction(
+            user_id=user.id,
+            type=TransactionType.REFUND.value,
+            amount_kopeks=held,
+            description=f'Возврат удержания по заявке #{request.id}',
+            is_completed=True,
+            created_at=now,
+            completed_at=now,
+        )
+        db.add(release_tx)
+        user.balance_kopeks += held
+        user.updated_at = now
+        await db.flush()
+        request.release_transaction_id = release_tx.id
+
+    async def close_pending_request(
+        self,
+        db: AsyncSession,
+        request: WithdrawalRequest,
+        user: User,
+        *,
+        to_status: str,
+        comment: str,
+        now: datetime | None = None,
+    ) -> bool:
+        """Закрывает заявку в ожидании без админа и возвращает удержание. Без commit.
+
+        Вызывающий уже держит блокировки пользователя и заявки (порядок User → заявка).
+        """
+        now = now or datetime.now(UTC)
+        if not await self._transition(
+            db,
+            request,
+            WithdrawalRequestStatus.PENDING.value,
+            to_status,
+            processed_at=now,
+            admin_comment=comment,
+        ):
+            return False
+        await self._release_hold(db, request, user, now)
+        return True
+
+    async def release_pending_holds(self, db: AsyncSession, user_id: int, *, comment: str) -> list[int]:
+        """Отменяет заявки пользователя в ожидании с удержанием и возвращает удержание. Без commit.
+
+        Нужен перед удалением транзакций пользователя: удержание хранится в заявке, и
+        его нужно вернуть на баланс до того, как пропадёт история, — иначе заявку без
+        истории можно было бы одобрить. Заявки без удержания не трогаются.
+        """
+        has_held = await db.scalar(
+            select(WithdrawalRequest.id)
+            .where(
+                WithdrawalRequest.user_id == user_id,
+                WithdrawalRequest.status == WithdrawalRequestStatus.PENDING.value,
+                WithdrawalRequest.held_amount_kopeks > 0,
+            )
+            .limit(1)
+        )
+        if has_held is None:
+            return []
+        user = await db.scalar(
+            select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)
+        )
+        if user is None:
+            return []
+        requests = (
+            (
+                await db.execute(
+                    select(WithdrawalRequest)
+                    .where(
+                        WithdrawalRequest.user_id == user_id,
+                        WithdrawalRequest.status == WithdrawalRequestStatus.PENDING.value,
+                        WithdrawalRequest.held_amount_kopeks > 0,
+                    )
+                    .order_by(WithdrawalRequest.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        closed = []
+        for request in requests:
+            if await self.close_pending_request(
+                db, request, user, to_status=WithdrawalRequestStatus.CANCELLED.value, comment=comment
+            ):
+                closed.append(request.id)
+        if closed:
+            logger.warning('Заявки на вывод отменены, удержание возвращено', user_id=user_id, request_ids=closed)
+        return closed
+
+    async def available_for_request(self, db: AsyncSession, request: WithdrawalRequest) -> int:
+        """Сколько доступно к выводу, если считать заявку несуществующей (её удержание — на балансе)."""
+        stats = await self.get_referral_balance_stats(db, request.user_id, excluding=request)
+        return int(stats['available_total'])
+
     async def approve_request(
-        self, db: AsyncSession, request_id: int, admin_id: int, comment: str | None = None
+        self,
+        db: AsyncSession,
+        request_id: int,
+        admin_id: int,
+        comment: str | None = None,
+        *,
+        confirm_risk: bool = False,
     ) -> tuple[bool, str]:
         """
-        Одобряет заявку на вывод и списывает средства с баланса.
+        Одобряет заявку на вывод.
+
+        Под блокировкой заново проверяется, что сумма заявки покрыта правом на вывод
+        (с удержанием или без): начисление могло быть сторнировано после создания.
+        Сумма заявки с удержанием уже списана при создании — одобрение только меняет
+        статус. Заявка, созданная до удержания, списывается здесь, как раньше.
+        Заявку с риском не ниже порога одобряет только ``confirm_risk=True``; без него
+        возвращается ``(False, RISK_CONFIRMATION_REQUIRED)``.
+        Любой отказ завершает транзакцию без изменений: блокировки отпускаются до ответа.
         Возвращает (success, error_message).
         """
-        result = await db.execute(select(WithdrawalRequest).where(WithdrawalRequest.id == request_id).with_for_update())
-        request = result.scalar_one_or_none()
+        request, user = await self._lock_for_decision(db, request_id)
 
         if not request:
-            return False, 'Заявка не найдена'
+            return await self._refuse(db, 'Заявка не найдена')
 
         if request.status != WithdrawalRequestStatus.PENDING.value:
-            return False, 'Заявка уже обработана'
-
-        # Получаем пользователя для списания с баланса (с блокировкой строки)
-        user_result = await db.execute(select(User).where(User.id == request.user_id).with_for_update())
-        user = user_result.scalar_one_or_none()
+            return await self._refuse(db, ALREADY_PROCESSED)
 
         if not user:
-            return False, 'Пользователь не найден'
+            return await self._refuse(db, 'Пользователь не найден')
 
-        # Списываем с баланса
-        if user.balance_kopeks < request.amount_kopeks:
-            return False, f'Недостаточно средств на балансе. Баланс: {user.balance_kopeks / 100:.0f}₽'
+        held = request.is_amount_held
+        if not held and user.balance_kopeks < request.amount_kopeks:
+            return await self._refuse(db, f'Недостаточно средств на балансе. Баланс: {user.balance_kopeks / 100:.0f}₽')
 
-        user.balance_kopeks -= request.amount_kopeks
+        available = await self.available_for_request(db, request)
+        if request.amount_kopeks > available:
+            logger.warning(
+                'Сумма заявки на вывод не покрыта правом на вывод',
+                request_id=request.id,
+                user_id=request.user_id,
+                amount_kopeks=request.amount_kopeks,
+                available_kopeks=available,
+            )
+            return await self._refuse(
+                db, f'Сумма заявки больше доступного к выводу: {available / 100:.0f}₽. Отклоните заявку'
+            )
 
-        # Создаём транзакцию списания
-        withdrawal_tx = Transaction(
-            user_id=request.user_id,
-            type=TransactionType.WITHDRAWAL.value,
-            amount_kopeks=-request.amount_kopeks,
-            description=f'Вывод реферального баланса (заявка #{request.id})',
-            is_completed=True,
-            completed_at=datetime.now(UTC),
-        )
-        db.add(withdrawal_tx)
+        if self.requires_risk_confirmation(request):
+            if not confirm_risk:
+                return await self._refuse(db, RISK_CONFIRMATION_REQUIRED)
+            note = (
+                f'Одобрено с подтверждением риска {int(request.risk_score or 0)}/100 '
+                f'(порог {self.risk_confirm_threshold()})'
+            )
+            comment = f'{comment}\n{note}' if comment else note
 
-        # Обновляем статус заявки
-        request.status = WithdrawalRequestStatus.APPROVED.value
-        request.processed_by = admin_id
-        request.processed_at = datetime.now(UTC)
-        request.admin_comment = comment
+        now = datetime.now(UTC)
+        if not await self._transition(
+            db,
+            request,
+            WithdrawalRequestStatus.PENDING.value,
+            WithdrawalRequestStatus.APPROVED.value,
+            processed_by=admin_id,
+            processed_at=now,
+            admin_comment=comment,
+        ):
+            return await self._refuse(db, ALREADY_PROCESSED)
+
+        if not held:
+            # Заявка создана до удержания: списываем при одобрении, как раньше.
+            user.balance_kopeks -= request.amount_kopeks
+            user.updated_at = now
+            db.add(
+                Transaction(
+                    user_id=request.user_id,
+                    type=TransactionType.WITHDRAWAL.value,
+                    amount_kopeks=-request.amount_kopeks,
+                    description=f'Вывод реферального баланса (заявка #{request.id})',
+                    is_completed=True,
+                    created_at=now,
+                    completed_at=now,
+                )
+            )
 
         await db.commit()
         return True, ''
@@ -587,29 +977,137 @@ class ReferralWithdrawalService:
     async def reject_request(
         self, db: AsyncSession, request_id: int, admin_id: int, comment: str | None = None
     ) -> tuple[bool, str]:
-        """Отклоняет заявку на вывод."""
-        result = await db.execute(select(WithdrawalRequest).where(WithdrawalRequest.id == request_id).with_for_update())
-        request = result.scalar_one_or_none()
+        """Отклоняет заявку на вывод и возвращает удержанную сумму на баланс."""
+        request, user = await self._lock_for_decision(db, request_id)
 
         if not request:
-            return False, 'Заявка не найдена'
+            return await self._refuse(db, 'Заявка не найдена')
 
         if request.status != WithdrawalRequestStatus.PENDING.value:
-            return False, 'Заявка уже обработана'
+            return await self._refuse(db, ALREADY_PROCESSED)
 
-        request.status = WithdrawalRequestStatus.REJECTED.value
-        request.processed_by = admin_id
-        request.processed_at = datetime.now(UTC)
-        request.admin_comment = comment
+        if not user:
+            return await self._refuse(db, 'Пользователь не найден')
 
+        now = datetime.now(UTC)
+        if not await self._transition(
+            db,
+            request,
+            WithdrawalRequestStatus.PENDING.value,
+            WithdrawalRequestStatus.REJECTED.value,
+            processed_by=admin_id,
+            processed_at=now,
+            admin_comment=comment,
+        ):
+            return await self._refuse(db, ALREADY_PROCESSED)
+
+        await self._release_hold(db, request, user, now)
         await db.commit()
         return True, ''
+
+    async def cancel_request(self, db: AsyncSession, request_id: int, user_id: int) -> tuple[bool, str]:
+        """Отмена заявки пользователем: только своей и только в ожидании; удержание возвращается."""
+        # Владелец проверяется до блокировок: чужой номер заявки не должен
+        # блокировать строку другого пользователя даже на мгновение.
+        owner_id = await db.scalar(select(WithdrawalRequest.user_id).where(WithdrawalRequest.id == request_id))
+        if owner_id is None or owner_id != user_id:
+            return False, CANCEL_NOT_FOUND
+
+        request, user = await self._lock_for_decision(db, request_id)
+
+        if not request or request.user_id != user_id or not user:
+            return await self._refuse(db, CANCEL_NOT_FOUND)
+
+        if request.status != WithdrawalRequestStatus.PENDING.value:
+            return await self._refuse(db, CANCEL_NOT_PENDING)
+
+        now = datetime.now(UTC)
+        if not await self._transition(
+            db,
+            request,
+            WithdrawalRequestStatus.PENDING.value,
+            WithdrawalRequestStatus.CANCELLED.value,
+        ):
+            return await self._refuse(db, CANCEL_NOT_PENDING)
+
+        await self._release_hold(db, request, user, now)
+        await db.commit()
+        return True, ''
+
+    @staticmethod
+    def remember_auto_rejected(db: AsyncSession, request_ids: list[int], *, source_transaction_id: int) -> None:
+        """Запоминает в сессии заявки, отклонённые сторно, — до commit уведомлять нельзя."""
+        if request_ids:
+            db.info.setdefault(_AUTO_REJECTED_SESSION_KEY, []).append((list(request_ids), source_transaction_id))
+
+    async def notify_remembered_auto_rejections(self, db: AsyncSession) -> None:
+        """После commit: уведомления по заявкам, отклонённым сторно в этой сессии."""
+        for request_ids, source_transaction_id in db.info.pop(_AUTO_REJECTED_SESSION_KEY, None) or []:
+            await self.notify_auto_rejected(db, request_ids, source_transaction_id=source_transaction_id)
+
+    async def notify_auto_rejected(
+        self, db: AsyncSession, request_ids: list[int], *, source_transaction_id: int
+    ) -> None:
+        """После commit: сообщает пользователю и админам об автоматическом отказе по сторно.
+
+        Уведомляет только о заявках, которые действительно отклонены сторно (после
+        отката транзакции заявка осталась бы в ожидании — о ней молчим). Ошибки
+        доставки не влияют на деньги: заявка уже отклонена и удержание возвращено.
+        """
+        if not request_ids or not settings.BOT_TOKEN:
+            return
+        from app.bot_factory import create_bot
+        from app.services.admin_notification_service import AdminNotificationService
+        from app.services.notification_delivery_service import notification_delivery_service
+
+        bot = create_bot()
+        try:
+            for request_id in request_ids:
+                try:
+                    request = await db.get(WithdrawalRequest, request_id, populate_existing=True)
+                    if (
+                        request is None
+                        or request.status != WithdrawalRequestStatus.REJECTED.value
+                        or request.admin_comment != AUTO_REJECT_REVERSAL_COMMENT
+                    ):
+                        continue
+                    user = await db.get(User, request.user_id)
+                    if user is None:
+                        continue
+                    texts = get_texts(user.language)
+                    amount = texts.format_price(request.amount_kopeks)
+                    message = texts.t('REFERRAL_WITHDRAWAL_AUTO_REJECTED').format(id=request.id, amount=amount)
+                    if request.is_hold_released:
+                        message += '\n\n' + texts.t('REFERRAL_WITHDRAWAL_HOLD_RELEASED').format(amount=amount)
+                    await notification_delivery_service.notify_withdrawal_rejected(
+                        user=user,
+                        amount_kopeks=request.amount_kopeks,
+                        comment=AUTO_REJECT_REVERSAL_COMMENT,
+                        bot=bot,
+                        telegram_message=message,
+                    )
+                    await AdminNotificationService(bot).send_withdrawal_auto_rejected_notification(
+                        user, request, source_transaction_id=source_transaction_id
+                    )
+                except Exception as error:
+                    logger.warning(
+                        'Не удалось уведомить об автоматическом отказе по заявке на вывод',
+                        request_id=request_id,
+                        error=str(error),
+                    )
+        finally:
+            await bot.session.close()
 
     async def complete_request(
         self, db: AsyncSession, request_id: int, admin_id: int, comment: str | None = None
     ) -> tuple[bool, str]:
         """Отмечает заявку как выполненную (деньги переведены)."""
-        result = await db.execute(select(WithdrawalRequest).where(WithdrawalRequest.id == request_id).with_for_update())
+        result = await db.execute(
+            select(WithdrawalRequest)
+            .where(WithdrawalRequest.id == request_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         request = result.scalar_one_or_none()
 
         if not request:
@@ -618,11 +1116,20 @@ class ReferralWithdrawalService:
         if request.status != WithdrawalRequestStatus.APPROVED.value:
             return False, 'Заявка не в статусе "одобрена"'
 
-        request.status = WithdrawalRequestStatus.COMPLETED.value
-        request.processed_by = admin_id
-        request.processed_at = datetime.now(UTC)
+        admin_comment = request.admin_comment
         if comment:
-            request.admin_comment = (request.admin_comment or '') + f'\n{comment}'
+            admin_comment = (admin_comment or '') + f'\n{comment}'
+
+        if not await self._transition(
+            db,
+            request,
+            WithdrawalRequestStatus.APPROVED.value,
+            WithdrawalRequestStatus.COMPLETED.value,
+            processed_by=admin_id,
+            processed_at=datetime.now(UTC),
+            admin_comment=admin_comment,
+        ):
+            return False, 'Заявка не в статусе "одобрена"'
 
         await db.commit()
         return True, ''
@@ -633,46 +1140,44 @@ class ReferralWithdrawalService:
         """Форматирует статистику баланса для пользователя."""
         text = ''
         text += (
-            texts.t('REFERRAL_WITHDRAWAL_STATS_EARNED', '📈 Всего заработано с рефералов: <b>{amount}</b>').format(
-                amount=texts.format_price(stats['total_earned'])
-            )
-            + '\n'
+            texts.t('REFERRAL_WITHDRAWAL_STATS_EARNED').format(amount=texts.format_price(stats['total_earned'])) + '\n'
         )
 
         text += (
-            texts.t('REFERRAL_WITHDRAWAL_STATS_SPENT', '💳 Потрачено на подписки: <b>{amount}</b>').format(
-                amount=texts.format_price(stats['referral_spent'])
-            )
-            + '\n'
+            texts.t('REFERRAL_WITHDRAWAL_STATS_SPENT').format(amount=texts.format_price(stats['referral_spent'])) + '\n'
         )
 
         text += (
-            texts.t('REFERRAL_WITHDRAWAL_STATS_WITHDRAWN', '💸 Выведено: <b>{amount}</b>').format(
-                amount=texts.format_price(stats['withdrawn'])
-            )
-            + '\n'
+            texts.t('REFERRAL_WITHDRAWAL_STATS_WITHDRAWN').format(amount=texts.format_price(stats['withdrawn'])) + '\n'
         )
 
         if stats['pending'] > 0:
             text += (
-                texts.t('REFERRAL_WITHDRAWAL_STATS_PENDING', '⏳ На рассмотрении: <b>{amount}</b>').format(
-                    amount=texts.format_price(stats['pending'])
+                texts.t('REFERRAL_WITHDRAWAL_STATS_PENDING').format(amount=texts.format_price(stats['pending'])) + '\n'
+            )
+
+        if stats.get('pending_held', 0) > 0:
+            text += (
+                texts.t('REFERRAL_WITHDRAWAL_STATS_HELD').format(amount=texts.format_price(stats['pending_held']))
+                + '\n'
+            )
+
+        if stats.get('maturing', 0) > 0:
+            text += (
+                texts.t('REFERRAL_WITHDRAWAL_STATS_MATURING').format(
+                    amount=texts.format_price(stats['maturing']), days=stats.get('earning_hold_days', 0)
                 )
                 + '\n'
             )
 
         text += '\n'
         text += (
-            texts.t('REFERRAL_WITHDRAWAL_STATS_AVAILABLE', '✅ <b>Доступно к выводу: {amount}</b>').format(
-                amount=texts.format_price(stats['available_total'])
-            )
+            texts.t('REFERRAL_WITHDRAWAL_STATS_AVAILABLE').format(amount=texts.format_price(stats['available_total']))
             + '\n'
         )
 
         if stats['only_referral_mode']:
-            text += (
-                texts.t('REFERRAL_WITHDRAWAL_ONLY_REF_MODE', '<i>ℹ️ Выводить можно только реферальный баланс</i>') + '\n'
-            )
+            text += texts.t('REFERRAL_WITHDRAWAL_ONLY_REF_MODE') + '\n'
 
         return text
 
@@ -682,10 +1187,7 @@ class ReferralWithdrawalService:
 
         text = (
             get_texts(language)
-            .t(
-                'ADMIN_WITHDRAWAL_UI_000',
-                '\n🔍 <b>Анализ на подозрительную активность</b>\n\n{v0} Уровень риска: <b>{v1}</b>\n📊 Оценка риска: <b>{v2}/100</b>\n{v3}\n',
-            )
+            .t('ADMIN_WITHDRAWAL_UI_000')
             .format(
                 v0=risk_emoji.get(analysis['risk_level'], '⚪'),
                 v1=localize_withdrawal_detail(analysis['risk_level'].upper(), language),
@@ -695,7 +1197,7 @@ class ReferralWithdrawalService:
         )
 
         if analysis.get('flags'):
-            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_001', '\n⚠️ <b>Предупреждения:</b>\n')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_001')
             for flag in analysis['flags']:
                 text += f'  {localize_withdrawal_detail(flag, language)}\n'
 
@@ -704,74 +1206,52 @@ class ReferralWithdrawalService:
         # Статистика баланса
         if 'balance_stats' in details:
             bs = details['balance_stats']
-            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_002', '\n💰 <b>Баланс:</b>\n')
-            text += (
-                get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_003', '• Заработано с рефералов: {v0:.0f}₽\n')
-                .format(v0=bs['total_earned'] / 100)
-            )
-            text += (
-                get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_004', '• Собственные пополнения: {v0:.0f}₽\n')
-                .format(v0=bs['own_deposits'] / 100)
-            )
-            text += (
-                get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_005', '• Потрачено: {v0:.0f}₽\n')
-                .format(v0=bs['spending'] / 100)
-            )
-            text += (
-                get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_006', '• Уже выведено: {v0:.0f}₽\n')
-                .format(v0=bs['withdrawn'] / 100)
-            )
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_002')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_003').format(v0=bs['total_earned'] / 100)
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_004').format(v0=bs['own_deposits'] / 100)
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_005').format(v0=bs['spending'] / 100)
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_006').format(v0=bs['withdrawn'] / 100)
 
         # Статистика по рефералам
         if 'referral_deposits' in details:
             rd = details['referral_deposits']
-            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_007', '\n👥 <b>Рефералы:</b>\n')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_007')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_008').format(v0=details.get('referral_count', 0))
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_009').format(v0=rd['paying_referrals'])
             text += (
                 get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_008', '• Всего: {v0}\n')
-                .format(v0=details.get('referral_count', 0))
-            )
-            text += (
-                get_texts(language).t('ADMIN_WITHDRAWAL_UI_009', '• Платящих: {v0}\n').format(v0=rd['paying_referrals'])
-            )
-            text += (
-                get_texts(language)
-                .t('ADMIN_WITHDRAWAL_UI_010', '• Всего пополнений: {v0} ({v1:.0f}₽)\n')
+                .t('ADMIN_WITHDRAWAL_UI_010')
                 .format(v0=rd['total_deposits'], v1=rd['total_amount'] / 100)
             )
 
         # Подозрительные рефералы
         if details.get('suspicious_referrals'):
-            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_011', '\n🚨 <b>Подозрительные рефералы:</b>\n')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_011')
             for sr in details['suspicious_referrals'][:5]:
                 text += (
                     get_texts(language)
-                    .t('ADMIN_WITHDRAWAL_UI_013', '• {v0}: {v1} поп., {v2:.0f}₽\n')
+                    .t('ADMIN_WITHDRAWAL_UI_013')
                     .format(v0=html.escape(sr['name']), v1=sr['deposits_count'], v2=sr['deposits_total'] / 100)
                 )
                 text += (
                     get_texts(language)
-                    .t('ADMIN_WITHDRAWAL_UI_014', '  Флаги: {v0}\n')
+                    .t('ADMIN_WITHDRAWAL_UI_014')
                     .format(v0=', '.join(localize_withdrawal_detail(flag, language) for flag in sr['flags']))
                 )
 
         # Источники дохода
         if 'earnings_by_reason' in details:
-            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_012', '\n📊 <b>Источники дохода:</b>\n')
+            text += get_texts(language).t('ADMIN_WITHDRAWAL_UI_012')
             reason_names = {
-                'referral_first_topup': get_texts(language).t('ADMIN_WITHDRAWAL_UI_015', 'Бонус за 1-е пополнение'),
-                'referral_commission_topup': get_texts(language).t('ADMIN_WITHDRAWAL_UI_016', 'Комиссия с пополнений'),
-                'referral_commission': get_texts(language).t('ADMIN_WITHDRAWAL_UI_017', 'Комиссия с покупок'),
+                'referral_first_topup': get_texts(language).t('ADMIN_WITHDRAWAL_UI_015'),
+                'referral_commission_topup': get_texts(language).t('ADMIN_WITHDRAWAL_UI_016'),
+                'referral_commission': get_texts(language).t('ADMIN_WITHDRAWAL_UI_017'),
             }
             for reason, data in details['earnings_by_reason'].items():
                 name = reason_names.get(reason, reason)
                 text += (
                     get_texts(language)
-                    .t('ADMIN_WITHDRAWAL_UI_018', '• {v0}: {v1} шт. ({v2:.0f}₽)\n')
+                    .t('ADMIN_WITHDRAWAL_UI_018')
                     .format(v0=name, v1=data['count'], v2=data['total'] / 100)
                 )
 

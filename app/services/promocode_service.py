@@ -18,6 +18,7 @@ from app.database.crud.user_promo_group import add_user_to_promo_group, has_user
 from app.database.models import PromoCode, PromoCodeType, PromoCodeUse, Subscription, SubscriptionStatus, User
 from app.services.remnawave_service import RemnaWaveService
 from app.services.subscription_service import SubscriptionService
+from app.utils.formatters import format_days_declension
 
 
 logger = structlog.get_logger(__name__)
@@ -499,6 +500,18 @@ class PromoCodeService:
             raise ValueError('no_subscription_for_days')
         return target_sub
 
+    async def _send_to_panel(self, call, db: AsyncSession, subscription: Subscription):
+        """Отправить уже сохранённый бонус в панель. Исключение — такой же отказ, как ``None``.
+
+        Дни и трафик к этому моменту записаны; исключение наружу прервало бы активацию
+        и оставило человека без остальных бонусов того же кода.
+        """
+        try:
+            return await call(db, subscription)
+        except Exception as error:
+            logger.warning('Panel did not accept a promo code bonus', error=error)
+            return None
+
     async def _apply_promocode_effects(
         self,
         db: AsyncSession,
@@ -598,13 +611,17 @@ class PromoCodeService:
                 await extend_subscription(db, target_sub, promocode.subscription_days, commit=False)
             else:
                 await extend_subscription(db, target_sub, promocode.subscription_days)
-                panel_result = await self.subscription_service.update_remnawave_user(db, target_sub)
+                panel_result = await self._send_to_panel(
+                    self.subscription_service.update_remnawave_user, db, target_sub
+                )
                 await self._refresh_after_panel_call(db, user, promocode, target_sub, panel_result)
 
             tariff_label = ''
             if settings.is_multi_tariff_enabled() and getattr(target_sub, 'tariff', None):
                 tariff_label = f' «{target_sub.tariff.name}»'
-            effects.append(f'⏰ Подписка{tariff_label} продлена на {promocode.subscription_days} дней')
+            effects.append(
+                f'⏰ Подписка{tariff_label} продлена на {format_days_declension(promocode.subscription_days)}'
+            )
             logger.info(
                 '✅ Подписка пользователя продлена на дней в RemnaWave',
                 _format_user_log=self._format_user_log(user),
@@ -651,7 +668,9 @@ class PromoCodeService:
                     # остальных начислениях трафика (handlers/subscription/traffic.py,
                     # handlers/admin/users.py, cabinet/routes/admin_users.py).
                     await reactivate_subscription(db, target_sub)
-                    panel_result = await self.subscription_service.update_remnawave_user(db, target_sub)
+                    panel_result = await self._send_to_panel(
+                        self.subscription_service.update_remnawave_user, db, target_sub
+                    )
                     await self._refresh_after_panel_call(db, user, promocode, target_sub, panel_result)
 
                     # PATCH не всегда снимает LIMITED — включаем явно.
@@ -702,8 +721,7 @@ class PromoCodeService:
             else:
                 await add_user_balance(db, user, promocode.balance_bonus_kopeks, f'Бонус по промокоду {promocode.code}')
 
-            balance_bonus_rubles = promocode.balance_bonus_kopeks / 100
-            effects.append(f'💰 Баланс пополнен на {balance_bonus_rubles}₽')
+            effects.append(f'💰 Баланс пополнен на {settings.format_price(promocode.balance_bonus_kopeks)}')
 
         if promocode.type == PromoCodeType.TRIAL_SUBSCRIPTION.value:
             from app.database.crud.subscription import create_trial_subscription
@@ -789,11 +807,13 @@ class PromoCodeService:
             if existing_same_tariff_sub:
                 # User already has this tariff — extend it
                 await extend_subscription(db, existing_same_tariff_sub, trial_days)
-                panel_result = await self.subscription_service.update_remnawave_user(db, existing_same_tariff_sub)
+                panel_result = await self._send_to_panel(
+                    self.subscription_service.update_remnawave_user, db, existing_same_tariff_sub
+                )
                 await self._refresh_after_panel_call(db, user, promocode, existing_same_tariff_sub, panel_result)
 
                 effects.append(
-                    f'⏰ Подписка «{trial_tariff.name if trial_tariff else ""}» продлена на {trial_days} дней'
+                    f'⏰ Подписка «{trial_tariff.name if trial_tariff else ""}» продлена на {format_days_declension(trial_days)}'
                 )
                 logger.info(
                     '✅ Триал промокод: продлена существующая подписка',
@@ -815,7 +835,9 @@ class PromoCodeService:
                     tariff_id=tariff_id_for_trial,
                 )
 
-                remnawave_user = await self.subscription_service.create_remnawave_user(db, trial_subscription)
+                remnawave_user = await self._send_to_panel(
+                    self.subscription_service.create_remnawave_user, db, trial_subscription
+                )
                 await self._refresh_after_panel_call(
                     db, user, promocode, trial_subscription, remnawave_user, retry_update=False
                 )
@@ -845,7 +867,7 @@ class PromoCodeService:
                         subscription_id=trial_subscription.id, user_id=user.id, action='update'
                     )
 
-                effects.append(f'🎁 Активирована тестовая подписка на {trial_days} дней')
+                effects.append(f'🎁 Активирована тестовая подписка на {format_days_declension(trial_days)}')
                 logger.info(
                     '✅ Создана триал подписка для пользователя на дней',
                     _format_user_log=self._format_user_log(user),

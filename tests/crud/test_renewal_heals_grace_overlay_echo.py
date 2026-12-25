@@ -209,6 +209,34 @@ async def test_classic_renewal_returns_the_chosen_servers_and_their_limit(monkey
 
 
 @pytest.mark.asyncio
+async def test_classic_renewal_keeps_the_returned_limit_without_traffic_reset(monkeypatch) -> None:
+    """Без сброса трафика при оплате (по умолчанию) лимит из сессии тоже возвращается.
+
+    Возврат делается в памяти до блокировки строки внутри уборки докупок. Повторное
+    чтение под блокировкой не должно затирать изменённый вызывающим лимит
+    значением оверлея из базы.
+    """
+    monkeypatch.setattr(settings, 'SALES_MODE', 'classic')
+    monkeypatch.setattr(settings, 'RESET_TRAFFIC_ON_PAYMENT', False)
+    now = datetime.now(UTC)
+    real_end = now - timedelta(hours=1)
+    session = _session(
+        started_at=real_end + timedelta(seconds=30),
+        billing_before=_billing(end_at=real_end, squads=(SRV_A, SRV_B), limit_gb=100),
+    )
+    async with memory_session(monkeypatch, TABLES) as db:
+        await _seed(db)
+        subscription = _leaked_subscription(grace_until=session.grace_until, tariff_id=None)
+        await _seed_rows(db, subscription, _session_to_model(session))
+
+        await extend_subscription(db, subscription, 30)
+        await db.refresh(subscription)
+
+    assert sorted(subscription.connected_squads) == sorted([SRV_A, SRV_B])
+    assert subscription.traffic_limit_gb == 100, 'лимит оверлея вернулся из базы под блокировкой'
+
+
+@pytest.mark.asyncio
 async def test_second_grace_that_snapshotted_the_echo_does_not_become_the_source(monkeypatch) -> None:
     """Не продлил сразу: у «даты грейса» выдан второй грейс, и его снимок уже с оверлеем.
 

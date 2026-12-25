@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import math
 import re
@@ -10,13 +11,14 @@ from typing import Any
 from uuid import uuid4
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.bot_factory import create_bot
+from app.cabinet.ip_utils import resolve_client_ip
 from app.config import settings
 from app.database.crud.discount_offer import (
     get_latest_claimed_offer_for_user,
@@ -57,16 +59,30 @@ from app.database.models import (
     TransactionType,
     User,
 )
+from app.services.blacklist_service import blacklist_service
 from app.services.faq_service import FaqService
 from app.services.maintenance_service import maintenance_service
 from app.services.payment_method_config_service import get_anore_checkout_policy, get_payhot_checkout_policy
-from app.services.payment_service import PaymentService, get_wata_payment_by_link_id
-from app.services.pricing_engine import PricingEngine
+from app.services.payment_service import (
+    PaymentService,
+    get_mulenpay_payment_by_local_id,
+    get_pal24_payment_by_id,
+    get_wata_payment_by_id,
+    get_wata_payment_by_link_id,
+)
+from app.services.pricing_engine import PricingEngine, pricing_engine
 from app.services.privacy_policy_service import PrivacyPolicyService
 from app.services.promo_offer_service import promo_offer_service
+from app.services.promocode_attempt_guard import (
+    promocode_retry_after,
+    public_promocode_error,
+    record_promocode_result,
+)
 from app.services.promocode_service import PromoCodeService
 from app.services.public_offer_service import PublicOfferService
+from app.services.rbac_bootstrap_service import is_user_admin_by_env
 from app.services.referral_reward_service import format_reward_total
+from app.services.remnawave_retry_queue import deliver_paid_change, finish_paid_sync
 from app.services.remnawave_service import (
     RemnaWaveConfigurationError,
     RemnaWaveService,
@@ -77,6 +93,7 @@ from app.services.subscription_purchase_service import (
     purchase_service,
 )
 from app.services.subscription_renewal_service import (
+    REMNAWAVE_SYNC_TIMEOUT,
     SubscriptionRenewalChargeError,
     SubscriptionRenewalService,
     build_payment_descriptor,
@@ -86,12 +103,29 @@ from app.services.subscription_renewal_service import (
     with_admin_notification_service,
 )
 from app.services.subscription_service import SubscriptionService
-from app.services.tariff_switch_policy import remaining_days_for_switch, should_reset_used_traffic
+from app.services.tariff_period_validation import (
+    TariffPeriodError,
+    ensure_tariff_total_payable,
+    get_subscription_renewal_periods,
+    resolve_tariff_purchase_period,
+    validate_subscription_renewal_period,
+)
+from app.services.tariff_switch_policy import (
+    apply_tariff_traffic_limit,
+    paid_to_free_switch_blocked,
+    paid_to_free_switch_blocked_for,
+    paid_to_free_switch_error,
+    should_reset_used_traffic,
+    switch_remaining_days,
+    tariff_switch_limits,
+)
 from app.services.traffic_reset_policy import should_reset_traffic_on_tariff_purchase
 from app.services.trial_activation_service import (
     TrialPaymentChargeFailed,
     TrialPaymentInsufficientFunds,
     charge_trial_activation_if_required,
+    claim_trial_for_user,
+    get_trial_activation_charge_amount,
     preview_trial_activation_charge,
     revert_trial_activation,
     rollback_trial_subscription_activation,
@@ -99,6 +133,7 @@ from app.services.trial_activation_service import (
 from app.services.tribute_service import TributeService
 from app.services.user_action_log_service import mark_user_seen, schedule_miniapp_action_log
 from app.utils.currency_converter import currency_converter
+from app.utils.legacy_subscription import is_legacy_subscription
 from app.utils.pricing_utils import (
     apply_percentage_discount,
     calculate_price_per_month,
@@ -107,7 +142,12 @@ from app.utils.pricing_utils import (
 )
 from app.utils.promo_offer import get_user_active_promo_discount_percent
 from app.utils.subscription_time import days_left_rounded_up
-from app.utils.subscription_utils import get_happ_cryptolink_redirect_link, resolve_tariff_renewal_device_limit
+from app.utils.subscription_utils import (
+    daily_devices_billing_version_after_switch,
+    get_happ_cryptolink_redirect_link,
+    resolve_daily_devices_billing_version,
+    resolve_tariff_purchase_device_limit,
+)
 from app.utils.telegram_webapp import (
     TelegramWebAppAuthError,
     parse_webapp_init_data,
@@ -572,9 +612,89 @@ def _format_limit_label(limit: int | None) -> str:
     return f'{limit} GB'
 
 
+def _maintenance_exception(language: str | None = None) -> HTTPException:
+    status_info = maintenance_service.get_status_info()
+    return HTTPException(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail={
+            'code': 'maintenance',
+            'message': maintenance_service.get_maintenance_message(language) or 'Service is under maintenance',
+            'reason': status_info.get('reason'),
+        },
+    )
+
+
+async def _ensure_required_channels(telegram_id: int) -> None:
+    if not settings.CHANNEL_IS_REQUIRED_SUB:
+        return
+    from app.services.channel_subscription_service import channel_subscription_service
+
+    channels_with_status = await channel_subscription_service.get_channels_with_status(
+        telegram_id, recheck_missing=True
+    )
+    is_subscribed = all(ch['is_subscribed'] for ch in channels_with_status) if channels_with_status else True
+    if not is_subscribed:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail={
+                'code': 'channel_subscription_required',
+                'message': 'Please subscribe to the required channels to continue',
+                'channels': channels_with_status,
+            },
+        )
+
+
+async def _enforce_miniapp_access(user: User, *, allow_maintenance: bool = False) -> None:
+    """Те же ворота, что у кабинета (get_current_cabinet_user), для каждого /miniapp.
+
+    Заблокированный, удалённый или занесённый в чёрный список пользователь не
+    проходит; в техработы пускаем только админов; обязательная подписка на
+    каналы проверяется так же, как в кабинете. Раньше часть маршрутов Mini App
+    разбирала initData сама и не проверяла даже статус.
+    """
+    user_status = getattr(user, 'status', None)
+    if user_status in ('blocked', 'deleted'):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail={'code': 'account_blocked', 'message': 'Account is blocked or deleted'},
+        )
+
+    telegram_id = getattr(user, 'telegram_id', None)
+    if telegram_id is not None:
+        is_blacklisted, blacklist_reason = await blacklist_service.is_user_blacklisted(
+            telegram_id, getattr(user, 'username', None)
+        )
+        if is_blacklisted:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                detail={'code': 'blacklisted', 'message': blacklist_reason or 'Доступ запрещен'},
+            )
+
+    is_admin = is_user_admin_by_env(user).is_admin
+
+    if not allow_maintenance and maintenance_service.is_maintenance_active() and not is_admin:
+        raise _maintenance_exception(getattr(user, 'language', None))
+
+    if telegram_id is not None and not is_admin:
+        await _ensure_required_channels(telegram_id)
+
+
+def _ensure_subscription_purchases_allowed(user: User) -> None:
+    if getattr(user, 'restriction_subscription', False):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail={
+                'code': 'subscription_restricted',
+                'message': 'Subscription purchases are restricted for this account',
+            },
+        )
+
+
 async def _resolve_user_from_init_data(
     db: AsyncSession,
     init_data: str,
+    *,
+    allow_maintenance: bool = False,
 ) -> tuple[User, dict[str, Any]]:
     if not init_data:
         raise HTTPException(
@@ -612,13 +732,7 @@ async def _resolve_user_from_init_data(
             detail='User not found',
         )
 
-    # Block access for banned/deleted users
-    user_status = getattr(user, 'status', None)
-    if user_status in ('blocked', 'deleted'):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            detail='Account is blocked or deleted',
-        )
+    await _enforce_miniapp_access(user, allow_maintenance=allow_maintenance)
 
     return user, webapp_data
 
@@ -666,7 +780,7 @@ async def get_maintenance_status(
     payload: MiniAppSubscriptionRequest,
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppMaintenanceStatusResponse:
-    user, _ = await _resolve_user_from_init_data(db, payload.init_data)
+    user, _ = await _resolve_user_from_init_data(db, payload.init_data, allow_maintenance=True)
     status_info = maintenance_service.get_status_info()
     return MiniAppMaintenanceStatusResponse(
         is_active=bool(status_info.get('is_active')),
@@ -1619,7 +1733,19 @@ async def get_payment_statuses(
     payment_service = PaymentService()
     results: list[MiniAppPaymentStatusResult] = []
 
+    seen: set[tuple[Any, ...]] = set()
     for entry in entries:
+        key = (
+            (entry.method or '').strip().lower(),
+            entry.local_payment_id,
+            entry.payment_link_id,
+            entry.invoice_id,
+            entry.payment_id,
+            entry.payload,
+        )
+        if key in seen:
+            continue
+        seen.add(key)
         result = await _resolve_payment_status_entry(
             payment_service=payment_service,
             db=db,
@@ -1768,7 +1894,14 @@ async def _resolve_mulenpay_payment_status(
             },
         )
 
-    status_info = await payment_service.get_mulenpay_payment_status(db, query.local_payment_id)
+    # Владелец проверяется ДО синхронизации с провайдером: чужой id не должен
+    # порождать запрос к API кассы.
+    owned = await get_mulenpay_payment_by_local_id(db, query.local_payment_id)
+    status_info = (
+        await payment_service.get_mulenpay_payment_status(db, query.local_payment_id)
+        if owned and owned.user_id == user.id
+        else None
+    )
     payment = status_info.get('payment') if status_info else None
 
     if not payment or payment.user_id != user.id:
@@ -1910,8 +2043,10 @@ async def _resolve_wata_payment_status(
 
     if not local_id and payment_link_id:
         fallback_payment = await get_wata_payment_by_link_id(db, payment_link_id)
-        if fallback_payment:
+        if fallback_payment and fallback_payment.user_id == user.id:
             local_id = fallback_payment.id
+        else:
+            fallback_payment = None
 
     if not local_id:
         return MiniAppPaymentStatusResult(
@@ -1930,8 +2065,11 @@ async def _resolve_wata_payment_status(
             },
         )
 
-    status_info = await payment_service.get_wata_payment_status(db, local_id)
-    payment = (status_info or {}).get('payment') or fallback_payment
+    owned = fallback_payment or await get_wata_payment_by_id(db, local_id)
+    status_info = (
+        await payment_service.get_wata_payment_status(db, local_id) if owned and owned.user_id == user.id else None
+    )
+    payment = (status_info or {}).get('payment') or (owned if owned and owned.user_id == user.id else None)
 
     if not payment or payment.user_id != user.id:
         return MiniAppPaymentStatusResult(
@@ -2028,7 +2166,10 @@ async def _resolve_pal24_payment_status(
             },
         )
 
-    status_info = await payment_service.get_pal24_payment_status(db, local_id)
+    owned = await get_pal24_payment_by_id(db, local_id)
+    status_info = (
+        await payment_service.get_pal24_payment_status(db, local_id) if owned and owned.user_id == user.id else None
+    )
     payment = status_info.get('payment') if status_info else None
 
     if not payment or payment.user_id != user.id:
@@ -3224,7 +3365,9 @@ def _is_trial_available_for_user(user: User) -> bool:
     if settings.is_trial_disabled_for_user(getattr(user, 'auth_type', 'telegram')):
         return False
 
-    if getattr(user, 'has_had_paid_subscription', False):
+    # Единый гейт бота и кабинета: учитывает отметку о полученном триале и
+    # админский сброс (trial_reset_at).
+    if user.is_trial_already_used():
         return False
 
     subs = getattr(user, 'subscriptions', None) or []
@@ -3239,18 +3382,6 @@ async def get_subscription_details(
     payload: MiniAppSubscriptionRequest,
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppSubscriptionResponse:
-    # Check maintenance mode first
-    if maintenance_service.is_maintenance_active():
-        status_info = maintenance_service.get_status_info()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={
-                'code': 'maintenance',
-                'message': maintenance_service.get_maintenance_message() or 'Service is under maintenance',
-                'reason': status_info.get('reason'),
-            },
-        )
-
     try:
         webapp_data = parse_webapp_init_data(payload.init_data, settings.BOT_TOKEN)
     except TelegramWebAppAuthError as error:
@@ -3274,25 +3405,17 @@ async def get_subscription_details(
             detail='Invalid Telegram user identifier',
         ) from None
 
-    # Check required channel subscription
-    if settings.CHANNEL_IS_REQUIRED_SUB:
-        from app.services.channel_subscription_service import channel_subscription_service
-
-        channels_with_status = await channel_subscription_service.get_channels_with_status(telegram_id)
-        is_subscribed = all(ch['is_subscribed'] for ch in channels_with_status) if channels_with_status else True
-
-        if not is_subscribed:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    'code': 'channel_subscription_required',
-                    'message': 'Please subscribe to the required channels to continue',
-                    'channels': channels_with_status,
-                },
-            )
-
     user = await get_user_by_telegram_id(db, telegram_id)
     purchase_url = (settings.MINIAPP_PURCHASE_URL or '').strip()
+
+    if user is not None:
+        # Общие ворота Mini App: статус, чёрный список, техработы, каналы.
+        await _enforce_miniapp_access(user)
+    else:
+        # Незарегистрированному — те же техработы и каналы, что и раньше.
+        if maintenance_service.is_maintenance_active():
+            raise _maintenance_exception()
+        await _ensure_required_channels(telegram_id)
 
     if not user:
         detail: dict[str, Any] = {
@@ -3993,6 +4116,10 @@ async def activate_subscription_trial_endpoint(
             },
         )
 
+    # Платный триал — покупка: запрет покупок на него тоже распространяется.
+    if get_trial_activation_charge_amount() > 0:
+        _ensure_subscription_purchases_allowed(user)
+
     try:
         preview_trial_activation_charge(user)
     except TrialPaymentInsufficientFunds as error:
@@ -4050,6 +4177,17 @@ async def activate_subscription_trial_endpoint(
         await validate_checkout_squads(trial_squads)
     except CheckoutSquadsUnavailableError as error:
         raise HTTPException(status_code=409, detail={'code': error.code, 'message': error.message}) from error
+
+    # Повторная проверка под блокировкой пользователя: параллельный запрос
+    # второй триал (и второе списание) не получит.
+    if await claim_trial_for_user(db, user.id) is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail={
+                'code': 'trial_unavailable',
+                'message': 'Trial is not available for this user',
+            },
+        )
 
     try:
         subscription = await create_trial_subscription(
@@ -4230,6 +4368,9 @@ async def activate_subscription_trial_endpoint(
         else:
             message = f'{message}\n\n💳 {charged_amount_label} has been deducted from your balance.'
 
+    # Уведомление пишет событие в своей сессии и эту не коммитит: сохраняем то, что
+    # обработчик успел изменить (раньше это делал commit внутри уведомления).
+    await db.commit()
     await with_admin_notification_service(
         lambda service: service.send_trial_activation_notification(
             db,
@@ -4257,37 +4398,10 @@ async def activate_subscription_trial_endpoint(
 )
 async def activate_promo_code(
     payload: MiniAppPromoCodeActivationRequest,
+    http_request: Request,
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppPromoCodeActivationResponse:
-    try:
-        webapp_data = parse_webapp_init_data(payload.init_data, settings.BOT_TOKEN)
-    except TelegramWebAppAuthError as error:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            detail={'code': 'unauthorized', 'message': str(error)},
-        ) from error
-
-    telegram_user = webapp_data.get('user')
-    if not isinstance(telegram_user, dict) or 'id' not in telegram_user:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail={'code': 'invalid_user', 'message': 'Invalid Telegram user payload'},
-        )
-
-    try:
-        telegram_id = int(telegram_user['id'])
-    except (TypeError, ValueError):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail={'code': 'invalid_user', 'message': 'Invalid Telegram user identifier'},
-        ) from None
-
-    user = await get_user_by_telegram_id(db, telegram_id)
-    if not user:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            detail={'code': 'user_not_found', 'message': 'User not found'},
-        )
+    user = await _authorize_miniapp_user(payload.init_data, db)
 
     code = (payload.code or '').strip().upper()
     if not code:
@@ -4296,7 +4410,19 @@ async def activate_promo_code(
             detail={'code': 'invalid', 'message': 'Promo code must not be empty'},
         )
 
+    client_ip = http_request.client.host if http_request.client else None
+    if client_ip:
+        client_ip = resolve_client_ip(client_ip, http_request.headers)
+    retry_after = await promocode_retry_after(user.id, client_ip)
+    if retry_after:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={'code': 'too_many_attempts', 'message': 'Too many promo code attempts, try again later'},
+            headers={'Retry-After': str(retry_after)},
+        )
+
     result = await promo_code_service.activate_promocode(db, user.id, code, subscription_id=payload.subscription_id)
+    await record_promocode_result(user.id, client_ip, None if result.get('success') else result.get('error'))
 
     # Multi-tariff days-promo: user must choose which subscription to extend. Return the
     # eligible list (HTTP 200) so the client can re-submit with subscription_id, instead
@@ -4338,7 +4464,9 @@ async def activate_promo_code(
             promocode=promo_payload,
         )
 
-    error_code = str(result.get('error') or 'generic')
+    # Lookup failures (not found, expired, inactive, not yet valid, used up) share one
+    # code so the reply does not reveal which codes exist.
+    error_code = public_promocode_error(str(result.get('error') or 'generic'))
     status_map = {
         'user_not_found': status.HTTP_404_NOT_FOUND,
         'not_found': status.HTTP_404_NOT_FOUND,
@@ -4357,7 +4485,7 @@ async def activate_promo_code(
     }
     message_map = {
         'invalid': 'Promo code must not be empty',
-        'not_found': 'Promo code not found',
+        'not_found': 'Promo code not found or no longer available',
         'expired': 'Promo code expired',
         'inactive': 'Promo code is deactivated',
         'not_yet_valid': 'Promo code is not yet active',
@@ -4393,35 +4521,7 @@ async def claim_promo_offer(
     payload: MiniAppPromoOfferClaimRequest,
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppPromoOfferClaimResponse:
-    try:
-        webapp_data = parse_webapp_init_data(payload.init_data, settings.BOT_TOKEN)
-    except TelegramWebAppAuthError as error:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            detail={'code': 'unauthorized', 'message': str(error)},
-        ) from error
-
-    telegram_user = webapp_data.get('user')
-    if not isinstance(telegram_user, dict) or 'id' not in telegram_user:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail={'code': 'invalid_user', 'message': 'Invalid Telegram user payload'},
-        )
-
-    try:
-        telegram_id = int(telegram_user['id'])
-    except (TypeError, ValueError):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail={'code': 'invalid_user', 'message': 'Invalid Telegram user identifier'},
-        ) from None
-
-    user = await get_user_by_telegram_id(db, telegram_id)
-    if not user:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            detail={'code': 'user_not_found', 'message': 'User not found'},
-        )
+    user = await _authorize_miniapp_user(payload.init_data, db)
 
     offer = await get_offer_by_id(db, offer_id)
     if not offer or offer.user_id != user.id:
@@ -4526,6 +4626,11 @@ async def claim_promo_offer(
         },
     )
     await db.refresh(user)
+    await with_admin_notification_service(
+        lambda service: service.send_discount_offer_claim_notification(
+            db, user, offer, discount_percent, discount_expires_at
+        )
+    )
 
     return MiniAppPromoOfferClaimResponse(success=True, code='discount_claimed')
 
@@ -4538,35 +4643,7 @@ async def remove_connected_device(
     payload: MiniAppDeviceRemovalRequest,
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppDeviceRemovalResponse:
-    try:
-        webapp_data = parse_webapp_init_data(payload.init_data, settings.BOT_TOKEN)
-    except TelegramWebAppAuthError as error:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            detail={'code': 'unauthorized', 'message': str(error)},
-        ) from error
-
-    telegram_user = webapp_data.get('user')
-    if not isinstance(telegram_user, dict) or 'id' not in telegram_user:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail={'code': 'invalid_user', 'message': 'Invalid Telegram user payload'},
-        )
-
-    try:
-        telegram_id = int(telegram_user['id'])
-    except (TypeError, ValueError):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail={'code': 'invalid_user', 'message': 'Invalid Telegram user identifier'},
-        ) from None
-
-    user = await get_user_by_telegram_id(db, telegram_id)
-    if not user:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            detail={'code': 'user_not_found', 'message': 'User not found'},
-        )
+    user = await _authorize_miniapp_user(payload.init_data, db)
 
     # NB: pre-existing — в multi-tariff панельная идентичность живёт на подписке, а не
     # на User (ср. _load_devices_info), но запрос не несёт subscription_id, поэтому
@@ -4602,7 +4679,7 @@ async def remove_connected_device(
             detail={'code': 'service_unavailable', 'message': str(error)},
         ) from error
     except Exception as error:  # pragma: no cover - defensive
-        logger.warning('Failed to remove device for user', hwid=hwid, telegram_id=telegram_id, error=error)
+        logger.warning('Failed to remove device for user', hwid=hwid, telegram_id=user.telegram_id, error=error)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
             detail={'code': 'remnawave_error', 'message': 'Failed to remove device'},
@@ -4809,10 +4886,9 @@ async def _prepare_subscription_renewal_options(
     if tariff_id:
         tariff = await get_tariff_by_id(db, tariff_id)
 
-    if tariff and tariff.period_prices:
-        available_periods = sorted(int(k) for k in tariff.period_prices.keys())
-    else:
-        available_periods = [p for p in settings.get_available_renewal_periods() if p > 0]
+    # Тот же набор периодов, что принимает submit (и кабинет): только периоды
+    # тарифа, у суточного тарифа их нет вовсе.
+    available_periods = get_subscription_renewal_periods(subscription, tariff)
 
     for period_days in available_periods:
         try:
@@ -4821,6 +4897,12 @@ async def _prepare_subscription_renewal_options(
                 subscription,
                 period_days,
                 user=user,
+            )
+            ensure_tariff_total_payable(
+                tariff,
+                period_days,
+                final_total=pricing_result.final_total,
+                original_total=pricing_result.original_total,
             )
         except Exception as error:  # pragma: no cover - defensive logging
             logger.warning(
@@ -4991,13 +5073,7 @@ async def _authorize_miniapp_user(
             detail={'code': 'user_not_found', 'message': 'User not found'},
         )
 
-    # Block access for banned/deleted users
-    user_status = getattr(user, 'status', None)
-    if user_status in ('blocked', 'deleted'):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            detail={'code': 'account_blocked', 'message': 'Account is blocked or deleted'},
-        )
+    await _enforce_miniapp_access(user)
 
     # Mini App — тоже активность: по метке карточка показывает «последнюю
     # активность», а сторож неактивных решает, кого удалять.
@@ -5439,15 +5515,7 @@ async def submit_subscription_renewal_endpoint(
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppSubscriptionRenewalResponse:
     user = await _authorize_miniapp_user(payload.init_data, db)
-
-    if getattr(user, 'restriction_subscription', False):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            detail={
-                'code': 'subscription_restricted',
-                'message': 'Subscription purchases are restricted for this account',
-            },
-        )
+    _ensure_subscription_purchases_allowed(user)
 
     subscription = _ensure_paid_subscription(
         user,
@@ -5493,23 +5561,15 @@ async def submit_subscription_renewal_endpoint(
     if tariff_id:
         tariff = await get_tariff_by_id(db, tariff_id)
 
-    if tariff and tariff.period_prices:
-        available_periods = [int(p) for p in tariff.period_prices.keys()]
-        if period_days not in available_periods:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                detail={
-                    'code': 'period_unavailable',
-                    'message': 'Selected renewal period is not available for this tariff',
-                },
-            )
-    else:
-        available_periods = [p for p in settings.get_available_renewal_periods() if p > 0]
-        if period_days not in available_periods:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                detail={'code': 'period_unavailable', 'message': 'Selected renewal period is not available'},
-            )
+    # Общее с кабинетом правило: только периоды тарифа, суточный тариф
+    # периодами не продлевается.
+    try:
+        validate_subscription_renewal_period(subscription, period_days, tariff)
+    except TariffPeriodError as error:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail={'code': error.code, 'message': str(error)},
+        ) from error
 
     from app.database.crud.user import lock_user_for_pricing
 
@@ -5517,8 +5577,19 @@ async def submit_subscription_renewal_endpoint(
 
     try:
         pricing_result = await pricing_engine.calculate_renewal_price(db, subscription, period_days, user=user)
+        ensure_tariff_total_payable(
+            tariff,
+            period_days,
+            final_total=pricing_result.final_total,
+            original_total=pricing_result.original_total,
+        )
     except HTTPException:
         raise
+    except TariffPeriodError as error:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail={'code': error.code, 'message': str(error)},
+        ) from error
     except Exception as error:
         logger.error(
             'Failed to calculate renewal pricing for subscription (period)',
@@ -5704,6 +5775,68 @@ async def submit_subscription_renewal_endpoint(
     )
 
 
+async def _push_subscription_update_or_enqueue(
+    db: AsyncSession,
+    subscription: Subscription,
+    user_id: int,
+    *,
+    sync_squads: bool = False,
+) -> None:
+    """Доставить уже закоммиченное изменение в панель или поставить в очередь ретраев.
+
+    ``update_remnawave_user`` сообщает о неудаче как исключением, так и ``None``;
+    в обоих случаях оплаченное изменение должно дойти до панели позже.
+    """
+    user = await db.get(User, user_id)
+    await deliver_paid_change(SubscriptionService(), db, subscription, user, create=False, sync_squads=sync_squads)
+
+
+def _ensure_classic_sales_mode() -> None:
+    """Классическая покупка (серверы/трафик/устройства) — только в режиме classic.
+
+    В режиме тарифов состав подписки задаёт тариф; кабинет эти маршруты в этом
+    режиме тоже закрывает (purchase-options/preview/purchase).
+    """
+    if settings.is_tariffs_mode():
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail={
+                'code': 'tariffs_mode_enabled',
+                'message': 'This endpoint is not available in tariffs mode. Use tariff purchase instead.',
+            },
+        )
+
+
+def _ensure_classic_addons_allowed(subscription: Subscription) -> None:
+    """Классические докупки (серверы, пакеты трафика) — только платной подписке без тарифа.
+
+    Правило бота (classic_addons_allowed): у тарифной подписки серверы и трафик
+    задаёт тариф, у пробной докупок нет, старой подписке в режиме тарифов
+    сначала нужен тариф.
+    """
+    if getattr(subscription, 'is_trial', False):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail={
+                'code': 'paid_subscription_required',
+                'message': 'This action is available only for paid subscriptions',
+            },
+        )
+    if getattr(subscription, 'tariff_id', None) is not None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail={
+                'code': 'tariff_subscription',
+                'message': 'This option is defined by the tariff and cannot be changed separately',
+            },
+        )
+    if is_legacy_subscription(subscription):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail={'code': 'tariff_required', 'message': 'Subscription has no tariff. Choose a tariff first.'},
+        )
+
+
 @router.post(
     '/subscription/purchase/options',
     response_model=MiniAppSubscriptionPurchaseOptionsResponse,
@@ -5713,6 +5846,7 @@ async def get_subscription_purchase_options_endpoint(
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppSubscriptionPurchaseOptionsResponse:
     user = await _authorize_miniapp_user(payload.init_data, db)
+    _ensure_classic_sales_mode()
     context = await purchase_service.build_options(db, user)
 
     data_payload = dict(context.payload)
@@ -5740,6 +5874,7 @@ async def subscription_purchase_preview_endpoint(
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppSubscriptionPurchasePreviewResponse:
     user = await _authorize_miniapp_user(payload.init_data, db)
+    _ensure_classic_sales_mode()
     context = await purchase_service.build_options(db, user)
 
     selection_payload = _merge_purchase_selection_from_request(payload)
@@ -5772,15 +5907,8 @@ async def subscription_purchase_endpoint(
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppSubscriptionPurchaseResponse:
     user = await _authorize_miniapp_user(payload.init_data, db)
-
-    if getattr(user, 'restriction_subscription', False):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            detail={
-                'code': 'subscription_restricted',
-                'message': 'Subscription purchases are restricted for this account',
-            },
-        )
+    _ensure_subscription_purchases_allowed(user)
+    _ensure_classic_sales_mode()
 
     from app.database.crud.user import lock_user_for_pricing
 
@@ -5879,12 +6007,14 @@ async def update_subscription_servers_endpoint(
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppSubscriptionUpdateResponse:
     user = await _authorize_miniapp_user(payload.init_data, db)
+    _ensure_subscription_purchases_allowed(user)
     subscription = _ensure_paid_subscription(
         user,
-        allowed_statuses={'active', 'trial'},
+        allowed_statuses={'active'},
         subscription_id=payload.subscription_id,
     )
     _validate_subscription_id(payload.subscription_id, subscription)
+    _ensure_classic_addons_allowed(subscription)
     old_servers = list(getattr(subscription, 'connected_squads', []) or [])
 
     raw_selection: list[str] = []
@@ -6088,8 +6218,7 @@ async def update_subscription_servers_endpoint(
     except Exception:  # pragma: no cover - defensive refresh safeguard
         pass
 
-    service = SubscriptionService()
-    await service.update_remnawave_user(db, subscription, sync_squads=True)
+    await _push_subscription_update_or_enqueue(db, subscription, user.id, sync_squads=True)
 
     await with_admin_notification_service(
         lambda service: service.send_subscription_update_notification(
@@ -6115,12 +6244,14 @@ async def update_subscription_traffic_endpoint(
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppSubscriptionUpdateResponse:
     user = await _authorize_miniapp_user(payload.init_data, db)
+    _ensure_subscription_purchases_allowed(user)
     subscription = _ensure_paid_subscription(
         user,
-        allowed_statuses={'active', 'trial'},
+        allowed_statuses={'active'},
         subscription_id=payload.subscription_id,
     )
     _validate_subscription_id(payload.subscription_id, subscription)
+    _ensure_classic_addons_allowed(subscription)
     old_traffic = subscription.traffic_limit_gb
 
     raw_value = payload.traffic if payload.traffic is not None else payload.traffic_gb
@@ -6268,14 +6399,7 @@ async def update_subscription_traffic_endpoint(
     except Exception:  # pragma: no cover - defensive refresh safeguard
         pass
 
-    try:
-        service = SubscriptionService()
-        await service.update_remnawave_user(db, subscription)
-    except Exception as error:
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        remnawave_retry_queue.enqueue(subscription_id=subscription.id, user_id=user.id, action='update')
-        logger.warning('Paid traffic switch committed; panel delivery queued', error_type=type(error).__name__)
+    await _push_subscription_update_or_enqueue(db, subscription, user.id)
 
     await with_admin_notification_service(
         lambda service: service.send_subscription_update_notification(
@@ -6301,12 +6425,20 @@ async def update_subscription_devices_endpoint(
     db: AsyncSession = Depends(get_db_session),
 ) -> MiniAppSubscriptionUpdateResponse:
     user = await _authorize_miniapp_user(payload.init_data, db)
+    _ensure_subscription_purchases_allowed(user)
+    # Пробной подписке устройства не докупаются; старой подписке в режиме
+    # тарифов сначала нужен тариф (как в кабинете).
     subscription = _ensure_paid_subscription(
         user,
-        allowed_statuses={'active', 'trial'},
+        allowed_statuses={'active'},
         subscription_id=payload.subscription_id,
     )
     _validate_subscription_id(payload.subscription_id, subscription)
+    if is_legacy_subscription(subscription):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail={'code': 'tariff_required', 'message': 'Subscription has no tariff. Choose a tariff first.'},
+        )
 
     raw_value = payload.devices if payload.devices is not None else payload.device_limit
     if raw_value is None:
@@ -6400,8 +6532,11 @@ async def update_subscription_devices_endpoint(
     charged_days = 0
 
     if devices_difference > 0:
-        current_chargeable = max(0, current_devices - settings.DEFAULT_DEVICE_LIMIT)
-        new_chargeable = max(0, new_devices - settings.DEFAULT_DEVICE_LIMIT)
+        # Бесплатно — только устройства, включённые в тариф (как в кабинете);
+        # DEFAULT_DEVICE_LIMIT — база лишь для подписки без тарифа.
+        free_baseline = (tariff.device_limit or 0) if tariff is not None else settings.DEFAULT_DEVICE_LIMIT
+        current_chargeable = max(0, current_devices - free_baseline)
+        new_chargeable = max(0, new_devices - free_baseline)
         chargeable_diff = new_chargeable - current_chargeable
 
         price_per_month = chargeable_diff * tariff_device_price
@@ -6492,6 +6627,10 @@ async def update_subscription_devices_endpoint(
                 },
             )
 
+    from app.services.cispay_recurrent_guard import stage_cispay_cancellation
+    from app.services.recurrent_amount import sync_recurrent_bindings_after_price_change
+
+    await stage_cispay_cancellation(db, subscription.id, reason='price_changed')
     subscription.device_limit = new_devices
     subscription.updated_at = datetime.now(UTC)
     await db.commit()
@@ -6501,8 +6640,14 @@ async def update_subscription_devices_endpoint(
     except Exception:  # pragma: no cover - defensive refresh safeguard
         pass
 
-    service = SubscriptionService()
-    await service.update_remnawave_user(db, subscription)
+    synced = None
+    try:
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            synced = await SubscriptionService().update_remnawave_user(db, subscription)
+    except Exception as error:
+        logger.error('Ошибка синхронизации с RemnaWave при докупке устройств', error=error)
+    await finish_paid_sync(db, synced, subscription, user)
+    await sync_recurrent_bindings_after_price_change(db, subscription.id)
 
     await with_admin_notification_service(
         lambda service: service.send_subscription_update_notification(
@@ -6539,6 +6684,7 @@ async def _build_tariff_model(
     current_tariff=None,
     remaining_days: int = 0,
     user=None,
+    subscription=None,
 ) -> MiniAppTariff:
     """Преобразует объект тарифа в модель для API."""
     servers: list[MiniAppConnectedServer] = []
@@ -6556,17 +6702,36 @@ async def _build_tariff_model(
                     )
                 )
 
+    # Какую подписку займёт покупка: в мульти-тарифе — только подписку этого же тарифа.
+    purchase_target = subscription
+    if settings.is_multi_tariff_enabled() and subscription is not None and subscription.tariff_id != tariff.id:
+        purchase_target = None
+    purchase_device_limit = resolve_tariff_purchase_device_limit(tariff, purchase_target)
+
     periods: list[MiniAppTariffPeriod] = []
     if tariff.period_prices:
-        for period_str, original_price_kopeks in sorted(tariff.period_prices.items(), key=lambda x: int(x[0])):
-            if original_price_kopeks is None or original_price_kopeks < 0:
+        for period_str, base_price_kopeks in sorted(tariff.period_prices.items(), key=lambda x: int(x[0])):
+            if base_price_kopeks is None or base_price_kopeks < 0:
                 continue
             period_days = int(period_str)
+            # Устройства сверх тарифа, которые останутся за подпиской, входят в цену покупки
+            devices_kopeks = PricingEngine.tariff_device_price(tariff, purchase_device_limit, period_days)
+            original_price_kopeks = base_price_kopeks + devices_kopeks
 
             # Применяем скидку промогруппы + promo-offer (stacked)
             group_pct = promo_group.get_discount_percent('period', period_days) if promo_group else 0
             offer_pct = get_user_active_promo_discount_percent(user) if user else 0
-            if group_pct > 0 or offer_pct > 0:
+            if devices_kopeks:
+                devices_pct = promo_group.get_discount_percent('devices', period_days) if promo_group else 0
+                price_kopeks = PricingEngine.apply_discount(
+                    PricingEngine.apply_discount(base_price_kopeks, group_pct)
+                    + PricingEngine.apply_discount(devices_kopeks, devices_pct),
+                    offer_pct,
+                )
+                discount_percent = (
+                    round((1 - price_kopeks / original_price_kopeks) * 100) if original_price_kopeks else 0
+                )
+            elif group_pct > 0 or offer_pct > 0:
                 price_kopeks, _, _ = PricingEngine.apply_stacked_discounts(original_price_kopeks, group_pct, offer_pct)
                 # Комбинированный процент для отображения
                 remaining = (100 - group_pct) * (100 - offer_pct)
@@ -6609,7 +6774,13 @@ async def _build_tariff_model(
     ):
         # PricingEngine обрабатывает все случаи: periodic↔periodic, daily→periodic, periodic→daily
         try:
-            result = _calculate_tariff_switch(current_tariff, tariff, remaining_days, user=user)
+            result = _calculate_tariff_switch(
+                current_tariff,
+                tariff,
+                remaining_days,
+                user=user,
+                device_limit=resolve_tariff_purchase_device_limit(tariff, subscription),
+            )
             switch_cost_kopeks = result.upgrade_cost
             switch_cost_label = settings.format_price(result.upgrade_cost) if result.upgrade_cost > 0 else None
             is_upgrade = result.is_upgrade
@@ -6623,18 +6794,18 @@ async def _build_tariff_model(
     raw_daily_price_kopeks = getattr(tariff, 'daily_price_kopeks', 0) if is_daily else 0
     daily_price_kopeks = raw_daily_price_kopeks
 
-    # Применяем скидку промогруппы + promo-offer для суточного тарифа (period_hint=1)
+    # Та же цена, что спишет покупка: со скидками и устройствами, которые останутся за подпиской
     if is_daily and daily_price_kopeks > 0:
-        daily_group_pct = (
-            promo_group.get_discount_percent('period', 1)
-            if promo_group and hasattr(promo_group, 'get_discount_percent')
-            else 0
+        daily_pricing = await pricing_engine.calculate_tariff_purchase_price(
+            tariff,
+            1,
+            device_limit=purchase_device_limit,
+            user=user,
+            daily_devices_billing_version=resolve_daily_devices_billing_version(
+                tariff, purchase_target, purchase_device_limit
+            ),
         )
-        daily_offer_pct = get_user_active_promo_discount_percent(user) if user else 0
-        if daily_group_pct > 0 or daily_offer_pct > 0:
-            daily_price_kopeks, _, _ = PricingEngine.apply_stacked_discounts(
-                raw_daily_price_kopeks, daily_group_pct, daily_offer_pct
-            )
+        daily_price_kopeks = daily_pricing.final_total
 
     daily_price_label = (
         settings.format_price(daily_price_kopeks) + '/день' if is_daily and daily_price_kopeks > 0 else None
@@ -6750,7 +6921,7 @@ async def get_tariffs_endpoint(
     current_tariff_model: MiniAppCurrentTariff | None = None
     current_tariff = None
 
-    remaining_days = remaining_days_for_switch(subscription.end_date if subscription else None)
+    remaining_days = switch_remaining_days(subscription) if subscription else 0
 
     if current_tariff_id:
         current_tariff = await get_tariff_by_id(db, current_tariff_id)
@@ -6768,6 +6939,7 @@ async def get_tariffs_endpoint(
             current_tariff=current_tariff,
             remaining_days=remaining_days,
             user=user,
+            subscription=subscription,
         )
         tariff_models.append(model)
 
@@ -6798,15 +6970,7 @@ async def purchase_tariff_endpoint(
 ) -> MiniAppTariffPurchaseResponse:
     """Покупка или смена тарифа."""
     user = await _authorize_miniapp_user(payload.init_data, db)
-
-    if getattr(user, 'restriction_subscription', False):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            detail={
-                'code': 'subscription_restricted',
-                'message': 'Subscription purchases are restricted for this account',
-            },
-        )
+    _ensure_subscription_purchases_allowed(user)
 
     if not settings.is_tariffs_mode():
         raise HTTPException(
@@ -6845,25 +7009,54 @@ async def purchase_tariff_endpoint(
             },
         )
 
-    # For daily tariffs, force period_days=1 (protect against client manipulation)
+    # Только предложенный тарифом период (общее правило с кабинетом и ботом);
+    # суточный тариф всегда покупается на один день.
     is_daily_tariff = getattr(tariff, 'is_daily', False)
-    if is_daily_tariff:
-        payload.period_days = 1
+    try:
+        payload.period_days = resolve_tariff_purchase_period(tariff, payload.period_days)
+    except TariffPeriodError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={'code': error.code, 'message': str(error)},
+        ) from error
 
     # Calculate price via PricingEngine (single source of truth)
     subs = getattr(user, 'subscriptions', None) or []
+    # Ещё одна копия тарифа: новая подписка, наследовать нечего.
+    as_copy = settings.is_multi_tariff_enabled() and payload.as_copy is True
+    if as_copy:
+        from app.database.crud.subscription import TariffCopyLimitError, ensure_tariff_copy_allowed
+
+        try:
+            await ensure_tariff_copy_allowed(db, user.id)
+        except TariffCopyLimitError as error:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=error.as_detail()) from error
     # Find subscription with same tariff for device limit inheritance
-    matching_sub = next((s for s in subs if s.tariff_id == tariff.id and s.is_active), None)
-    if matching_sub is None:
+    matching_sub = None if as_copy else next((s for s in subs if s.tariff_id == tariff.id and s.is_active), None)
+    if matching_sub is None and not as_copy:
         if settings.is_multi_tariff_enabled():
             from app.database.crud.subscription import get_subscription_by_user_and_tariff
 
             matching_sub = await get_subscription_by_user_and_tariff(db, user.id, tariff.id, include_inactive=True)
         else:
-            candidate = await get_subscription_by_user_id(db, user.id)
-            if candidate is not None and candidate.tariff_id == tariff.id:
-                matching_sub = candidate
-    device_limit = matching_sub.device_limit if matching_sub else None
+            # Подписка с другим тарифом — это смена: её устройства сохраняются и входят в цену
+            matching_sub = await get_subscription_by_user_id(db, user.id)
+    # Поиск подписки мог закоммитить и отпустить кошелёк: берём его снова и перечитываем подписку.
+    user = await lock_user_for_pricing(db, user.id)
+    if matching_sub is not None and matching_sub.tariff_id != tariff.id:
+        from app.services.traffic_purchase_service import settle_packages_before_switch
+
+        try:
+            settled = await settle_packages_before_switch(db, matching_sub)
+        except Exception as error:
+            logger.warning('Покупка тарифа отклонена до оплаты: учёт трафика недоступен', error=error)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail='Tariff was not purchased. No funds were charged. Please try again.',
+            ) from error
+        if settled:
+            return await purchase_tariff_endpoint(payload, db)
+    device_limit = resolve_tariff_purchase_device_limit(tariff, matching_sub)
 
     result = await pricing_engine.calculate_tariff_purchase_price(
         tariff,
@@ -6872,11 +7065,20 @@ async def purchase_tariff_endpoint(
         user=user,
         **(
             {'daily_devices_billing_version': 1}
-            if getattr(matching_sub, 'daily_devices_billing_version', 0) == 1
+            if resolve_daily_devices_billing_version(tariff, matching_sub, device_limit)
             else {}
         ),
     )
     price_kopeks = result.final_total
+    try:
+        ensure_tariff_total_payable(
+            tariff, payload.period_days, final_total=price_kopeks, original_total=result.original_total
+        )
+    except TariffPeriodError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={'code': error.code, 'message': str(error)},
+        ) from error
     consume_promo_offer = result.promo_offer_discount > 0
     bd = result.breakdown
     group_pcts = bd.get('group_discount_pct', {})
@@ -6906,7 +7108,9 @@ async def purchase_tariff_endpoint(
     # повторяет рабочий путь бота (app/handlers/subscription/tariff_purchase.py):
     # в мультитарифе берётся подписка на ЭТОТ тариф, в классическом режиме —
     # единственная подписка пользователя.
-    if settings.is_multi_tariff_enabled():
+    if as_copy:
+        subscription = None
+    elif settings.is_multi_tariff_enabled():
         active_subs = await get_active_subscriptions_by_user_id(db, user.id)
         subscription = next((s for s in active_subs if s.tariff_id == tariff.id), None)
         if subscription is None:
@@ -6915,6 +7119,14 @@ async def purchase_tariff_endpoint(
             subscription = await get_subscription_by_user_and_tariff(db, user.id, tariff.id, include_inactive=True)
     else:
         subscription = await get_subscription_by_user_id(db, user.id)
+
+    # Бесплатный тариф поверх действующей платной подписки — переход с платного на
+    # бесплатный: оплаченные дни сгорели бы при возврате на платный тариф.
+    if await paid_to_free_switch_blocked_for(db, subscription, tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
+        )
 
     managed_purchase = getattr(subscription, 'traffic_accounting_mode', None) in ('managed', 'migrating')
 
@@ -6975,13 +7187,10 @@ async def purchase_tariff_endpoint(
     )
 
     if subscription:
-        # Preserve extra purchased devices when renewing the same tariff
-        if subscription.tariff_id == tariff.id:
-            effective_device_limit = resolve_tariff_renewal_device_limit(tariff.device_limit, subscription.device_limit)
-        else:
-            effective_device_limit = tariff.device_limit
+        effective_device_limit = resolve_tariff_purchase_device_limit(tariff, subscription)
         # Смена/продление тарифа
         subscription = await extend_subscription(
+            remember_purchase_period=True,
             db=db,
             subscription=subscription,
             days=payload.period_days,
@@ -6992,12 +7201,14 @@ async def purchase_tariff_endpoint(
             paid_traffic_reset=False,
             reset_used_traffic=reset_used_traffic,
             commit=not managed_purchase,
+            paid_period=True,
         )
     else:
-        # Создание новой подписки
-        from app.database.crud.subscription import create_paid_subscription
+        # Создание новой подписки (или ещё одной копии тарифа)
+        from app.database.crud.subscription import create_paid_subscription, new_tariff_copy_key
 
         subscription = await create_paid_subscription(
+            remember_purchase_period=True,
             db=db,
             user_id=user.id,
             duration_days=payload.period_days,
@@ -7005,6 +7216,7 @@ async def purchase_tariff_endpoint(
             device_limit=tariff.device_limit,
             connected_squads=squads,
             tariff_id=tariff.id,
+            copy_key=new_tariff_copy_key() if as_copy else None,
         )
 
     # Инициализация daily полей при покупке суточного тарифа
@@ -7033,13 +7245,14 @@ async def purchase_tariff_endpoint(
 
     # Синхронизируем с RemnaWave: новая подписка панели ещё не известна — sync
     # выберет create; существующая — update. Решение о сбросе совпадает с переданным в CRUD.
-    service = SubscriptionService()
-    await service.sync_remnawave_user(
-        db,
-        subscription,
-        reset_traffic=reset_used_traffic,
-        reset_reason='покупка тарифа (miniapp)',
-    )
+    sync = {'reset_traffic': reset_used_traffic, 'reset_reason': 'покупка тарифа (miniapp)'}
+    synced = None
+    try:
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            synced = await SubscriptionService().sync_remnawave_user(db, subscription, **sync)
+    except Exception as error:
+        logger.error('Ошибка синхронизации с RemnaWave при покупке тарифа', error=error)
+    await finish_paid_sync(db, synced, subscription, user, **sync)
 
     # Сохраняем корзину для автопродления
     try:
@@ -7080,6 +7293,7 @@ def _calculate_tariff_switch(
     new_tariff,
     remaining_days: int,
     user=None,
+    device_limit: int | None = None,
 ):
     """Рассчитывает стоимость переключения тарифа.
 
@@ -7097,6 +7311,7 @@ def _calculate_tariff_switch(
             new_tariff,
             remaining_days,
             user=user,
+            device_limit=device_limit,
         )
     except TariffSwitchPricingUnavailableError as error:
         raise HTTPException(status_code=400, detail='Tariff pricing is unavailable') from error
@@ -7124,7 +7339,7 @@ async def preview_tariff_switch_endpoint(
         eligible = [
             s
             for s in subs
-            if s.tariff_id and s.status in ('active', 'trial', 'limited') and remaining_days_for_switch(s.end_date) > 0
+            if s.tariff_id and s.status in ('active', 'trial', 'limited') and switch_remaining_days(s) > 0
         ]
         subscription = eligible[0] if len(eligible) == 1 else None
     if not subscription or not subscription.tariff_id:
@@ -7133,10 +7348,7 @@ async def preview_tariff_switch_endpoint(
             detail={'code': 'no_subscription', 'message': 'No active subscription with tariff'},
         )
 
-    if (
-        subscription.status not in ('active', 'trial', 'limited')
-        or remaining_days_for_switch(subscription.end_date) == 0
-    ):
+    if subscription.status not in ('active', 'trial', 'limited') or switch_remaining_days(subscription) == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={'code': 'subscription_inactive', 'message': 'Subscription is not active'},
@@ -7184,6 +7396,12 @@ async def preview_tariff_switch_endpoint(
             },
         )
 
+    if paid_to_free_switch_blocked(subscription, current_tariff, new_tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
+        )
+
     # Проверяем доступность тарифа для пользователя
     from app.services.pricing_engine import PricingEngine
 
@@ -7195,10 +7413,13 @@ async def preview_tariff_switch_endpoint(
             detail={'code': 'tariff_not_available', 'message': 'Tariff not available for your promo group'},
         )
 
-    remaining_days = remaining_days_for_switch(subscription.end_date)
+    remaining_days = switch_remaining_days(subscription)
 
     # Рассчитываем стоимость переключения (PricingEngine обрабатывает все случаи: periodic↔periodic, daily↔periodic)
-    switch_result = _calculate_tariff_switch(current_tariff, new_tariff, remaining_days, user=user)
+    limits = await tariff_switch_limits(db, subscription, new_tariff)
+    switch_result = _calculate_tariff_switch(
+        current_tariff, new_tariff, remaining_days, user=user, device_limit=limits.device_limit
+    )
     upgrade_cost = switch_result.upgrade_cost
     is_upgrade = switch_result.is_upgrade
 
@@ -7224,6 +7445,13 @@ async def preview_tariff_switch_endpoint(
         missing_amount_kopeks=missing,
         missing_amount_label=settings.format_price(missing, round_kopeks=False) if missing > 0 else '',
         is_upgrade=is_upgrade,
+        new_traffic_limit_gb=limits.traffic_limit_gb,
+        kept_traffic_gb=limits.kept_traffic_gb,
+        new_device_limit=limits.device_limit,
+        extra_devices=limits.extra_devices,
+        current_traffic_limit_gb=subscription.traffic_limit_gb,
+        current_device_limit=subscription.device_limit,
+        extra_devices_cost_kopeks=switch_result.devices_cost,
         message=None,
     )
 
@@ -7235,6 +7463,7 @@ async def switch_tariff_endpoint(
 ):
     """Переключение тарифа без изменения даты окончания."""
     user = await _authorize_miniapp_user(payload.init_data, db)
+    _ensure_subscription_purchases_allowed(user)
 
     if not settings.is_tariffs_mode():
         raise HTTPException(
@@ -7249,7 +7478,7 @@ async def switch_tariff_endpoint(
         eligible = [
             s
             for s in subs
-            if s.tariff_id and s.status in ('active', 'trial', 'limited') and remaining_days_for_switch(s.end_date) > 0
+            if s.tariff_id and s.status in ('active', 'trial', 'limited') and switch_remaining_days(s) > 0
         ]
         subscription = eligible[0] if len(eligible) == 1 else None
     if not subscription or not subscription.tariff_id:
@@ -7261,21 +7490,28 @@ async def switch_tariff_endpoint(
     from app.database.crud.user import lock_user_for_pricing
     from app.services.traffic_purchase_service import prepare_user_tariff_switch
 
-    subscription, accounting_panel = await prepare_user_tariff_switch(db, subscription)
+    try:
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            subscription, accounting_panel = await prepare_user_tariff_switch(db, subscription)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except Exception as error:
+        # Preparation failed (panel timeout, DB lock, ...); nothing has been charged yet.
+        logger.warning(
+            'Смена тарифа отклонена до оплаты: подготовка не завершилась',
+            error=error,
+            error_type=type(error).__name__,
+        )
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail='Tariff switch was not applied. No funds were charged. Please try again.',
+        ) from error
     user = await lock_user_for_pricing(db, user.id)
     if subscription.user_id != user.id:
         raise HTTPException(status_code=404, detail='Subscription not found')
-    if settings.is_multi_tariff_enabled():
-        from app.database.crud.subscription import get_subscription_by_user_and_tariff
 
-        existing_target = await get_subscription_by_user_and_tariff(db, user.id, payload.tariff_id)
-        if existing_target and existing_target.id != subscription.id:
-            raise HTTPException(status_code=409, detail='You already have an active subscription for the target tariff')
-
-    if (
-        subscription.status not in ('active', 'trial', 'limited')
-        or remaining_days_for_switch(subscription.end_date) == 0
-    ):
+    if subscription.status not in ('active', 'trial', 'limited') or switch_remaining_days(subscription) == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={'code': 'subscription_inactive', 'message': 'Subscription is not active'},
@@ -7322,6 +7558,12 @@ async def switch_tariff_endpoint(
             },
         )
 
+    if paid_to_free_switch_blocked(subscription, current_tariff, new_tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
+        )
+
     # Проверяем доступность тарифа
     from app.services.pricing_engine import PricingEngine
 
@@ -7344,12 +7586,29 @@ async def switch_tariff_endpoint(
     from app.services.grace_access_echo import undo_grace_overlay_echo
 
     await undo_grace_overlay_echo(db, subscription)
-    remaining_days = remaining_days_for_switch(subscription.end_date)
+    remaining_days = switch_remaining_days(subscription)
 
     # Рассчитываем стоимость (PricingEngine обрабатывает все случаи)
-    switch_result = _calculate_tariff_switch(current_tariff, new_tariff, remaining_days, user=user)
+    new_device_limit = resolve_tariff_purchase_device_limit(new_tariff, subscription)
+    switch_result = _calculate_tariff_switch(
+        current_tariff, new_tariff, remaining_days, user=user, device_limit=new_device_limit
+    )
     upgrade_cost = switch_result.upgrade_cost
     new_period_days = switch_result.new_period_days
+    from app.localization.texts import get_texts
+
+    if (payload.expected_upgrade_cost_kopeks not in (None, upgrade_cost)) or (
+        payload.expected_device_limit not in (None, new_device_limit)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                'code': 'switch_terms_changed',
+                'message': get_texts(getattr(user, 'language', None)).t('CISREC_ERROR_QUOTECHANGED'),
+                'upgrade_cost_kopeks': upgrade_cost,
+                'new_device_limit': new_device_limit,
+            },
+        )
 
     current_is_daily = getattr(current_tariff, 'is_daily', False) if current_tariff else False
     new_is_daily = getattr(new_tariff, 'is_daily', False)
@@ -7421,31 +7680,27 @@ async def switch_tariff_endpoint(
         squads = [s.squad_uuid for s in all_servers if s.squad_uuid]
 
     # Обновляем подписку - меняем тариф без изменения даты
-    from app.database.crud.subscription import calc_device_limit_on_tariff_switch
+    from app.database.crud.subscription import ensure_tariff_copy_key
 
-    subscription.daily_devices_billing_version = 0
+    # Тариф уже есть в другой подписке — эта станет его копией (ключ до записи тарифа).
+    await ensure_tariff_copy_key(db, subscription, new_tariff.id)
+    subscription.daily_devices_billing_version = daily_devices_billing_version_after_switch(
+        new_tariff, new_device_limit
+    )
     subscription.tariff_id = new_tariff.id
     if accounting_panel is not None:
         subscription.tariff = new_tariff
-    subscription.traffic_limit_gb = new_tariff.traffic_limit_gb
-    subscription.device_limit = calc_device_limit_on_tariff_switch(
-        current_device_limit=subscription.device_limit,
-        old_tariff_device_limit=current_tariff.device_limit if current_tariff else None,
-        new_tariff_device_limit=new_tariff.device_limit,
-        max_device_limit=new_tariff.max_device_limit,
-    )
+    await apply_tariff_traffic_limit(db, subscription, new_tariff)
+    subscription.device_limit = new_device_limit
     subscription.connected_squads = squads
-    # Сбрасываем докупленный трафик при смене тарифа
-    from sqlalchemy import delete as sql_delete
-
-    from app.database.models import TrafficPurchase
-
-    await db.execute(sql_delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
-    subscription.purchased_traffic_gb = 0
-    subscription.traffic_reset_at = None
 
     # Счётчик трафика обнуляет только ОПЛАЧЕННОЕ переключение (см. tariff_switch_policy).
     reset_used_traffic = should_reset_used_traffic(upgrade_cost)
+    if reset_used_traffic:
+        # Оплаченная смена тарифа начинает новый цикл MONTH_PAID_PERIOD, бесплатная — нет.
+        from app.services.traffic_paid_period import restart_paid_period
+
+        restart_paid_period(subscription, now=datetime.now(UTC))
     if reset_used_traffic and accounting_panel is None:
         subscription.traffic_used_gb = 0.0
 
@@ -7453,7 +7708,8 @@ async def switch_tariff_endpoint(
     new_is_daily = getattr(new_tariff, 'is_daily', False)
     old_is_daily = getattr(current_tariff, 'is_daily', False)
 
-    if new_is_daily:
+    # С суточного на суточный ничего не списано: оплаченный срок и дата списания прежние, как в кабинете
+    if new_is_daily and not old_is_daily:
         # Переход на суточный тариф
         subscription.is_daily_paused = False
         subscription.last_daily_charge_at = datetime.now(UTC)
@@ -7467,6 +7723,7 @@ async def switch_tariff_endpoint(
         subscription.last_daily_charge_at = None
         # Устанавливаем дату окончания для периодного тарифа
         if new_period_days > 0:
+            subscription.last_purchased_period_days = new_period_days
             subscription.end_date = datetime.now(UTC) + timedelta(days=new_period_days)
             subscription.pending_panel_expire_at = subscription.end_date
             logger.info(
@@ -7512,26 +7769,14 @@ async def switch_tariff_endpoint(
     await db.refresh(user)
 
     # Синхронизируем с RemnaWave (опционально сбрасываем трафик по настройке)
-    should_reset_traffic = reset_used_traffic and accounting_panel is None
+    sync = {'reset_traffic': reset_used_traffic and accounting_panel is None, 'reset_reason': 'смена тарифа'}
+    synced = None
     try:
-        service = SubscriptionService()
-        await service.update_remnawave_user(
-            db,
-            subscription,
-            reset_traffic=should_reset_traffic,
-            reset_reason='смена тарифа',
-            sync_squads=True,
-        )
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            synced = await SubscriptionService().update_remnawave_user(db, subscription, sync_squads=True, **sync)
     except Exception as e:
         logger.error('Ошибка синхронизации с RemnaWave при смене тарифа', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='update',
-            )
+    await finish_paid_sync(db, synced, subscription, user, **sync)
 
     lang = getattr(user, 'language', settings.DEFAULT_LANGUAGE)
     if upgrade_cost > 0:
@@ -7569,6 +7814,7 @@ async def purchase_traffic_topup_endpoint(
     from app.webapi.schemas.miniapp import MiniAppTrafficTopupResponse
 
     user = await _authorize_miniapp_user(payload.init_data, db)
+    _ensure_subscription_purchases_allowed(user)
     subscription = _ensure_paid_subscription(user, subscription_id=payload.subscription_id)
     _validate_subscription_id(payload.subscription_id, subscription)
 
@@ -7671,8 +7917,14 @@ async def purchase_traffic_topup_endpoint(
     from app.services.traffic_purchase_service import prepare_traffic_purchase
 
     try:
-        subscription, accounting_panel = await prepare_traffic_purchase(db, subscription, requested_gb=payload.gb)
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            subscription, accounting_panel = await prepare_traffic_purchase(db, subscription, requested_gb=payload.gb)
     except Exception as error:
+        logger.warning(
+            'Докупка трафика отклонена до оплаты: подготовка не завершилась',
+            error=error,
+            error_type=type(error).__name__,
+        )
         await db.rollback()
         # Preflight failed before any charge or grant. Do not report an
         # ambiguous gateway outcome to a client deciding whether to retry.
@@ -7836,6 +8088,9 @@ async def toggle_daily_subscription_pause_endpoint(
         subscription = await lock_daily_accounting_subscription(db, subscription, user.id)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    # The accounting lock reloads the user row and drops its promo groups;
+    # load them again before pricing.
+    user = await lock_user_for_pricing(db, user.id)
     tariff = await get_tariff_by_id(db, subscription.tariff_id)
     if not tariff or not tariff.is_daily or subscription.is_trial:
         raise HTTPException(status_code=400, detail='Daily paid subscription required')
@@ -7858,6 +8113,16 @@ async def toggle_daily_subscription_pause_endpoint(
         new_paused_state = not is_currently_paused
     if not new_paused_state and user.restriction_subscription:
         raise HTTPException(status_code=403, detail='Subscription renewal is restricted')
+    if not new_paused_state and subscription.panel_disabled_at is not None:
+        # Отключённую из панели подписку модель держит DISABLED: возобновление
+        # списало бы деньги без доступа. Отказываем до списания.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                'code': 'subscription_disabled_in_panel',
+                'message': 'Subscription was disabled by an administrator and cannot be resumed',
+            },
+        )
     subscription.is_daily_paused = new_paused_state
 
     # Apply group discount to daily price (consistent with DailySubscriptionService and resume-after-topup)
@@ -7985,72 +8250,45 @@ async def toggle_daily_subscription_pause_endpoint(
             tariff
         )
         reset_reason = 'суточное списание (возобновление)' if reset_traffic else None
-        try:
-            service = SubscriptionService()
-            # Гейт «обновлять или создавать» обязан смотреть на ту же идентичность,
-            # которой оперирует синк: в multi-tariff панель-юзер привязан к подписке,
-            # а User.remnawave_id не заполняется вовсе. Гейт только по User здесь
-            # означал бы новый панельный дубль на каждом возобновлении.
-            _panel_user_id = (
-                subscription.remnawave_id
-                if settings.is_multi_tariff_enabled() and subscription.remnawave_id
-                else getattr(user, 'remnawave_id', None)
-            )
-            if _panel_user_id:
-                await service.update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_traffic,
-                    reset_reason=reset_reason,
-                    sync_squads=True,
-                )
-            else:
-                await service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_traffic,
-                    reset_reason=reset_reason,
-                )
-                # POST /api/users may ignore activeInternalSquads —
-                # follow up with PATCH to ensure internal squads are assigned
-                await db.refresh(user)
-                await db.refresh(subscription)
-                _created_panel_user_id = (
-                    subscription.remnawave_id
-                    if settings.is_multi_tariff_enabled() and subscription.remnawave_id
-                    else getattr(user, 'remnawave_id', None)
-                )
-                if _created_panel_user_id and subscription.connected_squads:
-                    try:
-                        # Досыл сквадов — часть того же события оплаты:
-                        # счётчик уже обнулён вызовом выше, второй раз не надо.
-                        await service.update_remnawave_user(
-                            db,
-                            subscription,
-                            reset_traffic=False,
-                            sync_squads=True,
-                        )
-                    except Exception as squad_err:
-                        logger.warning('Failed to sync squads after user creation (miniapp)', error=squad_err)
+        service = SubscriptionService()
 
-            if reset_traffic:
-                # Счётчик бота ведут по данным панели, но до ближайшего прохода
-                # мониторинга он показывал бы исчерпанный трафик.
-                subscription.traffic_used_gb = 0.0
-                await db.commit()
-                if was_limited:
-                    # PATCH сам по себе статус «трафик исчерпан» не снимает.
-                    await lift_panel_traffic_limit(db, subscription, service=service)
-        except Exception as e:
-            logger.error('Ошибка синхронизации с RemnaWave при возобновлении', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
+        # Гейт «обновлять или создавать» обязан смотреть на ту же идентичность,
+        # которой оперирует синк: в multi-tariff панель-юзер привязан к подписке,
+        # а User.remnawave_id не заполняется вовсе. Гейт только по User здесь
+        # означал бы новый панельный дубль на каждом возобновлении.
+        def panel_user_id():
+            if settings.is_multi_tariff_enabled() and subscription.remnawave_id:
+                return subscription.remnawave_id
+            return getattr(user, 'remnawave_id', None)
 
-            if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-                remnawave_retry_queue.enqueue(
-                    subscription_id=subscription.id,
-                    user_id=subscription.user_id,
-                    action='update',
-                )
+        create = not panel_user_id()
+        synced = await deliver_paid_change(
+            service,
+            db,
+            subscription,
+            user,
+            create=create,
+            reset_traffic=reset_traffic,
+            reset_reason=reset_reason,
+        )
+        if create and synced is not None:
+            # POST /api/users may ignore activeInternalSquads —
+            # follow up with PATCH to ensure internal squads are assigned
+            await db.refresh(user)
+            await db.refresh(subscription)
+            if panel_user_id() and subscription.connected_squads:
+                # Досыл сквадов — часть того же события оплаты:
+                # счётчик уже обнулён вызовом выше, второй раз не надо.
+                await deliver_paid_change(service, db, subscription, user, create=False)
+
+        if reset_traffic:
+            # Счётчик бота ведут по данным панели, но до ближайшего прохода
+            # мониторинга он показывал бы исчерпанный трафик.
+            subscription.traffic_used_gb = 0.0
+            await db.commit()
+            if was_limited and synced is not None:
+                # PATCH сам по себе статус «трафик исчерпан» не снимает.
+                await lift_panel_traffic_limit(db, subscription, service=service)
 
         # Send admin notification about daily subscription resume
         if resume_transaction is not None:

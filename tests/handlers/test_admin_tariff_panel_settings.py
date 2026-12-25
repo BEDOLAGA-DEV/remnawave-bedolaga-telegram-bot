@@ -257,8 +257,44 @@ async def test_external_squad_list_marks_current_and_offers_none(monkeypatch) ->
     labels = [b.text for row in keyboard.inline_keyboard for b in row]
     callbacks = _callbacks(keyboard)
     assert any('✅' in label and 'Alpha' in label for label in labels)
-    assert 'admin_tariff_set_ext_squad:7:ext-2' in callbacks
-    assert 'admin_tariff_set_ext_squad:7:-' in callbacks
+    assert 'trf_xsq:7:ext-2' in callbacks
+    assert 'trf_xsq:7:-' in callbacks
+
+
+async def test_external_squad_buttons_fit_telegram_callback_limit(monkeypatch) -> None:
+    """Telegram отклоняет всю клавиатуру, если хоть один callback_data длиннее 64 байт.
+
+    Сквад из панели адресуется полным UUID, а id тарифа — любым int4: кнопка выбора
+    обязана укладываться в лимит при обоих максимумах, иначе экран не открывается.
+    """
+    squad_uuid = '01234567-89ab-cdef-0123-456789abcdef'
+    tariff = _tariff(id=2_147_483_647, external_squad_uuid=squad_uuid)
+    monkeypatch.setattr(mod, 'get_tariff_by_id', AsyncMock(return_value=tariff))
+    monkeypatch.setattr(
+        mod, 'load_external_squads', AsyncMock(return_value=[SimpleNamespace(uuid=squad_uuid, name='Alpha')])
+    )
+    callback = _callback(f'admin_tariff_edit_ext_squad:{tariff.id}')
+
+    await _unwrap(mod.start_edit_external_squad)(callback, SimpleNamespace(language='ru'), MagicMock(), _state())
+
+    callbacks = _callbacks(callback.message.edit_text.await_args.kwargs['reply_markup'])
+    assert f'trf_xsq:{tariff.id}:{squad_uuid}' in callbacks
+    assert all(len(data.encode()) <= 64 for data in callbacks), callbacks
+
+
+async def test_set_external_squad_accepts_full_squad_uuid(monkeypatch) -> None:
+    tariff = _tariff(external_squad_uuid=None)
+    updates: list = []
+    monkeypatch.setattr(mod, 'get_tariff_by_id', AsyncMock(return_value=tariff))
+    _recording_update(monkeypatch, updates)
+    monkeypatch.setattr(mod, 'schedule_tariff_squad_sync', lambda tariff_id, admin_id: None)
+    monkeypatch.setattr(mod, 'load_external_squads', AsyncMock(return_value=[]))
+
+    await _unwrap(mod.set_external_squad)(
+        _callback('trf_xsq:7:01234567-89ab-cdef-0123-456789abcdef'), SimpleNamespace(language='ru', id=1), MagicMock()
+    )
+
+    assert updates == [{'external_squad_uuid': '01234567-89ab-cdef-0123-456789abcdef'}]
 
 
 async def test_set_external_squad_writes_and_schedules_sync(monkeypatch) -> None:
@@ -272,9 +308,7 @@ async def test_set_external_squad_writes_and_schedules_sync(monkeypatch) -> None
     )
     monkeypatch.setattr(mod, 'load_external_squads', AsyncMock(return_value=[]))
 
-    await _unwrap(mod.set_external_squad)(
-        _callback('admin_tariff_set_ext_squad:7:-'), SimpleNamespace(language='ru', id=1), MagicMock()
-    )
+    await _unwrap(mod.set_external_squad)(_callback('trf_xsq:7:-'), SimpleNamespace(language='ru', id=1), MagicMock())
 
     assert updates == [{'external_squad_uuid': None}]
     assert scheduled == [(7, 1)]
@@ -292,7 +326,7 @@ async def test_set_same_external_squad_does_not_resync(monkeypatch) -> None:
     monkeypatch.setattr(mod, 'load_external_squads', AsyncMock(return_value=[]))
 
     await _unwrap(mod.set_external_squad)(
-        _callback('admin_tariff_set_ext_squad:7:ext-1'), SimpleNamespace(language='ru', id=1), MagicMock()
+        _callback('trf_xsq:7:ext-1'), SimpleNamespace(language='ru', id=1), MagicMock()
     )
 
     assert updates == []

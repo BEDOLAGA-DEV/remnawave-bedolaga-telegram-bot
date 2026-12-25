@@ -22,6 +22,7 @@ from app.database.models import (
     Tariff,
     TrafficPurchase,
     Transaction,
+    User,
     tariff_promo_groups,
 )
 
@@ -69,6 +70,8 @@ async def _memory_session(monkeypatch):
                 tables=[
                     Base.metadata.tables['cispay_subscriptions'],
                     PlategaSubscription.__table__,
+                    User.__table__,
+                    Base.metadata.tables['user_promo_groups'],
                     Subscription.__table__,
                     Transaction.__table__,
                     Tariff.__table__,
@@ -82,6 +85,8 @@ async def _memory_session(monkeypatch):
     maker = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with maker() as session:
+            session.add(User(id=1, telegram_id=1))
+            await session.commit()
             yield session
     finally:
         await engine.dispose()
@@ -125,6 +130,38 @@ async def test_create_sbp_subscription_persists_and_disables_autopay(monkeypatch
         assert stored.interval == 3
         assert stored.charge_days == 30
         assert stored.amount_kopeks == 19900
+
+
+async def test_create_sbp_subscription_parses_v2_url_field(monkeypatch):
+    """В Platega v2 API ответ /v2/transaction/process отдаёт ссылку в поле url вместо redirect."""
+    from app.services.payment.platega import PlategaPaymentMixin
+
+    subscription = SimpleNamespace(id=2, autopay_enabled=True, autopay_period_days=30)
+    tariff = SimpleNamespace(
+        id=5,
+        is_daily=False,
+        name='Стандарт',
+        get_available_periods=lambda: [30],
+        get_shortest_period=lambda: 30,
+        get_purchasable_price_for_period=lambda d: 19900,
+    )
+
+    class Svc(PlategaPaymentMixin):
+        def __init__(self):
+            self.platega_service = SimpleNamespace(
+                create_subscription=AsyncMock(
+                    return_value={'transactionId': 'tx-v2-9', 'url': 'https://payplatega.com/v2/9', 'status': 'PENDING'}
+                )
+            )
+
+    async with _memory_session(monkeypatch) as db:
+        result = await Svc().create_platega_sbp_subscription(db, user_id=778, subscription=subscription, tariff=tariff)
+
+        assert result['platega_subscription_id'] == 'tx-v2-9'
+        assert result['redirect_url'] == 'https://payplatega.com/v2/9'
+        stored = await sub_crud.get_active_platega_subscription_by_subscription(db, subscription.id)
+        assert stored is not None
+        assert stored.redirect_url == 'https://payplatega.com/v2/9'
 
 
 async def test_create_sbp_subscription_is_idempotent_on_repeat_call(monkeypatch):
@@ -1438,3 +1475,96 @@ async def test_managed_charge_persists_base_intent_even_if_panel_delivery_fails(
         assert intents[0].operation_key.startswith('platega:payment:')
         await svc.process_platega_subscription_callback(db, payload)
         assert len(list((await db.scalars(select(TrafficBaseGrantIntent))).all())) == 1
+
+
+async def test_confirmed_charge_locks_subscription_row_and_extends_fresh_end_date(monkeypatch):
+    """Продление — read-modify-write end_date: строка Subscription берётся FOR UPDATE
+    сразу после db.get, и end_date перечитывается под локом. Иначе в долгоживущей
+    сессии (свип мониторинга, expire_on_commit=False) продление считалось бы от
+    устаревшего значения и затирало конкурентное продление."""
+    from sqlalchemy import update
+
+    from app.database.crud import subscription as subscription_crud
+    from app.services.payment.platega import PlategaPaymentMixin
+
+    class Svc(PlategaPaymentMixin):
+        """Без атрибута bot."""
+
+    lock_calls: list[int] = []
+    real_lock = subscription_crud._lock_subscription_row
+
+    async def spy_lock(db, subscription):
+        lock_calls.append(subscription.id)
+        await real_lock(db, subscription)
+
+    monkeypatch.setattr(subscription_crud, '_lock_subscription_row', spy_lock)
+    from app.services.subscription_service import SubscriptionService
+
+    monkeypatch.setattr(SubscriptionService, 'update_remnawave_user', AsyncMock(return_value=None))
+
+    async with _memory_session(monkeypatch) as db:
+        stale_end = datetime.now(UTC) + timedelta(days=2)
+        subscription = Subscription(id=1, user_id=1, status='active', end_date=stale_end)
+        db.add(subscription)
+        await db.commit()
+        await sub_crud.create_platega_subscription(
+            db,
+            user_id=1,
+            subscription_id=1,
+            tariff_id=None,
+            interval=3,
+            charge_days=30,
+            amount_kopeks=19900,
+            redirect_url=None,
+            platega_subscription_id='ps-lock',
+            status='ACTIVE',
+        )
+        # Конкурентное продление закоммичено мимо identity map этой сессии.
+        fresh_end = datetime.now(UTC) + timedelta(days=40)
+        await db.execute(
+            update(Subscription)
+            .where(Subscription.id == 1)
+            .values(end_date=fresh_end)
+            .execution_options(synchronize_session=False)
+        )
+        await db.commit()
+        assert subscription.end_date == stale_end
+
+        await Svc().process_platega_subscription_callback(
+            db, {'Status': 'CONFIRMED', 'Id': 'charge-lock', 'SubscriptionId': 'ps-lock'}
+        )
+
+        assert lock_calls == [1]
+        await db.refresh(subscription)
+        end = subscription.end_date if subscription.end_date.tzinfo else subscription.end_date.replace(tzinfo=UTC)
+        assert end >= fresh_end + timedelta(days=29)
+
+
+async def test_first_charge_and_auto_charges_are_labelled_for_raffles(monkeypatch):
+    """Первое списание подписки — платёж пользователя, следующие — автосписания (count_recurrent_payments)."""
+    from app.services.payment.platega import PlategaPaymentMixin
+    from app.services.raffle.classifier import PLATEGA_FIRST_CHARGE_DESCRIPTION, PLATEGA_RECURRENT_DESCRIPTION
+
+    class Svc(PlategaPaymentMixin):
+        """Без атрибута bot."""
+
+    async with _memory_session(monkeypatch) as db:
+        db.add(Subscription(id=1, user_id=1, status='active', end_date=datetime.now(UTC) + timedelta(days=2)))
+        await db.commit()
+        await _create_recurring_record(db, platega_subscription_id='ps-lab')
+        svc = Svc()
+        for charge_id in ('charge-a', 'charge-b'):
+            await svc.process_platega_subscription_callback(
+                db,
+                {
+                    'Status': 'CONFIRMED',
+                    'Id': charge_id,
+                    'Amount': 199,
+                    'Currency': 'RUB',
+                    'PaymentMethod': 6,
+                    'SubscriptionId': 'ps-lab',
+                    'NextChargeAt': '2026-09-01T00:00:00Z',
+                },
+            )
+        rows = dict((await db.execute(select(Transaction.external_id, Transaction.description))).all())
+    assert rows == {'charge-a': PLATEGA_FIRST_CHARGE_DESCRIPTION, 'charge-b': PLATEGA_RECURRENT_DESCRIPTION}

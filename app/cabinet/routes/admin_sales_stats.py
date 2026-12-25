@@ -13,6 +13,7 @@ from app.database.crud.transaction import (
     REAL_PAYMENT_METHODS,
     addon_description_clause,
     device_addon_clause,
+    hold_release_transaction_ids,
     traffic_addon_clause,
 )
 from app.database.local_date import local_date_expr
@@ -1313,6 +1314,8 @@ async def get_payment_health(
                     Transaction.payment_method.is_(None),
                     Transaction.created_at >= period_start,
                     Transaction.created_at <= period_end,
+                    # Возврат удержания по заявке на вывод — не откат неудачной покупки.
+                    Transaction.id.not_in(hold_release_transaction_ids()),
                 )
             )
         )

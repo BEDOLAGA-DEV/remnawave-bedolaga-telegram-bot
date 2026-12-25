@@ -93,7 +93,7 @@ class UserService:
 
         if has_active_subscription:
             # У пользователя есть активная подписка - обычное сообщение
-            message = texts.t('USER_TOPUP_ACTIVE', '').format(
+            message = texts.t('USER_TOPUP_ACTIVE').format(
                 amount=settings.format_price(amount_kopeks), balance=settings.format_price(user.balance_kopeks)
             )
             extend_callback = 'menu_subscription' if settings.is_multi_tariff_enabled() else 'subscription_extend'
@@ -101,7 +101,7 @@ class UserService:
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'),
+                            text=texts.t('SUBSCRIPTION_EXTEND'),
                             callback_data=extend_callback,
                         )
                     ]
@@ -109,7 +109,7 @@ class UserService:
             )
         else:
             # НЕТ активной подписки - БОЛЬШОЕ ПРЕДУПРЕЖДЕНИЕ
-            message = texts.t('USER_TOPUP_INACTIVE', '').format(
+            message = texts.t('USER_TOPUP_INACTIVE').format(
                 amount=settings.format_price(amount_kopeks),
                 balance=settings.format_price(user.balance_kopeks),
                 separator='─' * 25,
@@ -117,19 +117,11 @@ class UserService:
             extend_callback = 'menu_subscription' if settings.is_multi_tariff_enabled() else 'subscription_extend'
             keyboard = types.InlineKeyboardMarkup(
                 inline_keyboard=[
+                    [types.InlineKeyboardButton(text=texts.t('USER_TOPUP_ACTIVATE'), callback_data='subscription_buy')],
+                    [types.InlineKeyboardButton(text=texts.t('SUBSCRIPTION_EXTEND'), callback_data=extend_callback)],
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('USER_TOPUP_ACTIVATE', ''), callback_data='subscription_buy'
-                        )
-                    ],
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('SUBSCRIPTION_EXTEND', ''), callback_data=extend_callback
-                        )
-                    ],
-                    [
-                        types.InlineKeyboardButton(
-                            text=texts.t('USER_TOPUP_ADD_DEVICES', ''), callback_data='subscription_add_devices'
+                            text=texts.t('USER_TOPUP_ADD_DEVICES'), callback_data='subscription_add_devices'
                         )
                     ],
                 ]
@@ -155,14 +147,14 @@ class UserService:
             # Пополнение
             emoji = '💰'
             amount_text = f'+{settings.format_price(amount_kopeks)}'
-            message = texts.t('USER_BALANCE_CREDIT', '').format(
+            message = texts.t('USER_BALANCE_CREDIT').format(
                 emoji=emoji, amount=amount_text, balance=settings.format_price(user.balance_kopeks)
             )
         else:
             # Списание
             emoji = '💸'
             amount_text = f'-{settings.format_price(abs(amount_kopeks))}'
-            message = texts.t('USER_BALANCE_DEBIT', '').format(
+            message = texts.t('USER_BALANCE_DEBIT').format(
                 emoji=emoji, amount=amount_text, balance=settings.format_price(user.balance_kopeks)
             )
 
@@ -174,7 +166,7 @@ class UserService:
             keyboard_rows.append(
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('SUBSCRIPTION_EXTEND', '💎 Продлить подписку'),
+                        text=texts.t('SUBSCRIPTION_EXTEND'),
                         callback_data=extend_callback,
                     )
                 ]
@@ -222,11 +214,15 @@ class UserService:
                 subscription = await get_subscription_by_user_id(db, user_id)
             transactions_count = await get_user_transactions_count(db, user_id)
 
+            from app.services.rbac_bootstrap_service import is_user_admin_by_env
+
             return {
                 'user': user,
                 'subscription': subscription,
                 'transactions_count': transactions_count,
-                'is_admin': settings.is_admin(user.telegram_id, user.email),
+                # Same rule as admin access: an ADMIN_EMAILS match needs a verified,
+                # trusted email source, not just an equal address.
+                'is_admin': is_user_admin_by_env(user).is_admin,
                 'registration_days': (datetime.now(UTC) - user.created_at).days,
             }
 
@@ -736,6 +732,9 @@ class UserService:
                     if sub.status in ['active', 'trial']:
                         await deactivate_subscription(db, sub)
 
+            from app.cabinet.auth.session_lifecycle import revoke_all_cabinet_sessions
+
+            await revoke_all_cabinet_sessions(db, user, reason='admin_block')
             await update_user(db, user, status=UserStatus.BLOCKED.value)
 
             logger.info('Админ заблокировал пользователя', admin_id=admin_id, user_id=user_id, reason=reason)
@@ -758,6 +757,8 @@ class UserService:
             now = datetime.now(UTC)
             for sub in getattr(user, 'subscriptions', None) or []:
                 if sub.end_date and sub.end_date > now and sub.status != SubscriptionStatus.ACTIVE.value:
+                    # Разблокировка — явное решение админа: снимает и отключение из панели.
+                    sub.panel_disabled_at = None
                     sub.status = SubscriptionStatus.ACTIVE.value
                     try:
                         from app.services.subscription_service import SubscriptionService
@@ -1458,6 +1459,10 @@ class UserService:
                 await db.execute(update(AdminRole).where(AdminRole.created_by == user_id).values(created_by=None))
                 await db.execute(update(UserRole).where(UserRole.assigned_by == user_id).values(assigned_by=None))
                 await db.execute(update(AccessPolicy).where(AccessPolicy.created_by == user_id).values(created_by=None))
+                # Розыгрыши: подтверждённые победы снимаются до удаления (остальное — CASCADE / SET NULL).
+                from app.services.raffle.account import revoke_for_deleted_user
+
+                await revoke_for_deleted_user(db, user_id)
                 await db.execute(delete(User).where(User.id == user_id))
                 await db.commit()
                 logger.info('✅ Пользователь окончательно удален из базы', user_id=user_id)

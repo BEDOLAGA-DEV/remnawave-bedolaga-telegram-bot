@@ -22,6 +22,8 @@ class ReferralInfoResponse(BaseModel):
     available_balance_kopeks: int = 0
     available_balance_rubles: float = 0
     withdrawn_kopeks: int = 0
+    # Начисления моложе REFERRAL_WITHDRAWAL_EARNING_HOLD_DAYS: тратить можно, выводить — позже.
+    maturing_kopeks: int = 0
 
 
 class ReferralItemResponse(BaseModel):

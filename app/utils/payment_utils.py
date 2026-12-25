@@ -587,45 +587,20 @@ def get_payment_methods_text(language: str) -> str:
     """
     Генерирует текст с описанием доступных способов оплаты
     """
+    from app.keyboards.topup_amounts import payment_method_display_order
+
     texts = get_texts(language)
-    methods = get_available_payment_methods()
+    # Same order as the buttons below the text (cabinet order; stable for unconfigured entries).
+    methods = sorted(get_available_payment_methods(), key=lambda method: payment_method_display_order(method['id']))
 
     if not methods:
-        return texts.t(
-            'PAYMENT_METHODS_NONE_AVAILABLE',
-            """💳 <b>Способы пополнения баланса</b>
-
-⚠️ В данный момент способы оплаты временно недоступны.
-Попробуйте позже.
-
-Выберите способ пополнения:""",
-        )
+        return texts.t('PAYMENT_METHODS_NONE_AVAILABLE')
 
     if len(methods) == 1 and methods[0]['id'] == 'support':
-        return texts.t(
-            'PAYMENT_METHODS_ONLY_SUPPORT',
-            """💳 <b>Способы пополнения баланса</b>
+        return texts.t('PAYMENT_METHODS_ONLY_SUPPORT')
 
-⚠️ В данный момент автоматические способы оплаты временно недоступны.
-Обратитесь в техподдержку для пополнения баланса.
-
-Выберите способ пополнения:""",
-        )
-
-    text = (
-        texts.t(
-            'PAYMENT_METHODS_TITLE',
-            '💳 <b>Способы пополнения баланса</b>',
-        )
-        + '\n\n'
-    )
-    text += (
-        texts.t(
-            'PAYMENT_METHODS_PROMPT',
-            'Выберите удобный для вас способ оплаты:',
-        )
-        + '\n\n'
-    )
+    text = texts.t('PAYMENT_METHODS_TITLE') + '\n\n'
+    text += texts.t('PAYMENT_METHODS_PROMPT') + '\n\n'
 
     for method in methods:
         method_id = method['id'].upper()
@@ -650,10 +625,7 @@ def get_payment_methods_text(language: str) -> str:
 
         text += f'{name} - {description}\n'
 
-    text += '\n' + texts.t(
-        'PAYMENT_METHODS_FOOTER',
-        'Выберите способ пополнения:',
-    )
+    text += '\n' + texts.t('PAYMENT_METHODS_FOOTER')
 
     return text
 

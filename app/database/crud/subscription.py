@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import and_, case, delete, func, select, update
+from sqlalchemy import and_, case, delete, false, func, inspect as sa_inspect, not_, select, update
 from sqlalchemy.exc import IntegrityError, InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -15,6 +15,7 @@ from app.config import settings
 from app.database.constants import ALIVE_SUBSCRIPTION_STATUSES as _ALIVE_SUBSCRIPTION_STATUSES
 from app.database.crud.notification import clear_notifications
 from app.database.models import (
+    RequiredChannel,
     Subscription,
     SubscriptionServer,
     SubscriptionStatus,
@@ -22,6 +23,7 @@ from app.database.models import (
     Transaction,
     TransactionType,
     User,
+    UserChannelSubscription,
     UserStatus,
 )
 from app.utils.subscription_time import ends_within_days
@@ -59,6 +61,219 @@ def _is_trial_unique_violation(exc: IntegrityError) -> bool:
     return UQ_TRIAL_CONSTRAINT.lower() in str(orig).lower()
 
 
+def new_tariff_copy_key() -> str:
+    """Ключ покупки копии тарифа — свой у каждой явной покупки копии.
+
+    Создаётся, когда человек выбирает «купить ещё одну», и едет с покупкой до
+    создания подписки. Повторная обработка той же покупки (двойной клик, повтор
+    вебхука) упирается в уникальность ``copy_key`` — так же, как обычная покупка
+    упирается в ``uq_subscriptions_user_tariff_active``.
+    """
+    return secrets.token_hex(16)
+
+
+class TariffAlreadyActiveError(IntegrityError):
+    """Живая подписка этого тарифа уже есть, а копию никто не просил.
+
+    До копий этот случай ловил частичный уникальный индекс, и вызывающие
+    обрабатывают его как ``IntegrityError`` (возврат денег, 409, «тариф уже
+    активен»). Копия индексом не держится, поэтому рядом с живой копией обычная
+    вставка индекс не заденет — проверка повторяет его в коде и падает тем же
+    классом исключения.
+    """
+
+    def __init__(self, user_id: int, tariff_id: int):
+        self.user_id = user_id
+        self.tariff_id = tariff_id
+        super().__init__(
+            f'user {user_id} already has a live subscription of tariff {tariff_id}',
+            None,
+            Exception(UQ_TRIAL_CONSTRAINT),
+        )
+
+
+class TariffCopyLimitError(ValueError):
+    """Ещё одна копия тарифа превысила бы ``MAX_ACTIVE_SUBSCRIPTIONS``.
+
+    До копий число живых подписок в мультитарифе ограничивалось числом тарифов;
+    копии это ограничение снимают, поэтому каждая новая копия сверяется с
+    лимитом. ``ValueError`` — пути автопродления уже отдают такие ошибки
+    клиенту как 400 с кодом в ``detail``.
+    """
+
+    code = 'max_subscriptions_reached'
+    message = 'Maximum number of subscriptions reached'
+
+    def __init__(self, user_id: int, max_subscriptions: int):
+        self.user_id = user_id
+        self.max_subscriptions = max_subscriptions
+        super().__init__(self.code)
+
+    def as_detail(self) -> dict:
+        return {'code': self.code, 'message': self.message, 'max': self.max_subscriptions}
+
+
+async def count_paid_live_subscriptions(db: AsyncSession, user_id: int) -> int:
+    """Живые платные (не триальные) подписки человека — то, что держит лимит."""
+    result = await db.execute(
+        select(func.count(Subscription.id)).where(
+            Subscription.user_id == user_id,
+            Subscription.status.in_(_ALIVE_SUBSCRIPTION_STATUSES_TUPLE),
+            Subscription.is_trial.is_(False),
+        )
+    )
+    return int(result.scalar_one() or 0)
+
+
+async def ensure_tariff_copy_allowed(db: AsyncSession, user_id: int) -> None:
+    """Отказ ``TariffCopyLimitError``, если новая копия тарифа превысит лимит подписок.
+
+    Вызывать до списания на каждом пути покупки копии; ``create_paid_subscription``
+    и ``create_sbp_pending_subscription`` повторяют проверку как страховку.
+    """
+    limit = settings.get_max_active_subscriptions()
+    if await count_paid_live_subscriptions(db, user_id) >= limit:
+        raise TariffCopyLimitError(user_id, limit)
+
+
+async def _copy_key_taken(db: AsyncSession, copy_key: str) -> bool:
+    result = await db.execute(select(Subscription.id).where(Subscription.copy_key == copy_key).limit(1))
+    return result.scalar_one_or_none() is not None
+
+
+async def ensure_new_tariff_copy_allowed(db: AsyncSession, user_id: int, copy_key: str | None) -> None:
+    """Страховка лимита для строки, которая станет новой копией.
+
+    Повтор той же покупки (ключ уже стоит на строке) не проверяется: он упрётся
+    в уникальность ``copy_key``, как и раньше.
+    """
+    if copy_key is None or await _copy_key_taken(db, copy_key):
+        return
+    await ensure_tariff_copy_allowed(db, user_id)
+
+
+async def _has_live_subscription_of_tariff(
+    db: AsyncSession,
+    user_id: int,
+    tariff_id: int,
+    *,
+    exclude_subscription_id: int | None = None,
+    ordinary_only: bool = False,
+) -> bool:
+    """Есть ли у человека живая подписка тарифа (``ordinary_only`` — без ключа копии)."""
+    conditions = [
+        Subscription.user_id == user_id,
+        Subscription.tariff_id == tariff_id,
+        Subscription.status.in_(_ALIVE_SUBSCRIPTION_STATUSES_TUPLE),
+    ]
+    if exclude_subscription_id is not None:
+        conditions.append(Subscription.id != exclude_subscription_id)
+    if ordinary_only:
+        conditions.append(Subscription.copy_key.is_(None))
+    result = await db.execute(select(Subscription.id).where(*conditions).limit(1))
+    return result.scalar_one_or_none() is not None
+
+
+async def find_tariff_purchase_conflict(
+    db: AsyncSession,
+    user_id: int,
+    tariff_id: int,
+    target: Subscription | None,
+    *,
+    as_copy: bool = False,
+) -> Subscription | None:
+    """Живая подписка тарифа, в которую покупка упрётся по ``uq_subscriptions_user_tariff_active``.
+
+    ``target`` — подписка, которую покупка продлит или оживит (``None`` — новая
+    вставка). Копия и живая строка этого тарифа ни с чем не столкнутся: копию
+    индекс не держит, а живая обычная строка тарифа у человека одна. Строка
+    без тарифа или неживая обычная строка тарифа оживёт обычной и упрётся в
+    живую обычную рядом. Новая обычная вставка, как и раньше, отказывает рядом
+    с любой живой строкой тарифа (``create_paid_subscription`` проверит то же).
+    """
+    if as_copy:
+        return None
+    if target is not None and (
+        getattr(target, 'copy_key', None) is not None
+        or (target.tariff_id == tariff_id and target.status in ALIVE_SUBSCRIPTION_STATUSES)
+    ):
+        return None
+    latest = await get_subscription_by_user_and_tariff(db, user_id, tariff_id)
+    if latest is None or target is None:
+        return latest
+    if latest.copy_key is None:
+        return latest if latest.id != target.id else None
+    # Позже всех кончается копия — ищем живую обычную строку тарифа отдельно.
+    result = await db.execute(
+        select(Subscription)
+        .where(
+            Subscription.user_id == user_id,
+            Subscription.tariff_id == tariff_id,
+            Subscription.status.in_(_ALIVE_SUBSCRIPTION_STATUSES_TUPLE),
+            Subscription.copy_key.is_(None),
+            Subscription.id != target.id,
+        )
+        .order_by(Subscription.end_date.desc(), Subscription.id.desc())
+        .limit(1)
+    )
+    return result.scalars().first()
+
+
+async def ensure_tariff_copy_key(
+    db: AsyncSession,
+    subscription: Subscription,
+    tariff_id: int | None,
+    *,
+    user_id: int | None = None,
+) -> bool:
+    """Пометить подписку копией, если она переходит на тариф, который уже живёт рядом.
+
+    Для явных переводов конкретной подписки на тариф — смена тарифа, назначение
+    админом, перенос при объединении аккаунтов: человек сам выбрал подписку, и
+    если такой тариф у него уже есть, она становится ещё одной копией.
+
+    Вызывать ДО записи нового ``tariff_id`` или ``user_id``: запрос здесь может
+    вызвать автосброс сессии, и строка с уже записанным тарифом упрётся в
+    ``uq_subscriptions_user_tariff_active`` раньше, чем получит ключ. При переносе
+    на другой аккаунт его id передаётся в ``user_id``.
+    """
+    if tariff_id is None or getattr(subscription, 'copy_key', None) or not settings.is_multi_tariff_enabled():
+        # Копии — часть мультитарифа; в одиночном режиме прежний отказ индекса.
+        return False
+    owner_id = user_id if user_id is not None else subscription.user_id
+    if not await _has_live_subscription_of_tariff(
+        db,
+        owner_id,
+        tariff_id,
+        exclude_subscription_id=getattr(subscription, 'id', None),
+        ordinary_only=True,
+    ):
+        return False
+    subscription.copy_key = new_tariff_copy_key()
+    logger.info(
+        'Подписка переходит на уже имеющийся тариф — становится копией',
+        subscription_id=getattr(subscription, 'id', None),
+        user_id=owner_id,
+        tariff_id=tariff_id,
+    )
+    return True
+
+
+async def _latest_expired_subscription_of_tariff(db: AsyncSession, user_id: int, tariff_id: int) -> Subscription | None:
+    """Последняя истёкшая подписка тарифа — её покупка копии реанимирует вместо вставки."""
+    result = await db.execute(
+        select(Subscription)
+        .where(
+            Subscription.user_id == user_id,
+            Subscription.tariff_id == tariff_id,
+            Subscription.status == SubscriptionStatus.EXPIRED.value,
+        )
+        .order_by(Subscription.end_date.desc(), Subscription.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
 async def generate_unique_short_id(db: AsyncSession, max_attempts: int = 10) -> str:
     """Generate a unique remnawave_short_id (6 hex chars) with collision check."""
     for _ in range(max_attempts):
@@ -83,22 +298,27 @@ def is_recently_updated_by_webhook(subscription: Subscription) -> bool:
 
 def calc_device_limit_on_tariff_switch(
     current_device_limit: int | None,
-    old_tariff_device_limit: int | None,
+    purchased_devices: int,
     new_tariff_device_limit: int | None,
     max_device_limit: int | None = None,
 ) -> int:
-    """Calculate device_limit when switching tariffs.
+    """Лимит устройств после смены тарифа пользователем.
 
-    Resets to new tariff base device limit — previously purchased
-    extra devices are NOT carried over.  Capped at max_device_limit.
+    Переходят только докупленные устройства: включённые в прежний тариф на новом не
+    становятся платными. Докупленные занимают место в большем тарифе, а не добавляются
+    к нему (2 + 1 докупленное → тариф на 4: останется 4). Поэтому сверх нового тарифа
+    никогда не окажется больше устройств, чем человек докупил.
+
+    ``purchased_devices`` считает ``PricingEngine.extra_devices`` — то же число, за
+    которое платит продление прежнего тарифа. Ноль у нового тарифа — без ограничения.
     """
     new_base = new_tariff_device_limit if new_tariff_device_limit is not None else 1
+    if new_base == 0:
+        return 0
+    limit = max(new_base, min(current_device_limit or 0, new_base + purchased_devices))
 
     effective_max = max_device_limit or (settings.MAX_DEVICES_LIMIT if settings.MAX_DEVICES_LIMIT > 0 else None)
-    if effective_max and new_base > effective_max:
-        new_base = effective_max
-
-    return new_base
+    return min(limit, effective_max) if effective_max else limit
 
 
 def calc_device_limit_on_admin_tariff_change(
@@ -115,9 +335,8 @@ def calc_device_limit_on_admin_tariff_change(
     capped at max_device_limit. Without a known old base nothing is carried.
     A new tariff with a zero base is unlimited and stays unlimited (0).
 
-    A switch made by the user still resets to the new base
-    (calc_device_limit_on_tariff_switch): that path prices the switch, and
-    carried-over devices kept the old per-device rate (aec01ce0).
+    A switch made by the user follows another rule
+    (calc_device_limit_on_tariff_switch): purchased devices fill the new base first.
     """
     extra_devices = 0
     if old_tariff_device_limit:
@@ -207,6 +426,40 @@ def apply_trial_conversion_defaults(subscription: Subscription) -> None:
     subscription.autopay_enabled = settings.is_autopay_enabled_by_default()
 
 
+async def _mark_trial_used(db: AsyncSession, user_id: int) -> None:
+    """Записывает человеку факт получения триала — в том же коммите, что и подписку.
+
+    Отметка живёт отдельно от строк подписок: удаление подписки право на
+    триал не возвращает (см. User.is_trial_already_used).
+    """
+    user = await db.get(User, user_id)
+    if user is not None:
+        user.trial_used_at = datetime.now(UTC)
+
+
+async def _lock_and_mark_paid_trial(db: AsyncSession, user_id: int, subscription_id: int) -> None:
+    """Отмечает триал, оплаченный внешним платежом, под блокировкой пользователя.
+
+    Порядок блокировок User → Subscription: строка пользователя берётся до
+    смены статуса подписки, так что параллельная активация триала (бот, кабинет,
+    Mini App, второй платёж) видит эту отметку после коммита. Деньги к этому
+    моменту уже получены провайдером, поэтому повторный триал не отклоняется, а
+    только пишется в лог: отказ оставил бы оплату без подписки.
+    """
+    from app.database.crud.user import lock_user_for_pricing
+
+    # populate_existing внутри блокировки перезаписал бы несохранённые правки.
+    await db.flush()
+    user = await lock_user_for_pricing(db, user_id)
+    if user.is_trial_already_used():
+        logger.warning(
+            'Оплаченный триал активируется повторно: триал уже был получен',
+            user_id=user_id,
+            subscription_id=subscription_id,
+        )
+    user.trial_used_at = datetime.now(UTC)
+
+
 async def create_trial_subscription(
     db: AsyncSession,
     user_id: int,
@@ -253,7 +506,9 @@ async def create_trial_subscription(
         except Exception as error:
             logger.error('Не удалось получить сквад для триальной подписки пользователя', user_id=user_id, error=error)
 
-    end_date = datetime.now(UTC) + timedelta(days=duration_days)
+    # Начало и конец — от одного момента: запросы ниже не должны укорачивать триал.
+    start_date = datetime.now(UTC)
+    end_date = start_date + timedelta(days=duration_days)
 
     # Check for existing PENDING trial subscription (retry after failed payment)
     # In multi-tariff mode, only reuse a subscription for the SAME tariff to avoid
@@ -268,8 +523,9 @@ async def create_trial_subscription(
         existing = await get_subscription_by_user_id(db, user_id)
 
     if existing and existing.is_trial and existing.status == SubscriptionStatus.PENDING.value:
+        await _mark_trial_used(db, user_id)
         existing.status = SubscriptionStatus.ACTIVE.value
-        existing.start_date = datetime.now(UTC)
+        existing.start_date = start_date
         existing.end_date = end_date
         existing.traffic_limit_gb = traffic_limit_gb
         existing.device_limit = device_limit
@@ -311,7 +567,7 @@ async def create_trial_subscription(
         user_id=user_id,
         status=SubscriptionStatus.ACTIVE.value,
         is_trial=True,
-        start_date=datetime.now(UTC),
+        start_date=start_date,
         end_date=end_date,
         traffic_limit_gb=traffic_limit_gb,
         device_limit=device_limit,
@@ -322,6 +578,7 @@ async def create_trial_subscription(
         remnawave_short_id=short_id,
     )
 
+    await _mark_trial_used(db, user_id)
     db.add(subscription)
     try:
         await db.commit()
@@ -389,6 +646,7 @@ async def _revive_paid_subscription(
     connected_squads: list[str] | None,
     update_server_counters: bool,
     commit: bool,
+    remember_purchase_period: bool = False,
 ) -> Subscription:
     """Revive/extend an existing (possibly expired) tariff subscription in place.
 
@@ -408,21 +666,37 @@ async def _revive_paid_subscription(
         apply_trial_conversion_defaults(subscription)
         subscription._converted_from_trial = True
 
+    if remember_purchase_period:
+        subscription.last_purchased_period_days = duration_days
     subscription.is_trial = False
     subscription.status = SubscriptionStatus.ACTIVE.value
-    subscription.traffic_limit_gb = traffic_limit_gb
+    # Неистёкшие докупки оплачены отдельно и живут до своего срока, даже если сама подписка истекла.
+    await _apply_base_limit_preserving_active_purchases(db, subscription, traffic_limit_gb, now=now)
     if device_limit is not None:
         subscription.device_limit = device_limit
     if connected_squads is not None and (connected_squads or was_trial):
         subscription.connected_squads = list(connected_squads)
 
+    previous_end = subscription.end_date
     base_date = subscription.end_date if was_alive else now
     if not was_alive:
         subscription.start_date = now
         subscription.traffic_used_gb = 0.0
     subscription.end_date = base_date + timedelta(days=duration_days)
     subscription.pending_panel_expire_at = subscription.end_date
+    from app.services.traffic_paid_period import advance_paid_period
+
+    advance_paid_period(subscription, previous_end=previous_end, now=now, restarted=was_trial)
     subscription.updated_at = now
+
+    if getattr(subscription, 'traffic_accounting_mode', None) == 'managed':
+        from uuid import uuid4
+
+        from app.services.traffic_base_grant_service import stage_paid_base_grant
+
+        await stage_paid_base_grant(
+            db, subscription, operation_key=f'revive:{uuid4().hex}', reset_base=not was_alive or was_trial
+        )
 
     if commit:
         await db.commit()
@@ -507,6 +781,8 @@ async def _convert_trial_subscription_to_paid(
     device_limit: int | None,
     connected_squads: list[str] | None,
     commit: bool,
+    copy_key: str | None = None,
+    remember_purchase_period: bool = False,
 ) -> Subscription | None:
     """Convert a live or expired trial into the purchased paid tariff in place.
 
@@ -553,10 +829,15 @@ async def _convert_trial_subscription_to_paid(
         return None
 
     final_squads = await _resolve_connected_squads(db, connected_squads, user_id=trial_subscription.user_id)
+    if copy_key is not None:
+        # Триал становится копией тарифа: ключ — до записи тарифа, иначе строка
+        # столкнётся с уже живой подпиской этого тарифа в частичном индексе.
+        trial_subscription.copy_key = copy_key
     subscription = await extend_subscription(
         db,
         trial_subscription,
         days=duration_days,
+        remember_purchase_period=remember_purchase_period,
         tariff_id=tariff_id,
         traffic_limit_gb=traffic_limit_gb,
         device_limit=device_limit if device_limit is not None else settings.DEFAULT_DEVICE_LIMIT,
@@ -564,6 +845,7 @@ async def _convert_trial_subscription_to_paid(
         reset_used_traffic=True if trial_subscription.status == SubscriptionStatus.EXPIRED.value else None,
         paid_traffic_reset=True,
         commit=commit,
+        paid_period=True,
     )
 
     logger.info(
@@ -609,10 +891,31 @@ async def _trial_conversion_candidate(
     return result.scalar_one_or_none()
 
 
+async def _same_tariff_purchase_target(
+    db: AsyncSession,
+    user_id: int,
+    tariff_id: int,
+    *,
+    as_copy: bool,
+) -> Subscription | None:
+    """Подписка покупаемого тарифа, которую платная покупка увидит первой.
+
+    Обычная покупка смотрит на свежайшую подписку тарифа (живую или нет) и
+    реанимирует её, только если она истекла. Покупка копии рядом с живой
+    подпиской тарифа реанимирует истёкшую копию, если она есть, — человек сохраняет
+    её ссылку и аккаунт панели, — а живые не трогает.
+    """
+    if as_copy:
+        return await _latest_expired_subscription_of_tariff(db, user_id, tariff_id)
+    return await get_subscription_by_user_and_tariff(db, user_id, tariff_id, include_inactive=True)
+
+
 async def resolve_trial_conversion_candidate(
     db: AsyncSession,
     user_id: int,
     tariff_id: int,
+    *,
+    as_copy: bool = False,
 ) -> Subscription | None:
     """Кандидат конверсии триала, каким его увидит ``create_paid_subscription``.
 
@@ -622,9 +925,10 @@ async def resolve_trial_conversion_candidate(
     если у юзера есть EXPIRED подписка ПОКУПАЕМОГО тарифа, создание уйдёт в
     revive-ветку (#3004) и конверсии не будет — возвращаем None, чтобы
     вызывающий обращался с триалом по-старому (kill + перенос остатка +
-    отключение панельного юзера).
+    отключение панельного юзера). ``as_copy`` — покупка копии тарифа, её
+    передают и в ``create_paid_subscription`` (через ``copy_key``).
     """
-    existing = await get_subscription_by_user_and_tariff(db, user_id, tariff_id, include_inactive=True)
+    existing = await _same_tariff_purchase_target(db, user_id, tariff_id, as_copy=as_copy)
     if existing is not None and existing.status == SubscriptionStatus.EXPIRED.value:
         return None
     return await _trial_conversion_candidate(db, user_id, existing)
@@ -642,9 +946,11 @@ async def create_paid_subscription(
     tariff_id: int | None = None,
     commit: bool = True,
     conversion_trial: Subscription | None = None,
+    copy_key: str | None = None,
+    remember_purchase_period: bool = False,
 ) -> Subscription:
-    # Multi-tariff invariant: at most ONE subscription per (user, tariff). If a
-    # subscription for this tariff has EXPIRED, revive it in place instead of
+    # Multi-tariff: an ordinary purchase keeps ONE subscription per (user, tariff).
+    # If a subscription for this tariff has EXPIRED, revive it in place instead of
     # inserting a duplicate — the partial unique index only guards the alive
     # statuses, so expired duplicates otherwise piled up. This includes an EXPIRED
     # TRIAL of the same tariff: re-purchasing converts it in place
@@ -654,13 +960,28 @@ async def create_paid_subscription(
     # This makes the bot/guest paths match the cabinet purchase flow. Scope still
     # narrow: an ACTIVE/LIMITED tariff falls through to the insert (its unique-index
     # "already active" handling); classic mode (tariff_id is None) creates fresh.
+    #
+    # ``copy_key`` — the user explicitly bought ANOTHER copy of a tariff they
+    # already have live. The copy revives an expired subscription of that tariff
+    # if there is one (keeping its link), otherwise converts a trial or inserts a
+    # new row; every path stamps the key, so the copy never collides with the live
+    # ordinary subscription in the partial index.
+    if copy_key is not None and not settings.is_multi_tariff_enabled():
+        # Копии — часть мультитарифа; в одиночном режиме ключ не должен обходить индекс.
+        copy_key = None
+    as_copy = copy_key is not None
+    if as_copy and not is_trial:
+        await ensure_new_tariff_copy_allowed(db, user_id, copy_key)
     if not is_trial and tariff_id is not None and settings.is_multi_tariff_enabled():
-        _existing = await get_subscription_by_user_and_tariff(db, user_id, tariff_id, include_inactive=True)
+        _existing = await _same_tariff_purchase_target(db, user_id, tariff_id, as_copy=as_copy)
         if _existing is not None and _existing.status == SubscriptionStatus.EXPIRED.value:
+            if as_copy:
+                _existing.copy_key = copy_key
             return await _revive_paid_subscription(
                 db,
                 _existing,
                 duration_days=duration_days,
+                remember_purchase_period=remember_purchase_period,
                 traffic_limit_gb=traffic_limit_gb,
                 device_limit=device_limit,
                 connected_squads=connected_squads,
@@ -687,17 +1008,26 @@ async def create_paid_subscription(
                 _trial_candidate,
                 tariff_id=tariff_id,
                 duration_days=duration_days,
+                remember_purchase_period=remember_purchase_period,
                 traffic_limit_gb=traffic_limit_gb,
                 device_limit=device_limit,
                 connected_squads=connected_squads,
                 commit=commit,
+                copy_key=copy_key,
             )
             if _converted is not None:
                 return _converted
             # Гонка: кандидат уже конвертирован конкурентной покупкой — падаем
             # в обычную вставку (две платные подписки, как до фикса).
 
-    end_date = datetime.now(UTC) + timedelta(days=duration_days)
+    if tariff_id is not None and not as_copy and await _has_live_subscription_of_tariff(db, user_id, tariff_id):
+        # Тот же отказ, что давал частичный индекс до копий: рядом с живой копией
+        # обычная вставка индекс не задела бы и молча завела бы ещё одну подписку.
+        raise TariffAlreadyActiveError(user_id, tariff_id)
+
+    # Начало и конец — от одного момента: запросы ниже не должны укорачивать срок.
+    start_date = datetime.now(UTC)
+    end_date = start_date + timedelta(days=duration_days)
 
     if device_limit is None:
         device_limit = settings.DEFAULT_DEVICE_LIMIT
@@ -710,7 +1040,8 @@ async def create_paid_subscription(
         user_id=user_id,
         status=SubscriptionStatus.ACTIVE.value,
         is_trial=is_trial,
-        start_date=datetime.now(UTC),
+        last_purchased_period_days=duration_days if remember_purchase_period and not is_trial else None,
+        start_date=start_date,
         end_date=end_date,
         traffic_limit_gb=traffic_limit_gb,
         device_limit=device_limit,
@@ -720,6 +1051,7 @@ async def create_paid_subscription(
         autopay_days_before=settings.DEFAULT_AUTOPAY_DAYS_BEFORE,
         tariff_id=tariff_id,
         remnawave_short_id=short_id,
+        copy_key=copy_key,
     )
 
     db.add(subscription)
@@ -837,21 +1169,14 @@ async def replace_subscription(
     subscription.start_date = current_time
     subscription.end_date = current_time + timedelta(days=duration_days)
     subscription.pending_panel_expire_at = subscription.end_date
+    from app.services.traffic_paid_period import restart_paid_period
+
+    restart_paid_period(subscription, now=current_time)
     subscription.traffic_limit_gb = traffic_limit_gb
     subscription.traffic_used_gb = 0.0
 
-    # Удаляем записи TrafficPurchase перед сбросом purchased_traffic_gb.
-    # synchronize_session='fetch' — корректно инвалидирует ORM identity map
-    # на случай если ранее в сессии были загружены TrafficPurchase объекты.
-    from app.database.models import TrafficPurchase
-
-    await db.execute(
-        delete(TrafficPurchase)
-        .where(TrafficPurchase.subscription_id == subscription.id)
-        .execution_options(synchronize_session='fetch')
-    )
-    subscription.purchased_traffic_gb = 0  # Сбрасываем докупленный трафик при замене подписки
-    subscription.traffic_reset_at = None  # Сбрасываем дату сброса трафика
+    # Неистёкшие докупки оплачены отдельно и живут до своего срока, даже если сама подписка истекла.
+    await _apply_base_limit_preserving_active_purchases(db, subscription, traffic_limit_gb, now=current_time)
     subscription.device_limit = device_limit
     subscription.connected_squads = list(new_squads)
     subscription.subscription_url = None
@@ -860,6 +1185,13 @@ async def replace_subscription(
     subscription.autopay_enabled = new_autopay_enabled
     subscription.autopay_days_before = new_autopay_days_before
     subscription.updated_at = current_time
+
+    if getattr(subscription, 'traffic_accounting_mode', None) == 'managed':
+        from uuid import uuid4
+
+        from app.services.traffic_base_grant_service import stage_paid_base_grant
+
+        await stage_paid_base_grant(db, subscription, operation_key=f'replace:{uuid4().hex}')
 
     if commit:
         await db.commit()
@@ -907,9 +1239,32 @@ async def replace_subscription(
     return subscription
 
 
-async def _lock_subscription_row(db: AsyncSession, subscription: Subscription) -> None:
-    """Берёт `SELECT ... FOR UPDATE` lock на строку Subscription и обновляет
-    атрибуты, чувствительные к гонке с `add_subscription_traffic`.
+class SubscriptionChangedUnderLock(RuntimeError):
+    """Пока ждали lock, подписку изменили так, что решение вызывающего устарело.
+
+    Например, её отключили (DISABLED), а продление подняло бы её обратно в
+    ACTIVE, или сменили тариф, а вызывающий считал условия по прежнему. Вызывающий
+    откатывает транзакцию и сообщает о неудаче; повтор увидит свежее состояние.
+    """
+
+    def __init__(self, subscription_id: int, fields: Iterable[str]) -> None:
+        self.subscription_id = subscription_id
+        self.fields = tuple(sorted(fields))
+        super().__init__(f'subscription {subscription_id} changed while waiting for its lock: {", ".join(self.fields)}')
+
+
+# Поля, которые перечитываются под lock'ом. Трафик меняет параллельный
+# add_subscription_traffic, срок/статус/тариф — параллельные продления, смена
+# тарифа, отключение.
+_LOCK_TRAFFIC_FIELDS = ('traffic_limit_gb', 'purchased_traffic_gb', 'traffic_reset_at', 'traffic_accounting_mode')
+# panel_disabled_at: продление не должно поднять подписку, которую панель отключила, пока ждали lock.
+_LOCK_STATE_FIELDS = ('end_date', 'status', 'is_trial', 'tariff_id', 'panel_disabled_at')
+_NOT_LOADED = object()
+
+
+async def _lock_subscription_row(db: AsyncSession, subscription: Subscription) -> frozenset[str]:
+    """Берёт `SELECT ... FOR UPDATE` lock на строку Subscription и перечитывает
+    атрибуты, которые могли поменяться, пока ждали lock.
 
     Без refresh()'а после lock'а мы продолжили бы читать stale значения из
     ORM identity map (они были загружены ДО lock'а): TOCTOU был бы закрыт
@@ -918,12 +1273,39 @@ async def _lock_subscription_row(db: AsyncSession, subscription: Subscription) -
 
     Идемпотентно: повторный lock в той же транзакции — noop (Postgres держит
     лок до конца транзакции).
+
+    Значения, которые вызывающий уже поменял в этой транзакции (обнулил срок
+    триала, вернул лимит из оверлея грейса), не трогаем — refresh их бы стёр.
+    Если вызывающий поменял лимит трафика, а докупки под lock'ом изменились,
+    сохраняем его базу: лимит сдвигается на разницу докупок.
+
+    Возвращает имена перечитанных полей, значение которых под lock'ом оказалось
+    другим, чем видел вызывающий. При смене тарифа загруженная связь ``tariff``
+    перечитывается вместе с ``tariff_id``.
     """
     await db.execute(select(Subscription.id).where(Subscription.id == subscription.id).with_for_update())
-    # Подтягиваем поля, которые могут быть обновлены конкурентным add_subscription_traffic
-    await db.refresh(
-        subscription, ['traffic_limit_gb', 'purchased_traffic_gb', 'traffic_reset_at', 'traffic_accounting_mode']
+    state = sa_inspect(subscription, raiseerr=False)
+    if state is None:
+        await db.refresh(subscription, list(_LOCK_TRAFFIC_FIELDS))
+        return frozenset()
+
+    names = (*_LOCK_TRAFFIC_FIELDS, *_LOCK_STATE_FIELDS)
+    pending = {name for name in names if state.attrs[name].history.has_changes()}
+    fresh = [name for name in names if name not in pending]
+    before = {name: state.dict.get(name, _NOT_LOADED) for name in fresh}
+    if fresh:
+        # Пустой список refresh() понял бы как «все атрибуты» и стёр бы изменения вызывающего.
+        await db.refresh(subscription, fresh)
+
+    changed = frozenset(
+        name for name in fresh if before[name] is not _NOT_LOADED and state.dict.get(name) != before[name]
     )
+    if 'traffic_limit_gb' in pending and 'purchased_traffic_gb' in changed and subscription.traffic_limit_gb:
+        delta = (subscription.purchased_traffic_gb or 0) - (before['purchased_traffic_gb'] or 0)
+        subscription.traffic_limit_gb = max(subscription.traffic_limit_gb + delta, 0)
+    if 'tariff_id' in changed and 'tariff' in state.dict:
+        await db.refresh(subscription, ['tariff'])
+    return changed
 
 
 async def _housekeep_expired_purchases(
@@ -1061,12 +1443,11 @@ async def _expired_purchase_drop_must_wait(
         return False
 
     from app.database.crud.tariff import get_tariff_by_id
-    from app.external.remnawave_api import TrafficLimitStrategy
-    from app.services.panel_sync.traffic_strategy import get_traffic_reset_strategy
+    from app.services.panel_sync.traffic_strategy import counter_resets_periodically
 
     tariff = await get_tariff_by_id(db, subscription.tariff_id) if subscription.tariff_id else None
-    if get_traffic_reset_strategy(tariff) == TrafficLimitStrategy.NO_RESET:
-        return False  # панель сама не сбросит — ждать нечего
+    if not counter_resets_periodically(tariff):
+        return False  # счётчик сам не обнулится — ждать нечего
 
     from app.services.traffic_package_usage import read_panel_used_gb
 
@@ -1156,8 +1537,9 @@ async def _apply_base_limit_preserving_active_purchases(
     у каждого свой срок жизни, и renewal/смена тарифа основной подписки не должна их
     обнулять. Без этого юзер видит «трафик слетел после продления».
 
-    Если `base_limit_gb == 0` (безлимит) — total остаётся 0, докупки не складываются с
-    безлимитом (это семантически не имеет смысла). Истёкшие пакеты всё равно подчищаем.
+    Если `base_limit_gb == 0` (безлимит) — total и `purchased_traffic_gb` равны 0: докупки
+    с безлимитом не складываются. Сами строки активных пакетов остаются до своего срока,
+    чтобы возврат на лимитный тариф вернул оплаченный трафик.
 
     Возвращает (active_purchased_gb, fresh_total_limit_gb).
     """
@@ -1166,30 +1548,10 @@ async def _apply_base_limit_preserving_active_purchases(
     # Lock subscription row — защита от lost update с конкурентным add_subscription_traffic
     await _lock_subscription_row(db, subscription)
 
-    # Безлимит — на безлимитном тарифе докупки не имеют смысла. Удаляем ВСЕ
-    # TrafficPurchase (включая активные), чтобы они не "воскресли" при возврате
-    # на лимитный тариф. Логируем для аудита: если у юзера были оплаченные
-    # активные пакеты, это видно в логе (полезно для решений о компенсации).
     if base_limit_gb == 0:
-        active_check = await db.execute(
-            select(TrafficPurchase).where(
-                TrafficPurchase.subscription_id == subscription.id,
-                TrafficPurchase.expires_at > now,
-            )
-        )
-        dropped_active = active_check.scalars().all()
-        if dropped_active:
-            logger.warning(
-                '⚠️ Переход на безлимит при активных TrafficPurchase — пакеты удаляются',
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                dropped_count=len(dropped_active),
-                dropped_total_gb=sum(p.traffic_gb for p in dropped_active),
-                dropped_ids=[p.id for p in dropped_active],
-            )
         await db.execute(
             delete(TrafficPurchase)
-            .where(TrafficPurchase.subscription_id == subscription.id)
+            .where(TrafficPurchase.subscription_id == subscription.id, TrafficPurchase.expires_at <= now)
             .execution_options(synchronize_session='fetch')
         )
         subscription.traffic_limit_gb = 0
@@ -1295,6 +1657,8 @@ async def extend_subscription(
     paid_traffic_reset: bool | None = None,
     commit: bool = True,
     provider_charge: bool = False,
+    remember_purchase_period: bool = False,
+    paid_period: bool = False,
 ) -> Subscription:
     """Продлевает подписку на указанное количество дней.
 
@@ -1318,6 +1682,10 @@ async def extend_subscription(
             сбрасывает (или нет) счётчик в панели — иначе бот показывает расход 0,
             а панель настоящий. ``None`` — прежнее правило: при смене тарифа по
             ``RESET_TRAFFIC_ON_TARIFF_SWITCH``, при продлении всегда.
+        paid_period: дни ОПЛАЧЕНЫ (покупка, продление, оплаченная смена тарифа).
+            Только такие дни двигают якоря цикла MONTH_PAID_PERIOD. Бонусы,
+            промокоды, колесо, конкурсы и дни от админа оставляют ``False``:
+            иначе они считались бы досрочным продлением и давали лишнюю базу.
     """
     current_time = datetime.now(UTC)
 
@@ -1325,7 +1693,27 @@ async def extend_subscription(
     # Защищает от гонки с параллельным add_subscription_traffic (тот тоже берёт lock).
     # Повторный lock в той же транзакции — noop (SubscriptionRenewalService уже мог
     # взять lock через with_for_update).
-    await _lock_subscription_row(db, subscription)
+    changed_under_lock = await _lock_subscription_row(db, subscription)
+    if (
+        days > 0
+        and 'status' in changed_under_lock
+        and subscription.status == SubscriptionStatus.DISABLED.value
+        and getattr(subscription, 'panel_disabled_at', None) is None
+    ):
+        # Вызывающий видел подписку живой, а её отключили, пока он ждал lock.
+        # Продление подняло бы её в ACTIVE и отменило чужое решение. Тот, кто
+        # продлевает отключённую подписку намеренно, видит DISABLED до lock'а.
+        # Отключение из панели — не отказ: оплаченные дни добавляются, а подписка
+        # остаётся отключённой (ниже), как при любом продлении такой подписки.
+        raise SubscriptionChangedUnderLock(subscription.id, ['status'])
+    if 'tariff_id' in changed_under_lock and (
+        tariff_id is not None
+        or traffic_limit_gb is not None
+        or device_limit is not None
+        or connected_squads is not None
+    ):
+        # Условия (и цену) вызывающий считал по тарифу, которого у подписки уже нет.
+        raise SubscriptionChangedUnderLock(subscription.id, ['tariff_id'])
     if not provider_charge:
         from app.services.cispay_recurrent_guard import has_live_cispay
         from app.services.payhot_recurrent_guard import CONFLICT_MESSAGE, has_live_payhot
@@ -1334,6 +1722,8 @@ async def extend_subscription(
             raise ValueError(CONFLICT_MESSAGE)
         if await has_live_cispay(db, subscription.id):
             raise ValueError('Сначала отключите автоплатёж CisPay и дождитесь подтверждения отключения.')
+    if remember_purchase_period and days > 0:
+        subscription.last_purchased_period_days = days
     original_base_gb = max(0, (subscription.traffic_limit_gb or 0) - (subscription.purchased_traffic_gb or 0))
 
     if days > 0:
@@ -1356,6 +1746,7 @@ async def extend_subscription(
     # Включает переход из классического режима (tariff_id=None) в тарифный
     was_trial = subscription.is_trial
     is_trial_conversion = was_trial and convert_trial and (tariff_id is not None or paid_trial_conversion)
+    previous_tariff_id = subscription.tariff_id
     is_tariff_change = tariff_id is not None and (subscription.tariff_id is None or tariff_id != subscription.tariff_id)
 
     # Флаг: была ли housekeeping-ветка вызвана. Если нет — в конце прогоним
@@ -1373,6 +1764,7 @@ async def extend_subscription(
     if is_tariff_change:
         logger.info('🔄 Обнаружена СМЕНА тарифа', tariff_id=subscription.tariff_id, tariff_id_2=tariff_id)
 
+    previous_end_date = subscription.end_date
     if days < 0:
         subscription.end_date = subscription.end_date + timedelta(days=days)
         logger.info('📅 Срок подписки уменьшен', abs=abs(days), end_date=subscription.end_date)
@@ -1421,6 +1813,26 @@ async def extend_subscription(
         subscription.end_date = current_time + timedelta(days=days)
         logger.info('📅 Подписка истекла, устанавливаем новую дату окончания', days=days)
 
+    if days > 0 and paid_period:
+        # Якоря цикла MONTH_PAID_PERIOD ведём для любого тарифа: его могут
+        # перевести в этот режим позже. Смена тарифа перезапускает цикл, только
+        # если по тем же правилам обнуляется расход (оплаченное переключение);
+        # бесплатное переключение свежей базы не даёт.
+        from app.services.traffic_paid_period import advance_paid_period
+
+        switch_restarts = is_tariff_change and (
+            reset_used_traffic if reset_used_traffic is not None else settings.RESET_TRAFFIC_ON_TARIFF_SWITCH
+        )
+        lapsed = previous_end_date is None or previous_end_date <= current_time
+        # Живая подписка, сменившая тариф без сброса расхода, остаётся в своём цикле.
+        if not is_tariff_change or switch_restarts or is_trial_conversion or lapsed:
+            advance_paid_period(
+                subscription,
+                previous_end=previous_end_date,
+                now=current_time,
+                restarted=bool(is_trial_conversion or switch_restarts),
+            )
+
     # УДАЛЕНО: Автоматическая конвертация триала по длительности
     # Теперь триал конвертируется ТОЛЬКО после успешного коммита продления
     # и ТОЛЬКО вызывающей функцией (например, _auto_extend_subscription)
@@ -1433,7 +1845,16 @@ async def extend_subscription(
         days=days,
     )
 
-    if days > 0 and subscription.status in (
+    if days > 0 and getattr(subscription, 'panel_disabled_at', None) is not None:
+        # Срок продлевается, но отключение из панели снимают только панель и админ:
+        # иначе продление (на бесплатном тарифе — за 0 ₽) было бы кнопкой
+        # «включить» для подписки, отключённой лимитером.
+        logger.info(
+            '🔄 Подписка продлена, но остаётся отключённой из панели',
+            subscription_id=subscription.id,
+            status=subscription.status,
+        )
+    elif days > 0 and subscription.status in (
         SubscriptionStatus.EXPIRED.value,
         SubscriptionStatus.DISABLED.value,
         SubscriptionStatus.LIMITED.value,
@@ -1588,6 +2009,12 @@ async def extend_subscription(
             # Переход на суточный тариф - сбрасываем флаги
             subscription.is_daily_paused = False
             subscription.last_daily_charge_at = None  # Будет установлено при первом списании
+            if previous_tariff_id is not None:
+                from app.utils.subscription_utils import daily_devices_billing_version_after_switch
+
+                subscription.daily_devices_billing_version = daily_devices_billing_version_after_switch(
+                    new_tariff, subscription.device_limit
+                )
             logger.info('🔄 Переход на суточный тариф: сброшены daily флаги')
         elif old_was_daily:
             # Переход с суточного на обычный тариф - очищаем daily поля
@@ -1649,6 +2076,10 @@ async def extend_subscription(
             )
             == 'suspended'
         )
+    if days > 0 and paid_period and not account_suspended:
+        from app.services.traffic_paid_period import align_managed_paid_period_refresh
+
+        await align_managed_paid_period_refresh(db, subscription, now=current_time)
     # None means a day-only bonus, False an explicit paid extension without
     # reset, True a paid reset. Bonus days cannot re-arm a retired zero limit.
     rearm_suspended = account_suspended and days > 0 and paid_traffic_reset is not None
@@ -1682,7 +2113,14 @@ async def extend_subscription(
     # refund guard would otherwise roll back (a no-op for the committed extension) and
     # refund a subscription that was actually delivered.
     try:
-        await clear_notifications(db, subscription.id, commit=commit)
+        if commit:
+            await clear_notifications(db, subscription.id, commit=True)
+        else:
+            # Транзакция вызывающего ещё открыта: ошибка запроса прервала бы её
+            # целиком (PostgreSQL), и его commit молча стал бы откатом. SAVEPOINT
+            # откатывает только эту уборку.
+            async with db.begin_nested():
+                await clear_notifications(db, subscription.id, commit=False)
     except Exception as clear_err:
         logger.warning('Failed to clear notifications on extend', error=clear_err)
         if commit:
@@ -1712,9 +2150,15 @@ async def extend_subscription(
     # Kill other trial subscriptions if this extension converts trial to paid
     if not subscription.is_trial and days > 0:
         try:
-            killed = await deactivate_user_trial_subscriptions(
-                db, subscription.user_id, exclude_subscription_id=subscription.id
-            )
+            if commit:
+                killed = await deactivate_user_trial_subscriptions(
+                    db, subscription.user_id, exclude_subscription_id=subscription.id
+                )
+            else:
+                async with db.begin_nested():
+                    killed = await deactivate_user_trial_subscriptions(
+                        db, subscription.user_id, exclude_subscription_id=subscription.id
+                    )
             if killed:
                 logger.info(
                     'Deactivated trial subscriptions on extend',
@@ -1923,9 +2367,31 @@ async def update_subscription_autopay(
     return subscription
 
 
-async def deactivate_subscription(db: AsyncSession, subscription: Subscription, *, commit: bool = True) -> Subscription:
+async def deactivate_subscription(
+    db: AsyncSession,
+    subscription: Subscription,
+    *,
+    commit: bool = True,
+    channel_pause: bool = False,
+    panel_disable: bool = False,
+) -> Subscription:
+    """Отключить подписку.
+
+    ``channel_pause=True`` — только для паузы за выход из обязательного канала:
+    такую паузу (и только её) снимает возвращение в канал. Любое другое
+    отключение метку паузы стирает, даже если подписка уже была DISABLED, —
+    иначе реподписка сняла бы отключение админа или панели.
+
+    ``panel_disable=True`` — подписку отключили в панели (лимитер устройств, админ
+    в панели), а бот только узнал об этом. Такое отключение бот сам не снимает
+    (см. ``Subscription.panel_disabled_at``).
+    """
+    now = datetime.now(UTC)
+    if panel_disable:
+        subscription.panel_disabled_at = now
     subscription.status = SubscriptionStatus.DISABLED.value
-    subscription.updated_at = datetime.now(UTC)
+    subscription.channel_paused_at = now if channel_pause else None
+    subscription.updated_at = now
 
     if commit:
         await db.commit()
@@ -1946,6 +2412,7 @@ async def reset_subscription(db: AsyncSession, subscription: Subscription, *, co
     """
     now = datetime.now(UTC)
     subscription.status = SubscriptionStatus.DISABLED.value
+    subscription.channel_paused_at = None  # отключение админа, а не пауза за канал
     subscription.end_date = now  # обнуляем срок — наспамленные дни больше не переносятся
     subscription.connected_squads = []
     subscription.traffic_used_gb = 0.0
@@ -1976,6 +2443,16 @@ async def reactivate_subscription(db: AsyncSession, subscription: Subscription, 
         getattr(subscription, 'traffic_accounting_mode', None) in ('managed', 'migrating')
         and subscription.status == SubscriptionStatus.DISABLED.value
     ):
+        return subscription
+
+    # То же для отключения из панели в любом режиме: снимают его только панель и
+    # админ (см. Subscription.panel_disabled_at).
+    if getattr(subscription, 'panel_disabled_at', None) is not None:
+        logger.info(
+            'Реактивация пропущена: подписка отключена из панели',
+            subscription_id=subscription.id,
+            user_id=subscription.user_id,
+        )
         return subscription
 
     now = datetime.now(UTC)
@@ -2381,6 +2858,10 @@ async def wipe_trial_subscriptions(db: AsyncSession, subscriptions) -> int:
         raise
 
     await db.execute(delete(Subscription).where(Subscription.id.in_(subscription_ids)))
+
+    # Это сброс триала: отметку «триал получен» снимаем вместе со строкой, иначе
+    # кнопка «Сбросить триалы» перестала бы открывать триал заново.
+    await db.execute(update(User).where(User.id.in_(list(set(subscription_users.values())))).values(trial_used_at=None))
 
     # single-tariff: панель-юзер на уровне пользователя — чистим устаревшую панельную
     # идентичность, чтобы синк по ней ничего не восстанавливал. Историческую колонку
@@ -2871,8 +3352,12 @@ async def create_sbp_pending_subscription(
     *,
     device_limit: int | None = None,
     commit: bool = True,
+    copy_key: str | None = None,
 ) -> Subscription:
     """Заготовка подписки под СБП-оформление (покупка через Platega-рекуррент).
+
+    ``copy_key`` — заготовка под копию тарифа, который у человека уже живёт:
+    первый чардж сделает её живой, и без ключа она упёрлась бы в частичный индекс.
 
     Создаётся сразу ИСТЁКШЕЙ (end_date=сейчас): доступ не выдаётся, панель не
     трогается. Первый CONFIRMED-чардж Platega продлит её по каденсу —
@@ -2881,6 +3366,9 @@ async def create_sbp_pending_subscription(
     panel-юзера. Если юзер так и не подтвердит привязку в банке — остаётся
     безвредная истёкшая запись без доступа.
     """
+    if copy_key is not None and not settings.is_multi_tariff_enabled():
+        copy_key = None
+    await ensure_new_tariff_copy_allowed(db, user_id, copy_key)
     squads = list(tariff.allowed_squads or [])
     if not squads:
         # Пустой allowed_squads = «все серверы» — зеркально покупке с баланса
@@ -2905,6 +3393,7 @@ async def create_sbp_pending_subscription(
         autopay_enabled=False,
         autopay_days_before=settings.DEFAULT_AUTOPAY_DAYS_BEFORE,
         remnawave_short_id=short_id,
+        copy_key=copy_key,
     )
 
     db.add(subscription)
@@ -2988,6 +3477,9 @@ async def activate_pending_subscription(
         status=pending_subscription.status,
     )
 
+    if pending_subscription.is_trial:
+        await _lock_and_mark_paid_trial(db, user_id, pending_subscription.id)
+
     # Обновляем статус подписки на ACTIVE
     current_time = datetime.now(UTC)
     pending_subscription.status = SubscriptionStatus.ACTIVE.value
@@ -2997,10 +3489,15 @@ async def activate_pending_subscription(
         effective_start = pending_subscription.start_date or current_time
         effective_start = max(effective_start, current_time)
         pending_subscription.end_date = effective_start + timedelta(days=period_days)
+        if period_days > 0 and not pending_subscription.is_trial:
+            pending_subscription.last_purchased_period_days = period_days
 
     # Обновляем дату начала, если она не установлена или в прошлом
     if not pending_subscription.start_date or pending_subscription.start_date < current_time:
         pending_subscription.start_date = current_time
+    from app.services.traffic_paid_period import restart_paid_period
+
+    restart_paid_period(pending_subscription, now=pending_subscription.start_date)
 
     pending_subscription.pending_panel_expire_at = pending_subscription.end_date
     await db.commit()
@@ -3049,6 +3546,14 @@ async def activate_pending_trial_subscription(
         pending_subscription_id=pending_subscription.id,
         status=pending_subscription.status,
     )
+
+    await _lock_and_mark_paid_trial(db, user_id, pending_subscription.id)
+    if pending_subscription.status != SubscriptionStatus.PENDING.value:
+        # Пока ждали блокировку, ту же подписку активировал параллельный вебхук.
+        logger.warning(
+            'Триальная подписка уже активирована параллельно', subscription_id=subscription_id, user_id=user_id
+        )
+        return None
 
     # Обновляем статус подписки на ACTIVE
     current_time = datetime.now(UTC)
@@ -3131,6 +3636,38 @@ async def get_daily_subscriptions_for_charge(db: AsyncSession) -> list[Subscript
     return list(subscriptions)
 
 
+def _channel_pause_in_force():
+    """Подписка на паузе за выход из канала, и человек туда ещё не вернулся.
+
+    Метка паузы одна не годится: после истёкших суток её никто не снимет, и вернувшийся
+    в канал остался бы без подписки. Поэтому смотрим и на записанное членство.
+    """
+    if not settings.CHANNEL_IS_REQUIRED_SUB:
+        return false()
+    return and_(
+        Subscription.channel_paused_at.is_not(None),
+        select(UserChannelSubscription.id)
+        .join(RequiredChannel, RequiredChannel.channel_id == UserChannelSubscription.channel_id)
+        .where(
+            UserChannelSubscription.telegram_id == User.telegram_id,
+            UserChannelSubscription.is_member.is_(False),
+            RequiredChannel.is_active.is_(True),
+        )
+        .correlate(User)
+        .exists(),
+    )
+
+
+async def get_channel_paused_subscription_ids(db: AsyncSession, user_id: int) -> set[int]:
+    """Подписки человека, которые нельзя возобновлять, пока он не вернулся в канал."""
+    result = await db.execute(
+        select(Subscription.id)
+        .join(User, Subscription.user_id == User.id)
+        .where(User.id == user_id, _channel_pause_in_force())
+    )
+    return set(result.scalars().all())
+
+
 async def get_disabled_daily_subscriptions_for_resume(
     db: AsyncSession,
 ) -> list[Subscription]:
@@ -3158,6 +3695,10 @@ async def get_disabled_daily_subscriptions_for_resume(
                 # Не возобновляем подписки, приостановленные пользователем вручную
                 # is_(False) не ловит NULL, поэтому добавляем OR is_(None)
                 (Subscription.is_daily_paused.is_(False) | Subscription.is_daily_paused.is_(None)),
+                # Отключённую из панели возобновление не включит — и списывать за неё нельзя.
+                Subscription.panel_disabled_at.is_(None),
+                # Вышедшему из обязательного канала подписку вернёт возвращение в канал, а не оплата.
+                not_(_channel_pause_in_force()),
                 # Баланс пользователя > 0 (permissive pre-filter;
                 # actual discounted price check happens in _process_single_charge)
                 User.balance_kopeks > 0,
@@ -3203,6 +3744,7 @@ async def get_expired_daily_subscriptions_for_recovery(db: AsyncSession) -> list
                 # is_(False) не ловит NULL, поэтому добавляем OR is_(None)
                 (Subscription.is_daily_paused.is_(False) | Subscription.is_daily_paused.is_(None)),
                 Subscription.is_trial.is_(False),
+                not_(_channel_pause_in_force()),
                 # Только недавно экспайренные
                 Subscription.updated_at >= recovery_threshold,
                 # Баланс > 0 (permissive pre-filter;
@@ -3495,6 +4037,11 @@ async def get_subscription_by_user_and_tariff(
     ``uq_subscriptions_user_tariff_active`` only guards the alive statuses, so
     without this expired duplicates of the same tariff piled up for users.
     Prefers the freshest candidate (latest end_date) — an alive one, if any.
+
+    A user may hold several live copies of one tariff; callers that have nobody
+    to ask (rewards, coupons, webhooks) get the copy with the latest end date.
+    Where the user chooses, list them with
+    ``get_live_subscriptions_by_user_and_tariff`` instead.
     """
     statuses = _ALIVE_SUBSCRIPTION_STATUSES_TUPLE
     if include_inactive:
@@ -3515,6 +4062,45 @@ async def get_subscription_by_user_and_tariff(
         .limit(1)
     )
     return result.scalar_one_or_none()
+
+
+async def get_subscription_by_copy_key(db: AsyncSession, copy_key: str, user_id: int) -> Subscription | None:
+    """Подписка, купленная (или реанимированная) покупкой копии с этим ключом."""
+    result = await db.execute(
+        select(Subscription)
+        .options(selectinload(Subscription.tariff))
+        .where(Subscription.copy_key == copy_key, Subscription.user_id == user_id)
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def get_live_subscriptions_by_user_and_tariff(
+    db: AsyncSession,
+    user_id: int,
+    tariff_id: int,
+    *,
+    include_trial: bool = False,
+) -> list[Subscription]:
+    """Все живые платные подписки человека на тариф — копии, между которыми он выбирает.
+
+    Непустой список на витрине означает вопрос «продлить имеющуюся или купить ещё
+    одну». Триал сюда не входит: платная покупка его конвертирует, а не продлевает.
+    """
+    conditions = [
+        Subscription.user_id == user_id,
+        Subscription.tariff_id == tariff_id,
+        Subscription.status.in_(_ALIVE_SUBSCRIPTION_STATUSES_TUPLE),
+    ]
+    if not include_trial:
+        conditions.append(Subscription.is_trial.is_(False))
+    result = await db.execute(
+        select(Subscription)
+        .options(selectinload(Subscription.tariff))
+        .where(*conditions)
+        .order_by(Subscription.end_date.desc(), Subscription.id.desc())
+    )
+    return list(result.scalars().all())
 
 
 async def get_alive_trial_subscription(db: AsyncSession, user_id: int) -> Subscription | None:

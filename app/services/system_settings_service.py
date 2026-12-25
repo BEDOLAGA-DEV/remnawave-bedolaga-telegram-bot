@@ -54,6 +54,24 @@ def _title_from_key(key: str) -> str:
     return ' '.join(part.capitalize() for part in parts)
 
 
+def mask_url_credentials(value: str, *, mask_query: bool = True) -> str:
+    """Скрыть логин и пароль (и query, если ``mask_query``) в URL, оставив схему, хост и путь."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    try:
+        parts = urlsplit(value)
+        has_userinfo = '@' in parts.netloc
+        host = parts.netloc.rsplit('@', 1)[-1]
+    except ValueError:
+        return BotConfigurationService.SECRET_MASK
+    hide_query = mask_query and bool(parts.query)
+    if not has_userinfo and not hide_query:
+        return value
+    netloc = f'***@{host}' if has_userinfo else host
+    query = '***' if hide_query else parts.query
+    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+
+
 def _truncate(value: str, max_len: int = 60) -> str:
     value = value.strip()
     if len(value) <= max_len:
@@ -111,10 +129,16 @@ class BotConfigurationService:
         'WEB_API_DEFAULT_TOKEN',
         'WEB_API_TOKEN_HMAC_SECRET',
         'WEBHOOK_SECRET_TOKEN',
+        # Смена ключа шифрования анкет из UI сделала бы их нечитаемыми.
+        'RAFFLE_PII_ENCRYPTION_KEY',
     }
 
     READ_ONLY_KEYS: set[str] = set()
     PLAIN_TEXT_KEYS: set[str] = set()
+    # Секреты, которых не выдаёт имя: ссылки-подписки с ключом в пути и ИНН.
+    EXTRA_SECRET_KEYS: frozenset[str] = frozenset(
+        {'BSCHEK_REFERENCE_SUBSCRIPTION', 'DPICHECKER_REFERENCE_SUBSCRIPTION', 'NALOGO_INN'}
+    )
 
     # Placeholder returned to clients in place of a secret's real value. When this
     # exact sentinel comes back on an update, the write is skipped so the stored
@@ -131,6 +155,8 @@ class BotConfigurationService:
         """
         if key in cls.PLAIN_TEXT_KEYS:
             return False
+        if key in cls.EXTRA_SECRET_KEYS:
+            return True
         return any(keyword in key.upper() for keyword in ('TOKEN', 'SECRET', 'PASSWORD', 'PASSPHRASE', 'KEY'))
 
     @classmethod
@@ -145,9 +171,18 @@ class BotConfigurationService:
 
     @classmethod
     def mask_secret_value(cls, key: str, value: Any) -> Any:
-        """Return ``SECRET_MASK`` for a set secret string value, otherwise the value unchanged."""
+        """Return ``SECRET_MASK`` for a set secret string value, otherwise the value unchanged.
+
+        URL values keep scheme, host and path but lose credentials: DATABASE_URL/REDIS_URL
+        carry passwords, proxy URLs carry logins. Infrastructure URLs also lose the query
+        string (postback URLs carry tokens there); product links keep it.
+        """
         if cls.is_masked_secret(key, value):
             return cls.SECRET_MASK
+        if isinstance(value, str) and '://' in value:
+            from app.services.settings_access_policy import is_critical_setting
+
+            return mask_url_credentials(value, mask_query=is_critical_setting(key))
         return value
 
     CATEGORY_TITLES: dict[str, str] = {
@@ -455,6 +490,7 @@ class BotConfigurationService:
         'DISABLE_WEB_PAGE_PREVIEW': 'INTERFACE',
         'ENABLE_AUTOPAY': 'AUTOPAY',
         'DEFAULT_AUTOPAY_PERIOD_DAYS': 'AUTOPAY',
+        'AUTOPAY_USE_LAST_PURCHASED_PERIOD': 'AUTOPAY',
         'RESET_DEVICES_ON_RENEWAL': 'SUBSCRIPTIONS_CORE',
         'LOW_BALANCE_ALERT_EXPIRY_DAYS': 'NOTIFICATIONS',
         'ENABLE_NOTIFICATIONS': 'NOTIFICATIONS',
@@ -640,6 +676,8 @@ class BotConfigurationService:
             ChoiceOption('DAY', '📅 Ежедневно'),
             ChoiceOption('WEEK', '🗓 Еженедельно'),
             ChoiceOption('MONTH', '📆 Ежемесячно'),
+            ChoiceOption('MONTH_ROLLING', '🔄 Ежемесячно от даты создания'),
+            ChoiceOption('MONTH_PAID_PERIOD', '💳 Ежемесячно от начала оплаченного периода'),
         ],
         'SUPPORT_SYSTEM_MODE': [
             ChoiceOption('tickets', '🎫 Только тикеты'),
@@ -761,6 +799,11 @@ class BotConfigurationService:
     }
 
     SETTING_HINTS: dict[str, dict[str, str]] = {
+        'NALOGO_SEND_RECEIPT_TO_USER': {
+            'description': 'Отправлять чек NaloGO покупателю в Telegram или на почту.',
+            'warning': 'При отключении отправки через бота передайте чек покупателю другим способом.',
+            'dependencies': 'NALOGO_ENABLED',
+        },
         'SUBSCRIPTION_MIRROR_LINKS': {
             'description': 'Запасные адреса той же подписки в боте и кабинете.',
             'format': 'Название|https://домен; несколько адресов через ; или новую строку. До 100 адресов, название до 64 символов.',
@@ -785,6 +828,15 @@ class BotConfigurationService:
             'Поддерживаются периоды от 7 до 360 дней. Выключение скрывает новое подключение, '
             'но не отменяет действующие автоплатежи: отключайте их в карточке подписки.',
             'dependencies': 'CISPAY_ENABLED, CISPAY_SBP_ENABLED, CISPAY_SHOP_ID, CISPAY_API_KEY',
+        },
+        'ANORE_SEND_USER_IDENTITY': {
+            'description': 'Передавать в счёт Anore идентификатор покупателя (user_identity).',
+            'format': 'Булево значение (да/нет).',
+            'example': 'true',
+            'warning': 'Пользователь с Telegram передаётся по telegram_id, а его Anore сопоставляет между '
+            'всеми магазинами. Аккаунт без Telegram передаётся подтверждённой почтой или внутренним id, '
+            'гость — хэшем. Выключение убирает поле из новых счетов.',
+            'dependencies': 'ANORE_ENABLED',
         },
         'SUPPORT_ADMIN_TICKET_NOTIFICATIONS_ENABLED': {
             'description': 'Сообщать администраторам в Telegram о новых тикетах и ответах пользователей.',
@@ -1243,6 +1295,16 @@ class BotConfigurationService:
             'warning': 'Слишком низкое значение может вызвать частые напоминания, слишком высокое — ухудшить SLA.',
             'dependencies': 'SUPPORT_TICKET_SLA_ENABLED, SUPPORT_TICKET_SLA_REMINDER_COOLDOWN_MINUTES',
         },
+        'REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP': {
+            'description': (
+                'Сколько рефералов одного пригласившего за скользящие сутки получают бонус за первое '
+                'пополнение. Сверх лимита начисляется только комиссия.'
+            ),
+            'format': 'Целое число; 0 — без лимита.',
+            'example': '5',
+            'warning': 'Защищает от ферм фейковых аккаунтов по собственной ссылке; честным партнёрам нужен запас.',
+            'dependencies': 'REFERRAL_FIRST_TOPUP_BONUS_KOPEKS, REFERRAL_INVITER_BONUS_KOPEKS',
+        },
         'REFERRAL_WITHDRAWAL_REMINDER_ENABLED': {
             'description': (
                 'Повторно напоминать админам о заявках на вывод, которые ждут решения (аналог SLA тикетов).'
@@ -1274,6 +1336,26 @@ class BotConfigurationService:
             'example': '300',
             'warning': 'Применяется на следующем круге проверки, перезапуск не нужен.',
             'dependencies': 'REFERRAL_WITHDRAWAL_REMINDER_ENABLED',
+        },
+        'REFERRAL_WITHDRAWAL_EARNING_HOLD_DAYS': {
+            'description': (
+                'Созревание комиссии: к выводу доступны только реферальные начисления старше указанного числа дней. '
+                'Тратить начисления на подписку можно сразу.'
+            ),
+            'format': 'Целое число от 0 до 365 (дни). 0 — начисления доступны к выводу сразу.',
+            'example': '14',
+            'warning': 'Пользователь видит сумму «созревает» отдельной строкой; на уже созданные заявки не влияет.',
+            'dependencies': 'REFERRAL_WITHDRAWAL_ENABLED',
+        },
+        'REFERRAL_WITHDRAWAL_RISK_CONFIRM_THRESHOLD': {
+            'description': (
+                'Порог оценки риска заявки на вывод (0-100): заявку с оценкой не ниже порога админ одобряет '
+                'только с явным подтверждением «одобрить несмотря на риск».'
+            ),
+            'format': 'Целое число от 0 до 100. 0 — подтверждение не требуется.',
+            'example': '70',
+            'warning': 'Оценка берётся из анализа на момент создания заявки — та же, что видна в карточке.',
+            'dependencies': 'REFERRAL_WITHDRAWAL_ENABLED',
         },
         'USER_REMINDERS_CHECK_INTERVAL_MINUTES': {
             'description': 'Как часто бот отправляет пользователям напоминания в Telegram.',
@@ -1772,6 +1854,8 @@ class BotConfigurationService:
                 return cleaned
             if cls.is_secret_key(key):
                 return cls.SECRET_MASK
+            # Прокси, база и постбэки: адрес показываем, логин с паролем — нет.
+            cleaned = cls.mask_secret_value(key, cleaned)
             items = cls._split_comma_values(cleaned)
             if items:
                 return ', '.join(items)
@@ -2360,7 +2444,11 @@ class BotConfigurationService:
             try:
                 parsed_value = cls.deserialize_value(key, raw_value)
             except Exception as error:
-                logger.error('Не удалось применить настройку', key=key, error=error)
+                logger.error(
+                    'Не удалось применить настройку',
+                    key=key,
+                    error=type(error).__name__ if cls.is_secret_key(key) else error,
+                )
                 continue
 
             cls._overrides_raw[key] = raw_value
@@ -2555,8 +2643,10 @@ class BotConfigurationService:
             logger.info('Настройка сохранена в БД, но не применена: значение задаётся через окружение', key=key)
             cls._overrides_raw.pop(key, None)
         else:
+            cls._before_apply(key)
             cls._overrides_raw[key] = raw_value
             cls._apply_to_settings(key, value)
+            cls._after_apply(key)
 
         if key in {'WEB_API_DEFAULT_TOKEN', 'WEB_API_DEFAULT_TOKEN_NAME'}:
             await cls._sync_default_web_api_token()
@@ -2565,6 +2655,28 @@ class BotConfigurationService:
             from app.database.crud.tariff import load_period_prices_from_db
 
             await load_period_prices_from_db(db)
+
+    @classmethod
+    def _before_apply(cls, key: str) -> None:
+        """До того, как значение попадёт в память: закрыть то, что от него зависит."""
+        if key == 'DEFAULT_TRAFFIC_RESET_STRATEGY':
+            from app.services import traffic_reset_strategy_change
+
+            # Сканирование классических сбросов не берёт подписки по общей
+            # стратегии, пока сверка не применила к ним новое значение.
+            traffic_reset_strategy_change.mark_unsettled()
+
+    @classmethod
+    def _after_apply(cls, key: str) -> None:
+        """После применения: разбудить фоновую сверку.
+
+        Саму работу делает идемпотентная сверка воркера учёта трафика, а не этот
+        вызов: при ``commit=False`` транзакция вызывающего ещё не закоммичена.
+        """
+        if key == 'DEFAULT_TRAFFIC_RESET_STRATEGY':
+            from app.services import traffic_reset_strategy_change
+
+            traffic_reset_strategy_change.kick()
 
     @classmethod
     async def reset_value(
@@ -2594,7 +2706,9 @@ class BotConfigurationService:
             logger.info('Настройка сброшена в БД, используется значение из окружения', key=key)
         else:
             original = cls.get_original_value(key)
+            cls._before_apply(key)
             cls._apply_to_settings(key, original)
+            cls._after_apply(key)
 
         if key in {'WEB_API_DEFAULT_TOKEN', 'WEB_API_DEFAULT_TOKEN_NAME'}:
             await cls._sync_default_web_api_token()
@@ -2677,7 +2791,14 @@ class BotConfigurationService:
                 except Exception as error:
                     logger.error('Не удалось обновить конфигурацию сервиса автосинхронизации RemnaWave', error=error)
         except Exception as error:
-            logger.error('Не удалось применить значение', key=key, setting_value=value, error=error)
+            # Текст ошибки может содержать само значение, поэтому для секрета пишем только её тип.
+            secret = cls.is_secret_key(key)
+            logger.error(
+                'Не удалось применить значение',
+                key=key,
+                setting_value=cls.SECRET_MASK if secret else cls.mask_secret_value(key, value),
+                error=type(error).__name__ if secret else error,
+            )
 
     @staticmethod
     async def _sync_default_web_api_token() -> None:

@@ -17,11 +17,16 @@ from app.database.database import get_db
 from app.database.models import PaymentMethod, TransactionType
 from app.external.tribute import TributeService as TributeAPI
 from app.localization.texts import get_texts
+from app.logging_safety import webhook_fields
 from app.services.payment_service import PaymentService
+
+# Описание автосписания доната (recurrent_donation): по нему розыгрыши отличают рекуррент.
+from app.services.raffle.classifier import TRIBUTE_RECURRENT_DESCRIPTION_PREFIX
 from app.utils.user_utils import format_referrer_info
 
 
 logger = structlog.get_logger(__name__)
+
 # логгеры платёжных модулей не доходят ни до админ-чата и журнала ошибок (IGNORED_LOGGER_PREFIXES),
 # ни до файлов (ExcludePaymentFilter) — только stdout. Незачисленную оплату сообщаем логгером вне этих списков:
 # запись в system_error_events (страница системных ошибок, 30 дней), админ-чат, error.log.
@@ -82,7 +87,7 @@ class TributeService:
             logger.error('Некорректный JSON в Tribute webhook')
             return {'status': 'error', 'reason': 'invalid_json'}
 
-        logger.info('Получен Tribute webhook', dumps=json.dumps(webhook_data, ensure_ascii=False))
+        logger.info('Получен Tribute webhook', **webhook_fields(webhook_data))
 
         processed_data = await self.tribute_api.process_webhook(webhook_data)
         if not processed_data:
@@ -101,6 +106,19 @@ class TributeService:
         event_type = processed_data.get('event_type', 'payment')
         status = processed_data.get('status')
 
+        currency = processed_data.get('currency')
+        if event_type == 'payment' and status == 'paid' and currency and currency != 'RUB':
+            # amount у Tribute — в минорных единицах валюты доната: 15000 EUR-центов
+            # не 15000 копеек. Курса тут нет, зачислять нельзя — только вручную.
+            alert_logger.error(
+                'Tribute: донат не в рублях, оплата НЕ зачислена — зачислить вручную',
+                currency=currency,
+                amount_minor=processed_data.get('amount_kopeks'),
+                payment_id=processed_data.get('payment_id'),
+                user_telegram_id=processed_data.get('user_id'),
+            )
+            return {'status': 'ignored', 'reason': 'unsupported_currency'}
+
         if event_type == 'payment' and status == 'paid':
             await self._handle_successful_payment(processed_data)
         elif event_type == 'payment' and status == 'failed':
@@ -113,9 +131,13 @@ class TributeService:
     async def _handle_successful_payment(self, payment_data: dict[str, Any]):
         # ошибка не глотается — вебхук отвечает 5xx, Tribute повторяет доставку (5 мин … 8 ч,
         # около суток). Повтор безопасен: транзакция и баланс — один коммит, зачисленный payment_id пропускается.
-        # Но только ДО коммита: после него деньги уже на балансе, и 5xx здесь опасен — у синтетического
-        # ключа tribute_<tg>_<amount> повтор старше 24 ч зачисляется заново (см. create_unique_tribute_transaction).
+        # Но только ДО коммита: после него деньги уже на балансе, повтор не нужен — отвечаем 200.
         credited = False
+        alert_fields = {
+            'payment_id': payment_data.get('payment_id'),
+            'user_telegram_id': payment_data.get('user_id'),
+            'amount_kopeks': payment_data.get('amount_kopeks'),
+        }
         try:
             user_telegram_id = payment_data['user_id']
             amount_kopeks = payment_data['amount_kopeks']
@@ -172,7 +194,11 @@ class TributeService:
                     user_id=user.id,
                     payment_id=payment_id,
                     amount_kopeks=amount_kopeks,
-                    description=f'Пополнение через Tribute: {amount_kopeks / 100}₽ (ID: {payment_id})',
+                    description=(
+                        f'{TRIBUTE_RECURRENT_DESCRIPTION_PREFIX}{amount_kopeks / 100}₽ (ID: {payment_id})'
+                        if payment_data.get('recurrent')
+                        else f'Пополнение через Tribute: {amount_kopeks / 100}₽ (ID: {payment_id})'
+                    ),
                 )
 
                 if not created:
@@ -218,7 +244,9 @@ class TributeService:
                 try:
                     from app.services.referral_service import process_referral_topup
 
-                    await process_referral_topup(session, user.id, amount_kopeks, self.bot)
+                    await process_referral_topup(
+                        session, user.id, amount_kopeks, self.bot, source_transaction_id=transaction.id
+                    )
                 except Exception as e:
                     logger.error('Ошибка обработки реферального пополнения Tribute', error=e)
 
@@ -269,14 +297,19 @@ class TributeService:
 
         except Exception as e:
             if credited:
-                # Баланс уже пополнен — сбой в уведомлениях/побочных эффектах. Отвечаем 200: повтор не нужен
-                # и для синтетического ключа привёл бы к двойному зачислению.
+                # Баланс уже пополнен — сбой в уведомлениях/побочных эффектах. Отвечаем 200: повтор не нужен.
                 alert_logger.error(
-                    'Tribute: оплата зачислена, но обработка после зачисления упала', error=e, exc_info=True
+                    'Tribute: оплата зачислена, но обработка после зачисления упала',
+                    error=e,
+                    exc_info=True,
+                    **alert_fields,
                 )
                 return
             alert_logger.error(
-                'Tribute: ошибка зачисления, ответ 5xx — Tribute повторит доставку', error=e, exc_info=True
+                'Tribute: ошибка зачисления, ответ 5xx — Tribute повторит доставку',
+                error=e,
+                exc_info=True,
+                **alert_fields,
             )
             raise
 
@@ -318,9 +351,25 @@ class TributeService:
             trb_user_id = refund_data.get('trb_user_id')
 
             async for session in get_db():
+                # user_id в событии — Telegram ID; транзакция пишется на внутренний users.id.
+                user = await get_user_by_telegram_id(session, user_id)
+                if not user:
+                    logger.warning(
+                        'Возврат Tribute: пользователь не найден', telegram_id=user_id, payment_id=payment_id
+                    )
+                    break
+
+                # Платёж-источник — раньше плательщика (порядок Transaction → User).
+                from app.database.crud.user import lock_user_for_update
+                from app.services.payment_refund_share import lock_source_for_refund
+
+                deposit = await get_transaction_by_external_id(session, f'donation_{payment_id}', PaymentMethod.TRIBUTE)
+                if deposit is not None and deposit.user_id == user.id:
+                    await lock_source_for_refund(session, deposit.id)
+                user = await lock_user_for_update(session, user)
                 await create_transaction(
                     db=session,
-                    user_id=user_id,
+                    user_id=user.id,
                     type=TransactionType.REFUND,
                     amount_kopeks=-amount_kopeks,
                     description=f'Возврат Tribute платежа {payment_id}',
@@ -329,19 +378,22 @@ class TributeService:
                     is_completed=True,
                     commit=False,
                 )
+                if user.balance_kopeks >= amount_kopeks:
+                    user.balance_kopeks -= amount_kopeks
 
-                user = await get_user_by_telegram_id(session, user_id)
-                if user:
-                    # Lock user row to prevent concurrent balance race conditions
-                    from app.database.crud.user import lock_user_for_update
+                # Комиссии пригласивших с возвращённого пополнения сторнируются в том же commit.
+                if deposit is not None and deposit.user_id == user.id:
+                    # Доля — по сумме возврата из события; билеты розыгрышей — в том же commit.
+                    from app.services.payment_refund_share import reverse_rewards_for_refund
 
-                    user = await lock_user_for_update(session, user)
-                    if user.balance_kopeks >= amount_kopeks:
-                        user.balance_kopeks -= amount_kopeks
+                    await reverse_rewards_for_refund(session, deposit.id, amount_kopeks)
 
                 language = getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
                 await session.commit()
 
+                from app.services.referral_withdrawal_service import referral_withdrawal_service
+
+                await referral_withdrawal_service.notify_remembered_auto_rejections(session)
                 await self._send_refund_notification(user_id, amount_kopeks, language=language)
 
                 logger.info(
@@ -379,10 +431,7 @@ class TributeService:
                 payment_service = PaymentService(self.bot)
                 keyboard = await payment_service.build_topup_success_keyboard(user)
 
-                text = texts.t(
-                    'TRIBUTE_SUCCESS_NOTICE',
-                    '✅ **Платеж успешно получен!**\n\n💰 Сумма: {amount} ₽\n💳 Способ оплаты: Tribute\n🎉 Средства зачислены на баланс!\n\nСпасибо за оплату! 🙏',
-                ).format(amount=int(amount_rubles))
+                text = texts.t('TRIBUTE_SUCCESS_NOTICE').format(amount=int(amount_rubles))
 
                 await self.bot.send_message(user_id, text, reply_markup=keyboard, parse_mode='Markdown')
 
@@ -406,23 +455,12 @@ class TributeService:
 
         try:
             texts = get_texts(language or settings.DEFAULT_LANGUAGE)
-            text = texts.t(
-                'TRIBUTE_FAILED_NOTICE',
-                '⌘ **Платеж не прошел**\n\nК сожалению, ваш платеж через Tribute был отклонен.\n\nВозможные причины:\n• Недостаточно средств на карте\n• Технические проблемы банка\n• Превышен лимит операций\n\nПопробуйте еще раз или обратитесь в поддержку.',
-            )
+            text = texts.t('TRIBUTE_FAILED_NOTICE')
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('TRIBUTE_RETRY_BUTTON', '🔄 Попробовать снова'), callback_data='menu_balance'
-                        )
-                    ],
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('TRIBUTE_SUPPORT_BUTTON', '💬 Поддержка'), callback_data='menu_support'
-                        )
-                    ],
+                    [InlineKeyboardButton(text=texts.t('TRIBUTE_RETRY_BUTTON'), callback_data='menu_balance')],
+                    [InlineKeyboardButton(text=texts.t('TRIBUTE_SUPPORT_BUTTON'), callback_data='menu_support')],
                 ]
             )
 
@@ -444,23 +482,12 @@ class TributeService:
             texts = get_texts(language or settings.DEFAULT_LANGUAGE)
             amount_rubles = amount_kopeks / 100
 
-            text = texts.t(
-                'TRIBUTE_REFUND_NOTICE',
-                '🔄 **Возврат средств**\n\n💰 Сумма возврата: {amount} ₽\n💳 Способ: Tribute\n\nСредства будут возвращены на вашу карту в течение 3-5 рабочих дней.\n\nЕсли у вас есть вопросы, обратитесь в поддержку.',
-            ).format(amount=int(amount_rubles))
+            text = texts.t('TRIBUTE_REFUND_NOTICE').format(amount=int(amount_rubles))
 
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('TRIBUTE_SUPPORT_BUTTON', '💬 Поддержка'), callback_data='menu_support'
-                        )
-                    ],
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('TRIBUTE_MENU_BUTTON', '🏠 Главное меню'), callback_data='back_to_menu'
-                        )
-                    ],
+                    [InlineKeyboardButton(text=texts.t('TRIBUTE_SUPPORT_BUTTON'), callback_data='menu_support')],
+                    [InlineKeyboardButton(text=texts.t('TRIBUTE_MENU_BUTTON'), callback_data='back_to_menu')],
                 ]
             )
 

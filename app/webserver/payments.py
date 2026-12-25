@@ -20,9 +20,11 @@ from app.external.heleket_webhook import HeleketWebhookHandler
 from app.external.pal24_client import Pal24APIError
 from app.external.tribute import TributeService as TributeAPI
 from app.external.wata_webhook import WataWebhookHandler
+from app.logging_safety import webhook_fields
 from app.services.pal24_service import Pal24Service
 from app.services.payment_service import PaymentService
 from app.services.tribute_service import TributeService
+from app.webapi.dependencies import has_valid_api_token
 
 
 logger = structlog.get_logger(__name__)
@@ -163,6 +165,63 @@ async def _process_payment_service_callback(
                 await db_generator.__anext__()
             except StopAsyncIteration:
                 pass
+
+
+def _alert_platega_reversal_failure(payload) -> None:
+    """Platega повторяет доставку при ошибке (docs.platega.com); сбой сторно — тревога админам."""
+    status_value = str((payload or {}).get('status') or '').upper() if isinstance(payload, dict) else ''
+    if status_value in {'CHARGEBACKED', 'PARTIALLY_REFUNDED'}:
+        from app.services.payment.provider_reversals import alert_failed
+
+        alert_failed('platega', status=status_value)
+
+
+def _is_reversal_event(provider: str, payload: dict) -> bool:
+    """Уведомление о возврате/чарджбэке — его обрабатываем сразу, а не фоном после 200."""
+    if not isinstance(payload, dict):
+        return False
+    status_value = str(payload.get('status') or '')
+    if provider == 'antilopay':
+        return payload.get('type') == 'refund' or status_value.upper() in {'CHARGEBACK', 'REVERSED'}
+    if provider == 'rollypay':
+        from app.services.payment.rollypay import ROLLYPAY_CHARGEBACK_EVENTS, ROLLYPAY_REFUND_EVENTS
+
+        return payload.get('event_type') in ROLLYPAY_CHARGEBACK_EVENTS | ROLLYPAY_REFUND_EVENTS or status_value in {
+            'chargeback',
+            'refunded',
+        }
+    if provider == 'overpay':
+        from app.services.payment.overpay import OVERPAY_REVERSAL_STATUSES
+
+        return status_value in OVERPAY_REVERSAL_STATUSES
+    if provider == 'etoplatezhi':
+        from app.services.payment.etoplatezhi import ETOPLATEZHI_REVERSAL_STATUSES
+
+        payment = payload.get('payment') if isinstance(payload.get('payment'), dict) else {}
+        return payment.get('status') in ETOPLATEZHI_REVERSAL_STATUSES
+    if provider in {'tabpay', 'paritypay'}:
+        return status_value.strip().upper() == 'REFUNDED'
+    return False
+
+
+async def _process_reversal_event(payment_service, payload: dict, method_name: str, provider: str) -> JSONResponse:
+    """Возврат/чарджбэк — синхронно; сбой — не-200 (шлюз повторит) и тревога админам.
+
+    Шлюзы повторяют доставку при не-2xx (TabPay, ParityPay, RollyPay, Antilopay,
+    Etoplatezhi, Platega, CisPay — по их документации). Overpay повторы не
+    документирует: его неподтверждённый возврат повторяет сам бот (автопроверка).
+    """
+    try:
+        success = await _process_payment_service_callback(payment_service, payload, method_name)
+    except Exception as error:
+        logger.exception('Обработка возврата у провайдера упала', provider=provider, error=error)
+        success = False
+    if success:
+        return JSONResponse({'status': True}, status_code=status.HTTP_200_OK)
+    from app.services.payment.provider_reversals import alert_failed
+
+    alert_failed(provider, status=str(payload.get('status') or payload.get('event_type') or ''))
+    return JSONResponse({'status': False}, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 def _mulenpay_amount_to_kopeks(value: object) -> int | None:
@@ -336,7 +395,7 @@ async def _parse_pal24_payload(request: Request) -> dict[str, str]:
             if isinstance(data, dict):
                 return {str(k): str(v) for k, v in data.items()}
         except json.JSONDecodeError:
-            logger.debug('Pal24 webhook body не удалось распарсить как JSON', raw_body=raw_body)
+            logger.debug('Pal24 webhook body не удалось распарсить как JSON', body_length=len(raw_body))
 
     return {}
 
@@ -633,7 +692,7 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
 
             signature = request.headers.get('Signature') or request.headers.get('X-YooKassa-Signature')
             if signature:
-                logger.info('ℹ️ Получена подпись YooKassa', signature=signature)
+                logger.info('ℹ️ Получена подпись YooKassa')
 
             try:
                 webhook_data = json.loads(body)
@@ -654,6 +713,7 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 'payment.succeeded',
                 'payment.waiting_for_capture',
                 'payment.canceled',
+                'refund.succeeded',
             }:
                 return JSONResponse({'status': 'ok', 'ignored': event_type})
 
@@ -661,7 +721,9 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 success = await _process_payment_service_callback(
                     payment_service,
                     webhook_data,
-                    'process_yookassa_webhook',
+                    'process_yookassa_refund_webhook'
+                    if event_type == 'refund.succeeded'
+                    else 'process_yookassa_webhook',
                 )
                 if success:
                     return JSONResponse({'status': 'ok'})
@@ -738,7 +800,7 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                     return JSONResponse({'status': 'ok'})
 
                 order_id = payload.get('orderId') or payload.get('order_id') or 'unknown'
-                logger.error('Wata webhook processing failed', order_id=order_id, payload=payload)
+                logger.error('Wata webhook processing failed', order_id=order_id)
                 return JSONResponse(
                     {'status': 'error', 'reason': 'not_processed'},
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -907,9 +969,15 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
             if not merchant_id and not secret and not raw_body.strip():
                 logger.info('Platega webhook verification ping (no auth headers, empty body)')
                 return JSONResponse({'status': 'ok'})
+            expected_merchant_id = settings.PLATEGA_MERCHANT_ID or ''
+            expected_secret = settings.PLATEGA_SECRET or ''
+            # Пустые креды не аутентифицируют ничего: compare_digest('', '') — True,
+            # и запрос без заголовков прошёл бы проверку.
             if not (
-                hmac.compare_digest(merchant_id, settings.PLATEGA_MERCHANT_ID or '')
-                and hmac.compare_digest(secret, settings.PLATEGA_SECRET or '')
+                expected_merchant_id.strip()
+                and expected_secret.strip()
+                and hmac.compare_digest(merchant_id, expected_merchant_id)
+                and hmac.compare_digest(secret, expected_secret)
             ):
                 return JSONResponse(
                     {'status': 'error', 'reason': 'unauthorized'},
@@ -965,12 +1033,14 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                     transaction_id=transaction_id,
                     payload_keys=sorted(payload) if isinstance(payload, dict) else None,
                 )
+                _alert_platega_reversal_failure(payload)
                 return JSONResponse(
                     {'status': 'error', 'reason': 'not_processed'},
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
             except Exception as e:
                 logger.exception('Platega webhook processing error', e=e)
+                _alert_platega_reversal_failure(payload)
                 return JSONResponse(
                     {'status': 'error', 'reason': 'not_processed'},
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -982,6 +1052,26 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
         from app.services.cloudpayments_service import CloudPaymentsService
 
         cloudpayments_service = CloudPaymentsService()
+
+        def _cloudpayments_signature_valid(request: Request, raw_body: bytes) -> bool:
+            """Подпись уведомления верна. Без секрета — отказ, а не пропуск проверки.
+
+            Уведомление Pay зачисляет деньги, поэтому неподписанное или подписанное
+            пустым ключом не принимается ни при каких настройках: секрет могли
+            стереть из админки уже после того, как маршрут смонтировался.
+            """
+            secret = settings.CLOUDPAYMENTS_API_SECRET or ''
+            if not secret.strip():
+                logger.warning('CloudPayments webhook: API secret is not configured, rejecting')
+                return False
+            signature = request.headers.get('X-Content-HMAC') or request.headers.get('Content-HMAC') or ''
+            if not signature:
+                logger.warning('CloudPayments webhook: signature header missing, rejecting')
+                return False
+            if not cloudpayments_service.verify_webhook_signature(raw_body, signature, secret):
+                logger.warning('CloudPayments webhook: invalid signature')
+                return False
+            return True
 
         @router.options(settings.CLOUDPAYMENTS_WEBHOOK_PATH)
         async def cloudpayments_options() -> Response:
@@ -1015,25 +1105,24 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.info(
                     'CloudPayments check webhook received',
                     raw_body_count=len(raw_body),
-                    headers=dict(request.headers),
                 )
 
-                # Проверяем подпись если API_SECRET настроен
-                # CloudPayments использует заголовок X-Content-HMAC или Content-HMAC
-                signature = request.headers.get('X-Content-HMAC') or request.headers.get('Content-HMAC') or ''
-                if settings.CLOUDPAYMENTS_API_SECRET:
-                    if not signature:
-                        logger.warning('CloudPayments webhook: signature header missing, rejecting')
-                        return JSONResponse({'code': 13})
-                    if not cloudpayments_service.verify_webhook_signature(
-                        raw_body, signature, settings.CLOUDPAYMENTS_API_SECRET
-                    ):
-                        logger.warning('CloudPayments webhook: invalid signature')
-                        return JSONResponse({'code': 13})
+                if not _cloudpayments_signature_valid(request, raw_body):
+                    return JSONResponse({'code': 13})
 
-                # Разрешаем платёж
-                logger.info('CloudPayments check webhook: allowing payment, returning code=0')
-                return JSONResponse({'code': 0})
+                form_data = await request.form()
+                webhook_data = cloudpayments_service.parse_webhook_data(dict(form_data))
+                code = await _process_payment_service_callback(
+                    payment_service,
+                    webhook_data,
+                    'check_cloudpayments_payment',
+                )
+                logger.info(
+                    'CloudPayments check webhook answered',
+                    invoice_id=webhook_data.get('invoice_id'),
+                    code=code,
+                )
+                return JSONResponse({'code': int(code)})
             except Exception as e:
                 logger.exception('CloudPayments check webhook error', e=e)
                 # В случае ошибки отклоняем платёж (fail-closed)
@@ -1045,17 +1134,8 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
             """Pay webhook - вызывается после успешной оплаты."""
             raw_body = await request.body()
 
-            # Проверяем подпись если API_SECRET настроен
-            signature = request.headers.get('X-Content-HMAC') or request.headers.get('Content-HMAC') or ''
-            if settings.CLOUDPAYMENTS_API_SECRET:
-                if not signature:
-                    logger.warning('CloudPayments webhook: signature header missing, rejecting')
-                    return JSONResponse({'code': 13})
-                if not cloudpayments_service.verify_webhook_signature(
-                    raw_body, signature, settings.CLOUDPAYMENTS_API_SECRET
-                ):
-                    logger.warning('CloudPayments webhook: invalid signature')
-                    return JSONResponse({'code': 13})
+            if not _cloudpayments_signature_valid(request, raw_body):
+                return JSONResponse({'code': 13})
 
             # Парсим данные формы
             try:
@@ -1080,17 +1160,8 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
             """Fail webhook - вызывается при неуспешной оплате."""
             raw_body = await request.body()
 
-            # Проверяем подпись если API_SECRET настроен
-            signature = request.headers.get('X-Content-HMAC') or request.headers.get('Content-HMAC') or ''
-            if settings.CLOUDPAYMENTS_API_SECRET:
-                if not signature:
-                    logger.warning('CloudPayments webhook: signature header missing, rejecting')
-                    return JSONResponse({'code': 13})
-                if not cloudpayments_service.verify_webhook_signature(
-                    raw_body, signature, settings.CLOUDPAYMENTS_API_SECRET
-                ):
-                    logger.warning('CloudPayments webhook: invalid signature')
-                    return JSONResponse({'code': 13})
+            if not _cloudpayments_signature_valid(request, raw_body):
+                return JSONResponse({'code': 13})
 
             # Парсим данные формы
             try:
@@ -1109,6 +1180,29 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
 
             return JSONResponse({'code': 0})
 
+        # CloudPayments Refund webhook (возврат по оплате)
+        @router.post(settings.CLOUDPAYMENTS_WEBHOOK_PATH + '/refund')
+        async def cloudpayments_refund_webhook(request: Request) -> JSONResponse:
+            """Refund webhook - возврат: списываем возвращённую сумму с баланса."""
+            raw_body = await request.body()
+
+            if not _cloudpayments_signature_valid(request, raw_body):
+                return JSONResponse({'code': 13})
+
+            try:
+                form_data = await request.form()
+                webhook_data = cloudpayments_service.parse_webhook_data(dict(form_data))
+            except Exception as error:
+                logger.error('CloudPayments refund webhook parse error', error=error)
+                return JSONResponse({'code': 13})
+
+            processed = await _process_payment_service_callback(
+                payment_service,
+                webhook_data,
+                'process_cloudpayments_refund_webhook',
+            )
+            return JSONResponse({'code': 0 if processed else 13})
+
         # Универсальный endpoint для всех webhooks
         @router.post(settings.CLOUDPAYMENTS_WEBHOOK_PATH)
         async def cloudpayments_webhook(request: Request) -> JSONResponse:
@@ -1120,26 +1214,16 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.info(
                     'CloudPayments universal webhook received',
                     raw_body_count=len(raw_body),
-                    headers=dict(request.headers),
                 )
 
-                # Проверяем подпись если API_SECRET настроен
-                signature = request.headers.get('X-Content-HMAC') or request.headers.get('Content-HMAC') or ''
-                if settings.CLOUDPAYMENTS_API_SECRET:
-                    if not signature:
-                        logger.warning('CloudPayments webhook: signature header missing, rejecting')
-                        return JSONResponse({'code': 13})
-                    if not cloudpayments_service.verify_webhook_signature(
-                        raw_body, signature, settings.CLOUDPAYMENTS_API_SECRET
-                    ):
-                        logger.warning('CloudPayments webhook: invalid signature')
-                        return JSONResponse({'code': 13})
+                if not _cloudpayments_signature_valid(request, raw_body):
+                    return JSONResponse({'code': 13})
 
                 # Парсим данные формы
                 try:
                     form_data = await request.form()
                     webhook_data = cloudpayments_service.parse_webhook_data(dict(form_data))
-                    logger.info('CloudPayments webhook parsed data', webhook_data=webhook_data)
+                    logger.info('CloudPayments webhook parsed data', **webhook_fields(webhook_data))
                 except Exception as error:
                     logger.error('CloudPayments webhook parse error', error=error)
                     # Может быть это Check уведомление - просто разрешаем
@@ -1153,7 +1237,17 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 # Pay notification имеет Reason="Approved" или AuthCode
                 # Check notification НЕ имеет этих полей
                 is_pay_notification = bool(reason or auth_code)
+                is_refund_notification = str(webhook_data.get('operation_type') or '').lower() == 'refund' or bool(
+                    webhook_data.get('payment_transaction_id')
+                )
 
+                if is_refund_notification:
+                    processed = await _process_payment_service_callback(
+                        payment_service,
+                        webhook_data,
+                        'process_cloudpayments_refund_webhook',
+                    )
+                    return JSONResponse({'code': 0 if processed else 13})
                 if status_value in ('Declined', 'Cancelled'):
                     # Неуспешная оплата (Fail notification)
                     await _process_payment_service_callback(
@@ -1174,14 +1268,24 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                         webhook_data,
                         'process_cloudpayments_pay_webhook',
                     )
-                else:
-                    # Check notification или другой тип - просто разрешаем (code=0)
-                    # Check приходит ДО оплаты для валидации, не зачисляем баланс
+                elif webhook_data.get('invoice_id'):
+                    # Check приходит ДО оплаты: сверяем счёт, сумму, валюту и владельца,
+                    # баланс не зачисляем.
+                    code = await _process_payment_service_callback(
+                        payment_service,
+                        webhook_data,
+                        'check_cloudpayments_payment',
+                    )
                     logger.info(
-                        'CloudPayments Check/other notification: allowing (code=0), NOT crediting balance',
+                        'CloudPayments Check notification answered, NOT crediting balance',
                         status_value=status_value,
-                        reason=reason,
-                        auth_code=auth_code,
+                        code=code,
+                    )
+                    return JSONResponse({'code': int(code)})
+                else:
+                    logger.info(
+                        'CloudPayments notification without InvoiceId: acknowledged, NOT crediting balance',
+                        status_value=status_value,
                     )
 
                 return JSONResponse({'code': 0})
@@ -1216,8 +1320,9 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
 
         @router.post(settings.FREEKASSA_WEBHOOK_PATH)
         async def freekassa_webhook(request: Request) -> Response:
-            client_ip = request.headers.get('X-Forwarded-For', '').split(',')[0].strip() or (
-                request.client.host if request.client else '127.0.0.1'
+            client_ip = yookassa_webhook_module.resolve_webhook_sender_ip(
+                request.client.host if request.client else None,
+                request.headers,
             )
 
             # Получаем данные формы
@@ -1508,6 +1613,8 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.warning('RollyPay webhook: invalid signature')
                 return JSONResponse({'status': False}, status_code=status.HTTP_403_FORBIDDEN)
 
+            if _is_reversal_event('rollypay', payload):
+                return await _process_reversal_event(payment_service, payload, 'process_rollypay_webhook', 'rollypay')
             try:
                 success = await _process_payment_service_callback(
                     payment_service,
@@ -1583,6 +1690,8 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 except StopAsyncIteration:
                     pass
 
+            if _is_reversal_event('overpay', payload):
+                return await _process_reversal_event(payment_service, payload, 'process_overpay_webhook', 'overpay')
             try:
                 success = await _process_payment_service_callback(
                     payment_service,
@@ -1679,6 +1788,11 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.warning('Etoplatezhi webhook: invalid signature')
                 return JSONResponse({'status': False}, status_code=status.HTTP_400_BAD_REQUEST)
 
+            if _is_reversal_event('etoplatezhi', payload):
+                return await _process_reversal_event(
+                    payment_service, payload, 'process_etoplatezhi_callback', 'etoplatezhi'
+                )
+
             # ACK instantly, process in background. Under callback bursts the
             # synchronous processing made EtoPlatezhi's client time out
             # (499/408) before we responded, triggering retries. The processor
@@ -1735,6 +1849,10 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.warning('Antilopay webhook: invalid signature')
                 return JSONResponse({'status': False}, status_code=status.HTTP_400_BAD_REQUEST)
 
+            if _is_reversal_event('antilopay', payload):
+                return await _process_reversal_event(
+                    payment_service, payload, 'process_antilopay_callback', 'antilopay'
+                )
             try:
                 success = await _process_payment_service_callback(
                     payment_service,
@@ -2000,6 +2118,11 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
                 logger.warning('ParityPay webhook: invalid signature')
                 return JSONResponse({'status': 'error'}, status_code=status.HTTP_400_BAD_REQUEST)
 
+            if _is_reversal_event('paritypay', payload):
+                return await _process_reversal_event(
+                    payment_service, payload, 'process_paritypay_callback', 'paritypay'
+                )
+
             # Провайдер ждёт HTTP 200 как подтверждение доставки и иначе повторяет
             # до пяти раз. Подтверждаем сразу после проверки подписи, зачисление
             # доделываем фоном: обработчик берёт свою сессию БД и блокирует строку
@@ -2074,6 +2197,9 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
             # доставки безопасны. Потерянное фоном зачисление подхватит сверка
             # по API (SUPPORTED_AUTO_CHECK_METHODS), а drain_webhook_bg_tasks
             # не даёт задаче пропасть при остановке процесса.
+            if _is_reversal_event('tabpay', payload):
+                return await _process_reversal_event(payment_service, payload, 'process_tabpay_callback', 'tabpay')
+
             async def _process_tabpay_bg() -> None:
                 try:
                     success = await _process_payment_service_callback(
@@ -2145,7 +2271,10 @@ def create_payment_router(bot: Bot, payment_service: PaymentService) -> APIRoute
     if routes_registered:
 
         @router.get('/health/payment-webhooks')
-        async def payment_webhooks_health() -> JSONResponse:
+        async def payment_webhooks_health(request: Request) -> JSONResponse:
+            # Список включённых платёжек — только по ключу Web API.
+            if not await has_valid_api_token(request):
+                return JSONResponse({'status': 'ok'})
             return JSONResponse(
                 {
                     'status': 'ok',

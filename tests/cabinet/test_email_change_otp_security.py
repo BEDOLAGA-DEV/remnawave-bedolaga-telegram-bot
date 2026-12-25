@@ -23,7 +23,7 @@ from app.database.crud.user import verify_and_apply_email_change
 
 
 def _user() -> SimpleNamespace:
-    return SimpleNamespace(id=1, email='owner@example.com', email_verified=True)
+    return SimpleNamespace(id=1, email='owner@example.com', email_verified=True, telegram_id=None, password_hash='hash')
 
 
 def _db() -> AsyncMock:

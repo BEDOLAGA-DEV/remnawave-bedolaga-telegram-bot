@@ -278,9 +278,10 @@ async def test_download_link_is_signed_short_and_bound_to_file(service):
     assert out.file_name == 'dpichecker_1.csv'
     base, _, token = out.url.partition('?token=')
     assert base == 'https://bot.example/cabinet/dpichecker/files/report/1'
-    assert _verify_media_token('dpichecker:report:1', token)
-    assert not _verify_media_token('dpichecker:report:2', token)
-    assert not _verify_media_token('dpichecker:noisy:1', token)
+    purpose = admin_dpichecker.DOWNLOAD_TOKEN_PURPOSE
+    assert _verify_media_token('report:1', token, purpose=purpose)
+    assert not _verify_media_token('report:2', token, purpose=purpose)
+    assert not _verify_media_token('noisy:1', token, purpose=purpose)
     assert int(token.split('.')[0]) - __import__('time').time() <= admin_dpichecker.DOWNLOAD_TTL_SECONDS
 
 
@@ -295,19 +296,34 @@ async def test_signed_download_gives_attachment_readable_by_telegram_web(service
     from app.cabinet.routes.media import make_media_token
 
     service.report_csv = AsyncMock(return_value=(b'a,b\n', 'text/csv; charset=utf-8'))
-    token = make_media_token('dpichecker:report:1', ttl_seconds=60)
+    token = make_media_token('report:1', purpose=admin_dpichecker.DOWNLOAD_TOKEN_PURPOSE, ttl_seconds=60)
     response = await admin_dpichecker.signed_download('report', 1, token=token, db=AsyncMock())
     assert response.body == b'a,b\n'
     assert response.headers['content-disposition'] == 'attachment; filename="dpichecker_1.csv"'
     assert response.headers['access-control-allow-origin'] == 'https://web.telegram.org'
 
 
-@pytest.mark.parametrize('subject', ['dpichecker:report:2', 'dpichecker:noisy:1', 'x'])
-async def test_signed_download_refuses_foreign_or_bad_token(service, subject):
+@pytest.mark.parametrize(
+    ('subject', 'purpose'),
+    [
+        ('report:2', admin_dpichecker.DOWNLOAD_TOKEN_PURPOSE),
+        ('noisy:1', admin_dpichecker.DOWNLOAD_TOKEN_PURPOSE),
+        ('x', admin_dpichecker.DOWNLOAD_TOKEN_PURPOSE),
+        ('report:1', 'cabinet-media'),
+        ('dpichecker:report:1', 'cabinet-media'),
+    ],
+)
+async def test_signed_download_refuses_foreign_or_bad_token(service, subject, purpose):
     from app.cabinet.routes.media import make_media_token
 
     service.report_csv = AsyncMock()
-    for token in (make_media_token(subject, ttl_seconds=60), '', 'garbage', make_media_token(subject, ttl_seconds=-5)):
+    tokens = (
+        make_media_token(subject, purpose=purpose, ttl_seconds=60),
+        '',
+        'garbage',
+        make_media_token(subject, purpose=purpose, ttl_seconds=-5),
+    )
+    for token in tokens:
         with pytest.raises(HTTPException) as info:
             await admin_dpichecker.signed_download('report', 1, token=token, db=AsyncMock())
         assert info.value.status_code == 404
@@ -318,7 +334,7 @@ async def test_signed_download_of_noisy_scan(service):
     from app.cabinet.routes.media import make_media_token
 
     service.noisy_csv = AsyncMock(return_value=(b'ip\n', 'text/csv'))
-    token = make_media_token('dpichecker:noisy:4', ttl_seconds=60)
+    token = make_media_token('noisy:4', purpose=admin_dpichecker.DOWNLOAD_TOKEN_PURPOSE, ttl_seconds=60)
     response = await admin_dpichecker.signed_download('noisy', 4, token=token, db=AsyncMock())
     assert response.headers['content-disposition'] == 'attachment; filename="dpichecker_noisy_4.csv"'
 

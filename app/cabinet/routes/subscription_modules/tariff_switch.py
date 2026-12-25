@@ -6,6 +6,7 @@ POST /subscription/tariff/switch
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -18,13 +19,23 @@ from app.database.crud.tariff import get_tariff_by_id
 from app.database.crud.transaction import create_transaction
 from app.database.crud.user import subtract_user_balance
 from app.database.models import PaymentMethod, Subscription, TransactionType, User
+from app.localization.texts import get_texts
 from app.services.pricing_engine import TariffSwitchPricingUnavailableError, pricing_engine
+from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.remnawave_service import RemnaWaveService
 from app.services.subscription_service import SubscriptionService
 from app.services.tariff_switch_policy import (
+    apply_tariff_traffic_limit,
     lift_traffic_limit_after_switch,
-    remaining_days_for_switch,
+    paid_to_free_switch_blocked,
+    paid_to_free_switch_error,
     should_reset_used_traffic,
+    switch_remaining_days,
+    tariff_switch_limits,
+)
+from app.utils.subscription_utils import (
+    daily_devices_billing_version_after_switch,
+    resolve_tariff_purchase_device_limit,
 )
 
 from ...dependencies import get_cabinet_db, get_current_cabinet_user
@@ -33,6 +44,9 @@ from .helpers import _subscription_to_response, resolve_subscription
 
 
 logger = structlog.get_logger(__name__)
+
+# See purchase.py: past this budget the panel sync is left to remnawave_retry_queue.
+REMNAWAVE_SYNC_TIMEOUT = 10.0
 
 router = APIRouter()
 
@@ -83,9 +97,10 @@ async def preview_tariff_switch(
 
     # Use actual_status for correct status check (handles time-based expiration)
     actual_status = subscription.actual_status
-    if actual_status == 'expired' or (
-        actual_status == 'limited' and remaining_days_for_switch(subscription.end_date) == 0
-    ):
+    if actual_status == 'expired' and switch_remaining_days(subscription) > 0:
+        # Суточная подписка между списаниями или на паузе не истекла
+        actual_status = 'active'
+    if actual_status == 'expired' or (actual_status == 'limited' and switch_remaining_days(subscription) == 0):
         # For expired subscriptions, user should purchase a new tariff, not switch
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -148,6 +163,12 @@ async def preview_tariff_switch(
             },
         )
 
+    if paid_to_free_switch_blocked(subscription, current_tariff, new_tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
+        )
+
     # Check tariff availability for user's promo group
     # Use get_primary_promo_group() for correct promo group resolution
     promo_group = user.get_primary_promo_group() if hasattr(user, 'get_primary_promo_group') else None
@@ -160,7 +181,8 @@ async def preview_tariff_switch(
             detail='Tariff not available for your promo group',
         )
 
-    remaining_days = remaining_days_for_switch(subscription.end_date)
+    remaining_days = switch_remaining_days(subscription)
+    limits = await tariff_switch_limits(db, subscription, new_tariff)
 
     # Calculate switch cost (PricingEngine handles all cases: periodic<->periodic, daily->periodic, periodic->daily)
     try:
@@ -169,6 +191,7 @@ async def preview_tariff_switch(
             new_tariff,
             remaining_days,
             user=user,
+            device_limit=limits.device_limit,
         )
     except TariffSwitchPricingUnavailableError as error:
         raise HTTPException(status_code=400, detail='Tariff pricing is unavailable') from error
@@ -211,6 +234,16 @@ async def preview_tariff_switch(
         'missing_amount_kopeks': missing,
         'missing_amount_label': settings.format_price(missing, round_kopeks=False) if missing > 0 else '',
         'is_upgrade': is_upgrade,
+        # Что останется после смены: докупленный трафик живёт до своего срока, из устройств
+        # сохраняются докупленные. extra_devices_cost_kopeks уже входит в доплату; ноль при
+        # extra_devices > 0 — доп. устройства войдут в цену со следующего продления.
+        'current_traffic_limit_gb': subscription.traffic_limit_gb,
+        'current_device_limit': subscription.device_limit,
+        'extra_devices_cost_kopeks': switch_result.devices_cost,
+        'new_traffic_limit_gb': limits.traffic_limit_gb,
+        'kept_traffic_gb': limits.kept_traffic_gb,
+        'new_device_limit': limits.device_limit,
+        'extra_devices': limits.extra_devices,
     }
 
     # Add discount info if applicable
@@ -244,39 +277,36 @@ async def switch_tariff(
             detail='No active subscription with tariff',
         )
 
-    # Guard: prevent switching to a tariff the user already owns (multi-tariff)
-    if settings.is_multi_tariff_enabled() and request.tariff_id:
-        from app.database.crud.subscription import get_subscription_by_user_and_tariff
-
-        existing_target = await get_subscription_by_user_and_tariff(db, user.id, request.tariff_id)
-        if existing_target and existing_target.id != resolved.id:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail='You already have an active subscription for the target tariff',
-            )
-
     from app.database.crud.user import lock_user_for_pricing
     from app.services.traffic_purchase_service import prepare_user_tariff_switch
 
     try:
-        subscription, accounting_panel = await prepare_user_tariff_switch(db, resolved)
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            subscription, accounting_panel = await prepare_user_tariff_switch(db, resolved)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    except Exception as error:
+        # Preparation failed (panel timeout, DB lock, ...); nothing has been charged yet.
+        logger.warning(
+            'Смена тарифа отклонена до оплаты: подготовка не завершилась',
+            error=error,
+            error_type=type(error).__name__,
+        )
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail='Tariff switch was not applied. No funds were charged. Please try again.',
+        ) from error
     user = await lock_user_for_pricing(db, user.id)
     if subscription.user_id != user.id:
         raise HTTPException(status_code=404, detail='Subscription not found')
-    if settings.is_multi_tariff_enabled():
-        from app.database.crud.subscription import get_subscription_by_user_and_tariff
-
-        existing_target = await get_subscription_by_user_and_tariff(db, user.id, request.tariff_id)
-        if existing_target and existing_target.id != subscription.id:
-            raise HTTPException(status_code=409, detail='You already have an active subscription for the target tariff')
 
     # Use actual_status for correct status check (handles time-based expiration)
     actual_status = subscription.actual_status
-    if actual_status == 'expired' or (
-        actual_status == 'limited' and remaining_days_for_switch(subscription.end_date) == 0
-    ):
+    if actual_status == 'expired' and switch_remaining_days(subscription) > 0:
+        # Суточная подписка между списаниями или на паузе не истекла
+        actual_status = 'active'
+    if actual_status == 'expired' or (actual_status == 'limited' and switch_remaining_days(subscription) == 0):
         # For expired subscriptions, user should purchase a new tariff, not switch
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -337,6 +367,12 @@ async def switch_tariff(
             },
         )
 
+    if paid_to_free_switch_blocked(subscription, current_tariff, new_tariff):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=paid_to_free_switch_error(getattr(user, 'language', None)),
+        )
+
     # Check tariff availability
     # Use get_primary_promo_group() for correct promo group resolution
     promo_group = user.get_primary_promo_group() if hasattr(user, 'get_primary_promo_group') else None
@@ -360,7 +396,8 @@ async def switch_tariff(
     from app.services.grace_access_echo import undo_grace_overlay_echo
 
     await undo_grace_overlay_echo(db, subscription)
-    remaining_days = remaining_days_for_switch(subscription.end_date)
+    remaining_days = switch_remaining_days(subscription)
+    new_device_limit = resolve_tariff_purchase_device_limit(new_tariff, subscription)
 
     # Calculate cost (PricingEngine handles all cases: periodic<->periodic, daily->periodic, periodic->daily)
     try:
@@ -369,11 +406,24 @@ async def switch_tariff(
             new_tariff,
             remaining_days,
             user=user,
+            device_limit=new_device_limit,
         )
     except TariffSwitchPricingUnavailableError as error:
         raise HTTPException(status_code=400, detail='Tariff pricing is unavailable') from error
     upgrade_cost = switch_result.upgrade_cost
     is_upgrade = switch_result.is_upgrade
+    if (request.expected_upgrade_cost_kopeks not in (None, upgrade_cost)) or (
+        request.expected_device_limit not in (None, new_device_limit)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                'code': 'switch_terms_changed',
+                'message': get_texts(getattr(user, 'language', None)).t('CISREC_ERROR_QUOTECHANGED'),
+                'upgrade_cost_kopeks': upgrade_cost,
+                'new_device_limit': new_device_limit,
+            },
+        )
     base_upgrade_cost = switch_result.raw_cost
     discount_value = switch_result.discount_value
     period_discount_percent = switch_result.effective_discount_pct
@@ -488,8 +538,6 @@ async def switch_tariff(
     # Update subscription
     old_tariff_name = current_tariff.name if current_tariff else 'Unknown'
 
-    # Reset device limit to new tariff base (extra purchased devices are not carried over)
-    from app.database.crud.subscription import calc_device_limit_on_tariff_switch
     from app.services.cashera_recurring_cancel import cancel_cashera_recurring_for_subscription_safe
     from app.services.payment.lava import cancel_lava_recurring_for_subscription_safe
 
@@ -500,31 +548,28 @@ async def switch_tariff(
     # (subtract_user_balance re-selects User with populate_existing=True which expires relationships)
     await db.refresh(subscription)
 
-    subscription.daily_devices_billing_version = 0
+    from app.database.crud.subscription import ensure_tariff_copy_key
+
+    # Тариф уже есть в другой подписке — эта станет его копией (ключ до записи тарифа).
+    await ensure_tariff_copy_key(db, subscription, new_tariff.id)
+    subscription.daily_devices_billing_version = daily_devices_billing_version_after_switch(
+        new_tariff, new_device_limit
+    )
     subscription.tariff_id = new_tariff.id
     if accounting_panel is not None:
         subscription.tariff = new_tariff
-    subscription.traffic_limit_gb = new_tariff.traffic_limit_gb
-    subscription.device_limit = calc_device_limit_on_tariff_switch(
-        current_device_limit=subscription.device_limit,
-        old_tariff_device_limit=current_tariff.device_limit if current_tariff else None,
-        new_tariff_device_limit=new_tariff.device_limit,
-        max_device_limit=new_tariff.max_device_limit,
-    )
+    await apply_tariff_traffic_limit(db, subscription, new_tariff)
+    subscription.device_limit = new_device_limit
     subscription.connected_squads = new_tariff.allowed_squads or []
-
-    # Reset purchased traffic and delete TrafficPurchase records on tariff switch
-    from sqlalchemy import delete as sql_delete
-
-    from app.database.models import TrafficPurchase
-
-    await db.execute(sql_delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
-    subscription.purchased_traffic_gb = 0
-    subscription.traffic_reset_at = None
 
     # Счётчик трафика обнуляет только ОПЛАЧЕННОЕ переключение — иначе прыжок
     # туда-обратно по бесплатному направлению давал новую квоту каждый раз.
     reset_used_traffic = should_reset_used_traffic(upgrade_cost)
+    if reset_used_traffic:
+        # Оплаченная смена тарифа начинает новый цикл MONTH_PAID_PERIOD, бесплатная — нет.
+        from app.services.traffic_paid_period import restart_paid_period
+
+        restart_paid_period(subscription, now=datetime.now(UTC))
     if reset_used_traffic and accounting_panel is None:
         subscription.traffic_used_gb = 0.0
 
@@ -535,6 +580,7 @@ async def switch_tariff(
         subscription.last_daily_charge_at = datetime.now(UTC)
         subscription.is_daily_paused = False
     elif switching_from_daily:
+        subscription.last_purchased_period_days = new_period_days
         subscription.end_date = datetime.now(UTC) + timedelta(days=new_period_days)
         subscription.pending_panel_expire_at = subscription.end_date
         subscription.is_daily_paused = False
@@ -575,7 +621,8 @@ async def switch_tariff(
         )
 
     # Sync with RemnaWave (optionally reset traffic based on admin setting)
-    should_reset_traffic = reset_used_traffic and accounting_panel is None
+    sync = {'reset_traffic': reset_used_traffic and accounting_panel is None, 'reset_reason': 'смена тарифа'}
+    synced = None
     # Refresh subscription after commit (all objects are expired)
     await db.refresh(subscription)
 
@@ -586,30 +633,14 @@ async def switch_tariff(
             if settings.is_multi_tariff_enabled()
             else getattr(user, 'remnawave_id', None)
         )
-        if _has_panel:
-            await subscription_service.update_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=should_reset_traffic,
-                reset_reason='смена тарифа',
-                sync_squads=True,
-            )
-        else:
-            await subscription_service.create_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=should_reset_traffic,
-                reset_reason='смена тарифа',
-            )
+        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+            if _has_panel:
+                synced = await subscription_service.update_remnawave_user(db, subscription, sync_squads=True, **sync)
+            else:
+                synced = await subscription_service.create_remnawave_user(db, subscription, **sync)
     except Exception as e:
         logger.error('Failed to sync tariff switch with RemnaWave', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        remnawave_retry_queue.enqueue(
-            subscription_id=subscription.id,
-            user_id=user.id,
-            action='update' if _has_panel else 'create',
-        )
+    await finish_paid_sync(db, synced, subscription, user, **sync)
 
     # Reset all devices on tariff switch
     devices_reset = False
@@ -621,7 +652,7 @@ async def switch_tariff(
     if _switch_panel_user_id:
         try:
             service = RemnaWaveService()
-            async with service.get_api_client() as api:
+            async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT), service.get_api_client() as api:
                 # 3.0.0: сброс делается одним delete-all и исключений наружу не
                 # бросает — сбой панели приходит как False, поэтому флаг ставим
                 # по результату, а не по «не упало».
@@ -660,7 +691,7 @@ async def switch_tariff(
     except Exception as e:
         logger.error('Failed to send admin notification for tariff switch', error=e)
 
-    # Refresh expired objects after db.commit() in _record_subscription_event
+    # Reload the committed state before building the response
     await db.refresh(subscription)
     await db.refresh(user)
 

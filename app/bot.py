@@ -45,6 +45,7 @@ from app.handlers.admin import (
     promocodes as admin_promocodes,
     public_offer as admin_public_offer,
     quick_amounts as admin_quick_amounts,
+    raffles as admin_raffles,
     referral_levels as admin_referral_levels,
     referrals as admin_referrals,
     remnawave as admin_remnawave,
@@ -65,8 +66,10 @@ from app.handlers.admin import (
 )
 from app.handlers.channel_member import register_handlers as register_channel_member_handlers
 from app.handlers.gift_activation import register_handlers as register_gift_activation_handlers
+from app.handlers.raffles import register_handlers as register_raffle_handlers
 from app.handlers.stars_payments import register_stars_handlers
 from app.handlers.subscription import register_gift_handlers
+from app.logging_safety import redact_callback_data
 from app.middlewares.auth import AuthMiddleware
 from app.middlewares.blacklist import BlacklistMiddleware
 from app.middlewares.button_stats import ButtonStatsMiddleware
@@ -78,6 +81,7 @@ from app.middlewares.logging import LoggingMiddleware
 from app.middlewares.maintenance import MaintenanceMiddleware
 from app.middlewares.subscription_checker import SubscriptionStatusMiddleware
 from app.middlewares.throttling import ThrottlingMiddleware
+from app.middlewares.ticket_album import TicketAlbumMiddleware
 from app.services.maintenance_service import maintenance_service
 from app.utils.cache import cache
 from app.utils.message_patch import patch_message_methods
@@ -92,7 +96,7 @@ logger = structlog.get_logger(__name__)
 
 async def debug_callback_handler(callback: types.CallbackQuery):
     logger.info('🔍 DEBUG CALLBACK:')
-    logger.info('Data', callback_data=callback.data)
+    logger.info('Data', callback_data=redact_callback_data(callback.data))
     logger.info('User', from_user_id=callback.from_user.id)
     logger.info('Username', username=callback.from_user.username)
 
@@ -185,6 +189,11 @@ async def setup_bot() -> tuple[Bot, Dispatcher]:
     dp.message.middleware(SubscriptionStatusMiddleware())
     dp.callback_query.middleware(SubscriptionStatusMiddleware())
     dp.pre_checkout_query.middleware(SubscriptionStatusMiddleware())
+    # Последним перед обработчиками: собирает части альбома в один вызов обработчика тикета.
+    dp.message.middleware(TicketAlbumMiddleware())
+    # Первым: обработчики ожидания ввода принимают любое сообщение в своём состоянии
+    # и иначе забирают подтверждение оплаты себе — деньги списаны, зачисления нет.
+    register_stars_handlers(dp)
     support.register_command_handlers(dp)
     start.register_handlers(dp)
     menu.register_handlers(dp)
@@ -215,6 +224,7 @@ async def setup_bot() -> tuple[Bot, Dispatcher]:
     admin_coupons.register_handlers(dp)
     admin_contests.register_handlers(dp)
     admin_daily_contests.register_handlers(dp)
+    admin_raffles.register_handlers(dp)
     admin_promo_offers.register_handlers(dp)
     admin_maintenance.register_handlers(dp)
     admin_user_messages.register_handlers(dp)
@@ -240,8 +250,8 @@ async def setup_bot() -> tuple[Bot, Dispatcher]:
     admin_overpay_certificate.register_handlers(dp)
     register_channel_member_handlers(dp)
     register_gift_activation_handlers(dp)
+    register_raffle_handlers(dp)
     common.register_handlers(dp)
-    register_stars_handlers(dp)
     user_contests.register_handlers(dp)
     user_polls.register_handlers(dp)
     simple_subscription.register_simple_subscription_handlers(dp)

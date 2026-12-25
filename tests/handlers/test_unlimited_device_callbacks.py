@@ -24,8 +24,8 @@ async def test_unlimited_callbacks_stop_before_pricing_or_debit(monkeypatch, han
     monkeypatch.setattr(devices, 'lock_user_for_pricing', AsyncMock(return_value=user))
     debit = AsyncMock()
     monkeypatch.setattr(devices, 'subtract_user_balance', debit)
-    callback = SimpleNamespace(data=data, answer=AsyncMock())
-    await getattr(devices, handler)(callback, user, None)
+    callback = SimpleNamespace(data=data, answer=AsyncMock(), message=SimpleNamespace(message_id=1))
+    await getattr(devices, handler)(callback, user, AsyncMock())
     callback.answer.assert_awaited_once()
     assert callback.answer.call_args.kwargs['show_alert'] is True
     debit.assert_not_awaited()

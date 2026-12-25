@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import html
 import os
 import re
@@ -78,7 +80,51 @@ def transliterate_cyrillic(value: str) -> str:
     return ''.join(result)
 
 
+# Значения-заглушки из `.env.example` и документации. Токен CryptoBot — пример из
+# репозитория: HMAC вебхука выводится из токена, и подпись подделал бы кто угодно.
+_PLACEHOLDER_CREDENTIALS = frozenset(
+    {
+        '123456789:aazqczwqqqabsfgpnolr4fhc8doa4l7kryc',
+        'your_webhook_secret_here',
+        'your_api_key_here',
+        'your_secret_here',
+        'your_token_here',
+        'changeme',
+        'change_me',
+    }
+)
+
+
+def _is_placeholder_credential(value: str) -> bool:
+    normalized = value.strip().lower()
+    if normalized in _PLACEHOLDER_CREDENTIALS:
+        return True
+    # <ID магазина>, <token> и т.п.
+    return normalized.startswith('<') and normalized.endswith('>')
+
+
+def _credentials_present(*values: object) -> bool:
+    """Все учётные данные провайдера заданы и не пустые.
+
+    Пустая строка или пробелы — это «не задано», а не «задано»: `.env.example`
+    поставляет ключи провайдеров пустыми (`KEY=`), и pydantic оставляет там ''.
+    Считать такое кредами нельзя — маршрут вебхука смонтировался бы у
+    ненастроенной платёжки, а подпись с пустым секретом не защищает ничего.
+    Заглушка из примера (`your_..._here`, `<...>`, токен-пример) — тоже «не задано».
+    """
+    for value in values:
+        if value is None:
+            return False
+        if isinstance(value, str) and (not value.strip() or _is_placeholder_credential(value)):
+            return False
+    return True
+
+
 logger = structlog.get_logger(__name__)
+
+
+def _running_in_docker() -> bool:
+    return os.getenv('DOCKER_ENV') == 'true' or os.path.exists('/.dockerenv')
 
 
 class Settings(BaseSettings):
@@ -147,8 +193,9 @@ class Settings(BaseSettings):
     ADMIN_NOTIFICATIONS_ADDONS_TOPIC_ID: int | None = None  # Докупка трафика/устройств/серверов
     ADMIN_NOTIFICATIONS_INFRASTRUCTURE_TOPIC_ID: int | None = None  # Ноды, техработы, статус панели
     ADMIN_NOTIFICATIONS_ERRORS_TOPIC_ID: int | None = None  # Ошибки бота
-    ADMIN_NOTIFICATIONS_PROMO_TOPIC_ID: int | None = None  # Промокоды, кампании, промогруппы
+    ADMIN_NOTIFICATIONS_PROMO_TOPIC_ID: int | None = None  # Промокоды, кампании, промогруппы, персональные скидки
     ADMIN_NOTIFICATIONS_PARTNERS_TOPIC_ID: int | None = None  # Партнёрки, выводы, админ-действия
+    ADMIN_NOTIFICATIONS_RAFFLES_TOPIC_ID: int | None = None  # Розыгрыши: заморозка, переразыгрыш
 
     # Per-category enable/disable (default True for backwards compatibility)
     ADMIN_NOTIFICATIONS_PURCHASES_ENABLED: bool = True
@@ -212,6 +259,9 @@ class Settings(BaseSettings):
     DATABASE_POOL_TIMEOUT: int = 30
 
     REDIS_URL: str = 'redis://localhost:6379/0'
+    # Пароль Redis (AUTH), если в REDIS_URL его нет. docker-compose поднимает Redis
+    # с паролем из этой же переменной, поэтому REDIS_URL переписывать не нужно.
+    REDIS_PASSWORD: str = ''
     # Размер пула соединений КАЖДОГО клиента Redis (FSM aiogram, кэш, корзины…).
     # redis-py 8 по умолчанию даёт 100, и всплеск параллельных апдейтов его выбирал:
     # «MaxConnectionsError: Too many connections». Держите ниже maxclients Redis.
@@ -448,6 +498,9 @@ class Settings(BaseSettings):
     REFERRAL_FIRST_PAYMENT_COMMISSION_PERCENT: int | None = None
     REFERRAL_RECURRING_COMMISSION_TIERS: str = ''  # Формат: "0:10,10:15,50:20,100:25"
     REFERRAL_MAX_COMMISSION_PAYMENTS: int = 0  # Макс. кол-во платежей реферала с комиссией (0 = без лимита)
+    # Сколько рефералов одного реферера за сутки (скользящие 24 ч) получают бонус
+    # за первое пополнение; сверх лимита начисляется только комиссия. 0 = без лимита.
+    REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP: int = 0
 
     REFERRAL_PROGRAM_ENABLED: bool = True
     REFERRAL_NOTIFICATIONS_ENABLED: bool = True
@@ -484,6 +537,10 @@ class Settings(BaseSettings):
     REFERRAL_WITHDRAWAL_ONLY_REFERRAL_BALANCE: bool = True  # Только реф. баланс (False = реф + свой)
     REFERRAL_WITHDRAWAL_REQUISITES_TEXT: str = ''  # Текст-подсказка для реквизитов при выводе
     REFERRAL_WITHDRAWAL_NOTIFICATIONS_TOPIC_ID: int | None = None  # Топик для уведомлений
+    # К выводу идут только начисления старше N дней (тратить их на подписку можно сразу). 0 — сразу.
+    REFERRAL_WITHDRAWAL_EARNING_HOLD_DAYS: int = 0
+    # Заявку с оценкой риска не ниже порога админ одобряет только с явным подтверждением. 0 — без подтверждения.
+    REFERRAL_WITHDRAWAL_RISK_CONFIRM_THRESHOLD: int = 70
     # Напоминания о заявках на вывод без решения — аналог SLA тикетов (SUPPORT_TICKET_SLA_*).
     # Заявка в статусе pending старше REMINDER_MINUTES получает напоминание в админ-чат, повтор по
     # той же заявке — не чаще REMINDER_COOLDOWN_MINUTES; любое решение по заявке их останавливает.
@@ -513,6 +570,15 @@ class Settings(BaseSettings):
     CONTESTS_BUTTON_VISIBLE: bool = False
     # Для обратной совместимости со старыми конфигами
     REFERRAL_CONTESTS_ENABLED: bool = False
+
+    # Розыгрыши за реальные платежи (модуль raffles)
+    RAFFLES_ENABLED: bool = True
+    RAFFLE_RECONCILE_INTERVAL_SECONDS: int = 120  # Сверка начислений по transactions/guest_purchases
+    RAFFLE_FREEZE_GRACE_MINUTES: int = 15  # Заморозка не раньше конца начисления + grace
+    RAFFLE_LOOKUP_TTL_MINUTES: int = 10  # Сколько живёт поиск ведущего для фиксации победителя
+    # Ключ(и) Fernet для шифрования анкет розыгрышей, через запятую (первый шифрует).
+    # Только из окружения. Не задан — бот создаёт ключ в БД (raffle_pii_keys). Потеря ключа = потеря анкет.
+    RAFFLE_PII_ENCRYPTION_KEY: str | None = None
 
     BLACKLIST_CHECK_ENABLED: bool = False
     BLACKLIST_GITHUB_URL: str | None = None
@@ -579,6 +645,9 @@ class Settings(BaseSettings):
     # >0 → autopay charges this many days each cycle by default (must be present in tariff/renewal periods).
     # Per-subscription override lives in Subscription.autopay_period_days.
     DEFAULT_AUTOPAY_PERIOD_DAYS: int = 0
+    # Opt-in: without an explicit per-subscription choice, autopay renews for the last
+    # purchased period (Subscription.last_purchased_period_days) before DEFAULT_AUTOPAY_PERIOD_DAYS.
+    AUTOPAY_USE_LAST_PURCHASED_PERIOD: bool = False
     MIN_BALANCE_FOR_AUTOPAY_KOPEKS: int = 10000
 
     # ── Антиспам уведомлений об ошибке автоплатежа ──
@@ -700,6 +769,7 @@ class Settings(BaseSettings):
     PAYMENT_VERIFICATION_AUTO_CHECK_INTERVAL_MINUTES: int = 10
 
     NALOGO_ENABLED: bool = False
+    NALOGO_SEND_RECEIPT_TO_USER: bool = True
     NALOGO_INN: str | None = None
     NALOGO_PASSWORD: str | None = None
     NALOGO_DEVICE_ID: str | None = None
@@ -839,6 +909,8 @@ class Settings(BaseSettings):
     ANORE_WEBHOOK_PATH: str = '/anore-webhook'
     ANORE_SUCCESS_URL: str | None = None
     ANORE_FAIL_URL: str | None = None
+    # user_identity в счёте: telegram_id Anore сопоставляет между магазинами.
+    ANORE_SEND_USER_IDENTITY: bool = True
 
     WATA_ENABLED: bool = False
     WATA_DISPLAY_NAME: str = 'Wata'
@@ -2730,10 +2802,10 @@ class Settings(BaseSettings):
 
     def is_yookassa_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.YOOKASSA_SHOP_ID is not None and self.YOOKASSA_SECRET_KEY is not None
+        return _credentials_present(self.YOOKASSA_SHOP_ID, self.YOOKASSA_SECRET_KEY)
 
     def is_yookassa_enabled(self) -> bool:
-        return self.YOOKASSA_ENABLED and self.YOOKASSA_SHOP_ID is not None and self.YOOKASSA_SECRET_KEY is not None
+        return bool(self.YOOKASSA_ENABLED) and self.is_yookassa_configured()
 
     def get_yookassa_display_name(self) -> str:
         name = (self.YOOKASSA_DISPLAY_NAME or '').strip()
@@ -2754,10 +2826,10 @@ class Settings(BaseSettings):
 
     def is_cryptobot_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.CRYPTOBOT_API_TOKEN is not None
+        return _credentials_present(self.CRYPTOBOT_API_TOKEN)
 
     def is_cryptobot_enabled(self) -> bool:
-        return self.CRYPTOBOT_ENABLED and self.CRYPTOBOT_API_TOKEN is not None
+        return bool(self.CRYPTOBOT_ENABLED) and self.is_cryptobot_configured()
 
     def get_cryptobot_display_name(self) -> str:
         name = (self.CRYPTOBOT_DISPLAY_NAME or '').strip()
@@ -2765,10 +2837,10 @@ class Settings(BaseSettings):
 
     def is_heleket_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.HELEKET_MERCHANT_ID is not None and self.HELEKET_API_KEY is not None
+        return _credentials_present(self.HELEKET_MERCHANT_ID, self.HELEKET_API_KEY)
 
     def is_heleket_enabled(self) -> bool:
-        return self.HELEKET_ENABLED and self.HELEKET_MERCHANT_ID is not None and self.HELEKET_API_KEY is not None
+        return bool(self.HELEKET_ENABLED) and self.is_heleket_configured()
 
     def get_heleket_display_name(self) -> str:
         name = (self.HELEKET_DISPLAY_NAME or '').strip()
@@ -2776,23 +2848,14 @@ class Settings(BaseSettings):
 
     def is_mulenpay_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return (
-            self.MULENPAY_API_KEY is not None
-            and self.MULENPAY_SECRET_KEY is not None
-            and self.MULENPAY_SHOP_ID is not None
-        )
+        return _credentials_present(self.MULENPAY_API_KEY, self.MULENPAY_SECRET_KEY, self.MULENPAY_SHOP_ID)
 
     def is_tribute_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return bool(self.TRIBUTE_API_KEY)
+        return _credentials_present(self.TRIBUTE_API_KEY)
 
     def is_mulenpay_enabled(self) -> bool:
-        return (
-            self.MULENPAY_ENABLED
-            and self.MULENPAY_API_KEY is not None
-            and self.MULENPAY_SECRET_KEY is not None
-            and self.MULENPAY_SHOP_ID is not None
-        )
+        return bool(self.MULENPAY_ENABLED) and self.is_mulenpay_configured()
 
     def get_mulenpay_display_name(self) -> str:
         name = (self.MULENPAY_DISPLAY_NAME or '').strip()
@@ -2819,10 +2882,10 @@ class Settings(BaseSettings):
 
     def is_pal24_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.PAL24_API_TOKEN is not None and self.PAL24_SHOP_ID is not None
+        return _credentials_present(self.PAL24_API_TOKEN, self.PAL24_SHOP_ID)
 
     def is_pal24_enabled(self) -> bool:
-        return self.PAL24_ENABLED and self.PAL24_API_TOKEN is not None and self.PAL24_SHOP_ID is not None
+        return bool(self.PAL24_ENABLED) and self.is_pal24_configured()
 
     def get_pal24_display_name(self) -> str:
         name = (self.PAL24_DISPLAY_NAME or '').strip()
@@ -2830,10 +2893,10 @@ class Settings(BaseSettings):
 
     def is_platega_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.PLATEGA_MERCHANT_ID is not None and self.PLATEGA_SECRET is not None
+        return _credentials_present(self.PLATEGA_MERCHANT_ID, self.PLATEGA_SECRET)
 
     def is_platega_enabled(self) -> bool:
-        return self.PLATEGA_ENABLED and self.PLATEGA_MERCHANT_ID is not None and self.PLATEGA_SECRET is not None
+        return bool(self.PLATEGA_ENABLED) and self.is_platega_configured()
 
     def is_platega_recurrent_enabled(self) -> bool:
         return self.is_platega_enabled() and self.PLATEGA_RECURRENT_ENABLED
@@ -2909,10 +2972,10 @@ class Settings(BaseSettings):
 
     def is_wata_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.WATA_ACCESS_TOKEN is not None
+        return _credentials_present(self.WATA_ACCESS_TOKEN)
 
     def is_wata_enabled(self) -> bool:
-        return self.WATA_ENABLED and self.WATA_ACCESS_TOKEN is not None
+        return bool(self.WATA_ENABLED) and self.is_wata_configured()
 
     def get_wata_display_name(self) -> str:
         name = (self.WATA_DISPLAY_NAME or '').strip()
@@ -2920,14 +2983,10 @@ class Settings(BaseSettings):
 
     def is_cloudpayments_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.CLOUDPAYMENTS_PUBLIC_ID is not None and self.CLOUDPAYMENTS_API_SECRET is not None
+        return _credentials_present(self.CLOUDPAYMENTS_PUBLIC_ID, self.CLOUDPAYMENTS_API_SECRET)
 
     def is_cloudpayments_enabled(self) -> bool:
-        return (
-            self.CLOUDPAYMENTS_ENABLED
-            and self.CLOUDPAYMENTS_PUBLIC_ID is not None
-            and self.CLOUDPAYMENTS_API_SECRET is not None
-        )
+        return bool(self.CLOUDPAYMENTS_ENABLED) and self.is_cloudpayments_configured()
 
     def get_cloudpayments_display_name(self) -> str:
         name = (self.CLOUDPAYMENTS_DISPLAY_NAME or '').strip()
@@ -2935,21 +2994,15 @@ class Settings(BaseSettings):
 
     def is_freekassa_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return (
-            self.FREEKASSA_SHOP_ID is not None
-            and self.FREEKASSA_API_KEY is not None
-            and self.FREEKASSA_SECRET_WORD_1 is not None
-            and self.FREEKASSA_SECRET_WORD_2 is not None
+        return _credentials_present(
+            self.FREEKASSA_SHOP_ID,
+            self.FREEKASSA_API_KEY,
+            self.FREEKASSA_SECRET_WORD_1,
+            self.FREEKASSA_SECRET_WORD_2,
         )
 
     def is_freekassa_enabled(self) -> bool:
-        return (
-            self.FREEKASSA_ENABLED
-            and self.FREEKASSA_SHOP_ID is not None
-            and self.FREEKASSA_API_KEY is not None
-            and self.FREEKASSA_SECRET_WORD_1 is not None
-            and self.FREEKASSA_SECRET_WORD_2 is not None
-        )
+        return bool(self.FREEKASSA_ENABLED) and self.is_freekassa_configured()
 
     def get_freekassa_display_name(self) -> str:
         name = (self.FREEKASSA_DISPLAY_NAME or '').strip()
@@ -2980,19 +3033,10 @@ class Settings(BaseSettings):
 
     def is_kassa_ai_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return (
-            self.KASSA_AI_SHOP_ID is not None
-            and self.KASSA_AI_API_KEY is not None
-            and self.KASSA_AI_SECRET_WORD_2 is not None
-        )
+        return _credentials_present(self.KASSA_AI_SHOP_ID, self.KASSA_AI_API_KEY, self.KASSA_AI_SECRET_WORD_2)
 
     def is_kassa_ai_enabled(self) -> bool:
-        return (
-            self.KASSA_AI_ENABLED
-            and self.KASSA_AI_SHOP_ID is not None
-            and self.KASSA_AI_API_KEY is not None
-            and self.KASSA_AI_SECRET_WORD_2 is not None
-        )
+        return bool(self.KASSA_AI_ENABLED) and self.is_kassa_ai_configured()
 
     def get_kassa_ai_display_name(self) -> str:
         name = (self.KASSA_AI_DISPLAY_NAME or '').strip()
@@ -3003,10 +3047,10 @@ class Settings(BaseSettings):
 
     def is_riopay_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.RIOPAY_API_TOKEN is not None
+        return _credentials_present(self.RIOPAY_API_TOKEN)
 
     def is_riopay_enabled(self) -> bool:
-        return self.RIOPAY_ENABLED and self.RIOPAY_API_TOKEN is not None
+        return bool(self.RIOPAY_ENABLED) and self.is_riopay_configured()
 
     def get_riopay_display_name(self) -> str:
         name = (self.RIOPAY_DISPLAY_NAME or '').strip()
@@ -3017,10 +3061,10 @@ class Settings(BaseSettings):
 
     def is_severpay_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.SEVERPAY_MID is not None and self.SEVERPAY_TOKEN is not None
+        return _credentials_present(self.SEVERPAY_MID, self.SEVERPAY_TOKEN)
 
     def is_severpay_enabled(self) -> bool:
-        return self.SEVERPAY_ENABLED and self.SEVERPAY_MID is not None and self.SEVERPAY_TOKEN is not None
+        return bool(self.SEVERPAY_ENABLED) and self.is_severpay_configured()
 
     def get_severpay_display_name(self) -> str:
         name = (self.SEVERPAY_DISPLAY_NAME or '').strip()
@@ -3105,10 +3149,10 @@ class Settings(BaseSettings):
 
     def is_rollypay_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.ROLLYPAY_API_KEY is not None and self.ROLLYPAY_SIGNING_SECRET is not None
+        return _credentials_present(self.ROLLYPAY_API_KEY, self.ROLLYPAY_SIGNING_SECRET)
 
     def is_rollypay_enabled(self) -> bool:
-        return self.ROLLYPAY_ENABLED and self.ROLLYPAY_API_KEY is not None and self.ROLLYPAY_SIGNING_SECRET is not None
+        return bool(self.ROLLYPAY_ENABLED) and self.is_rollypay_configured()
 
     def get_rollypay_display_name(self) -> str:
         name = (self.ROLLYPAY_DISPLAY_NAME or '').strip()
@@ -3119,19 +3163,10 @@ class Settings(BaseSettings):
 
     def is_overpay_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return (
-            self.OVERPAY_USERNAME is not None
-            and self.OVERPAY_PASSWORD is not None
-            and self.OVERPAY_PROJECT_ID is not None
-        )
+        return _credentials_present(self.OVERPAY_USERNAME, self.OVERPAY_PASSWORD, self.OVERPAY_PROJECT_ID)
 
     def is_overpay_enabled(self) -> bool:
-        return (
-            self.OVERPAY_ENABLED
-            and self.OVERPAY_USERNAME is not None
-            and self.OVERPAY_PASSWORD is not None
-            and self.OVERPAY_PROJECT_ID is not None
-        )
+        return bool(self.OVERPAY_ENABLED) and self.is_overpay_configured()
 
     def get_overpay_display_name(self) -> str:
         name = (self.OVERPAY_DISPLAY_NAME or '').strip()
@@ -3156,19 +3191,10 @@ class Settings(BaseSettings):
 
     def is_aurapay_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return (
-            self.AURAPAY_API_KEY is not None
-            and self.AURAPAY_SHOP_ID is not None
-            and self.AURAPAY_SECRET_KEY is not None
-        )
+        return _credentials_present(self.AURAPAY_API_KEY, self.AURAPAY_SHOP_ID, self.AURAPAY_SECRET_KEY)
 
     def is_aurapay_enabled(self) -> bool:
-        return (
-            self.AURAPAY_ENABLED
-            and self.AURAPAY_API_KEY is not None
-            and self.AURAPAY_SHOP_ID is not None
-            and self.AURAPAY_SECRET_KEY is not None
-        )
+        return bool(self.AURAPAY_ENABLED) and self.is_aurapay_configured()
 
     def get_aurapay_display_name(self) -> str:
         name = (self.AURAPAY_DISPLAY_NAME or '').strip()
@@ -3199,21 +3225,15 @@ class Settings(BaseSettings):
 
     def is_antilopay_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return (
-            self.ANTILOPAY_SECRET_ID is not None
-            and self.ANTILOPAY_PRIVATE_KEY is not None
-            and self.ANTILOPAY_PUBLIC_KEY is not None
-            and self.ANTILOPAY_PROJECT_ID is not None
+        return _credentials_present(
+            self.ANTILOPAY_SECRET_ID,
+            self.ANTILOPAY_PRIVATE_KEY,
+            self.ANTILOPAY_PUBLIC_KEY,
+            self.ANTILOPAY_PROJECT_ID,
         )
 
     def is_antilopay_enabled(self) -> bool:
-        return (
-            self.ANTILOPAY_ENABLED
-            and self.ANTILOPAY_SECRET_ID is not None
-            and self.ANTILOPAY_PRIVATE_KEY is not None
-            and self.ANTILOPAY_PUBLIC_KEY is not None
-            and self.ANTILOPAY_PROJECT_ID is not None
-        )
+        return bool(self.ANTILOPAY_ENABLED) and self.is_antilopay_configured()
 
     def get_antilopay_display_name(self) -> str:
         name = (self.ANTILOPAY_DISPLAY_NAME or '').strip()
@@ -3254,10 +3274,10 @@ class Settings(BaseSettings):
 
     def is_jupiter_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.JUPITER_TOKEN is not None and self.JUPITER_SECRET is not None
+        return _credentials_present(self.JUPITER_TOKEN, self.JUPITER_SECRET)
 
     def is_jupiter_enabled(self) -> bool:
-        return self.JUPITER_ENABLED and self.JUPITER_TOKEN is not None and self.JUPITER_SECRET is not None
+        return bool(self.JUPITER_ENABLED) and self.is_jupiter_configured()
 
     def get_jupiter_display_name(self) -> str:
         name = (self.JUPITER_DISPLAY_NAME or '').strip()
@@ -3278,17 +3298,12 @@ class Settings(BaseSettings):
 
     def is_cispay_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return bool(self.CISPAY_SHOP_ID and self.CISPAY_API_KEY)
+        return _credentials_present(self.CISPAY_SHOP_ID, self.CISPAY_API_KEY)
 
     def is_cispay_enabled(self) -> bool:
         # Пустая строка так же непригодна, как None: с пустым ключом HMAC вебхука
         # тривиально подделывается, поэтому включаем только при непустых значениях.
-        return bool(
-            self.CISPAY_ENABLED
-            and self.CISPAY_SHOP_ID
-            and self.CISPAY_API_KEY
-            and self.CISPAY_CURRENCY.upper() == 'RUB'
-        )
+        return bool(self.CISPAY_ENABLED) and self.is_cispay_configured() and self.CISPAY_CURRENCY.upper() == 'RUB'
 
     def get_cispay_display_name(self) -> str:
         name = (self.CISPAY_DISPLAY_NAME or '').strip()
@@ -3338,12 +3353,12 @@ class Settings(BaseSettings):
 
     def is_cashera_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return bool(self.CASHERA_API_KEY and self.CASHERA_API_SECRET)
+        return _credentials_present(self.CASHERA_API_KEY, self.CASHERA_API_SECRET)
 
     def is_cashera_enabled(self) -> bool:
         # Секрет обязателен наравне с ключом: вебхук подтверждается сравнением X-Secret,
         # и с пустым секретом его подделал бы кто угодно.
-        return bool(self.CASHERA_ENABLED and self.CASHERA_API_KEY and self.CASHERA_API_SECRET)
+        return bool(self.CASHERA_ENABLED) and self.is_cashera_configured()
 
     def get_cashera_display_name(self) -> str:
         name = (self.CASHERA_DISPLAY_NAME or '').strip()
@@ -3412,7 +3427,7 @@ class Settings(BaseSettings):
         return f'{self.WEBHOOK_URL.rstrip("/")}{self.CASHERA_WEBHOOK_PATH}'
 
     def is_payhot_configured(self) -> bool:
-        return bool(self.PAYHOT_API_KEY and self.PAYHOT_WEBHOOK_SECRET)
+        return _credentials_present(self.PAYHOT_API_KEY, self.PAYHOT_WEBHOOK_SECRET)
 
     def is_payhot_enabled(self) -> bool:
         return self.PAYHOT_ENABLED and self.is_payhot_configured() and bool(self.get_payhot_methods())
@@ -3437,10 +3452,8 @@ class Settings(BaseSettings):
 
     def is_anore_configured(self) -> bool:
         account_key = (self.ANORE_API_KEY or '').startswith('an_')
-        return bool(
-            self.ANORE_API_KEY
-            and self.ANORE_SECRET_KEY
-            and (not account_key or (self.ANORE_SHOP_ID is not None and self.ANORE_SHOP_ID > 0))
+        return _credentials_present(self.ANORE_API_KEY, self.ANORE_SECRET_KEY) and (
+            not account_key or (self.ANORE_SHOP_ID is not None and self.ANORE_SHOP_ID > 0)
         )
 
     def is_anore_enabled(self) -> bool:
@@ -3466,12 +3479,12 @@ class Settings(BaseSettings):
 
     def is_tabpay_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return bool(self.TABPAY_API_KEY and self.TABPAY_WEBHOOK_SECRET)
+        return _credentials_present(self.TABPAY_API_KEY, self.TABPAY_WEBHOOK_SECRET)
 
     def is_tabpay_enabled(self) -> bool:
         # Секрет вебхука обязателен наравне с API-ключом: без него подпись
         # X-Signature-V2 не проверить, и вебхук пришлось бы принимать вслепую.
-        return bool(self.TABPAY_ENABLED and self.TABPAY_API_KEY and self.TABPAY_WEBHOOK_SECRET)
+        return bool(self.TABPAY_ENABLED) and self.is_tabpay_configured()
 
     def get_tabpay_display_name(self) -> str:
         name = (self.TABPAY_DISPLAY_NAME or '').strip()
@@ -3502,17 +3515,12 @@ class Settings(BaseSettings):
 
     def is_paritypay_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return bool(self.PARITYPAY_SHOP_ID and self.PARITYPAY_SECRET_KEY and self.PARITYPAY_CALLBACK_SECRET)
+        return _credentials_present(self.PARITYPAY_SHOP_ID, self.PARITYPAY_SECRET_KEY, self.PARITYPAY_CALLBACK_SECRET)
 
     def is_paritypay_enabled(self) -> bool:
         # Ключ уведомлений обязателен наравне с ключом запросов: без него подпись
         # X-SIGNATURE не проверить, и уведомление пришлось бы принимать вслепую.
-        return bool(
-            self.PARITYPAY_ENABLED
-            and self.PARITYPAY_SHOP_ID
-            and self.PARITYPAY_SECRET_KEY
-            and self.PARITYPAY_CALLBACK_SECRET
-        )
+        return bool(self.PARITYPAY_ENABLED) and self.is_paritypay_configured()
 
     def get_paritypay_display_name(self) -> str:
         name = (self.PARITYPAY_DISPLAY_NAME or '').strip()
@@ -3543,10 +3551,10 @@ class Settings(BaseSettings):
 
     def is_donut_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.DONUT_TOKEN is not None and self.DONUT_SECRET is not None
+        return _credentials_present(self.DONUT_TOKEN, self.DONUT_SECRET)
 
     def is_donut_enabled(self) -> bool:
-        return self.DONUT_ENABLED and self.DONUT_TOKEN is not None and self.DONUT_SECRET is not None
+        return bool(self.DONUT_ENABLED) and self.is_donut_configured()
 
     def get_donut_display_name(self) -> str:
         name = (self.DONUT_DISPLAY_NAME or '').strip()
@@ -3587,17 +3595,10 @@ class Settings(BaseSettings):
 
     def is_lava_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return (
-            self.LAVA_SHOP_ID is not None and self.LAVA_SECRET_KEY is not None and self.LAVA_WEBHOOK_SECRET is not None
-        )
+        return _credentials_present(self.LAVA_SHOP_ID, self.LAVA_SECRET_KEY, self.LAVA_WEBHOOK_SECRET)
 
     def is_lava_enabled(self) -> bool:
-        return (
-            self.LAVA_ENABLED
-            and self.LAVA_SHOP_ID is not None
-            and self.LAVA_SECRET_KEY is not None
-            and self.LAVA_WEBHOOK_SECRET is not None
-        )
+        return bool(self.LAVA_ENABLED) and self.is_lava_configured()
 
     def get_lava_display_name(self) -> str:
         name = (self.LAVA_DISPLAY_NAME or '').strip()
@@ -3631,14 +3632,10 @@ class Settings(BaseSettings):
 
     def is_etoplatezhi_configured(self) -> bool:
         """Есть ли учётные данные провайдера — без учёта флага включения."""
-        return self.ETOPLATEZHI_PROJECT_ID is not None and self.ETOPLATEZHI_SECRET_KEY is not None
+        return _credentials_present(self.ETOPLATEZHI_PROJECT_ID, self.ETOPLATEZHI_SECRET_KEY)
 
     def is_etoplatezhi_enabled(self) -> bool:
-        return (
-            self.ETOPLATEZHI_ENABLED
-            and self.ETOPLATEZHI_PROJECT_ID is not None
-            and self.ETOPLATEZHI_SECRET_KEY is not None
-        )
+        return bool(self.ETOPLATEZHI_ENABLED) and self.is_etoplatezhi_configured()
 
     def get_etoplatezhi_display_name(self) -> str:
         name = (self.ETOPLATEZHI_DISPLAY_NAME or '').strip()
@@ -4378,9 +4375,10 @@ class Settings(BaseSettings):
         return bool(self.WEB_API_ENABLED)
 
     def get_web_api_allowed_origins(self) -> list[str]:
+        # Пустое значение — «дополнительных доменов нет», а не «все»: раньше оно
+        # превращалось в '*' и открывало CORS всего сервера. Все домены — явная '*'.
         raw = (self.WEB_API_ALLOWED_ORIGINS or '').split(',')
-        origins = [origin.strip() for origin in raw if origin.strip()]
-        return origins or ['*']
+        return [origin.strip() for origin in raw if origin.strip()]
 
     def get_web_api_docs_config(self) -> dict[str, str | None]:
         if self.WEB_API_DOCS_ENABLED:
@@ -4458,6 +4456,23 @@ class Settings(BaseSettings):
             timeout = 30.0
         return max(1.0, timeout)
 
+    def get_telegram_webhook_secret(self) -> str:
+        """Секрет заголовка X-Telegram-Bot-Api-Secret-Token. Никогда не пустой.
+
+        Без секрета эндпоинт вебхука принимает любой POST как апдейт от Telegram,
+        включая поддельный successful_payment. Если WEBHOOK_SECRET_TOKEN не задан,
+        секрет выводится из BOT_TOKEN: одинаков между рестартами (setWebhook и
+        проверка совпадают), а без токена бота снаружи его не вычислить.
+        """
+        configured = self.WEBHOOK_SECRET_TOKEN or ''
+        if configured.strip():
+            return configured
+        return hmac.new(
+            (self.BOT_TOKEN or '').encode('utf-8'),
+            b'bedolaga-telegram-webhook-secret',
+            hashlib.sha256,
+        ).hexdigest()
+
     def get_telegram_webhook_url(self) -> str | None:
         base_url = (self.WEBHOOK_URL or '').strip()
         if not base_url:
@@ -4492,6 +4507,29 @@ class Settings(BaseSettings):
         )
         return self.BOT_TOKEN
 
+    def get_cabinet_jwt_secret_error(self) -> str | None:
+        """Why the configured CABINET_JWT_SECRET must not be used; None when it is acceptable.
+
+        Checked at startup with the cabinet enabled. An unset secret still falls back to
+        BOT_TOKEN with a warning (see ``collect_insecure_default_warnings``); a secret that
+        is set explicitly must be a separate value of at least 32 bytes.
+        """
+        if not self.is_cabinet_enabled() or not self.CABINET_JWT_SECRET:
+            return None
+        secret = self.CABINET_JWT_SECRET
+        fix = 'Generate one with: python -c "import secrets; print(secrets.token_urlsafe(64))"'
+        if self.BOT_TOKEN and hmac.compare_digest(secret.strip().encode(), self.BOT_TOKEN.strip().encode()):
+            return (
+                'CABINET_JWT_SECRET equals BOT_TOKEN: anyone who has the bot token could sign '
+                f'cabinet sessions for any user. Set a separate secret. {fix}'
+            )
+        if len(secret.encode()) < 32:
+            return (
+                f'CABINET_JWT_SECRET is {len(secret.encode())} bytes long; at least 32 bytes are '
+                f'required, a shorter secret can be cracked offline from any issued token. {fix}'
+            )
+        return None
+
     def collect_insecure_default_warnings(self) -> list[str]:
         """Return warnings about insecure default/secret configuration.
 
@@ -4512,6 +4550,16 @@ class Settings(BaseSettings):
                 'widely exposed (Telegram API, payment-provider configs). A BOT_TOKEN leak would let '
                 'anyone forge cabinet sessions. Set CABINET_JWT_SECRET to a unique value: '
                 'python -c "import secrets; print(secrets.token_urlsafe(64))"'
+            )
+
+        if self.is_cabinet_enabled() and not self.get_cabinet_trusted_proxies() and _running_in_docker():
+            messages.append(
+                'CABINET_TRUSTED_PROXIES is empty while running in Docker. Behind a reverse proxy in another '
+                'container every client shares the proxy address, so one client can exhaust the per-IP login '
+                'limits for everyone. Set CABINET_TRUSTED_PROXIES to the proxy address or subnet '
+                '(e.g. 172.16.0.0/12) and make the proxy set X-Forwarded-For. Cloudflare edges in front of '
+                'that proxy are recognised automatically; list the Cloudflare ranges only if Cloudflare '
+                'connects to the bot directly.'
             )
 
         return messages

@@ -7,6 +7,7 @@ import redis.asyncio as redis
 import structlog
 from redis.exceptions import NoScriptError
 
+from app.utils.client_ip import rate_limit_ip_key
 from app.utils.redis_client import create_redis
 
 
@@ -418,8 +419,12 @@ return c
 
     @staticmethod
     async def is_ip_rate_limited(ip: str, action: str, limit: int, window: int, *, fail_closed: bool = False) -> bool:
-        """IP-based rate limiting for unauthenticated endpoints."""
-        key = cache_key('rate_limit', 'ip', ip, action)
+        """IP-based rate limiting for unauthenticated endpoints.
+
+        IPv6 clients are keyed by their /64: a single subscriber can rotate
+        addresses inside it at no cost.
+        """
+        key = cache_key('rate_limit', 'ip', rate_limit_ip_key(ip), action)
         return await RateLimitCache._atomic_rate_check(key, limit, window, fail_closed=fail_closed)
 
     @staticmethod
@@ -445,17 +450,21 @@ class TokenReplayCache:
         """Check if token was already used. Returns True if replayed.
 
         Sets the token hash in Redis with TTL on first use.
-        If Redis is unavailable, allows the request (fail-open,
-        since rate limiting already provides protection).
+        Fails closed: if Redis is unavailable or the command errors, the token
+        is treated as already used. Otherwise a captured one-time login payload
+        stays reusable for as long as Redis is down. OAuth state and deep-link
+        tokens already fail closed the same way (they live only in Redis).
         """
         if not cache._connected or cache.redis_client is None:
-            return False
+            logger.warning('Token replay check unavailable: Redis not connected, rejecting token')
+            return True
         try:
             key = cache_key('oidc_token', token_hash)
             was_set = await cache.redis_client.set(key, '1', ex=ttl, nx=True)
             return not was_set  # nx=True returns None if key already exists
-        except Exception:
-            return False
+        except Exception as error:
+            logger.warning('Token replay check failed, rejecting token', error=str(error))
+            return True
 
 
 class ChannelSubCache:

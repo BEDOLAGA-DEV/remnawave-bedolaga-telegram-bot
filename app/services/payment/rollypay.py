@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from typing import Any
@@ -12,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
+from app.services.payment.payer_identity import account_payer_ref, build_order_id, provider_customer_id
 from app.services.rollypay_service import rollypay_service
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
@@ -25,7 +25,15 @@ ROLLYPAY_STATUS_MAP: dict[str, tuple[str, bool]] = {
     'expired': ('expired', False),
     'canceled': ('canceled', False),
     'chargeback': ('chargeback', False),
+    'refunded': ('refunded', False),
 }
+
+# docs.rollypay.io/api/callbacks: chargeback — «Отмена после успешной оплаты» (весь
+# платёж, событие payment.chargeback); refunded — «Возврат средств по оплаченному платежу
+# успешно завершён» (payment.refunded, перед ним refund_request.completed). Сумма возврата
+# и частичные возвраты не документированы: по refunded — только статус и тревога.
+ROLLYPAY_CHARGEBACK_EVENTS = frozenset({'payment.chargeback'})
+ROLLYPAY_REFUND_EVENTS = frozenset({'payment.refunded', 'refund_request.completed'})
 
 
 class RollyPayPaymentMixin:
@@ -70,17 +78,12 @@ class RollyPayPaymentMixin:
             )
             return None
 
-        # Получаем telegram_id пользователя для order_id
         payment_module = import_module('app.services.payment_service')
-        if user_id is not None:
-            user = await payment_module.get_user_by_id(db, user_id)
-            tg_id = user.telegram_id if user else user_id
-        else:
-            user = None
-            tg_id = 'guest'
+        user = await payment_module.get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
-        # Генерируем уникальный order_id с telegram_id для удобного поиска
-        order_id = f'rp{tg_id}_{uuid.uuid4().hex[:6]}'
+        # Номер заказа: стабильный id плательщика + 48-битный случайный суффикс
+        order_id, order_suffix = build_order_id('rp', payer_ref)
         amount_rubles = amount_kopeks / 100
         amount_value = f'{amount_rubles:.2f}'
         currency = settings.ROLLYPAY_CURRENCY
@@ -103,7 +106,7 @@ class RollyPayPaymentMixin:
                 payment_method=payment_method_type,
                 description=description,
                 redirect_url=return_url or settings.ROLLYPAY_RETURN_URL,
-                customer_id=str(tg_id),
+                customer_id=provider_customer_id(payer_ref, order_suffix),
                 metadata=metadata,
             )
 
@@ -218,6 +221,20 @@ class RollyPayPaymentMixin:
                 )
                 return False
 
+            if event_type in ROLLYPAY_CHARGEBACK_EVENTS | ROLLYPAY_REFUND_EVENTS or rollypay_status in (
+                'chargeback',
+                'refunded',
+            ):
+                if payment.rollypay_payment_id and payment.rollypay_payment_id != rollypay_payment_id:
+                    logger.warning('RollyPay webhook: payment_id не совпадает', order_id=payment.order_id)
+                    return False
+                return await self._apply_rollypay_reversal(
+                    db,
+                    payment,
+                    payload=payload,
+                    chargeback=event_type in ROLLYPAY_CHARGEBACK_EVENTS or rollypay_status == 'chargeback',
+                )
+
             # Lock payment row immediately to prevent concurrent webhook processing (TOCTOU race)
             locked = await rollypay_crud.get_rollypay_payment_by_id_for_update(db, payment.id)
             if not locked:
@@ -228,6 +245,11 @@ class RollyPayPaymentMixin:
             # Проверка дублирования (re-check from locked row)
             if payment.is_paid:
                 logger.info('RollyPay webhook: платеж уже обработан', order_id=payment.order_id)
+                return True
+            from app.services.payment.provider_reversals import reversal_blocks_credit
+
+            if reversal_blocks_credit(payment):
+                logger.warning('RollyPay webhook: платёж уже возвращён, не зачисляем', order_id=payment.order_id)
                 return True
 
             # Маппинг статуса
@@ -299,6 +321,67 @@ class RollyPayPaymentMixin:
         except Exception as e:
             logger.exception('RollyPay webhook: ошибка обработки', error=e)
             return False
+
+    async def _apply_rollypay_reversal(
+        self, db: AsyncSession, payment: Any, *, chargeback: bool, payload: dict[str, Any] | None = None
+    ) -> bool:
+        """Чарджбэк — весь платёж; возврат — статус и тревога (сумма не документирована).
+
+        Подпись X-Signature (HMAC по ``timestamp.body``) проверена в webserver.
+        """
+        from app.database.models import PaymentMethod, RollyPayPayment
+        from app.services.payment.provider_reversals import (
+            Reversal,
+            after_reversal_commit,
+            apply_reversal,
+            lock_payment_source,
+            mark_review,
+        )
+
+        rollypay_crud = import_module('app.database.crud.rollypay')
+        status = 'chargeback' if chargeback else 'refunded'
+        try:
+            await lock_payment_source(db, RollyPayPayment, payment.id)
+            locked = await rollypay_crud.get_rollypay_payment_by_id_for_update(db, payment.id)
+            if not locked:
+                await db.rollback()
+                return False
+            if chargeback:
+                # Возврат с неизвестной суммой уже сообщён: списывается остаток платежа, а
+                # в тревоге — предупреждение, чтобы админ не списал тот возврат второй раз.
+                reported = 'refunded' in ((locked.metadata_json or {}).get('provider_reversals') or {}).get(
+                    'reviewed', []
+                )
+                outcome = await apply_reversal(
+                    db,
+                    locked,
+                    Reversal(
+                        provider='rollypay',
+                        payment_method=PaymentMethod.ROLLYPAY,
+                        status=status,
+                        key='chargeback',
+                        context={'refund_reported_earlier': True} if reported else {},
+                    ),
+                    payment_amount_kopeks=locked.amount_kopeks,
+                )
+            else:
+                from app.services.payment.provider_reversals import event_key_from
+
+                outcome = mark_review(
+                    locked,
+                    provider='rollypay',
+                    status=status,
+                    event_key=event_key_from(payload, 'refund_request_id', 'refund_id'),
+                    order_id=locked.order_id,
+                )
+            locked.status = status
+            locked.updated_at = datetime.now(UTC)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
+        await after_reversal_commit(db, outcome)
+        return True
 
     async def _finalize_rollypay_payment(
         self,
@@ -440,6 +523,7 @@ class RollyPayPaymentMixin:
                 user.id,
                 payment.amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения RollyPay', error=error)
@@ -474,10 +558,7 @@ class RollyPayPaymentMixin:
                     user.telegram_id,
                     (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t(
-                            'PAYMENT_NOTICE_000',
-                            '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n💳 Способ: {v1}\n🆔 Транзакция: {v2}\n\nБаланс пополнен автоматически!',
-                        )
+                        .t('PAYMENT_NOTICE_000')
                         .format(v0=settings.format_price(payment.amount_kopeks), v1=display_name, v2=transaction.id)
                     ),
                     parse_mode='HTML',

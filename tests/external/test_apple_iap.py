@@ -681,7 +681,8 @@ class TestFulfillmentService:
             cart_notifications.append(cart_bot)
 
         monkeypatch.setattr('app.services.apple_iap.emit_transaction_side_effects', AsyncMock())
-        monkeypatch.setattr('app.services.referral_service.process_referral_topup', AsyncMock())
+        referral = AsyncMock()
+        monkeypatch.setattr('app.services.referral_service.process_referral_topup', referral)
         monkeypatch.setattr(
             'app.services.admin_notification_service.AdminNotificationService',
             StubAdminNotificationService,
@@ -708,6 +709,8 @@ class TestFulfillmentService:
         assert admin_notifications == [bot]
         assert cart_notifications == [bot]
         bot.session.close.assert_not_awaited()
+        assert referral.await_args.kwargs['source_transaction_id'] == 42
+        assert referral.await_args.kwargs['is_test_payment'] is False
 
 
 class TestAdapterFallback:
@@ -1016,6 +1019,7 @@ class TestNotificationService:
             app_account_token='account-token',
             refunded_at=object(),
             refund_reversed_at=None,
+            transaction_id_fk=None,
         )
         add_balance = AsyncMock(return_value=True)
         monkeypatch.setattr(
@@ -1044,6 +1048,55 @@ class TestNotificationService:
         assert add_balance.await_args.kwargs['commit'] is False
         db = add_balance.await_args.kwargs['db']
         db.flush.assert_awaited_once()
+
+    @pytest.mark.anyio('asyncio')
+    async def test_refund_reversed_restores_referral_commissions(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, 'APPLE_IAP_ENVIRONMENT', 'Sandbox', raising=False)
+        apple_txn = SimpleNamespace(
+            transaction_id='2000000123456789',
+            original_transaction_id='2000000123456789',
+            status='refunded',
+            environment='Sandbox',
+            user_id=1,
+            amount_kopeks=10_000,
+            product_id='com.bitnet.vpnclient.topup.100',
+            bundle_id='com.bitnet.vpnclient',
+            app_account_token='account-token',
+            refunded_at=object(),
+            refund_reversed_at=None,
+            transaction_id_fk=77,
+        )
+        restore = AsyncMock()
+        monkeypatch.setattr(
+            'app.services.apple_iap.get_apple_transaction_by_transaction_id_for_update',
+            AsyncMock(return_value=apple_txn),
+        )
+        monkeypatch.setattr('app.database.crud.user.get_user_by_id', AsyncMock(return_value=SimpleNamespace(id=1)))
+        monkeypatch.setattr('app.database.crud.user.add_user_balance', AsyncMock(return_value=True))
+        monkeypatch.setattr('app.services.referral_commission_ledger.restore_referral_commissions', restore)
+        clear = AsyncMock()
+        monkeypatch.setattr('app.services.payment_refund_share.clear_source_refund', clear)
+        monkeypatch.setattr('app.services.payment_refund_share.lock_source_for_refund', AsyncMock())
+
+        reason = await AppleIAPNotificationService()._handle_refund_reversed(
+            _FakeDB(),
+            {
+                'transactionId': '2000000123456789',
+                'originalTransactionId': '2000000123456789',
+                'appAccountToken': 'account-token',
+                'environment': 'Sandbox',
+                'bundleId': 'com.bitnet.vpnclient',
+                'productId': 'com.bitnet.vpnclient.topup.100',
+            },
+        )
+
+        assert reason == 'refund_reversed'
+        restore.assert_awaited_once()
+        assert restore.await_args.args[1] == 77
+        assert restore.await_args.kwargs['reason'] == 'payment_refund'
+        # Возврат отменён: доля возврата платежа снова 0.
+        clear.assert_awaited_once()
+        assert clear.await_args.args[1] == 77
 
 
 class TestAppleIAPRouting:

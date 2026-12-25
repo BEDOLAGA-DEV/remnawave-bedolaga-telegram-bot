@@ -9,11 +9,12 @@ from typing import Any
 from urllib.parse import quote
 
 import structlog
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_traffic_prices, settings
 from app.database.models import Subscription, User
-from app.localization.texts import get_texts
+from app.localization.texts import Texts, get_texts
 from app.utils.incy_crypt1 import wrap_incy_deep_link
 from app.utils.pricing_utils import (
     apply_percentage_discount,
@@ -26,6 +27,34 @@ from app.utils.promo_offer import (
 logger = structlog.get_logger(__name__)
 
 TRAFFIC_PRICES = get_traffic_prices()
+
+# FSM-признак «покупаю ещё одну копию тарифа, который у меня уже есть». Ставит его
+# только кнопка «Купить ещё одну» на экране выбора; выбор тарифа из списка и вход
+# в витрину его сбрасывают, поэтому вопрос задаётся на каждой новой покупке.
+TARIFF_COPY_STATE_KEY = 'tariff_copy_for'
+
+
+def is_tariff_copy_data(data: dict | None, tariff_id: int) -> bool:
+    """Идёт ли по этому состоянию покупка ещё одной копии тарифа."""
+    return settings.is_multi_tariff_enabled() and bool(data) and data.get(TARIFF_COPY_STATE_KEY) == tariff_id
+
+
+async def answer_saved(callback: CallbackQuery, texts: Texts) -> None:
+    """Экран не показался, но деньги и подписка уже сохранены: «ошибка» здесь звала бы платить снова."""
+    try:
+        await callback.message.answer(texts.t('SUBSCRIPTION_CHANGE_SAVED'))
+    except Exception as error:
+        logger.warning('Не удалось сообщить клиенту об оплаченной покупке', error=error)
+
+
+async def finish_paid_sync(db: AsyncSession, synced: object | None, retry: dict, *rows: object) -> None:
+    """Отказ панели сервис возвращает как None и откатывает сессию: повтор — за очередью, строки перечитываем."""
+    if synced is None:
+        from app.services.remnawave_retry_queue import remnawave_retry_queue
+
+        remnawave_retry_queue.enqueue(**retry)
+    for row in rows:
+        await db.refresh(row)
 
 
 async def resolve_subscription_from_context(
@@ -94,7 +123,7 @@ async def resolve_subscription_from_context(
 
     # 4. Cannot determine
     await callback.answer(
-        get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_SELECT_SUBSCRIPTION', 'Выберите подписку'),
+        get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_SELECT_SUBSCRIPTION'),
         show_alert=True,
     )
     return None, None
@@ -188,11 +217,11 @@ def format_traffic_display(traffic_gb: int, is_fixed_mode: bool = None, language
 
     if traffic_gb == 0:
         if is_fixed_mode:
-            return texts.t('SUBSCRIPTION_UI_UNLIMITED_LABEL', 'Безлимитный')
-        return texts.t('SUBSCRIPTION_UI_UNLIMITED_LABEL', 'Безлимитный')
+            return texts.t('SUBSCRIPTION_UI_UNLIMITED_LABEL')
+        return texts.t('SUBSCRIPTION_UI_UNLIMITED_LABEL')
     if is_fixed_mode:
-        return texts.t('SUBSCRIPTION_UI_GB_VALUE', '{amount} ГБ').format(amount=traffic_gb)
-    return texts.t('SUBSCRIPTION_UI_GB_VALUE', '{amount} ГБ').format(amount=traffic_gb)
+        return texts.t('SUBSCRIPTION_UI_GB_VALUE').format(amount=traffic_gb)
+    return texts.t('SUBSCRIPTION_UI_GB_VALUE').format(amount=traffic_gb)
 
 
 def validate_traffic_price(gb: int) -> bool:
@@ -249,7 +278,7 @@ def render_guide_blocks(blocks: list[dict], language: str) -> str:
         )
         desc_text = html_mod.escape(get_localized_value(desc, language) if isinstance(desc, dict) else str(desc or ''))
         if title_text or desc_text:
-            step = get_texts(language).t('SUBSCRIPTION_UI_GUIDE_STEP', '<b>Шаг {step}').format(step=step_num)
+            step = get_texts(language).t('SUBSCRIPTION_UI_GUIDE_STEP').format(step=step_num)
             if title_text:
                 step += f' - {title_text}'
             step += ':</b>'
@@ -581,15 +610,11 @@ def get_reset_devices_confirm_keyboard(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_RESET_ALL_DEVICES_CONFIRM', '✅ Да, сбросить все устройства'),
+                    text=texts.t('SUBSCRIPTION_UI_RESET_ALL_DEVICES_CONFIRM'),
                     callback_data='confirm_reset_devices',
                 )
             ],
-            [
-                InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_CANCEL_CROSS', '❌ Отмена'), callback_data=back_callback
-                )
-            ],
+            [InlineKeyboardButton(text=texts.t('SUBSCRIPTION_UI_CANCEL_CROSS'), callback_data=back_callback)],
         ]
     )
 
@@ -616,9 +641,9 @@ def get_traffic_switch_keyboard(
         days_left = max(1, math.ceil((subscription_end_date - now).total_seconds() / 86400))
         price_multiplier = days_left / 30
         period_text = (
-            texts.t('SUBSCRIPTION_UI_FOR_DAYS_SUFFIX', ' (за {days} дн.)').format(days=days_left)
+            texts.t('SUBSCRIPTION_UI_FOR_DAYS_SUFFIX').format(days=days_left)
             if days_left > 1
-            else texts.t('SUBSCRIPTION_UI_FOR_ONE_DAY_SUFFIX', ' (за 1 день)')
+            else texts.t('SUBSCRIPTION_UI_FOR_ONE_DAY_SUFFIX')
         )
     else:
         price_multiplier = 1
@@ -650,7 +675,7 @@ def get_traffic_switch_keyboard(
         # Сравниваем с базовым трафиком (без докупленного)
         if gb == base_traffic_gb:
             emoji = '✅'
-            action_text = texts.t('SUBSCRIPTION_UI_CURRENT_SUFFIX', ' (текущий)')
+            action_text = texts.t('SUBSCRIPTION_UI_CURRENT_SUFFIX')
             price_text = ''
         elif total_price_diff > 0:
             emoji = '⬆️'
@@ -659,22 +684,22 @@ def get_traffic_switch_keyboard(
             if discount_percent > 0:
                 discount_total = int((price_per_month - current_price_per_month) * price_multiplier) - total_price_diff
                 if discount_total > 0:
-                    price_text += texts.t(
-                        'SUBSCRIPTION_UI_BREAKDOWN_DISCOUNT', ' (скидка {percent}%: -{amount}₽)'
-                    ).format(percent=discount_percent, amount=discount_total // 100)
+                    price_text += texts.t('SUBSCRIPTION_UI_BREAKDOWN_DISCOUNT').format(
+                        percent=discount_percent, amount=discount_total // 100
+                    )
         elif total_price_diff < 0:
             emoji = '⬇️'
             action_text = ''
-            price_text = texts.t('SUBSCRIPTION_UI_NO_REFUND_SUFFIX', ' (без возврата)')
+            price_text = texts.t('SUBSCRIPTION_UI_NO_REFUND_SUFFIX')
         else:
             emoji = '🔄'
             action_text = ''
-            price_text = texts.t('SUBSCRIPTION_UI_FREE_SUFFIX', ' (бесплатно)')
+            price_text = texts.t('SUBSCRIPTION_UI_FREE_SUFFIX')
 
         if gb == 0:
-            traffic_text = texts.t('SUBSCRIPTION_UI_UNLIMITED', 'Безлимит')
+            traffic_text = texts.t('SUBSCRIPTION_UI_UNLIMITED')
         else:
-            traffic_text = texts.t('SUBSCRIPTION_UI_GB_VALUE', '{amount} ГБ').format(amount=gb)
+            traffic_text = texts.t('SUBSCRIPTION_UI_GB_VALUE').format(amount=gb)
 
         button_text = f'{emoji} {traffic_text}{action_text}{price_text}'
 
@@ -684,7 +709,7 @@ def get_traffic_switch_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('SUBSCRIPTION_UI_BACK_ARROW', '⬅️ Назад') if language_code in {'ru', 'fa'} else '⬅️ Back',
+                text=texts.t('SUBSCRIPTION_UI_BACK_ARROW') if language_code in {'ru', 'fa'} else '⬅️ Back',
                 callback_data=back_callback,
             )
         ]
@@ -701,14 +726,10 @@ def get_confirm_switch_traffic_keyboard(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_CONFIRM_SWITCH', '✅ Подтвердить переключение'),
+                    text=texts.t('SUBSCRIPTION_UI_CONFIRM_SWITCH'),
                     callback_data=f'confirm_switch_traffic_{new_traffic_gb}_{price_difference}',
                 )
             ],
-            [
-                InlineKeyboardButton(
-                    text=texts.t('SUBSCRIPTION_UI_CANCEL_CROSS', '❌ Отмена'), callback_data=back_callback
-                )
-            ],
+            [InlineKeyboardButton(text=texts.t('SUBSCRIPTION_UI_CANCEL_CROSS'), callback_data=back_callback)],
         ]
     )

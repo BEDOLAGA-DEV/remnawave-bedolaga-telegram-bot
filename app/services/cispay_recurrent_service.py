@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.database.models import CisPaySubscription
 from app.services.cispay_recurrent import cispay_tariff_terms_match
 from app.services.cispay_service import CisPayAPIError, cispay_service
+from app.services.raffle.classifier import CISPAY_FIRST_CHARGE_DESCRIPTION
 
 
 def safe_payment_url(value):
@@ -172,7 +173,7 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
     )
     from app.services.grace_access_echo import undo_grace_overlay_echo
     from app.services.recurrent_amount import resolve_true_renewal_amount
-    from app.services.traffic_base_grant_service import stage_paid_base_grant
+    from app.services.traffic_base_grant_service import stage_collected_payment_grant
 
     provider_id, charge_id = _uuid(payload.get('subscription_id')), _uuid(payload.get('id'))
     shop = payload.get('store_id')
@@ -222,8 +223,13 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
     )
     if charge is not None:
         if payload.get('status') == 'REFUNDED':
+            # Сумма возврата в вебхуке CisPay не приходит, а частичные возвраты бывают
+            # (api.cispay.app/openapi.json): списание на разборе, админам тревога один раз.
+            changed = charge.status != 'REFUND_REVIEW'
             charge.status = 'REFUND_REVIEW'
             await db.commit()
+            if changed:
+                _alert_refund_review(charge_id, agreement.id)
         else:
             await db.commit()
         return True
@@ -240,6 +246,7 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
             )
         )
         await db.commit()
+        _alert_refund_review(charge_id, agreement.id)
         return True
     if payload.get('status') != 'PAID':
         if payload.get('status') not in ('FAILED', 'EXPIRED', 'REFUNDED', 'PENDING'):
@@ -294,6 +301,20 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
         if settings.is_multi_tariff_enabled():
             competing = competing.where(Subscription.tariff_id == snapshot['tariff_id'])
         target_matches = await db.scalar(competing.limit(1)) is None
+    # Первый платёж подписки подтверждает сам пользователь (в API CisPay — is_subscription
+    # у GET /payments/status, в вебхуке поля нет): нет ни одного учтённого списания.
+    is_first_charge = (
+        await db.scalar(
+            select(CisPaySubscriptionCharge.id)
+            .where(
+                CisPaySubscriptionCharge.agreement_id == agreement.id,
+                # Возвращённое списание (REFUND_REVIEW) тоже было: следующее — уже автосписание.
+                CisPaySubscriptionCharge.status.in_(('APPLIED', 'BALANCE', 'REFUND_REVIEW')),
+            )
+            .limit(1)
+        )
+        is None
+    )
     charge = CisPaySubscriptionCharge(
         agreement_id=agreement.id,
         shop_id=shop,
@@ -325,9 +346,14 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
                     else False,
                     commit=False,
                     provider_charge=True,
+                    paid_period=True,
                 )
             else:
                 target.extend_subscription(snapshot['period_days'])
+                # Как CRUD-продление с paid_period: подтянуть обновление управляемой квоты к новому циклу.
+                from app.services.traffic_paid_period import align_managed_paid_period_refresh
+
+                await align_managed_paid_period_refresh(db, target, now=datetime.now(UTC))
             agreement.expected_end_date = target.end_date
             target.autopay_enabled = False
             user.has_had_paid_subscription = True
@@ -346,7 +372,13 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
             user_id=user.id,
             type=kind,
             amount_kopeks=amount,
-            description='Оплата периода CisPay' if target_matches else 'CisPay: оплата по изменённой подписке',
+            description=(
+                CISPAY_FIRST_CHARGE_DESCRIPTION
+                if is_first_charge
+                else 'Оплата периода CisPay'
+                if target_matches
+                else 'CisPay: оплата по изменённой подписке'
+            ),
             payment_method=PaymentMethod.CISPAY,
             external_id=f'cisrec:{charge_id}',
             commit=False,
@@ -365,7 +397,7 @@ async def process_cispay_subscription_charge(db, payload: dict, *, bot=None) -> 
                 )
             )
         if target_matches and not converting_trial:
-            await stage_paid_base_grant(
+            await stage_collected_payment_grant(
                 db, target, operation_key=f'cispay:payment:{tx.id}', reset_base=settings.RESET_TRAFFIC_ON_PAYMENT
             )
     agreement.last_charge_at = max(filter(None, (agreement.last_charge_at, paid_at)))
@@ -867,3 +899,9 @@ async def reconcile_cispay_agreements(db, *, limit: int = 25, bot=None) -> dict:
                 await db.commit()
             result['errors'] += 1
     return result
+
+
+def _alert_refund_review(charge_id, agreement_id) -> None:
+    from app.services.payment.provider_reversals import alert_review
+
+    alert_review('cispay', status='REFUNDED', provider_transaction_id=charge_id, agreement_id=agreement_id)

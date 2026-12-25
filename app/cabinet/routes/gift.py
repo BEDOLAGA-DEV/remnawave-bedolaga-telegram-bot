@@ -23,6 +23,7 @@ from app.services.gift_claim_service import (
     GiftClaimAlreadyOwnedError,
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
+    GiftClaimRefundedError,
     GiftClaimSelfActivationError,
     claim_gift_for_user,
 )
@@ -43,7 +44,9 @@ from app.services.gift_purchase_service import (
 )
 from app.services.guest_purchase_service import (
     GuestPurchaseError,
+    TariffChoiceRequiredError,
     create_purchase,
+    is_closed_by_refund,
     notify_gift_claim_available,
 )
 from app.services.payment_method_config_service import get_enabled_methods_for_user
@@ -77,6 +80,33 @@ router = APIRouter(prefix='/gift', tags=['Cabinet Gift'])
 
 _EMAIL_RE = re.compile(r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$')
 _TELEGRAM_RE = re.compile(r'^@?[a-zA-Z][a-zA-Z0-9_]{4,31}$')
+
+
+def _mask_email(email: str) -> str | None:
+    local, _, domain = email.partition('@')
+    if not local or not domain:
+        return None
+    return f'{local[0]}***@{domain}'
+
+
+def _gift_sender_display(purchase: GuestPurchase) -> str | None:
+    """Who the gift is from, as shown to the recipient.
+
+    Never the buyer's raw email or numeric Telegram id: anyone holding the gift
+    link (links get forwarded) would learn them. A public @username is shown
+    as is, an email only masked (``a***@domain``), anything else stays
+    anonymous (``None``).
+    """
+    buyer = getattr(purchase, 'buyer', None)
+    username = getattr(buyer, 'username', None) if buyer is not None else None
+    if username:
+        return f'@{username}'
+    contact = (purchase.contact_value or '').strip()
+    if contact.startswith('@') and len(contact) > 1:
+        return contact
+    if '@' in contact:
+        return _mask_email(contact)
+    return None
 
 
 class _DeferredCommitSession:
@@ -533,7 +563,7 @@ async def get_pending_gifts(
     """Get pending gift purchases that the current user can activate."""
     result = await db.execute(
         select(GuestPurchase)
-        .options(selectinload(GuestPurchase.tariff))
+        .options(selectinload(GuestPurchase.tariff), selectinload(GuestPurchase.buyer))
         .where(
             GuestPurchase.user_id == user.id,
             GuestPurchase.is_gift.is_(True),
@@ -546,10 +576,7 @@ async def get_pending_gifts(
 
     pending: list[PendingGiftResponse] = []
     for p in purchases:
-        # Determine sender display name
-        sender_display = None
-        if p.contact_value:
-            sender_display = p.contact_value
+        sender_display = _gift_sender_display(p)
 
         pending.append(
             PendingGiftResponse(
@@ -583,7 +610,7 @@ async def get_gift_purchase_status(
     if len(clean_token) >= 64:
         token_filter = GuestPurchase.token == clean_token
     else:
-        token_filter = GuestPurchase.token.startswith(clean_token)
+        token_filter = GuestPurchase.token.startswith(clean_token, autoescape=True)
 
     result = await db.execute(select(GuestPurchase).options(selectinload(GuestPurchase.tariff)).where(token_filter))
     purchase = result.scalars().first()
@@ -644,6 +671,7 @@ async def get_gift_purchase_status(
         gift_code=gift_code,
         bot_claim_url=bot_claim_url,
         cabinet_claim_url=cabinet_claim_url,
+        refunded=is_closed_by_refund(purchase),
     )
 
 
@@ -717,11 +745,7 @@ async def get_received_gifts(
 
     received: list[ReceivedGiftResponse] = []
     for p in purchases:
-        sender_display = None
-        if p.buyer and p.buyer.username:
-            sender_display = f'@{p.buyer.username}'
-        elif p.contact_value:
-            sender_display = p.contact_value
+        sender_display = _gift_sender_display(p)
 
         received.append(
             ReceivedGiftResponse(
@@ -758,7 +782,12 @@ async def activate_gift_by_code(
             claimant_user_id=user.id,
             claim_input=raw_code,
             allow_legacy_short=True,
+            target_subscription_id=body.target_subscription_id,
+            as_copy=body.as_copy,
+            ask_tariff_choice=body.ask_tariff_choice,
         )
+    except TariffChoiceRequiredError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.as_detail()) from exc
     except GiftClaimNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST if len(raw_code) < 8 else status.HTTP_404_NOT_FOUND,
@@ -774,6 +803,12 @@ async def activate_gift_by_code(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail='Cannot activate your own gift',
+        ) from exc
+    except GiftClaimRefundedError as exc:
+        from app.services.guest_purchase_service import GuestPurchaseRefundedError
+
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=GuestPurchaseRefundedError().as_detail()
         ) from exc
     except GiftClaimNotActivatableError as exc:
         raise HTTPException(

@@ -38,6 +38,7 @@ from app.keyboards.inline import (
 )
 from app.localization.loader import DEFAULT_LANGUAGE
 from app.localization.texts import get_default_rules, get_privacy_policy, get_rules, get_texts
+from app.logging_safety import redact_link_tokens
 from app.middlewares.channel_checker import (
     delete_pending_payload_from_redis,
     get_pending_payload_from_redis,
@@ -55,9 +56,11 @@ from app.services.gift_claim_service import (
     GiftClaimAlreadyOwnedError,
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
+    GiftClaimRefundedError,
     GiftClaimSelfActivationError,
     claim_gift_for_user,
 )
+from app.services.guest_purchase_service import TariffChoiceRequiredError
 from app.services.main_menu_button_service import MainMenuButtonService
 from app.services.phantom_service import claim_phantom, merge_phantom_into_user
 from app.services.pinned_message_service import (
@@ -81,13 +84,21 @@ from app.services.registration_access_service import (
 from app.services.registration_invite_service import RegistrationInviteConflict, RegistrationInviteService
 from app.services.subscription_service import SubscriptionService
 from app.services.support_settings_service import SupportSettingsService
-from app.services.web_auth_service import WEB_AUTH_TOKEN_MIN_LENGTH, link_web_auth_token
+from app.services.web_auth_service import (
+    WEB_AUTH_TOKEN_MIN_LENGTH,
+    format_web_auth_request,
+    get_pending_web_auth_request,
+    is_administrator_account,
+    link_web_auth_token,
+)
 from app.states import RegistrationStates
+from app.utils.formatters import format_days_declension
 from app.utils.gift_links import InvalidGiftTokenError, parse_gift_claim_input
 from app.utils.long_messages import answer_long_text, edit_long_text, send_long_text
 from app.utils.rich_menu import try_answer_rich_main_menu, try_send_rich_main_menu
 from app.utils.telegram_html import html_to_telegram
 from app.utils.user_utils import generate_unique_referral_code
+from app.utils.validators import sanitize_telegram_name
 
 
 logger = structlog.get_logger(__name__)
@@ -152,17 +163,10 @@ async def _evaluate_telegram_registration_access(
 
 def _registration_denial_text(texts: Any, decision: RegistrationAccessDecision) -> str:
     if decision.reason is RegistrationAccessReason.CHECK_UNAVAILABLE:
-        return texts.t(
-            'registration_check_unavailable',
-            'Не удалось проверить приглашение. Повторите попытку позже или обратитесь в поддержку.',
-        )
+        return texts.t('registration_check_unavailable')
     if decision.reason is RegistrationAccessReason.BLOCKED:
         return texts.t('ACCESS_DENIED')
-    return texts.t(
-        'registration_invite_required',
-        '🔒 Регистрация доступна только по приглашению.\n\n'
-        'Используйте действительную пригласительную ссылку или обратитесь в поддержку.',
-    )
+    return texts.t('registration_invite_required')
 
 
 async def _answer_registration_denial(
@@ -450,30 +454,32 @@ async def _activate_pending_gift_after_registration(
                 claim_input=gift_token,
                 allow_legacy_short=False,
             )
+        except TariffChoiceRequiredError as required:
+            from app.handlers.gift_activation import gift_tariff_choice_markup, gift_tariff_choice_text
+
+            await answer_func(gift_tariff_choice_text(texts), reply_markup=gift_tariff_choice_markup(texts, required))
+            return
         except GiftClaimSelfActivationError:
             await answer_func(
-                texts.t(
-                    'GIFT_ACTIVATION_SELF_CLAIM_ERROR',
-                    '⚠️ Нельзя активировать свой собственный подарок.\nОтправьте код другу!',
-                ),
+                texts.t('GIFT_ACTIVATION_SELF_CLAIM_ERROR'),
                 parse_mode=ParseMode.HTML,
             )
             return
         except GiftClaimAlreadyOwnedError:
             await answer_func(
-                texts.t(
-                    'GIFT_ACTIVATION_ALREADY_OWNED_ERROR',
-                    'ℹ️ Этот подарок уже был активирован.',
-                ),
+                texts.t('GIFT_ACTIVATION_ALREADY_OWNED_ERROR'),
+                parse_mode=ParseMode.HTML,
+            )
+            return
+        except GiftClaimRefundedError:
+            await answer_func(
+                texts.t('GIFT_ACTIVATION_REFUNDED_ERROR'),
                 parse_mode=ParseMode.HTML,
             )
             return
         except GiftClaimNotActivatableError:
             await answer_func(
-                texts.t(
-                    'GIFT_ACTIVATION_NOT_ACTIVATABLE_ERROR',
-                    '❌ Этот подарок невозможно активировать.',
-                ),
+                texts.t('GIFT_ACTIVATION_NOT_ACTIVATABLE_ERROR'),
                 parse_mode=ParseMode.HTML,
             )
             return
@@ -483,10 +489,7 @@ async def _activate_pending_gift_after_registration(
 
         tariff_name = html.escape(gift_purchase.tariff.name) if gift_purchase.tariff else ''
         await answer_func(
-            texts.t(
-                'GIFT_ACTIVATION_SUCCESS_TEXT',
-                '🎁 <b>Подарок активирован!</b>\n{tariff_name} — {period_days} дн.\n\nВаша подписка обновлена.',
-            ).format(
+            texts.t('GIFT_ACTIVATION_SUCCESS_TEXT').format(
                 tariff_name=tariff_name,
                 period_days=gift_purchase.period_days,
             ),
@@ -500,10 +503,7 @@ async def _activate_pending_gift_after_registration(
         try:
             texts = get_texts(user.language)
             await answer_func(
-                texts.t(
-                    'GIFT_ACTIVATION_GENERIC_ERROR',
-                    '❌ Произошла ошибка при активации подарка. Попробуйте активировать через личный кабинет.',
-                ),
+                texts.t('GIFT_ACTIVATION_GENERIC_ERROR'),
                 parse_mode=ParseMode.HTML,
             )
         except Exception:
@@ -547,7 +547,7 @@ async def _redeem_pending_coupon(
     except Exception:
         logger.exception(
             'Failed to redeem coupon deep link',
-            token_prefix=(coupon_token or '')[:5],
+            token_length=len(coupon_token or ''),
         )
         try:
             await answer_func(_COUPON_ERROR_TEXTS['internal'], parse_mode=ParseMode.HTML)
@@ -566,7 +566,7 @@ async def _redeem_pending_coupon(
     except Exception:
         logger.exception(
             'Coupon redeemed but the confirmation message failed to send',
-            token_prefix=(coupon_token or '')[:5],
+            token_length=len(coupon_token or ''),
             user_id=user.id,
         )
 
@@ -595,6 +595,8 @@ async def _activate_pending_trial(
     rich-меню для него ведёт на оплату в миниапп. Must be called BEFORE
     state.clear().
     """
+    subscription = None
+    trial_claimed = False
     try:
         fresh_state = await state.get_data()
         if not fresh_state.get('pending_trial'):
@@ -637,6 +639,13 @@ async def _activate_pending_trial(
         if not trial_squads:
             trial_squad_uuid = await get_random_trial_squad_uuid(db)
             trial_squads = [trial_squad_uuid] if trial_squad_uuid else []
+
+        # Повторная проверка под блокировкой пользователя (параллельная активация).
+        from app.services.trial_activation_service import claim_trial_for_user
+
+        if await claim_trial_for_user(db, user.id) is None:
+            return
+        trial_claimed = True
 
         subscription = await create_trial_subscription(
             db=db,
@@ -684,12 +693,17 @@ async def _activate_pending_trial(
                 )
     except Exception:
         logger.exception('Не удалось активировать триал по диплинку', user_id=getattr(user, 'id', None))
+        if trial_claimed and subscription is None:
+            # Подписка не создана — триал не выдан, отметку о нём снимаем.
+            from app.services.trial_activation_service import release_trial_claim
+
+            await release_trial_claim(db, user.id)
         return
 
     try:
         texts = get_texts(user.language)
         confirmation = await answer_func(
-            texts.t('MAIN_MENU_RICH_TRIAL_ACTIVATED', '🎉 <b>Тестовая подписка активирована!</b>'),
+            texts.t('MAIN_MENU_RICH_TRIAL_ACTIVATED'),
             parse_mode=ParseMode.HTML,
         )
         # Подтверждение эфемерное: новая подписка и так видна в меню ниже.
@@ -992,12 +1006,10 @@ async def _apply_campaign_bonus_if_needed(
 
     if result.bonus_type == 'tariff':
         traffic_text = texts.format_traffic(result.subscription_traffic_gb or 0)
-        return texts.t(
-            'CAMPAIGN_BONUS_TARIFF',
-            "🎁 Вам выдан тариф '{tariff_name}' на {days} дней!\n📊 Трафик: {traffic}\n📱 Устройств: {devices}",
-        ).format(
+        return texts.t('CAMPAIGN_BONUS_TARIFF').format(
             tariff_name=result.tariff_name or 'Подарочный',
             days=result.tariff_duration_days,
+            days_text=format_days_declension(result.tariff_duration_days, texts.language),
             traffic=traffic_text,
             devices=result.subscription_device_limit,
         )
@@ -1009,7 +1021,7 @@ async def handle_potential_referral_code(message: types.Message, state: FSMConte
     current_state = await state.get_state()
     logger.info(
         '🔍 REFERRAL/PROMO CHECK: Проверка сообщения в состоянии',
-        message_text=message.text,
+        text_length=len(message.text or ''),
         current_state=current_state,
     )
 
@@ -1045,12 +1057,7 @@ async def handle_potential_referral_code(message: types.Message, state: FSMConte
     # Rate-limit на перебор промокодов
     if promo_limiter.is_blocked(message.from_user.id):
         cooldown = promo_limiter.get_block_cooldown(message.from_user.id)
-        await message.answer(
-            texts.t(
-                'PROMO_RATE_LIMITED',
-                '⏳ Слишком много попыток. Попробуйте через {cooldown} сек.',
-            ).format(cooldown=cooldown)
-        )
+        await message.answer(texts.t('PROMO_RATE_LIMITED').format(cooldown=cooldown))
         return True
 
     # Сначала проверяем реферальный код
@@ -1060,7 +1067,7 @@ async def handle_potential_referral_code(message: types.Message, state: FSMConte
         data['referrer_id'] = referrer.id
         await state.set_data(data)
 
-        await message.answer(texts.t('REFERRAL_CODE_ACCEPTED', '✅ Реферальный код принят!'))
+        await message.answer(texts.t('REFERRAL_CODE_ACCEPTED'))
         logger.info(
             '✅ Реферальный код применен для пользователя',
             potential_code=potential_code,
@@ -1090,12 +1097,7 @@ async def handle_potential_referral_code(message: types.Message, state: FSMConte
         data['promocode'] = potential_code
         await state.set_data(data)
 
-        await message.answer(
-            texts.t(
-                'PROMOCODE_ACCEPTED_WILL_ACTIVATE',
-                '✅ Промокод принят! Он будет активирован после завершения регистрации.',
-            )
-        )
+        await message.answer(texts.t('PROMOCODE_ACCEPTED_WILL_ACTIVATE'))
         logger.info(
             '✅ Промокод сохранен для активации для пользователя',
             potential_code=potential_code,
@@ -1119,14 +1121,7 @@ async def handle_potential_referral_code(message: types.Message, state: FSMConte
     promo_limiter.record_failed_attempt(message.from_user.id)
     promo_limiter.cleanup()
 
-    await message.answer(
-        texts.t(
-            'REFERRAL_OR_PROMO_CODE_INVALID_HELP',
-            '❌ Неверный реферальный код или промокод.\n\n'
-            '💡 Если у вас есть реферальный код или промокод, убедитесь что он введен правильно.\n'
-            '⏭️ Для продолжения регистрации без кода используйте команду /start',
-        )
-    )
+    await message.answer(texts.t('REFERRAL_OR_PROMO_CODE_INVALID_HELP'))
     return True
 
 
@@ -1181,10 +1176,7 @@ async def _continue_registration_after_language(
         else:
             try:
                 await target_message.answer(
-                    texts.t(
-                        'REFERRAL_CODE_QUESTION',
-                        "У вас есть реферальный код? Введите его или нажмите 'Пропустить'",
-                    ),
+                    texts.t('REFERRAL_CODE_QUESTION'),
                     reply_markup=get_referral_code_keyboard(language),
                 )
                 await state.set_state(RegistrationStates.waiting_for_referral_code)
@@ -1228,7 +1220,8 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             data['pending_start_payload'] = redis_payload
             state_needs_update = True
             logger.info(
-                '📦 START: Payload восстановлен из Redis (fallback)', pending_start_payload=pending_start_payload
+                '📦 START: Payload восстановлен из Redis (fallback)',
+                pending_start_payload=redact_link_tokens(pending_start_payload),
             )
             # НЕ удаляем Redis payload здесь - удаление только после успешной регистрации
 
@@ -1260,8 +1253,8 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             start_parameter = pending_start_payload
             logger.info(
                 '📦 START: pending_start_payload — кампания первого касания, приоритет над новым аргументом',
-                pending_start_payload=pending_start_payload,
-                message_arg=msg_start_arg,
+                pending_start_payload=redact_link_tokens(pending_start_payload),
+                message_arg=redact_link_tokens(msg_start_arg),
             )
         else:
             start_parameter = msg_start_arg
@@ -1269,7 +1262,9 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
         start_parameter = msg_start_arg
     elif pending_start_payload:
         start_parameter = pending_start_payload
-        logger.info('📦 START: Используем сохраненный payload', pending_start_payload=pending_start_payload)
+        logger.info(
+            '📦 START: Используем сохраненный payload', pending_start_payload=redact_link_tokens(pending_start_payload)
+        )
 
     if state_needs_update:
         await state.set_data(data)
@@ -1336,7 +1331,7 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             if await get_coupon_by_token(db, coupon_token) is not None:
                 logger.info(
                     'Coupon deep link detected',
-                    token_prefix=coupon_token[:5],
+                    token_length=len(coupon_token),
                     telegram_id=message.from_user.id,
                 )
                 # Redeemed via _redeem_pending_coupon(): immediately below for
@@ -1351,25 +1346,29 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             user = db_user or await get_user_by_telegram_id(db, message.from_user.id)
             if user and user.status != UserStatus.DELETED.value:
                 texts = get_texts(user.language)
+                if await is_administrator_account(db, user):
+                    await message.answer(texts.t('WEB_AUTH_ADMIN_FORBIDDEN'))
+                    return
+                auth_request = await get_pending_web_auth_request(web_auth_token)
+                if auth_request is None:
+                    await message.answer(texts.t('WEB_AUTH_EXPIRED'))
+                    return
                 keyboard = types.InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             types.InlineKeyboardButton(
-                                text=texts.t('WEB_AUTH_CONFIRM_YES', '✅ Да, войти'),
+                                text=texts.t('WEB_AUTH_CONFIRM_YES'),
                                 callback_data=f'webauth_confirm:{web_auth_token}',
                             ),
                             types.InlineKeyboardButton(
-                                text=texts.t('WEB_AUTH_CONFIRM_NO', '❌ Нет'),
+                                text=texts.t('WEB_AUTH_CONFIRM_NO'),
                                 callback_data='webauth_deny',
                             ),
                         ],
                     ]
                 )
                 await message.answer(
-                    texts.t(
-                        'WEB_AUTH_CONFIRM_PROMPT',
-                        '🔐 Подтвердите вход в личный кабинет. Если вы не запрашивали вход — нажмите «Нет».',
-                    ),
+                    texts.t('WEB_AUTH_CONFIRM_PROMPT') + '\n\n' + format_web_auth_request(texts, auth_request),
                     reply_markup=keyboard,
                 )
             else:
@@ -1561,15 +1560,19 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             logger.info('📝 Username обновлен', old_username=old_username, username=user.username)
             profile_updated = True
 
-        if user.first_name != message.from_user.first_name:
+        # Same sanitizer as AuthMiddleware: comparing with the raw name made
+        # /start overwrite the sanitized value with live HTML markup.
+        tg_first_name = sanitize_telegram_name(message.from_user.first_name)
+        tg_last_name = sanitize_telegram_name(message.from_user.last_name)
+        if user.first_name != tg_first_name:
             old_first_name = user.first_name
-            user.first_name = message.from_user.first_name
+            user.first_name = tg_first_name
             logger.info('📝 Имя обновлено', old_first_name=old_first_name, first_name=user.first_name)
             profile_updated = True
 
-        if user.last_name != message.from_user.last_name:
+        if user.last_name != tg_last_name:
             old_last_name = user.last_name
-            user.last_name = message.from_user.last_name
+            user.last_name = tg_last_name
             logger.info('📝 Фамилия обновлена', old_last_name=old_last_name, last_name=user.last_name)
             profile_updated = True
 
@@ -1586,21 +1589,11 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
         texts = get_texts(user.language)
 
         if referral_code and not user.referred_by_id:
-            await message.answer(
-                texts.t(
-                    'ALREADY_REGISTERED_REFERRAL',
-                    'ℹ️ Вы уже зарегистрированы в системе. Реферальная ссылка не может быть применена.',
-                )
-            )
+            await message.answer(texts.t('ALREADY_REGISTERED_REFERRAL'))
 
         if campaign and not campaign.is_none_bonus:
             try:
-                await message.answer(
-                    texts.t(
-                        'CAMPAIGN_EXISTING_USERL',
-                        'ℹ️ Эта рекламная ссылка доступна только новым пользователям.',
-                    )
-                )
+                await message.answer(texts.t('CAMPAIGN_EXISTING_USERL'))
             except Exception as e:
                 logger.error('Ошибка отправки уведомления о рекламной кампании', error=e)
 
@@ -1733,6 +1726,16 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
                     sa_update(payment_model).where(payment_model.user_id == user.id).values(transaction_id=None)
                 )
 
+            # Заявка на вывод с удержанием отменяется до удаления истории: иначе её
+            # можно было бы одобрить у восстановленного аккаунта без денег на балансе.
+            from app.services.referral_withdrawal_service import (
+                AUTO_CANCEL_CLEANUP_COMMENT,
+                referral_withdrawal_service,
+            )
+
+            await db.flush()
+            await referral_withdrawal_service.release_pending_holds(db, user.id, comment=AUTO_CANCEL_CLEANUP_COMMENT)
+
             await db.execute(delete(Transaction).where(Transaction.user_id == user.id))
 
             if user.balance_kopeks > 0:
@@ -1750,8 +1753,8 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
             user.referred_by_id = None
 
             user.username = message.from_user.username
-            user.first_name = message.from_user.first_name
-            user.last_name = message.from_user.last_name
+            user.first_name = sanitize_telegram_name(message.from_user.first_name)
+            user.last_name = sanitize_telegram_name(message.from_user.last_name)
             user.updated_at = datetime.now(UTC)
             user.last_activity = datetime.now(UTC)
 
@@ -1819,19 +1822,9 @@ async def process_language_selection(
         texts = get_texts(normalized_default)
 
         try:
-            await callback.message.edit_text(
-                texts.t(
-                    'LANGUAGE_SELECTION_DISABLED',
-                    '⚙️ Выбор языка временно недоступен. Используем язык по умолчанию.',
-                )
-            )
+            await callback.message.edit_text(texts.t('LANGUAGE_SELECTION_DISABLED'))
         except Exception:
-            await callback.message.answer(
-                texts.t(
-                    'LANGUAGE_SELECTION_DISABLED',
-                    '⚙️ Выбор языка временно недоступен. Используем язык по умолчанию.',
-                )
-            )
+            await callback.message.answer(texts.t('LANGUAGE_SELECTION_DISABLED'))
 
         await callback.answer()
 
@@ -1871,12 +1864,12 @@ async def process_language_selection(
 
     try:
         await callback.message.edit_text(
-            texts.t('LANGUAGE_SELECTED', '🌐 Язык интерфейса обновлен.'),
+            texts.t('LANGUAGE_SELECTED'),
         )
     except Exception as error:
         logger.warning('⚠️ LANGUAGE: Не удалось обновить сообщение выбора языка', error=error)
         await callback.message.answer(
-            texts.t('LANGUAGE_SELECTED', '🌐 Язык интерфейса обновлен.'),
+            texts.t('LANGUAGE_SELECTED'),
         )
 
     await callback.answer()
@@ -1988,10 +1981,7 @@ async def _continue_registration_after_rules(
     else:
         try:
             await callback.message.edit_text(
-                texts.t(
-                    'REFERRAL_CODE_QUESTION',
-                    "У вас есть реферальный код? Введите его или нажмите 'Пропустить'",
-                ),
+                texts.t('REFERRAL_CODE_QUESTION'),
                 reply_markup=get_referral_code_keyboard(language),
             )
             await state.set_state(RegistrationStates.waiting_for_referral_code)
@@ -2035,10 +2025,7 @@ async def process_rules_accept(callback: types.CallbackQuery, state: FSMContext,
         else:
             logger.info('❌ Правила отклонены пользователем', from_user_id=callback.from_user.id)
 
-            rules_required_text = texts.t(
-                'RULES_REQUIRED',
-                'Для использования бота необходимо принять правила сервиса.',
-            )
+            rules_required_text = texts.t('RULES_REQUIRED')
 
             try:
                 await callback.message.edit_text(rules_required_text, reply_markup=get_rules_keyboard(language))
@@ -2053,7 +2040,7 @@ async def process_rules_accept(callback: types.CallbackQuery, state: FSMContext,
     except Exception as e:
         logger.error('❌ Ошибка обработки правил', error=e, exc_info=True)
         await callback.answer(
-            texts.t('ERROR_TRY_AGAIN', '❌ Произошла ошибка. Попробуйте еще раз.'),
+            texts.t('ERROR_TRY_AGAIN'),
             show_alert=True,
         )
 
@@ -2062,10 +2049,7 @@ async def process_rules_accept(callback: types.CallbackQuery, state: FSMContext,
             language = data.get('language', language)
             texts = get_texts(language)
             await callback.message.answer(
-                texts.t(
-                    'ERROR_RULES_RETRY',
-                    'Произошла ошибка. Попробуйте принять правила еще раз:',
-                ),
+                texts.t('ERROR_RULES_RETRY'),
                 reply_markup=get_rules_keyboard(language),
             )
             await state.set_state(RegistrationStates.waiting_for_rules_accept)
@@ -2101,10 +2085,7 @@ async def process_privacy_policy_accept(callback: types.CallbackQuery, state: FS
                 logger.warning('⚠️ Не удалось удалить сообщение с политикой конфиденциальности', error=e)
                 try:
                     await callback.message.edit_text(
-                        texts.t(
-                            'PRIVACY_POLICY_ACCEPTED_PROCESSING',
-                            '✅ Политика конфиденциальности принята! Продолжаем регистрацию...',
-                        ),
+                        texts.t('PRIVACY_POLICY_ACCEPTED_PROCESSING'),
                         reply_markup=None,
                     )
                 except Exception:
@@ -2130,10 +2111,7 @@ async def process_privacy_policy_accept(callback: types.CallbackQuery, state: FS
 
                     await callback.bot.send_message(
                         chat_id=callback.from_user.id,
-                        text=texts.t(
-                            'REFERRAL_CODE_QUESTION',
-                            "У вас есть реферальный код? Введите его или нажмите 'Пропустить'",
-                        ),
+                        text=texts.t('REFERRAL_CODE_QUESTION'),
                         reply_markup=get_referral_code_keyboard(language),
                     )
                     logger.info('🔍 Ожидание ввода реферального кода')
@@ -2144,10 +2122,7 @@ async def process_privacy_policy_accept(callback: types.CallbackQuery, state: FS
         else:
             logger.info('❌ Политика конфиденциальности отклонена пользователем', from_user_id=callback.from_user.id)
 
-            privacy_policy_required_text = texts.t(
-                'PRIVACY_POLICY_REQUIRED',
-                'Для использования бота необходимо принять политику конфиденциальности.',
-            )
+            privacy_policy_required_text = texts.t('PRIVACY_POLICY_REQUIRED')
 
             try:
                 await callback.message.edit_text(
@@ -2164,7 +2139,7 @@ async def process_privacy_policy_accept(callback: types.CallbackQuery, state: FS
     except Exception as e:
         logger.error('❌ Ошибка обработки политики конфиденциальности', error=e, exc_info=True)
         await callback.answer(
-            texts.t('ERROR_TRY_AGAIN', '❌ Произошла ошибка. Попробуйте еще раз.'),
+            texts.t('ERROR_TRY_AGAIN'),
             show_alert=True,
         )
 
@@ -2173,10 +2148,7 @@ async def process_privacy_policy_accept(callback: types.CallbackQuery, state: FS
             language = data.get('language', language)
             texts = get_texts(language)
             await callback.message.answer(
-                texts.t(
-                    'ERROR_PRIVACY_POLICY_RETRY',
-                    'Произошла ошибка. Попробуйте принять политику конфиденциальности еще раз:',
-                ),
+                texts.t('ERROR_PRIVACY_POLICY_RETRY'),
                 reply_markup=get_privacy_policy_keyboard(language),
             )
             await state.set_state(RegistrationStates.waiting_for_privacy_policy_accept)
@@ -2185,14 +2157,14 @@ async def process_privacy_policy_accept(callback: types.CallbackQuery, state: FS
 
 
 async def process_referral_code_input(message: types.Message, state: FSMContext, db: AsyncSession):
-    logger.info('🎫 REFERRAL/PROMO: Обработка кода', message_text=message.text)
+    logger.info('🎫 REFERRAL/PROMO: Обработка кода', text_length=len(message.text or ''))
 
     data = await state.get_data() or {}
     language = data.get('language', DEFAULT_LANGUAGE)
     texts = get_texts(language)
 
     if not message.text:
-        await message.answer(texts.t('REFERRAL_OR_PROMO_CODE_INVALID', '❌ Неверный реферальный код или промокод'))
+        await message.answer(texts.t('REFERRAL_OR_PROMO_CODE_INVALID'))
         return
 
     from app.utils.promo_rate_limiter import promo_limiter, validate_promo_format
@@ -2201,18 +2173,13 @@ async def process_referral_code_input(message: types.Message, state: FSMContext,
 
     # Валидация формата
     if not validate_promo_format(code):
-        await message.answer(texts.t('REFERRAL_OR_PROMO_CODE_INVALID', '❌ Неверный реферальный код или промокод'))
+        await message.answer(texts.t('REFERRAL_OR_PROMO_CODE_INVALID'))
         return
 
     # Rate-limit на перебор
     if promo_limiter.is_blocked(message.from_user.id):
         cooldown = promo_limiter.get_block_cooldown(message.from_user.id)
-        await message.answer(
-            texts.t(
-                'PROMO_RATE_LIMITED',
-                '⏳ Слишком много попыток. Попробуйте через {cooldown} сек.',
-            ).format(cooldown=cooldown)
-        )
+        await message.answer(texts.t('PROMO_RATE_LIMITED').format(cooldown=cooldown))
         return
 
     # Сначала проверяем, является ли это реферальным кодом
@@ -2220,7 +2187,7 @@ async def process_referral_code_input(message: types.Message, state: FSMContext,
     if referrer:
         data['referrer_id'] = referrer.id
         await state.set_data(data)
-        await message.answer(texts.t('REFERRAL_CODE_ACCEPTED', '✅ Реферальный код принят!'))
+        await message.answer(texts.t('REFERRAL_CODE_ACCEPTED'))
         logger.info('✅ Реферальный код применен', code=code)
         await complete_registration(message, state, db)
         return
@@ -2234,12 +2201,7 @@ async def process_referral_code_input(message: types.Message, state: FSMContext,
         # Промокод валиден - сохраняем его в state для активации после создания пользователя
         data['promocode'] = code
         await state.set_data(data)
-        await message.answer(
-            texts.t(
-                'PROMOCODE_ACCEPTED_WILL_ACTIVATE',
-                '✅ Промокод принят! Он будет активирован после завершения регистрации.',
-            )
-        )
+        await message.answer(texts.t('PROMOCODE_ACCEPTED_WILL_ACTIVATE'))
         logger.info('✅ Промокод сохранен для активации', code=code)
         await complete_registration(message, state, db)
         return
@@ -2248,8 +2210,8 @@ async def process_referral_code_input(message: types.Message, state: FSMContext,
     promo_limiter.record_failed_attempt(message.from_user.id)
     promo_limiter.cleanup()
 
-    await message.answer(texts.t('REFERRAL_OR_PROMO_CODE_INVALID', '❌ Неверный реферальный код или промокод'))
-    logger.info('❌ Неверный код (ни реферальный, ни промокод)', code=code)
+    await message.answer(texts.t('REFERRAL_OR_PROMO_CODE_INVALID'))
+    logger.info('❌ Неверный код (ни реферальный, ни промокод)', code_length=len(code))
     return
 
 
@@ -2267,9 +2229,7 @@ async def process_referral_code_skip(callback: types.CallbackQuery, state: FSMCo
     except Exception as e:
         logger.warning('⚠️ Не удалось удалить сообщение с вопросом о реферальном коде', error=e)
         try:
-            await callback.message.edit_text(
-                texts.t('REGISTRATION_COMPLETING', '✅ Завершаем регистрацию...'), reply_markup=None
-            )
+            await callback.message.edit_text(texts.t('REGISTRATION_COMPLETING'), reply_markup=None)
         except Exception:
             pass
 
@@ -2287,12 +2247,7 @@ async def complete_registration_from_callback(callback: types.CallbackQuery, sta
 
         data = await state.get_data() or {}
         if data.get('referral_code') and not existing_user.referred_by_id:
-            await callback.message.answer(
-                texts.t(
-                    'ALREADY_REGISTERED_REFERRAL',
-                    'ℹ️ Вы уже зарегистрированы в системе. Реферальная ссылка не может быть применена.',
-                )
-            )
+            await callback.message.answer(texts.t('ALREADY_REGISTERED_REFERRAL'))
 
         await db.refresh(existing_user, ['subscriptions'])
 
@@ -2339,10 +2294,7 @@ async def complete_registration_from_callback(callback: types.CallbackQuery, sta
         except Exception as e:
             logger.error('Ошибка при показе главного меню существующему пользователю', error=e)
             await callback.message.answer(
-                texts.t(
-                    'WELCOME_FALLBACK',
-                    'Добро пожаловать, {user_name}!',
-                ).format(user_name=html.escape(existing_user.full_name or ''))
+                texts.t('WELCOME_FALLBACK').format(user_name=html.escape(existing_user.full_name or ''))
             )
 
         await state.clear()
@@ -2387,8 +2339,8 @@ async def complete_registration_from_callback(callback: types.CallbackQuery, sta
             )
 
         existing_user.username = callback.from_user.username
-        existing_user.first_name = callback.from_user.first_name
-        existing_user.last_name = callback.from_user.last_name
+        existing_user.first_name = sanitize_telegram_name(callback.from_user.first_name)
+        existing_user.last_name = sanitize_telegram_name(callback.from_user.last_name)
         existing_user.language = language
         existing_user.referred_by_id = safe_referrer_id
         existing_user.status = UserStatus.ACTIVE.value
@@ -2625,10 +2577,7 @@ async def complete_registration_from_callback(callback: types.CallbackQuery, sta
         except Exception as e:
             logger.error('Ошибка при показе главного меню', error=e)
             await callback.message.answer(
-                texts.t(
-                    'WELCOME_FALLBACK',
-                    'Добро пожаловать, {user_name}!',
-                ).format(user_name=html.escape(user.full_name or ''))
+                texts.t('WELCOME_FALLBACK').format(user_name=html.escape(user.full_name or ''))
             )
 
     logger.info('✅ Регистрация завершена для пользователя', telegram_id=user.telegram_id)
@@ -2645,12 +2594,7 @@ async def complete_registration(message: types.Message, state: FSMContext, db: A
 
         data = await state.get_data() or {}
         if data.get('referral_code') and not existing_user.referred_by_id:
-            await message.answer(
-                texts.t(
-                    'ALREADY_REGISTERED_REFERRAL',
-                    'ℹ️ Вы уже зарегистрированы в системе. Реферальная ссылка не может быть применена.',
-                )
-            )
+            await message.answer(texts.t('ALREADY_REGISTERED_REFERRAL'))
 
         await db.refresh(existing_user, ['subscriptions'])
 
@@ -2697,10 +2641,7 @@ async def complete_registration(message: types.Message, state: FSMContext, db: A
         except Exception as e:
             logger.error('Ошибка при показе главного меню существующему пользователю', error=e)
             await message.answer(
-                texts.t(
-                    'WELCOME_FALLBACK',
-                    'Добро пожаловать, {user_name}!',
-                ).format(user_name=html.escape(existing_user.full_name or ''))
+                texts.t('WELCOME_FALLBACK').format(user_name=html.escape(existing_user.full_name or ''))
             )
 
         await state.clear()
@@ -2745,8 +2686,8 @@ async def complete_registration(message: types.Message, state: FSMContext, db: A
             )
 
         existing_user.username = message.from_user.username
-        existing_user.first_name = message.from_user.first_name
-        existing_user.last_name = message.from_user.last_name
+        existing_user.first_name = sanitize_telegram_name(message.from_user.first_name)
+        existing_user.last_name = sanitize_telegram_name(message.from_user.last_name)
         existing_user.language = language
         existing_user.referred_by_id = safe_referrer_id
         existing_user.status = UserStatus.ACTIVE.value
@@ -2864,9 +2805,7 @@ async def complete_registration(message: types.Message, state: FSMContext, db: A
 
             if promocode_result['success']:
                 await message.answer(
-                    texts.t('PROMOCODE_ACTIVATED_AT_REGISTRATION', '✅ Промокод активирован!\n\n{description}').format(
-                        description=promocode_result['description']
-                    )
+                    texts.t('PROMOCODE_ACTIVATED_AT_REGISTRATION').format(description=promocode_result['description'])
                 )
                 logger.info(
                     '✅ Промокод активирован для пользователя',
@@ -3019,18 +2958,13 @@ async def complete_registration(message: types.Message, state: FSMContext, db: A
                 await _send_pinned_message(message.bot, db, user, pinned_message)
         except Exception as e:
             logger.error('Ошибка при показе главного меню', error=e)
-            await message.answer(
-                texts.t(
-                    'WELCOME_FALLBACK',
-                    'Добро пожаловать, {user_name}!',
-                ).format(user_name=html.escape(user.full_name or ''))
-            )
+            await message.answer(texts.t('WELCOME_FALLBACK').format(user_name=html.escape(user.full_name or '')))
 
     logger.info('✅ Регистрация завершена для пользователя', telegram_id=user.telegram_id)
 
 
 def _get_subscription_status_simple(texts):
-    return texts.t('SUBSCRIPTION_NONE', 'Нет активной подписки')
+    return texts.t('SUBSCRIPTION_NONE')
 
 
 def _insert_random_message(base_text: str, random_message: str, action_prompt: str) -> str:
@@ -3052,9 +2986,7 @@ def get_referral_code_keyboard(language: str):
 
     texts = get_texts(language)
     return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text=texts.t('REFERRAL_CODE_SKIP', '⭐️ Пропустить'), callback_data='referral_skip')]
-        ]
+        inline_keyboard=[[InlineKeyboardButton(text=texts.t('REFERRAL_CODE_SKIP'), callback_data='referral_skip')]]
     )
 
 
@@ -3074,7 +3006,7 @@ async def get_main_menu_text_simple(user_name, texts, db: AsyncSession):
         user_name=html.escape(user_name or ''), subscription_status=_get_subscription_status_simple(texts)
     )
 
-    action_prompt = texts.t('MAIN_MENU_ACTION_PROMPT', 'Выберите действие:')
+    action_prompt = texts.t('MAIN_MENU_ACTION_PROMPT')
 
     try:
         random_message = await get_random_active_message(db)
@@ -3085,6 +3017,26 @@ async def get_main_menu_text_simple(user_name, texts, db: AsyncSession):
         logger.error('Ошибка получения случайного сообщения', error=e)
 
     return base_text
+
+
+def _lift_channel_paused_trials(subscriptions) -> bool:
+    """Снять паузу за выход из канала с пробных подписок; True — если какую-то включили.
+
+    Только пауза за выход из канала: DISABLED от админа, панели (лимитер,
+    webhook user.disabled) и других политик не трогаем.
+    """
+    restored = False
+    for subscription in subscriptions:
+        if (
+            subscription.is_trial
+            and subscription.status == SubscriptionStatus.DISABLED.value
+            and subscription.channel_paused_at is not None
+        ):
+            subscription.status = SubscriptionStatus.ACTIVE.value
+            subscription.updated_at = datetime.now(UTC)
+            # Отключённую ещё и из панели модель держит в DISABLED.
+            restored = restored or subscription.status == SubscriptionStatus.ACTIVE.value
+    return restored
 
 
 async def required_sub_channel_check(
@@ -3109,11 +3061,14 @@ async def required_sub_channel_check(
                 state_data['pending_start_payload'] = redis_payload
                 logger.info(
                     '📦 CHANNEL CHECK: Payload восстановлен из Redis (fallback)',
-                    pending_start_payload=pending_start_payload,
+                    pending_start_payload=redact_link_tokens(pending_start_payload),
                 )
 
         if pending_start_payload:
-            logger.info('📦 CHANNEL CHECK: Найден сохраненный payload', pending_start_payload=pending_start_payload)
+            logger.info(
+                '📦 CHANNEL CHECK: Найден сохраненный payload',
+                pending_start_payload=redact_link_tokens(pending_start_payload),
+            )
 
         user = db_user
         if not user:
@@ -3133,15 +3088,15 @@ async def required_sub_channel_check(
         # Invalidate cache for fresh check (user just clicked "I subscribed")
         await channel_subscription_service.invalidate_user_cache(query.from_user.id)
 
-        is_subscribed = await channel_subscription_service.is_user_subscribed_to_all(query.from_user.id)
+        is_subscribed = await channel_subscription_service.is_user_subscribed_to_all(query.from_user.id, force_api=True)
         if not is_subscribed:
             # НЕ удаляем payload - пользователь может попробовать снова после подписки
             logger.info(
                 'CHANNEL CHECK: Подписка не подтверждена, payload сохранён для следующей попытки',
-                pending_start_payload=pending_start_payload,
+                pending_start_payload=redact_link_tokens(pending_start_payload),
             )
             return await query.answer(
-                texts.t('CHANNEL_SUBSCRIBE_REQUIRED_ALERT', 'Please subscribe to all required channels first!'),
+                texts.t('CHANNEL_SUBSCRIBE_REQUIRED_ALERT'),
                 show_alert=True,
             )
 
@@ -3191,7 +3146,7 @@ async def required_sub_channel_check(
                     state_data['referral_code'] = pending_start_payload
                     logger.info(
                         '🎯 CHANNEL CHECK: Payload интерпретирован как реферальный код',
-                        pending_start_payload=pending_start_payload,
+                        pending_start_payload=redact_link_tokens(pending_start_payload),
                     )
             else:
                 logger.info(
@@ -3202,12 +3157,7 @@ async def required_sub_channel_check(
             await state.set_data(state_data)
 
         _subs = getattr(user, 'subscriptions', None) or [] if user else []
-        _restored = False
-        for subscription in _subs:
-            if subscription.is_trial and subscription.status == SubscriptionStatus.DISABLED.value:
-                subscription.status = SubscriptionStatus.ACTIVE.value
-                subscription.updated_at = datetime.now(UTC)
-                _restored = True
+        _restored = _lift_channel_paused_trials(_subs)
         if _restored:
             await db.commit()
             logger.info(
@@ -3243,7 +3193,7 @@ async def required_sub_channel_check(
                             )
 
         await query.answer(
-            texts.t('CHANNEL_SUBSCRIBE_THANKS', '✅ Спасибо за подписку'),
+            texts.t('CHANNEL_SUBSCRIBE_THANKS'),
             show_alert=True,
         )
 
@@ -3309,10 +3259,7 @@ async def required_sub_channel_check(
                     return None
                 await bot.send_message(
                     chat_id=query.from_user.id,
-                    text=texts.t(
-                        'REFERRAL_CODE_QUESTION',
-                        "У вас есть реферальный код? Введите его или нажмите 'Пропустить'",
-                    ),
+                    text=texts.t('REFERRAL_CODE_QUESTION'),
                     reply_markup=get_referral_code_keyboard(language),
                 )
                 await state.set_state(RegistrationStates.waiting_for_referral_code)
@@ -3381,15 +3328,19 @@ async def process_webauth_confirm(
         await callback.message.edit_text(texts.t('WEB_AUTH_INACTIVE'))
         return
 
+    if await is_administrator_account(db, user):
+        await callback.message.edit_text(texts.t('WEB_AUTH_ADMIN_FORBIDDEN'))
+        return
+
     linked = await link_web_auth_token(token, callback.from_user.id, user.id)
     texts = get_texts(user.language)
     if linked:
         await callback.message.edit_text(
-            texts.t('WEB_AUTH_SUCCESS', '✅ Авторизация в кабинете подтверждена! Вернитесь в браузер.'),
+            texts.t('WEB_AUTH_SUCCESS'),
         )
     else:
         await callback.message.edit_text(
-            texts.t('WEB_AUTH_EXPIRED', '❌ Ссылка для входа истекла. Попробуйте снова.'),
+            texts.t('WEB_AUTH_EXPIRED'),
         )
 
 

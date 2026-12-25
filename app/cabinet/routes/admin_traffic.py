@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 from app.bot_factory import create_bot
 from app.database.models import Subscription, Transaction, TransactionType, User
 from app.services.remnawave_service import RemnaWaveService
+from app.utils.csv_safety import sanitize_csv_row
 
 from ..dependencies import get_cabinet_db, require_permission
 from ..schemas.traffic import (
@@ -765,12 +766,13 @@ async def export_traffic_csv(
             row['Risk Ratio'] = round(ratio, 3)
             row['Risk GB/day'] = round(daily_total if total_ratio >= max_node_ratio else worst_node_daily, 4)
 
-        rows.append(row)
+        # Username, email and full name come from users: never let a cell start a formula.
+        rows.append(sanitize_csv_row(row))
 
     # Generate CSV
     output = io.StringIO()
     if rows:
-        writer = csv.DictWriter(output, fieldnames=rows[0].keys())
+        writer = csv.DictWriter(output, fieldnames=list(rows[0].keys()))
         writer.writeheader()
         writer.writerows(rows)
     csv_bytes = output.getvalue().encode('utf-8-sig')

@@ -45,14 +45,25 @@ class GiftClaimNotActivatableError(GiftClaimError, ValueError):
     """Raised when a gift is in an unclaimable status (e.g. FAILED, PENDING, REFUNDED)."""
 
 
+class GiftClaimRefundedError(GiftClaimNotActivatableError):
+    """Подарок возвращён целиком (возврат или проигранный чарджбэк) до активации."""
+
+
 async def claim_gift_for_user(
     db: AsyncSession,
     claimant_user_id: int,
     claim_input: str,
     *,
     allow_legacy_short: bool = False,
+    target_subscription_id: int | None = None,
+    as_copy: bool = False,
+    ask_tariff_choice: bool = True,
 ) -> GuestPurchase:
     """Claim and activate a gift subscription for an authenticated user.
+
+    Multi-tariff, the gift's tariff is already live for the claimant: without
+    ``target_subscription_id`` / ``as_copy`` the gift stays bound and pending and
+    ``TariffChoiceRequiredError`` asks the claimant first.
 
     Args:
         db: AsyncSession database session.
@@ -79,7 +90,7 @@ async def claim_gift_for_user(
     if len(token_candidate) >= 64:
         token_filter = GuestPurchase.token == token_candidate
     else:
-        token_filter = GuestPurchase.token.startswith(token_candidate)
+        token_filter = GuestPurchase.token.startswith(token_candidate, autoescape=True)
 
     result = await db.execute(
         select(GuestPurchase)
@@ -111,6 +122,11 @@ async def claim_gift_for_user(
     if purchase.status == GuestPurchaseStatus.DELIVERED.value:
         return purchase
 
+    # Под блокировкой строки: возвращённый целиком подарок закрыт (FAILED), не активируется.
+    if guest_purchase_service.refuse_if_refunded(purchase):
+        await db.commit()
+        raise GiftClaimRefundedError('Gift was refunded')
+
     # Validate activatable status
     activatable_statuses = {
         GuestPurchaseStatus.PENDING_ACTIVATION.value,
@@ -128,6 +144,9 @@ async def claim_gift_for_user(
         purchase.status = GuestPurchaseStatus.PENDING_ACTIVATION.value
 
     await db.flush()
+    await _ask_tariff_choice_if_needed(
+        db, purchase, claimant_user_id, target_subscription_id, as_copy, ask=ask_tariff_choice
+    )
 
     logger.info(
         'Claiming gift for user',
@@ -135,18 +154,51 @@ async def claim_gift_for_user(
         claimant_user_id=claimant_user_id,
     )
 
-    activated_purchase = await guest_purchase_service.activate_purchase(db, purchase.token, skip_notification=True)
+    activated_purchase = await guest_purchase_service.activate_purchase(
+        db,
+        purchase.token,
+        skip_notification=True,
+        target_subscription_id=target_subscription_id,
+        as_copy=as_copy,
+    )
     if isinstance(activated_purchase, GuestPurchase):
         return activated_purchase
     return purchase
+
+
+async def _ask_tariff_choice_if_needed(
+    db, purchase, claimant_user_id, target_subscription_id, as_copy, *, ask: bool = True
+) -> None:
+    """Тариф подарка у получателя уже жив — сначала спросить, не активируя.
+
+    Привязка к получателю и статус фиксируются до вопроса: ответ приходит уже по
+    id покупки (``claim_bound_gift_for_user``), без повторного ввода кода.
+    """
+    try:
+        await guest_purchase_service.require_tariff_choice(
+            db,
+            purchase=purchase,
+            user_id=claimant_user_id,
+            target_subscription_id=target_subscription_id,
+            as_copy=as_copy,
+            ask=ask,
+        )
+    except guest_purchase_service.TariffChoiceRequiredError:
+        await db.commit()
+        raise
 
 
 async def claim_bound_gift_for_user(
     db: AsyncSession,
     claimant_user_id: int,
     purchase_id: int,
+    *,
+    target_subscription_id: int | None = None,
+    as_copy: bool = False,
 ) -> GuestPurchase:
     """Activate an already bound gift subscription by purchase ID (directed callback).
+
+    The tariff choice works as in ``claim_gift_for_user``.
 
     Args:
         db: AsyncSession database session.
@@ -193,6 +245,11 @@ async def claim_bound_gift_for_user(
     if purchase.status == GuestPurchaseStatus.DELIVERED.value:
         return purchase
 
+    # Под блокировкой строки: возвращённый целиком подарок закрыт (FAILED), не активируется.
+    if guest_purchase_service.refuse_if_refunded(purchase):
+        await db.commit()
+        raise GiftClaimRefundedError('Gift was refunded')
+
     # Validate activatable status
     activatable_statuses = {
         GuestPurchaseStatus.PENDING_ACTIVATION.value,
@@ -206,6 +263,7 @@ async def claim_bound_gift_for_user(
         purchase.status = GuestPurchaseStatus.PENDING_ACTIVATION.value
 
     await db.flush()
+    await _ask_tariff_choice_if_needed(db, purchase, claimant_user_id, target_subscription_id, as_copy)
 
     logger.info(
         'Claiming directed bound gift for user',
@@ -213,7 +271,13 @@ async def claim_bound_gift_for_user(
         claimant_user_id=claimant_user_id,
     )
 
-    activated_purchase = await guest_purchase_service.activate_purchase(db, purchase.token, skip_notification=True)
+    activated_purchase = await guest_purchase_service.activate_purchase(
+        db,
+        purchase.token,
+        skip_notification=True,
+        target_subscription_id=target_subscription_id,
+        as_copy=as_copy,
+    )
     if isinstance(activated_purchase, GuestPurchase):
         return activated_purchase
     return purchase

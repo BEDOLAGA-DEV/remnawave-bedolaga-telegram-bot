@@ -6,6 +6,7 @@ import pytest
 from app.config import settings
 from app.database.crud import subscription as subscription_crud, tariff as tariff_crud, user as user_crud
 from app.handlers.admin import users
+from app.utils import formatters
 
 
 @pytest.fixture
@@ -171,6 +172,7 @@ async def test_paid_extension_keeps_price_and_duration_and_uses_recipient_langua
         chat_id=7,
         text=recipient.t('ADMIN_USERS_PURCHASE_114').format(
             value1=30,
+            days_text=formatters.format_days_declension(30, recipient_language),
             value2=settings.format_price(1000),
             value3=users.format_datetime(case.selected.end_date),
             value4='',

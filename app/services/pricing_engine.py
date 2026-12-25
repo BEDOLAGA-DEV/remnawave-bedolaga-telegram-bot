@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -7,6 +8,7 @@ import structlog
 
 from app.config import CLASSIC_PERIOD_PRICES, PERIOD_PRICES, settings
 from app.database.crud.server_squad import get_server_squads_by_uuids
+from app.services.tariff_period_validation import TariffPeriodError
 from app.utils.pricing_utils import calculate_months_from_days, calculate_period_device_cost
 from app.utils.promo_offer import get_user_active_promo_discount_percent
 
@@ -22,6 +24,15 @@ logger = structlog.get_logger(__name__)
 
 class TariffSwitchPricingUnavailableError(ValueError):
     """A periodic tariff has no configured price for switching."""
+
+
+class ServerSelectionError(ValueError):
+    """A newly selected server cannot be sold: missing, unavailable, full or not allowed."""
+
+    def __init__(self, squad_uuid: str, status: str):
+        self.squad_uuid = squad_uuid
+        self.status = status
+        super().__init__(f'Server {squad_uuid} cannot be selected: {status}')
 
 
 @dataclass(frozen=True)
@@ -87,6 +98,7 @@ class TariffSwitchResult:
     group_discount_pct: int
     offer_discount_pct: int
     new_period_days: int = 0  # 0 = keep current end date, >0 = set new subscription period
+    devices_cost: int = 0  # kopeks — extra devices inside upgrade_cost, all discounts applied
 
     @property
     def discount_value(self) -> int:
@@ -152,11 +164,24 @@ class PricingEngine:
         return group.get_discount_percent('period', period_days), group.get_discount_percent('devices', period_days)
 
     @staticmethod
+    def extra_devices(tariff: Tariff | None, device_limit: int | None) -> int:
+        """Сколько устройств сверх включённых оплачивает подписка.
+
+        Одно определение для продления и для смены тарифа: числа докупленных
+        устройств в базе нет, оно выводится из лимита подписки и включённых в
+        тариф СЕЙЧАС. Подписка без тарифа считается от ``DEFAULT_DEVICE_LIMIT``.
+        """
+        included = settings.DEFAULT_DEVICE_LIMIT if tariff is None else tariff.device_limit or 0
+        if tariff is not None and included == 0:
+            return 0
+        return max(0, (device_limit or 0) - included)
+
+    @staticmethod
     def tariff_device_price(
         tariff: Tariff, device_limit: int, period_days: int, *, daily_devices_billing_version: int = 0
     ) -> int:
         unit = tariff.device_price_kopeks if tariff.device_price_kopeks is not None else settings.PRICE_PER_DEVICE
-        extra = 0 if tariff.device_limit == 0 else max(0, (device_limit or 0) - (tariff.device_limit or 0))
+        extra = PricingEngine.extra_devices(tariff, device_limit)
         if getattr(tariff, 'is_daily', False) and period_days <= 1:
             # The admin tariff price is monthly; only legacy daily checkout used
             # a full monthly unit per day. Preserve that path for version zero.
@@ -290,6 +315,7 @@ class PricingEngine:
         remaining_days: int,
         *,
         user: User | None = None,
+        device_limit: int | None = None,
     ) -> TariffSwitchResult:
         """Рассчитывает стоимость переключения тарифа.
 
@@ -299,6 +325,11 @@ class PricingEngine:
         - periodic→periodic: пропорциональная разница дневных ставок × remaining_days
 
         Для всех типов переключений скидки (group + offer) применяются stacked.
+
+        ``device_limit`` — лимит подписки после смены. Устройства сверх включённых в новый
+        тариф оплачиваются там, где смена покупает новый срок: первый день суточного или
+        период после суточного. При periodic→periodic срок не меняется и уже оплачен,
+        их цена войдёт в продление.
         """
         current_is_daily = getattr(current_tariff, 'is_daily', False) if current_tariff else False
         new_is_daily = getattr(new_tariff, 'is_daily', False)
@@ -311,9 +342,9 @@ class PricingEngine:
 
         # Daily tariff edge cases
         if not current_is_daily and new_is_daily:
-            return self._calculate_switch_to_daily(new_tariff, remaining_days, user=user)
+            return self._calculate_switch_to_daily(new_tariff, remaining_days, user=user, device_limit=device_limit)
         if current_is_daily and not new_is_daily:
-            return self._calculate_switch_from_daily(new_tariff, remaining_days, user=user)
+            return self._calculate_switch_from_daily(new_tariff, remaining_days, user=user, device_limit=device_limit)
         if current_is_daily and new_is_daily:
             # Daily → Daily: бесплатное переключение, cron начислит новую цену завтра
             return TariffSwitchResult(
@@ -387,12 +418,22 @@ class PricingEngine:
             new_period_days=0,
         )
 
+    def _switch_devices_price(
+        self, tariff: Tariff, device_limit: int | None, period_days: int, user: User | None
+    ) -> tuple[int, int]:
+        """Доп. устройства за купленный сменой срок: (цена, цена со скидкой группы)."""
+        if device_limit is None:
+            return 0, 0
+        price = self.tariff_device_price(tariff, device_limit, period_days, daily_devices_billing_version=1)
+        return price, self.apply_discount(price, self.tariff_group_discounts(tariff, user, period_days)[1])
+
     def _calculate_switch_to_daily(
         self,
         new_tariff: Tariff,
         remaining_days: int,
         *,
         user: User | None = None,
+        device_limit: int | None = None,
     ) -> TariffSwitchResult:
         """Periodic → Daily: оплата первого дня с group + offer discount."""
         daily_price = getattr(new_tariff, 'daily_price_kopeks', 0) or 0
@@ -411,22 +452,21 @@ class PricingEngine:
         if user:
             promo_group = self.resolve_promo_group(user)
             if promo_group:
-                period_hint = remaining_days if remaining_days > 0 else 30
-                group_pct = promo_group.get_discount_percent('period', period_hint)
+                # Покупается один день: скидка та же, что на экране и в каждом следующем списании.
+                group_pct = promo_group.get_discount_percent('period', 1)
             offer_pct = get_user_active_promo_discount_percent(user)
 
-        if group_pct > 0 or offer_pct > 0:
-            upgrade_cost, _, _ = self.apply_stacked_discounts(daily_price, group_pct, offer_pct)
-        else:
-            upgrade_cost = daily_price
+        devices_price, discounted_devices = self._switch_devices_price(new_tariff, device_limit, 1, user)
+        upgrade_cost = self.apply_discount(self.apply_discount(daily_price, group_pct) + discounted_devices, offer_pct)
 
         return TariffSwitchResult(
             upgrade_cost=upgrade_cost,
             is_upgrade=upgrade_cost > 0,
-            raw_cost=daily_price,
+            raw_cost=daily_price + devices_price,
             group_discount_pct=group_pct,
             offer_discount_pct=offer_pct,
             new_period_days=1,
+            devices_cost=self.apply_discount(discounted_devices, offer_pct),
         )
 
     def _calculate_switch_from_daily(
@@ -435,11 +475,13 @@ class PricingEngine:
         remaining_days: int,
         *,
         user: User | None = None,
+        device_limit: int | None = None,
     ) -> TariffSwitchResult:
         """Daily → Periodic: оплата кратчайшего периода нового тарифа с group + offer discount."""
         min_period_price, min_period_days = self.get_tariff_daily_rate_fraction(new_tariff)
 
-        if min_period_price <= 0:
+        devices_price, discounted_devices = self._switch_devices_price(new_tariff, device_limit, min_period_days, user)
+        if min_period_price + devices_price <= 0:
             return TariffSwitchResult(
                 upgrade_cost=0,
                 is_upgrade=False,
@@ -457,18 +499,18 @@ class PricingEngine:
                 group_pct = promo_group.get_discount_percent('period', min_period_days)
             offer_pct = get_user_active_promo_discount_percent(user)
 
-        if group_pct > 0 or offer_pct > 0:
-            upgrade_cost, _, _ = self.apply_stacked_discounts(min_period_price, group_pct, offer_pct)
-        else:
-            upgrade_cost = min_period_price
+        upgrade_cost = self.apply_discount(
+            self.apply_discount(min_period_price, group_pct) + discounted_devices, offer_pct
+        )
 
         return TariffSwitchResult(
             upgrade_cost=upgrade_cost,
             is_upgrade=upgrade_cost > 0,
-            raw_cost=min_period_price,
+            raw_cost=min_period_price + devices_price,
             group_discount_pct=group_pct,
             offer_discount_pct=offer_pct,
             new_period_days=min_period_days,
+            devices_cost=self.apply_discount(discounted_devices, offer_pct),
         )
 
     async def _calculate_servers_price(
@@ -635,20 +677,29 @@ class PricingEngine:
         months = calculate_months_from_days(period_days)
 
         # --- Base price ---
+        # Неизвестный период — не «бесплатный»: раньше отсутствующая цена
+        # превращалась в 0, и тариф продавался даром на любой срок. Суточный
+        # тариф оплачивается только за день.
         is_daily = getattr(tariff, 'is_daily', False)
-        if is_daily and period_days <= 1:
+        if is_daily:
+            if period_days != 1:
+                raise TariffPeriodError('daily_tariff_period', 'Daily tariffs are billed per day only')
             base_price = int(getattr(tariff, 'daily_price_kopeks', 0) or 0)
         else:
             period_prices: dict = tariff.period_prices or {}
-            base_price = int(period_prices.get(str(period_days), 0) or 0)
+            configured_price = period_prices.get(str(period_days))
+            base_price = int(configured_price or 0)
+            custom_price = None
             if base_price == 0 and hasattr(tariff, 'get_price_for_custom_days'):
                 if hasattr(tariff, 'can_purchase_custom_days') and tariff.can_purchase_custom_days():
                     custom_price = tariff.get_price_for_custom_days(period_days)
                     if custom_price is not None:
                         base_price = int(custom_price)
+            if configured_price is None and custom_price is None:
+                raise TariffPeriodError('period_unavailable', 'Selected period is not available for this tariff')
 
         # --- Extra devices (monthly rate prorated to exact days) ---
-        extra_devices = 0 if tariff.device_limit == 0 else max(0, (device_limit or 0) - (tariff.device_limit or 0))
+        extra_devices = self.extra_devices(tariff, device_limit)
         devices_price = self.tariff_device_price(
             tariff, device_limit, period_days, daily_devices_billing_version=daily_devices_billing_version
         )
@@ -758,6 +809,7 @@ class PricingEngine:
         *,
         purchased_traffic_gb: int = 0,
         user: User | None = None,
+        kept_squads: Collection[str] | None = None,
     ) -> RenewalPricing:
         """Core classic-mode pricing logic (raw params, no Subscription needed).
 
@@ -806,6 +858,13 @@ class PricingEngine:
             db,
             promo_group_id=promo_group_id,
         )
+        if kept_squads is not None:
+            # Новая покупка: подключать можно только продаваемые серверы. Уже
+            # подключённые (kept_squads) остаются, даже если сервер с тех пор
+            # переполнен или закрыт, — продление не должно из-за этого ломаться.
+            for detail in server_details:
+                if detail.get('status') != 'available' and detail.get('uuid') not in kept_squads:
+                    raise ServerSelectionError(str(detail.get('uuid')), str(detail.get('status')))
         discounted_servers_per_month = self.apply_discount(servers_price_per_month, servers_pct)
         servers_price = discounted_servers_per_month * months
 
@@ -818,9 +877,8 @@ class PricingEngine:
         traffic_price = discounted_traffic_per_month * months
 
         # --- Devices (monthly × months, with devices discount) ---
-        default_device_limit = settings.DEFAULT_DEVICE_LIMIT
         device_price_per_unit = settings.PRICE_PER_DEVICE
-        extra_devices = max(0, (device_limit or 0) - default_device_limit)
+        extra_devices = self.extra_devices(None, device_limit)
         devices_price_per_month = extra_devices * device_price_per_unit
         discounted_devices_per_month = self.apply_discount(devices_price_per_month, devices_pct)
         devices_price = discounted_devices_per_month * months
@@ -932,11 +990,16 @@ class PricingEngine:
         device_limit: int,
         *,
         user: User | None = None,
+        kept_squads: Collection[str] | None = None,
     ) -> RenewalPricing:
         """Calculate price for a NEW classic (non-tariff) subscription.
 
         Like calculate_renewal_price but without requiring an existing
         Subscription object. purchased_traffic_gb is always 0.
+
+        When ``kept_squads`` is given, every server outside it must be
+        available, not full and allowed for the user's promo group, otherwise
+        :class:`ServerSelectionError` is raised.
         """
         return await self._calculate_classic_core(
             db,
@@ -946,6 +1009,7 @@ class PricingEngine:
             device_limit,
             purchased_traffic_gb=0,
             user=user,
+            kept_squads=kept_squads,
         )
 
     @staticmethod

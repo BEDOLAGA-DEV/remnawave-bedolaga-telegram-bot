@@ -90,7 +90,7 @@ async def _client(api):
     yield api
 
 
-async def _call_sync(monkeypatch, db, api):
+async def _call_sync(monkeypatch, db, api, subscription_id: int | None = None):
     """Дёрнуть ручку так же, как это делает кабинет."""
     from app.cabinet.routes import admin_users as route
     from app.cabinet.schemas.users import SyncToPanelRequest
@@ -110,7 +110,7 @@ async def _call_sync(monkeypatch, db, api):
 
     return await route.sync_user_to_panel(
         user_id=53,
-        subscription_id=None,
+        subscription_id=subscription_id,
         request=SyncToPanelRequest(),
         admin=SimpleNamespace(id=1, telegram_id=1),
         db=db,
@@ -276,11 +276,16 @@ async def test_sync_stamp_is_not_set_when_the_link_did_not_move(monkeypatch) -> 
                 remnawave_short_uuid='neighbour',
                 # Колонка уникальна, и дефолт у обеих строк совпал бы.
                 remnawave_short_id='nb0001',
+                # Соседка заведомо новее: без явного subscription_id ручка взяла бы
+                # её (подписки отсортированы по created_at desc), а дефолт
+                # func.now() с точностью до секунды делал порядок зависимым от
+                # того, попали ли вставки в одну секунду — тест мигал.
+                created_at=datetime.now(UTC) + timedelta(minutes=1),
             )
         )
         await db.commit()
 
-        response = await _call_sync(monkeypatch, db, api)
+        response = await _call_sync(monkeypatch, db, api, subscription_id=44)
 
         subscription = await db.get(Subscription, 44)
         user = await db.get(User, 53)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 from typing import Any
 
 import structlog
@@ -10,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 
 from app.config import settings
+from app.webapi.dependencies import has_valid_api_token
 
 
 logger = structlog.get_logger(__name__)
@@ -204,15 +206,16 @@ def create_telegram_router(
 ) -> APIRouter:
     router = APIRouter()
     webhook_path = settings.get_telegram_webhook_path()
-    secret_token = settings.WEBHOOK_SECRET_TOKEN
 
     @router.post(webhook_path)
     async def telegram_webhook(request: Request) -> JSONResponse:
-        if secret_token:
-            header_token = request.headers.get('X-Telegram-Bot-Api-Secret-Token')
-            if header_token != secret_token:
-                logger.warning('Получен Telegram webhook с неверным секретом')
-                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='invalid_secret_token')
+        # Секрет проверяется всегда: при пустом WEBHOOK_SECRET_TOKEN он выводится из
+        # токена бота (тот же уходит в setWebhook), а не отключается.
+        expected = settings.get_telegram_webhook_secret().encode('utf-8')
+        header_token = (request.headers.get('X-Telegram-Bot-Api-Secret-Token') or '').encode('utf-8')
+        if not hmac.compare_digest(header_token, expected):
+            logger.warning('Получен Telegram webhook с неверным секретом')
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='invalid_secret_token')
 
         content_type = request.headers.get('content-type', '')
         if content_type and 'application/json' not in content_type.lower():
@@ -234,7 +237,9 @@ def create_telegram_router(
         return JSONResponse({'status': 'ok'})
 
     @router.get('/health/telegram-webhook')
-    async def telegram_webhook_health() -> JSONResponse:
+    async def telegram_webhook_health(request: Request) -> JSONResponse:
+        if not await has_valid_api_token(request):
+            return JSONResponse({'status': 'ok'})
         return JSONResponse(
             {
                 'status': 'ok',

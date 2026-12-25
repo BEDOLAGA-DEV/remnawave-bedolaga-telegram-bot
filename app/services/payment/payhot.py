@@ -211,14 +211,21 @@ class PayHotPaymentMixin:
         if (payment.metadata_json or {}).get('purpose') == 'payhot_recurring':
             from app.services.payhot_recurrent_service import refresh_payhot_enrollment
 
-            await refresh_payhot_enrollment(db, payment.metadata_json['agreement_id'], bot=getattr(self, 'bot', None))
+            await refresh_payhot_enrollment(
+                db, payment.metadata_json['agreement_id'], bot=getattr(self, 'bot', None), event_type=event_type
+            )
             return True
         config = payhot_service.snapshot()
         remote = await payhot_service.get_payment(data['id'], config=config)
+        from app.services.payment.payhot_refunds import require_refund_confirmed
+
+        require_refund_confirmed(event_type, remote.get('payment'), order_id=payment.order_id)
         await self._accept_payhot_state(db, payment.id, remote.get('payment'), event_id=payload.get('event_id'))
         return True
 
     async def _accept_payhot_state(self, db, local_id, data, *, event_id=None):
+        refund_outcome = None
+        guest_outcome = None
         try:
             payment = await db.get(PayHotPayment, local_id)
             if payment is None:
@@ -231,6 +238,17 @@ class PayHotPaymentMixin:
             owner_id = payment.user_id
             metadata = dict(payment.metadata_json or {})
             guest = metadata.get('purpose') == 'guest_purchase' or 'purchase_token' in metadata
+            if isinstance(data, dict) and data.get('status') in ('refunded', 'partially_refunded'):
+                from app.services.payment_refund_share import lock_source_for_refund
+
+                # Возврат: платёж-источник — раньше плательщика (порядок Transaction → User).
+                # Связь читается из базы прямо перед блокировкой, не из identity map.
+                source_id = await db.scalar(
+                    select(PayHotPayment.transaction_id)
+                    .where(PayHotPayment.id == local_id)
+                    .execution_options(populate_existing=True)
+                )
+                await lock_source_for_refund(db, source_id)
             user = None
             if owner_id is not None and not guest:
                 user = await db.scalar(
@@ -248,10 +266,44 @@ class PayHotPaymentMixin:
             now = datetime.now(UTC)
             refund_review = is_refund_review(payment) or data['status'] in ('refunded', 'partially_refunded')
             if refund_review:
-                # A verified refund is a durable fence, not permission to undo
-                # an already booked balance or to grant again on a stale success.
+                # A verified refund is a durable fence against granting again on a
+                # stale success. A credited top-up is debited like other providers'
+                # refunds (by the refunded amount HOT Pay reports, never below zero),
+                # with the same share of commission and raffle tickets reversed.
                 if data['status'] in ('refunded', 'partially_refunded') and payment.status != 'refunded':
                     payment.status = data['status']
+                if guest and payment.is_paid and data['status'] in ('refunded', 'partially_refunded'):
+                    # Гостевая покупка: сумма известна (refunded_amount_minor, накопленная) —
+                    # сторно по доле, как у остальных; неизвестна — статус и тревога.
+                    from app.services.payment.payhot_refunds import reported_refund_kopeks
+                    from app.services.payment.provider_reversals import Reversal, apply_reversal, mark_review
+
+                    reported = reported_refund_kopeks(data, payment.amount_kopeks)
+                    if reported is None:
+                        guest_outcome = mark_review(payment, provider='payhot', status=data['status'])
+                    else:
+                        guest_outcome = await apply_reversal(
+                            db,
+                            payment,
+                            Reversal(
+                                provider='payhot',
+                                payment_method=PaymentMethod.PAYHOT,
+                                status=data['status'],
+                                key=f'refunded:{reported}',
+                                cumulative_kopeks=reported,
+                            ),
+                            payment_amount_kopeks=payment.amount_kopeks,
+                        )
+                if payment.is_paid and payment.transaction_id and user is not None:
+                    from app.services.payment.payhot_refunds import apply_payhot_refund
+
+                    refund_outcome = await apply_payhot_refund(
+                        db,
+                        source_transaction_id=payment.transaction_id,
+                        data=data,
+                        amount_kopeks=payment.amount_kopeks,
+                        refund_key=payment.order_id,
+                    )
                 payment.fulfillment_state = {
                     **(payment.fulfillment_state or {}),
                     'state': 'attention',
@@ -323,6 +375,14 @@ class PayHotPaymentMixin:
         except Exception:
             await db.rollback()
             raise
+        if refund_outcome is not None:
+            from app.services.payment.payhot_refunds import after_payhot_refund_commit
+
+            await after_payhot_refund_commit(db, refund_outcome, order_id=payment.order_id)
+        if guest_outcome is not None:
+            from app.services.payment.provider_reversals import after_reversal_commit
+
+            await after_reversal_commit(db, guest_outcome)
         if payment.is_paid and not refund_review:
             await self._fulfill_payhot(db, local_id)
 

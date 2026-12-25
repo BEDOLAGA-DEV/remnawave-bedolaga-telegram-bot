@@ -149,7 +149,7 @@ async def test_telegram_accounting_failure_preserves_language_after_rollback(pos
             'app.services.traffic_purchase_service.prepare_traffic_purchase',
             AsyncMock(side_effect=RuntimeError('synthetic accounting failure')),
         )
-        callback = SimpleNamespace(data='add_traffic_5', answer=AsyncMock())
+        callback = SimpleNamespace(data=f'add_traffic_5_{subscription.traffic_limit_gb}', answer=AsyncMock())
         await traffic.add_traffic(callback, user, db)
         callback.answer.assert_awaited_once_with(
             get_texts(language).t('SUBSCRIPTION_UI_ACCOUNTING_UNAVAILABLE'), show_alert=True

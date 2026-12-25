@@ -1,5 +1,6 @@
 import html
 import json
+from datetime import UTC, datetime, timedelta
 
 import redis.asyncio as aioredis
 import structlog
@@ -8,7 +9,12 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database.crud.referral import create_referral_earning, get_commission_payment_count, get_user_campaign_id
+from app.database.crud.referral import (
+    create_referral_earning,
+    get_commission_payment_count,
+    get_user_campaign_id,
+    not_referee_directed,
+)
 from app.database.crud.user import add_user_balance, get_user_by_id
 from app.database.models import ReferralEarning, TransactionType, User
 from app.localization.texts import Texts, get_texts
@@ -16,6 +22,7 @@ from app.services.notification_delivery_service import (
     NotificationType,
     notification_delivery_service,
 )
+from app.services.referral_commission_ledger import credit_referral_commission, is_payment_fully_refunded
 from app.utils.redis_client import create_redis
 from app.utils.user_utils import get_effective_referral_commission_percent
 
@@ -139,9 +146,34 @@ async def get_paid_referrals_count(db: AsyncSession, referrer_id: int) -> int:
     return int(result.scalar() or 0)
 
 
+def _credited(credit, requested_kopeks: int) -> int:
+    """Сколько реально зачислено (после частичного возврата — остаток)."""
+    return int(getattr(credit, 'credited_kopeks', requested_kopeks))
+
+
+def _log_commission_not_credited(credit, referrer_id: int, amount_kopeks: int) -> None:
+    """Ожидаемый отказ (платёж оспорен или возвращён) — не ошибка; иначе — ошибка."""
+    if getattr(credit, 'refused', None):
+        logger.info(
+            'Комиссия не начислена: платёж-источник оспорен или возвращён',
+            referrer_id=referrer_id,
+            commission_amount=amount_kopeks,
+            refused=credit.refused,
+        )
+        return
+    logger.error(
+        'Не удалось начислить комиссию на баланс, ReferralEarning не создан',
+        referrer_id=referrer_id,
+        commission_amount=amount_kopeks,
+    )
+
+
 async def get_referral_reward_payment_count(db: AsyncSession, referrer_id: int, referral_id: int) -> int:
+    from app.database.crud.referral import earning_payment_count
+
+    # Выплаты, а не строки: сторно частичного возврата выделяет строку той же выплаты.
     result = await db.execute(
-        select(func.count(ReferralEarning.id)).where(
+        select(earning_payment_count()).where(
             ReferralEarning.user_id == referrer_id,
             ReferralEarning.referral_id == referral_id,
             ReferralEarning.reason.in_(['referral_first_topup', 'referral_commission_topup']),
@@ -485,6 +517,41 @@ async def clear_pending_campaign(telegram_id: int) -> None:
         pass
 
 
+async def _is_daily_first_topup_bonus_cap_reached(db: AsyncSession, referrer_id: int) -> bool:
+    """Per-referrer cap on first-top-up rewards within the last 24 hours.
+
+    Sockpuppet farms (one person, many accounts behind their own link) turn
+    every fixed first-top-up bonus into credit worth more than the deposit.
+    ``REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP`` limits how many referees may
+    trigger it per referrer per rolling day; 0 disables the cap. Counted from
+    the referrer's ``referral_first_topup`` earnings, the record every scheme
+    writes for this reward.
+    """
+    cap = settings.REFERRAL_DAILY_FIRST_TOPUP_BONUS_CAP
+    if cap <= 0:
+        return False
+    since = datetime.now(UTC) - timedelta(days=1)
+    awarded = await db.scalar(
+        select(func.count(func.distinct(ReferralEarning.referral_id))).where(
+            ReferralEarning.user_id == referrer_id,
+            ReferralEarning.reason == 'referral_first_topup',
+            ReferralEarning.created_at >= since,
+            ReferralEarning.level == 1,  # direct referees; deeper levels are not this referrer's farm
+            # Mirrored rows (the referrer's own reward as someone's referee) are not their referrals.
+            not_referee_directed(),
+        )
+    )
+    if (awarded or 0) < cap:
+        return False
+    logger.warning(
+        'Дневной лимит бонусов за первое пополнение рефералов исчерпан, бонус не начислен',
+        referrer_id=referrer_id,
+        awarded_last_24h=awarded,
+        cap=cap,
+    )
+    return True
+
+
 async def _is_commission_limit_reached(db: AsyncSession, referrer_id: int, referral_id: int) -> bool:
     """Проверяет, исчерпан ли лимит комиссионных платежей для пары реферер-реферал."""
     if settings.REFERRAL_MAX_COMMISSION_PAYMENTS <= 0:
@@ -745,10 +812,18 @@ async def process_referral_registration(db: AsyncSession, new_user_id: int, refe
         if bot:
             texts = get_texts(getattr(referrer, 'language', None))
             referee_texts = get_texts(getattr(new_user, 'language', None))
-            commission_percent = get_effective_referral_commission_percent(referrer)
+            first_payment_commission_percent = await calculate_referral_commission_percent(
+                db,
+                referrer,
+                is_first_payment=True,
+            )
+            recurring_commission_percent = await calculate_referral_commission_percent(
+                db,
+                referrer,
+                is_first_payment=False,
+            )
             referral_notification = referee_texts.t(
                 'REFERRAL_GIFT_UI_007',
-                '🎉 <b>Добро пожаловать!</b>\n\nВы перешли по реферальной ссылке пользователя <b>{value1}</b>!',
             ).format(value1=html.escape(referrer.full_name))
             # Обещание приглашённому одной фразой — общее для Telegram и письма.
             referee_promise = ''
@@ -759,19 +834,13 @@ async def process_referral_registration(db: AsyncSession, new_user_id: int, refe
                     await describe_referee_bonus(db, referrer=referrer, language=referee_texts.language) or ''
                 )
                 if referee_promise:
-                    referral_notification += referee_texts.t(
-                        'REFERRAL_GIFT_UI_014', '\n\n🎁 Ваш бонус: {value1}!'
-                    ).format(value1=referee_promise)
+                    referral_notification += referee_texts.t('REFERRAL_GIFT_UI_014').format(value1=referee_promise)
             elif settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS > 0:
-                referee_promise = referee_texts.t(
-                    'REFERRAL_GIFT_UI_015', '{value1} при первом пополнении от {value2}'
-                ).format(
+                referee_promise = referee_texts.t('REFERRAL_GIFT_UI_015').format(
                     value1=settings.format_price(settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS),
                     value2=settings.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
                 )
-                referral_notification += referee_texts.t(
-                    'REFERRAL_GIFT_UI_016', '\n\n💰 При первом пополнении от {value1} вы получите бонус {value2}!'
-                ).format(
+                referral_notification += referee_texts.t('REFERRAL_GIFT_UI_016').format(
                     value1=settings.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
                     value2=settings.format_price(settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS),
                 )
@@ -791,12 +860,9 @@ async def process_referral_registration(db: AsyncSession, new_user_id: int, refe
                 # Уведомление уходит пригласившему — в списке отмечается ЕГО ранг,
                 # иначе вся лестница выглядит как перечень уже причитающихся ему наград.
                 level_lines = await describe_active_levels(db, viewer=referrer, language=texts.language)
-                inviter_notification = texts.t(
-                    'REFERRAL_GIFT_UI_011',
-                    '👥 <b>Новый реферал!</b>\n\nПо вашей ссылке зарегистрировался пользователь <b>{value1}</b>!',
-                ).format(value1=html.escape(new_user.full_name))
+                inviter_notification = texts.t('REFERRAL_GIFT_UI_011').format(value1=html.escape(new_user.full_name))
                 if level_lines:
-                    inviter_notification += texts.t('REFERRAL_GIFT_UI_018', '\n\n📈 Ваши награды:\n') + '\n'.join(
+                    inviter_notification += texts.t('REFERRAL_GIFT_UI_018') + '\n'.join(
                         f'• {line}' for line in level_lines
                     )
                 await send_referral_notification(
@@ -814,34 +880,27 @@ async def process_referral_registration(db: AsyncSession, new_user_id: int, refe
                 )
                 return True
 
-            inviter_notification = texts.t(
-                'REFERRAL_GIFT_UI_008',
-                '👥 <b>Новый реферал!</b>\n\nПо вашей ссылке зарегистрировался пользователь <b>{value1}</b>!\n\n💰 Когда он пополнит баланс от {value2}, ',
-            ).format(
+            inviter_notification = texts.t('REFERRAL_GIFT_UI_008').format(
                 value1=html.escape(new_user.full_name),
                 value2=settings.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
             )
-            if settings.REFERRAL_INVITER_BONUS_KOPEKS > 0 and commission_percent > 0:
-                inviter_notification += texts.t(
-                    'REFERRAL_GIFT_UI_012', 'вы получите {value1} + {value2}% от суммы пополнения.\n\n'
-                ).format(
-                    value1=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS), value2=commission_percent
+            if settings.REFERRAL_INVITER_BONUS_KOPEKS > 0 and first_payment_commission_percent > 0:
+                inviter_notification += texts.t('REFERRAL_GIFT_UI_012').format(
+                    value1=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS),
+                    value2=first_payment_commission_percent,
                 )
             elif settings.REFERRAL_INVITER_BONUS_KOPEKS > 0:
-                inviter_notification += texts.t('REFERRAL_GIFT_UI_017', 'вы получите {value1}.\n\n').format(
+                inviter_notification += texts.t('REFERRAL_GIFT_UI_017').format(
                     value1=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS)
                 )
-            elif commission_percent > 0:
-                inviter_notification += texts.t('REFERRAL_GIFT_UI_019', 'вы получите {value1}% от суммы.\n\n').format(
-                    value1=commission_percent
-                )
+            elif first_payment_commission_percent > 0:
+                inviter_notification += texts.t('REFERRAL_GIFT_UI_019').format(value1=first_payment_commission_percent)
             else:
-                inviter_notification += texts.t('REFERRAL_GIFT_UI_020', 'вы получите уведомление.\n\n')
-            if commission_percent > 0:
+                inviter_notification += texts.t('REFERRAL_GIFT_UI_020')
+            if recurring_commission_percent > 0:
                 inviter_notification += texts.t(
                     'REFERRAL_GIFT_UI_013',
-                    '📈 С каждого последующего пополнения вы будете получать {value1}% комиссии.',
-                ).format(value1=commission_percent)
+                ).format(value1=recurring_commission_percent)
             await send_referral_notification(
                 bot,
                 referrer.telegram_id,
@@ -875,15 +934,11 @@ def _format_reward_line(outcome, texts: Texts | None = None) -> str:
         parts.append(settings.format_price(outcome.money_credited))
     if outcome.days_credited > 0:
         tariff_suffix = (
-            texts.t('REFERRAL_GIFT_UI_009', ' тарифа «{value1}»').format(value1=html.escape(outcome.tariff_name))
+            texts.t('REFERRAL_GIFT_UI_009').format(value1=html.escape(outcome.tariff_name))
             if outcome.tariff_name
             else ''
         )
-        parts.append(
-            texts.t('REFERRAL_GIFT_UI_010', '{value1} дн. подписки{value2}').format(
-                value1=outcome.days_credited, value2=tariff_suffix
-            )
-        )
+        parts.append(texts.t('REFERRAL_GIFT_UI_010').format(value1=outcome.days_credited, value2=tariff_suffix))
     return ' + '.join(parts)
 
 
@@ -906,19 +961,15 @@ def _level_event_phrase(event: str, level: int, referee_name: str, texts: Texts 
     from app.services.referral_reward_service import RewardEvent
 
     if level > 1 and not settings.is_referral_tier_levels():
-        source = texts.t('REFERRAL_GIFT_UI_001', 'участник вашей сети (уровень {value1})').format(value1=level)
+        source = texts.t('REFERRAL_GIFT_UI_001').format(value1=level)
     else:
-        source = texts.t('REFERRAL_GIFT_UI_002', 'ваш реферал <b>{value1}</b>').format(value1=html.escape(referee_name))
+        source = texts.t('REFERRAL_GIFT_UI_002').format(value1=html.escape(referee_name))
 
     if event == RewardEvent.REGISTRATION:
-        return texts.t('REFERRAL_GIFT_UI_003', 'По вашей ссылке зарегистрировался {value1}.').format(value1=source)
+        return texts.t('REFERRAL_GIFT_UI_003').format(value1=source)
     if event == RewardEvent.FIRST_TOPUP:
-        return texts.t('REFERRAL_GIFT_UI_004', '{value1}{value2} сделал первое пополнение.').format(
-            value1=source[0].upper(), value2=source[1:]
-        )
-    return texts.t('REFERRAL_GIFT_UI_000', '{value1}{value2} пополнил баланс.').format(
-        value1=source[0].upper(), value2=source[1:]
-    )
+        return texts.t('REFERRAL_GIFT_UI_004').format(value1=source[0].upper(), value2=source[1:])
+    return texts.t('REFERRAL_GIFT_UI_000').format(value1=source[0].upper(), value2=source[1:])
 
 
 async def _notify_level_outcome(bot, db: AsyncSession, referee, outcome, *, event: str) -> None:
@@ -936,16 +987,12 @@ async def _notify_level_outcome(bot, db: AsyncSession, referee, outcome, *, even
     texts = get_texts(getattr(recipient, 'language', None))
     reward_line = _format_reward_line(outcome, texts=texts)
     if outcome.component.is_referrer:
-        text = texts.t(
-            'REFERRAL_GIFT_UI_005', '💰 <b>Реферальная награда!</b>\n\n{value1}\n\n🎁 Начислено: {value2}'
-        ).format(
+        text = texts.t('REFERRAL_GIFT_UI_005').format(
             value1=_level_event_phrase(event, outcome.component.level, referee.full_name, texts=texts),
             value2=reward_line,
         )
     else:
-        text = texts.t(
-            'REFERRAL_GIFT_UI_006', '🎉 <b>Бонус по реферальной программе!</b>\n\n🎁 Начислено: {value1}'
-        ).format(value1=reward_line)
+        text = texts.t('REFERRAL_GIFT_UI_006').format(value1=reward_line)
 
     await send_referral_notification(
         bot,
@@ -960,7 +1007,14 @@ async def _notify_level_outcome(bot, db: AsyncSession, referee, outcome, *, even
     )
 
 
-async def _process_topup_levels(db: AsyncSession, user, topup_amount_kopeks: int, bot: Bot = None) -> bool:
+async def _process_topup_levels(
+    db: AsyncSession,
+    user,
+    topup_amount_kopeks: int,
+    bot: Bot = None,
+    *,
+    source_transaction_id: int | None = None,
+) -> bool:
     """Пополнение реферала в многоуровневой схеме.
 
     Порог ``REFERRAL_MINIMUM_TOPUP_KOPEKS`` и флаг ``has_made_first_topup``
@@ -1008,7 +1062,17 @@ async def _process_topup_levels(db: AsyncSession, user, topup_amount_kopeks: int
             logger.error('Ошибка удаления записи ожидания', error=error)
 
     event = RewardEvent.FIRST_TOPUP if is_first else RewardEvent.REPEAT_TOPUP
-    outcomes = await award_referral_rewards(db, user, event=event, topup_amount_kopeks=topup_amount_kopeks, bot=bot)
+    if is_first and user.referred_by_id and await _is_daily_first_topup_bonus_cap_reached(db, user.referred_by_id):
+        # Over the daily cap the top-up earns only the every-top-up rewards.
+        event = RewardEvent.REPEAT_TOPUP
+    outcomes = await award_referral_rewards(
+        db,
+        user,
+        event=event,
+        topup_amount_kopeks=topup_amount_kopeks,
+        bot=bot,
+        source_transaction_id=source_transaction_id,
+    )
 
     for outcome in outcomes:
         try:
@@ -1029,14 +1093,75 @@ async def _process_topup_levels(db: AsyncSession, user, topup_amount_kopeks: int
     return True
 
 
-async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_kopeks: int, bot: Bot = None):
+async def _mark_first_topup_without_rewards(db: AsyncSession, user_id: int, topup_amount_kopeks: int) -> None:
+    """Реальное первое пополнение реферала при выключенной программе.
+
+    Наград нет, но флаг «первое пополнение» ставится, как и с наградами: иначе после
+    включения программы следующее пополнение засчиталось бы первым и принесло бонус
+    за то, что уже было. Для нереферала флаг ставят сами платёжные пути.
+    """
+    if topup_amount_kopeks < settings.REFERRAL_MINIMUM_TOPUP_KOPEKS:
+        return
+    from sqlalchemy import update as _update
+
+    claim = await db.execute(
+        _update(User)
+        .where(User.id == user_id, User.referred_by_id.is_not(None), User.has_made_first_topup.is_(False))
+        .values(has_made_first_topup=True)
+    )
+    if (claim.rowcount or 0) > 0:
+        await db.commit()
+
+
+async def process_referral_topup(
+    db: AsyncSession,
+    user_id: int,
+    topup_amount_kopeks: int,
+    bot: Bot = None,
+    *,
+    source_transaction_id: int | None = None,
+    is_test_payment: bool = False,
+):
+    """Реферальные награды с пополнения ``user_id``.
+
+    ``source_transaction_id`` — транзакция этого внешнего платежа (DEPOSIT, а у прямой
+    покупки подписки через провайдера — SUBSCRIPTION_PAYMENT): начисления ссылаются
+    на неё, и по ней комиссия сторнируется при возврате или оспаривании платежа.
+    ``is_test_payment`` — провайдер пометил платёж тестовым: наград нет.
+    При выключенной реферальной программе награды тоже не начисляются, как и с
+    платежа, который админ уже пометил оспоренным.
+    """
     try:
+        if is_test_payment or not settings.is_referral_program_enabled():
+            logger.info(
+                'Реферальные награды с пополнения не начисляются',
+                user_id=user_id,
+                source_transaction_id=source_transaction_id,
+                is_test_payment=is_test_payment,
+                referral_program_enabled=settings.is_referral_program_enabled(),
+            )
+            if not is_test_payment:
+                await _mark_first_topup_without_rewards(db, user_id, topup_amount_kopeks)
+            return True
+
+        from app.services.referral_commission_ledger import is_payment_disputed
+
+        if await is_payment_disputed(db, source_transaction_id):
+            logger.warning(
+                'Платёж оспорен, реферальные награды не начисляются',
+                user_id=user_id,
+                source_transaction_id=source_transaction_id,
+            )
+            return True
+
         user = await get_user_by_id(db, user_id)
         if not user or not user.referred_by_id:
             logger.debug('Пользователь не является рефералом, пропуск комиссии', user_id=user_id)
             return True
 
         referrer = await get_user_by_id(db, user.referred_by_id)
+        # Отказ в зачислении откатывает сессию и истекает объекты: id — заранее.
+        referrer_pk = referrer.id if referrer else None
         if not referrer:
             logger.error(
                 'Реферер не найден, комиссия не начислена', referred_by_id=user.referred_by_id, user_id=user_id
@@ -1047,7 +1172,9 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
         referee_texts = get_texts(getattr(user, 'language', None))
 
         if settings.is_referral_levels_scheme():
-            return await _process_topup_levels(db, user, topup_amount_kopeks, bot)
+            return await _process_topup_levels(
+                db, user, topup_amount_kopeks, bot, source_transaction_id=source_transaction_id
+            )
 
         campaign_id = await get_user_campaign_id(db, user.id)
         prior_reward_payments = await get_referral_reward_payment_count(db, referrer.id, user.id)
@@ -1071,6 +1198,7 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
         if commission_percent > 0:
             commission_amount = int(topup_amount_kopeks * commission_percent / 100)
 
+        pay_first_topup_bonus = False
         if not user.has_made_first_topup:
             if not qualifies_for_first_bonus:
                 logger.info(
@@ -1083,25 +1211,20 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
                     return True
 
                 if commission_amount > 0:
-                    balance_ok = await add_user_balance(
+                    balance_ok = await credit_referral_commission(
                         db,
-                        referrer,
-                        commission_amount,
-                        f'Комиссия {commission_percent}% с пополнения {user.full_name}',
-                        transaction_type=TransactionType.REFERRAL_REWARD,
-                        bot=bot,
+                        recipient=referrer,
+                        referral_id=user.id,
+                        amount_kopeks=commission_amount,
+                        description=f'Комиссия {commission_percent}% с пополнения {user.full_name}',
+                        reason='referral_commission_topup',
+                        campaign_id=campaign_id,
+                        source_transaction_id=source_transaction_id,
                     )
 
                     if balance_ok:
-                        await create_referral_earning(
-                            db=db,
-                            user_id=referrer.id,
-                            referral_id=user.id,
-                            amount_kopeks=commission_amount,
-                            reason='referral_commission_topup',
-                            campaign_id=campaign_id,
-                        )
-
+                        # После частичного возврата зачислен только остаток — о нём и сообщаем.
+                        commission_amount = _credited(balance_ok, commission_amount)
                         logger.info(
                             '💰 Комиссия с пополнения: получил ₽ (до первого бонуса)',
                             telegram_id=referrer.telegram_id,
@@ -1109,10 +1232,7 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
                         )
 
                         if bot:
-                            commission_notification = texts.t(
-                                'REFERRAL_GIFT_UI_026',
-                                '💰 <b>Реферальная комиссия!</b>\n\nВаш реферал <b>{value1}</b> пополнил баланс на {value2}\n\n🎁 Ваша комиссия ({value3}%): {value4}\n\n💎 Средства зачислены на ваш баланс.',
-                            ).format(
+                            commission_notification = texts.t('REFERRAL_GIFT_UI_026').format(
                                 value1=html.escape(user.full_name),
                                 value2=settings.format_price(topup_amount_kopeks),
                                 value3=commission_percent,
@@ -1127,11 +1247,7 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
                                 referral_name=user.full_name,
                             )
                     else:
-                        logger.error(
-                            'Не удалось начислить комиссию на баланс, ReferralEarning не создан',
-                            referrer_id=referrer.id,
-                            commission_amount=commission_amount,
-                        )
+                        _log_commission_not_credited(balance_ok, referrer_pk, commission_amount)
 
                 return True
 
@@ -1151,6 +1267,16 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
             except Exception as e:
                 logger.error('Ошибка удаления записи ожидания', error=e)
 
+            # Over the per-referrer daily cap the first top-up still counts as
+            # first (has_made_first_topup), but only the commission is paid.
+            pay_first_topup_bonus = not await _is_daily_first_topup_bonus_cap_reached(db, referrer.id)
+
+        if pay_first_topup_bonus and await is_payment_fully_refunded(db, source_transaction_id):
+            # Пополнение уже возвращено целиком: бонуса приглашённому за него нет.
+            logger.info('Первое пополнение возвращено, бонус приглашённому не начислен', user_id=user.id)
+            pay_first_topup_bonus = False
+
+        if pay_first_topup_bonus:
             if settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS > 0:
                 bonus_ok = await add_user_balance(
                     db,
@@ -1168,10 +1294,9 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
                     )
 
                     if bot:
-                        bonus_notification = referee_texts.t(
-                            'REFERRAL_GIFT_UI_022',
-                            '🎉 <b>Бонус получен!</b>\n\nЗа первое пополнение вы получили бонус {value1}!\n\n💎 Средства зачислены на ваш баланс.',
-                        ).format(value1=settings.format_price(settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS))
+                        bonus_notification = referee_texts.t('REFERRAL_GIFT_UI_022').format(
+                            value1=settings.format_price(settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS)
+                        )
                         await send_referral_notification(
                             bot,
                             user.telegram_id,
@@ -1190,25 +1315,22 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
             inviter_bonus = settings.REFERRAL_INVITER_BONUS_KOPEKS + commission_amount
 
             if inviter_bonus > 0:
-                balance_ok = await add_user_balance(
+                balance_ok = await credit_referral_commission(
                     db,
-                    referrer,
-                    inviter_bonus,
-                    f'Бонус за первое пополнение реферала {user.full_name}',
-                    transaction_type=TransactionType.REFERRAL_REWARD,
-                    bot=bot,
+                    recipient=referrer,
+                    referral_id=user.id,
+                    amount_kopeks=inviter_bonus,
+                    description=f'Бонус за первое пополнение реферала {user.full_name}',
+                    reason='referral_first_topup',
+                    campaign_id=campaign_id,
+                    source_transaction_id=source_transaction_id,
                 )
 
                 if balance_ok:
-                    await create_referral_earning(
-                        db=db,
-                        user_id=referrer.id,
-                        referral_id=user.id,
-                        amount_kopeks=inviter_bonus,
-                        reason='referral_first_topup',
-                        campaign_id=campaign_id,
-                    )
-
+                    # После частичного возврата зачислен остаток: разбивка «бонус + комиссия»
+                    # к нему не подходит, сообщаем зачисленную сумму.
+                    reduced = _credited(balance_ok, inviter_bonus) != inviter_bonus
+                    inviter_bonus = _credited(balance_ok, inviter_bonus)
                     referrer_id = referrer.telegram_id or referrer.email or f'user#{referrer.id}'
                     logger.info(
                         '💰 Реферер получил бонус ₽', referrer_id=referrer_id, inviter_bonus=inviter_bonus / 100
@@ -1216,33 +1338,36 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
 
                     if bot:
                         bonus_parts = []
-                        if settings.REFERRAL_INVITER_BONUS_KOPEKS > 0:
+                        if reduced:
+                            bonus_parts.append(settings.format_price(inviter_bonus))
+                        elif settings.REFERRAL_INVITER_BONUS_KOPEKS > 0:
                             bonus_parts.append(
-                                texts.t('REFERRAL_GIFT_UI_028', 'фикс. бонус {value1}').format(
+                                texts.t('REFERRAL_GIFT_UI_028').format(
                                     value1=settings.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS)
                                 )
                             )
-                        if commission_amount > 0:
+                        if commission_amount > 0 and not reduced:
                             bonus_parts.append(
-                                texts.t('REFERRAL_GIFT_UI_029', 'комиссия {value1}% = {value2}').format(
+                                texts.t('REFERRAL_GIFT_UI_029').format(
                                     value1=commission_percent, value2=settings.format_price(commission_amount)
                                 )
                             )
                         bonus_breakdown = ' + '.join(bonus_parts)
-                        inviter_bonus_notification = texts.t(
-                            'REFERRAL_GIFT_UI_024',
-                            '💰 <b>Реферальная награда!</b>\n\nВаш реферал <b>{value1}</b> сделал первое пополнение на {value2}!\n\n🎁 Ваша награда: {value3} ({value4})',
-                        ).format(
+                        inviter_bonus_notification = texts.t('REFERRAL_GIFT_UI_024').format(
                             value1=html.escape(user.full_name),
                             value2=settings.format_price(topup_amount_kopeks),
                             value3=settings.format_price(inviter_bonus),
                             value4=bonus_breakdown,
                         )
-                        if commission_percent > 0:
+                        recurring_commission_percent = await calculate_referral_commission_percent(
+                            db,
+                            referrer,
+                            is_first_payment=False,
+                        )
+                        if recurring_commission_percent > 0:
                             inviter_bonus_notification += texts.t(
                                 'REFERRAL_GIFT_UI_027',
-                                '\n\n📈 Теперь с каждого его пополнения вы будете получать {value1}% комиссии.',
-                            ).format(value1=commission_percent)
+                            ).format(value1=recurring_commission_percent)
                         await send_referral_notification(
                             bot,
                             referrer.telegram_id,
@@ -1252,35 +1377,25 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
                             referral_name=user.full_name,
                         )
                 else:
-                    logger.error(
-                        'Не удалось начислить бонус на баланс, ReferralEarning не создан',
-                        referrer_id=referrer.id,
-                        inviter_bonus=inviter_bonus,
-                    )
+                    _log_commission_not_credited(balance_ok, referrer_pk, inviter_bonus)
 
         elif commission_amount > 0:
             if await _is_commission_limit_reached(db, referrer.id, user.id):
                 return True
 
-            balance_ok = await add_user_balance(
+            balance_ok = await credit_referral_commission(
                 db,
-                referrer,
-                commission_amount,
-                f'Комиссия {commission_percent}% с пополнения {user.full_name}',
-                transaction_type=TransactionType.REFERRAL_REWARD,
-                bot=bot,
+                recipient=referrer,
+                referral_id=user.id,
+                amount_kopeks=commission_amount,
+                description=f'Комиссия {commission_percent}% с пополнения {user.full_name}',
+                reason='referral_commission_topup',
+                campaign_id=campaign_id,
+                source_transaction_id=source_transaction_id,
             )
 
             if balance_ok:
-                await create_referral_earning(
-                    db=db,
-                    user_id=referrer.id,
-                    referral_id=user.id,
-                    amount_kopeks=commission_amount,
-                    reason='referral_commission_topup',
-                    campaign_id=campaign_id,
-                )
-
+                commission_amount = _credited(balance_ok, commission_amount)
                 referrer_id = referrer.telegram_id or referrer.email or f'user#{referrer.id}'
                 logger.info(
                     '💰 Комиссия с пополнения: получил ₽',
@@ -1289,10 +1404,7 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
                 )
 
                 if bot:
-                    commission_notification = texts.t(
-                        'REFERRAL_GIFT_UI_026',
-                        '💰 <b>Реферальная комиссия!</b>\n\nВаш реферал <b>{value1}</b> пополнил баланс на {value2}\n\n🎁 Ваша комиссия ({value3}%): {value4}\n\n💎 Средства зачислены на ваш баланс.',
-                    ).format(
+                    commission_notification = texts.t('REFERRAL_GIFT_UI_026').format(
                         value1=html.escape(user.full_name),
                         value2=settings.format_price(topup_amount_kopeks),
                         value3=commission_percent,
@@ -1307,11 +1419,7 @@ async def process_referral_topup(db: AsyncSession, user_id: int, topup_amount_ko
                         referral_name=user.full_name,
                     )
             else:
-                logger.error(
-                    'Не удалось начислить комиссию на баланс, ReferralEarning не создан',
-                    referrer_id=referrer.id,
-                    commission_amount=commission_amount,
-                )
+                _log_commission_not_credited(balance_ok, referrer_pk, commission_amount)
 
         return True
 
@@ -1372,10 +1480,7 @@ async def process_referral_purchase(
 
             if bot:
                 texts = get_texts(getattr(referrer, 'language', None))
-                purchase_commission_notification = texts.t(
-                    'REFERRAL_GIFT_UI_035',
-                    '💰 <b>Комиссия с покупки!</b>\n\nВаш реферал <b>{value1}</b> совершил покупку на {value2}\n\n🎁 Ваша комиссия ({value3}%): {value4}\n\n💎 Средства зачислены на ваш баланс.',
-                ).format(
+                purchase_commission_notification = texts.t('REFERRAL_GIFT_UI_035').format(
                     value1=html.escape(user.full_name),
                     value2=settings.format_price(purchase_amount_kopeks),
                     value3=commission_percent,

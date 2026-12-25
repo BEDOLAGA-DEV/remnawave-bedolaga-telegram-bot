@@ -9,7 +9,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.cabinet.routes.media import make_media_token
+from app.cabinet.routes.media import MEDIA_DOWNLOAD_PURPOSE, make_media_token, require_own_uploads
 from app.cabinet.routes.websocket import notify_admins_new_ticket, notify_admins_ticket_reply
 from app.database.crud.ticket import TicketCRUD
 from app.database.crud.ticket_notification import TicketNotificationCRUD
@@ -23,10 +23,11 @@ from ..schemas.tickets import (
     TicketCreateRequest,
     TicketDetailResponse,
     TicketListResponse,
-    TicketMediaItem,
+    TicketMediaItemResponse,
     TicketMessageCreateRequest,
     TicketMessageResponse,
     TicketResponse,
+    attachment_file_ids,
 )
 
 
@@ -77,9 +78,9 @@ def _message_to_response(message: TicketMessage) -> TicketMessageResponse:
     items = None
     if raw_items:
         try:
-            items = [TicketMediaItem(**it) for it in raw_items]
+            items = [TicketMediaItemResponse(**it) for it in raw_items]
             for it in items:
-                it.token = make_media_token(it.file_id)
+                it.token = make_media_token(it.file_id, purpose=MEDIA_DOWNLOAD_PURPOSE)
         except (TypeError, KeyError, ValueError) as exc:
             logger.warning('Failed to parse media_items', message_id=message.id, error=str(exc))
             items = None
@@ -90,7 +91,9 @@ def _message_to_response(message: TicketMessage) -> TicketMessageResponse:
         has_media=bool(message.media_file_id) or bool(items),
         media_type=message.media_type,
         media_file_id=message.media_file_id,
-        media_token=make_media_token(message.media_file_id) if message.media_file_id else None,
+        media_token=(
+            make_media_token(message.media_file_id, purpose=MEDIA_DOWNLOAD_PURPOSE) if message.media_file_id else None
+        ),
         media_caption=message.media_caption,
         media_items=items,
         created_at=message.created_at,
@@ -180,6 +183,8 @@ async def create_ticket(
             status_code=status.HTTP_409_CONFLICT,
             detail='You already have an open ticket',
         )
+
+    await require_own_uploads(user.id, attachment_file_ids(request.media_file_id, request.media_items))
 
     # Create ticket
     ticket = Ticket(
@@ -348,6 +353,8 @@ async def add_ticket_message(
             detail='Replies to this ticket are blocked',
         )
 
+    await require_own_uploads(user.id, attachment_file_ids(request.media_file_id, request.media_items))
+
     # Resolve media payload
     items_payload = None
     primary_type = request.media_type
@@ -412,6 +419,7 @@ async def add_ticket_message(
             db,
             media_file_id=primary_file_id,
             media_type=primary_type,
+            media_items=items_payload,
         )
     except Exception as e:
         logger.error('Error notifying admins about ticket reply from cabinet', error=e)

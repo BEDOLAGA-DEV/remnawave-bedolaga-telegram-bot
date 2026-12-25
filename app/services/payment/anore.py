@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import structlog
+from pydantic import EmailStr, TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,10 +14,17 @@ from app.config import settings
 from app.database.crud.anore import create_anore_payment as create_record
 from app.database.crud.transaction import create_transaction
 from app.database.models import AnorePayment, GuestPurchase, PaymentMethod, TransactionType, User
-from app.services.anore_service import AnoreAPIError, anore_service, parse_rubles_to_kopeks
+from app.services.anore_service import (
+    ANORE_IDENTITY_MAX_LENGTH,
+    AnoreAPIError,
+    anore_service,
+    parse_rubles_to_kopeks,
+)
+from app.services.payment.payer_identity import guest_email_payer_id, guest_payer_id
 
 
 logger = structlog.get_logger(__name__)
+_EMAIL_ADAPTER = TypeAdapter(EmailStr)
 
 
 class AnoreValidationError(ValueError):
@@ -57,6 +65,42 @@ def _status(payment: AnorePayment) -> dict:
     return {'payment': payment, 'status': payment.status, 'is_paid': payment.is_paid}
 
 
+def _identity_email(value: str | None) -> str | None:
+    """Почта для user_identity — только адрес, который провайдер примет без 400."""
+    email = (value or '').strip()
+    if not email or not email.isascii() or len(email) > ANORE_IDENTITY_MAX_LENGTH:
+        return None
+    try:
+        _EMAIL_ADAPTER.validate_python(email)
+    except ValueError:
+        return None
+    return email
+
+
+def anore_user_identity(
+    payer: User | None, purchase: GuestPurchase | None, purchase_token: str | None
+) -> dict[str, str] | None:
+    """user_identity Anore: один идентификатор покупателя, который уже известен магазину.
+
+    Аккаунт с Telegram — его ID (username не передаётся). Аккаунт без Telegram —
+    подтверждённая почта, иначе внутренний ``user-<id>``. Контакты гостя не
+    подтверждены, поэтому как email или username не передаются: гость с почтой
+    получает стабильный хэш от неё (как ``userId`` Platega), остальные —
+    непрозрачный id покупки.
+    """
+    if payer is not None:
+        if payer.telegram_id and payer.telegram_id > 0:
+            return {'type': 'telegram_id', 'value': str(payer.telegram_id)}
+        if payer.email_verified and (email := _identity_email(payer.email)):
+            return {'type': 'email', 'value': email}
+        return {'type': 'external_id', 'value': f'user-{payer.id}'}
+    if purchase is not None and purchase.contact_type == 'email' and purchase.contact_value:
+        return {'type': 'external_id', 'value': guest_email_payer_id(purchase.contact_value)}
+    if purchase_token:
+        return {'type': 'external_id', 'value': guest_payer_id(purchase_token)}
+    return None
+
+
 class AnorePaymentMixin:
     async def create_anore_payment(
         self,
@@ -77,6 +121,7 @@ class AnorePaymentMixin:
         config = anore_service.snapshot()
         # Capture operation settings before the first await (DB overrides can change).
         success_url = return_url or settings.ANORE_SUCCESS_URL
+        send_user_identity = settings.ANORE_SEND_USER_IDENTITY
         failure_url = fail_url or settings.ANORE_FAIL_URL or success_url
         callback_url = (
             f'{settings.WEBHOOK_URL.rstrip("/")}/{settings.ANORE_WEBHOOK_PATH.lstrip("/")}'
@@ -121,6 +166,7 @@ class AnorePaymentMixin:
                 return None
             methods = [payment_method_type]
         payer = user
+        purchase = None
         payment_email = email.strip() if email else None
         purchase_token = (metadata or {}).get('purchase_token')
         if purchase_token:
@@ -136,6 +182,8 @@ class AnorePaymentMixin:
             payment_email = (payer.email or '').strip() or None
             if not payment_email and payer.telegram_id and payer.telegram_id > 0:
                 payment_email = f'{payer.telegram_id}@telegram.org'
+        # До commit в create_record: после него атрибуты ORM истекают.
+        user_identity = anore_user_identity(payer, purchase, purchase_token) if send_user_identity else None
         local = await create_record(
             db,
             user_id=user_id,
@@ -162,6 +210,7 @@ class AnorePaymentMixin:
                 success_url=success_url,
                 fail_url=failure_url,
                 callback_url=callback_url,
+                user_identity=user_identity,
                 config=config,
             )
             local = await db.scalar(
@@ -382,6 +431,10 @@ class AnorePaymentMixin:
 
             purchase = await db.get(GuestPurchase, target_id)
             if purchase.is_gift:
+                # Розыгрыши: подарок, оплаченный провайдером, даёт билеты покупателю (commit уже сделан).
+                from app.services.raffle.accrual import notify_guest_gift
+
+                notify_guest_gift(purchase.id)
                 if purchase.buyer:
                     try:
                         await _create_nalogo_receipt_for_purchase(db, purchase, purchase.buyer)
@@ -402,7 +455,10 @@ class AnorePaymentMixin:
         from app.services.referral_service import process_referral_topup
 
         amount = payment.amount_kopeks
-        transaction = await db.get(Transaction, payment.transaction_id)
+        # Plain values captured up front: an effect's rollback expires ORM instances.
+        source_transaction_id = payment.transaction_id
+        is_test_payment = bool(payment.is_test)
+        transaction = await db.get(Transaction, source_transaction_id)
 
         # A notification failure must not suppress independent referral/cart work.
         async def effects():
@@ -417,7 +473,14 @@ class AnorePaymentMixin:
             )
 
         async def referral():
-            await process_referral_topup(db, target_id, amount, getattr(self, 'bot', None))
+            await process_referral_topup(
+                db,
+                target_id,
+                amount,
+                getattr(self, 'bot', None),
+                source_transaction_id=source_transaction_id,
+                is_test_payment=is_test_payment,
+            )
             fresh = await db.get(User, target_id)
             if not fresh.has_made_first_topup and not fresh.referred_by_id:
                 fresh.has_made_first_topup = True

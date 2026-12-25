@@ -89,9 +89,9 @@ CABINET_MINIAPP_BUTTON_KEYS = {
 
 def _media_label(media_type: str, texts) -> str:
     return {
-        'photo': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_068', 'Фотография'),
-        'video': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_069', 'Видео'),
-        'document': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_070', 'Документ'),
+        'photo': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_068'),
+        'video': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_069'),
+        'document': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_070'),
     }.get(media_type, media_type)
 
 
@@ -247,10 +247,7 @@ async def _persist_broadcast_result(
 @error_handler
 async def show_messages_menu(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     texts = get_texts(db_user.language)
-    text = texts.t(
-        'ADMIN_MESSAGES_UI_SHOW_MESSAGES_MENU_000',
-        '\n📨 <b>Управление рассылками</b>\n\nВыберите тип рассылки:\n\n- <b>Всем пользователям</b> - рассылка всем активным пользователям\n- <b>По подпискам</b> - фильтрация по типу подписки\n- <b>По критериям</b> - настраиваемые фильтры\n- <b>История</b> - просмотр предыдущих рассылок\n\n⚠️ Будьте осторожны с массовыми рассылками!\n',
-    )
+    text = texts.t('ADMIN_MESSAGES_UI_SHOW_MESSAGES_MENU_000')
 
     await safe_edit_or_send_text(
         callback, text, reply_markup=get_admin_messages_keyboard(db_user.language), parse_mode='HTML'
@@ -277,27 +274,22 @@ async def show_pinned_message_menu(
         media_line = ''
         if pinned_message.media_type:
             media_label = (
-                texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_001', 'Фото')
+                texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_001')
                 if pinned_message.media_type == 'photo'
-                else texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_069', 'Видео')
+                else texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_069')
             )
-            media_line = texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_003', '📎 Медиа: {value1}\n').format(
-                value1=media_label
-            )
+            media_line = texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_003').format(value1=media_label)
         position_line = (
-            texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_004', '⬆️ Отправлять перед меню')
+            texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_004')
             if pinned_message.send_before_menu
-            else texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_005', '⬇️ Отправлять после меню')
+            else texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_005')
         )
         start_mode_line = (
-            texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_006', '🔁 При каждом /start')
+            texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_006')
             if pinned_message.send_on_every_start
-            else texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_007', '🚫 Только один раз и при обновлении')
+            else texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_007')
         )
-        body = texts.t(
-            'ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_008',
-            '📌 <b>Закрепленное сообщение</b>\n\n📝 Текущий текст:\n<code>{value1}</code>\n\n{value2}{value3}\n{value4}\n🕒 Обновлено: {value5}',
-        ).format(
+        body = texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_008').format(
             value1=content_preview,
             value2=media_line,
             value3=position_line,
@@ -305,10 +297,7 @@ async def show_pinned_message_menu(
             value5=timestamp_text,
         )
     else:
-        body = texts.t(
-            'ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_009',
-            '📌 <b>Закрепленное сообщение</b>\n\nСообщение не задано. Отправьте новый текст, чтобы разослать и закрепить его у пользователей.',
-        )
+        body = texts.t('ADMIN_MESSAGES_UI_SHOW_PINNED_MESSAGE_MENU_009')
 
     await callback.message.edit_text(
         body,
@@ -332,15 +321,12 @@ async def prompt_pinned_message_update(
     texts = get_texts(db_user.language)
     await state.set_state(AdminStates.editing_pinned_message)
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_MESSAGES_UI_PROMPT_PINNED_MESSAGE_UPDATE_010',
-            '✏️ <b>Новое закрепленное сообщение</b>\n\nПришлите текст, фото или видео, которое нужно закрепить.\nБот отправит его всем активным пользователям, открепит старое и закрепит новое без уведомлений.',
-        ),
+        texts.t('ADMIN_MESSAGES_UI_PROMPT_PINNED_MESSAGE_UPDATE_010'),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_078', '❌ Отмена'),
+                        text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_078'),
                         callback_data='admin_pinned_message',
                     )
                 ]
@@ -363,7 +349,7 @@ async def toggle_pinned_message_position(
     pinned_message = await get_active_pinned_message(db)
     if not pinned_message:
         await callback.answer(
-            texts.t('ADMIN_MESSAGES_UI_TOGGLE_PINNED_MESSAGE_POSITION_012', 'Сначала задайте закрепленное сообщение'),
+            texts.t('ADMIN_MESSAGES_UI_TOGGLE_PINNED_MESSAGE_POSITION_012'),
             show_alert=True,
         )
         return
@@ -387,7 +373,7 @@ async def toggle_pinned_message_start_mode(
     pinned_message = await get_active_pinned_message(db)
     if not pinned_message:
         await callback.answer(
-            texts.t('ADMIN_MESSAGES_UI_TOGGLE_PINNED_MESSAGE_POSITION_012', 'Сначала задайте закрепленное сообщение'),
+            texts.t('ADMIN_MESSAGES_UI_TOGGLE_PINNED_MESSAGE_POSITION_012'),
             show_alert=True,
         )
         return
@@ -411,16 +397,13 @@ async def delete_pinned_message(
     pinned_message = await get_active_pinned_message(db)
     if not pinned_message:
         await callback.answer(
-            texts.t('ADMIN_MESSAGES_UI_DELETE_PINNED_MESSAGE_014', 'Закрепленное сообщение уже отсутствует'),
+            texts.t('ADMIN_MESSAGES_UI_DELETE_PINNED_MESSAGE_014'),
             show_alert=True,
         )
         return
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_MESSAGES_UI_DELETE_PINNED_MESSAGE_015',
-            '🗑️ <b>Удаление закрепленного сообщения</b>\n\nПодождите, пока бот открепит сообщение у пользователей...',
-        ),
+        texts.t('ADMIN_MESSAGES_UI_DELETE_PINNED_MESSAGE_015'),
         parse_mode='HTML',
     )
 
@@ -431,10 +414,7 @@ async def delete_pinned_message(
 
     if not deleted:
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_MESSAGES_UI_DELETE_PINNED_MESSAGE_016',
-                '❌ Не удалось найти активное закрепленное сообщение для удаления',
-            ),
+            texts.t('ADMIN_MESSAGES_UI_DELETE_PINNED_MESSAGE_016'),
             reply_markup=get_admin_messages_keyboard(db_user.language),
             parse_mode='HTML',
         )
@@ -443,10 +423,9 @@ async def delete_pinned_message(
 
     total = unpinned_count + failed_count
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_MESSAGES_UI_DELETE_PINNED_MESSAGE_017',
-            '✅ <b>Закрепленное сообщение удалено</b>\n\n👥 Чатов обработано: {value1}\n✅ Откреплено: {value2}\n⚠️ Ошибок: {value3}\n\nНовое сообщение можно задать кнопкой "Обновить".',
-        ).format(value1=total, value2=unpinned_count, value3=failed_count),
+        texts.t('ADMIN_MESSAGES_UI_DELETE_PINNED_MESSAGE_017').format(
+            value1=total, value2=unpinned_count, value3=failed_count
+        ),
         reply_markup=get_admin_messages_keyboard(db_user.language),
         parse_mode='HTML',
     )
@@ -475,9 +454,7 @@ async def process_pinned_message_update(
     pinned_text = message.html_text or message.caption_html or message.text or message.caption or ''
 
     if not pinned_text and not media_file_id:
-        await message.answer(
-            texts.t('ADMIN_PINNED_NO_CONTENT', '❌ Не удалось прочитать текст или медиа в сообщении, попробуйте снова.')
-        )
+        await message.answer(texts.t('ADMIN_PINNED_NO_CONTENT'))
         return
 
     try:
@@ -497,13 +474,7 @@ async def process_pinned_message_update(
     from app.states import AdminStates
 
     await message.answer(
-        texts.t(
-            'ADMIN_PINNED_SAVED_ASK_BROADCAST',
-            '📌 <b>Сообщение сохранено!</b>\n\n'
-            'Выберите, как доставить сообщение пользователям:\n\n'
-            '• <b>Разослать сейчас</b> — отправит и закрепит у всех активных пользователей\n'
-            '• <b>Только при /start</b> — пользователи увидят при следующем запуске бота',
-        ),
+        texts.t('ADMIN_PINNED_SAVED_ASK_BROADCAST'),
         reply_markup=get_pinned_broadcast_confirm_keyboard(db_user.language, pinned_message.id),
         parse_mode='HTML',
     )
@@ -533,14 +504,12 @@ async def handle_pinned_broadcast_now(
     pinned_message = result.scalar_one_or_none()
 
     if not pinned_message:
-        await callback.answer(
-            texts.t('ADMIN_MESSAGES_UI_HANDLE_PINNED_BROADCAST_NOW_018', '❌ Сообщение не найдено'), show_alert=True
-        )
+        await callback.answer(texts.t('ADMIN_MESSAGES_UI_HANDLE_PINNED_BROADCAST_NOW_018'), show_alert=True)
         await state.clear()
         return
 
     await callback.message.edit_text(
-        texts.t('ADMIN_PINNED_SAVING', '📌 Сообщение сохранено. Начинаю отправку и закрепление у пользователей...'),
+        texts.t('ADMIN_PINNED_SAVING'),
         parse_mode='HTML',
     )
 
@@ -552,13 +521,7 @@ async def handle_pinned_broadcast_now(
 
     total = sent_count + failed_count
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_PINNED_UPDATED',
-            '✅ <b>Закрепленное сообщение обновлено</b>\n\n'
-            '👥 Получателей: {total}\n'
-            '✅ Отправлено: {sent}\n'
-            '⚠️ Ошибок: {failed}',
-        ).format(total=total, sent=sent_count, failed=failed_count),
+        texts.t('ADMIN_PINNED_UPDATED').format(total=total, sent=sent_count, failed=failed_count),
         reply_markup=get_admin_messages_keyboard(db_user.language),
         parse_mode='HTML',
     )
@@ -577,11 +540,7 @@ async def handle_pinned_broadcast_skip(
     texts = get_texts(db_user.language)
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_PINNED_SAVED_NO_BROADCAST',
-            '✅ <b>Закрепленное сообщение сохранено</b>\n\n'
-            'Рассылка не выполнена. Пользователи увидят сообщение при следующем вводе /start.',
-        ),
+        texts.t('ADMIN_PINNED_SAVED_NO_BROADCAST'),
         reply_markup=get_admin_messages_keyboard(db_user.language),
         parse_mode='HTML',
     )
@@ -593,10 +552,7 @@ async def handle_pinned_broadcast_skip(
 async def show_broadcast_targets(callback: types.CallbackQuery, db_user: User, state: FSMContext):
     texts = get_texts(db_user.language)
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_MESSAGES_UI_SHOW_BROADCAST_TARGETS_019',
-            '🎯 <b>Выбор целевой аудитории</b>\n\nВыберите категорию пользователей для рассылки:',
-        ),
+        texts.t('ADMIN_MESSAGES_UI_SHOW_BROADCAST_TARGETS_019'),
         reply_markup=get_broadcast_target_keyboard(db_user.language),
         parse_mode='HTML',
     )
@@ -612,15 +568,12 @@ async def show_tariff_filter(callback: types.CallbackQuery, db_user: User, db: A
 
     if not tariffs:
         await callback.message.edit_text(
-            texts.t(
-                'ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_020',
-                '❌ <b>Нет доступных тарифов</b>\n\nСоздайте тарифы в разделе управления тарифами.',
-            ),
+            texts.t('ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_020'),
             reply_markup=types.InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         types.InlineKeyboardButton(
-                            text=texts.t('ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_023', '⬅️ Назад'),
+                            text=texts.t('ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_023'),
                             callback_data='admin_msg_by_sub',
                         )
                     ]
@@ -647,9 +600,7 @@ async def show_tariff_filter(callback: types.CallbackQuery, db_user: User, db: A
         buttons.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_022', '{value1} ({value2} чел.)').format(
-                        value1=tariff.name, value2=count
-                    ),
+                    text=texts.t('ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_022').format(value1=tariff.name, value2=count),
                     callback_data=f'broadcast_tariff_{tariff.id}',
                 )
             ]
@@ -658,16 +609,13 @@ async def show_tariff_filter(callback: types.CallbackQuery, db_user: User, db: A
     buttons.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_023', '⬅️ Назад'), callback_data='admin_msg_by_sub'
+                text=texts.t('ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_023'), callback_data='admin_msg_by_sub'
             )
         ]
     )
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_024',
-            '📦 <b>Рассылка по тарифу</b>\n\nВыберите тариф для рассылки пользователям с активной подпиской на этот тариф:',
-        ),
+        texts.t('ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_024'),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=buttons),
         parse_mode='HTML',
     )
@@ -695,21 +643,16 @@ async def show_messages_history(callback: types.CallbackQuery, db_user: User, db
     total_pages = (total_count + limit - 1) // limit
 
     if not broadcasts:
-        text = texts.t(
-            'ADMIN_MESSAGES_UI_SHOW_MESSAGES_HISTORY_025',
-            '\n📋 <b>История рассылок</b>\n\n❌ История рассылок пуста.\nОтправьте первую рассылку, чтобы увидеть её здесь.\n',
-        )
+        text = texts.t('ADMIN_MESSAGES_UI_SHOW_MESSAGES_HISTORY_025')
         keyboard = [
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_023', '⬅️ Назад'), callback_data='admin_messages'
+                    text=texts.t('ADMIN_MESSAGES_UI_SHOW_TARIFF_FILTER_023'), callback_data='admin_messages'
                 )
             ]
         ]
     else:
-        text = texts.t(
-            'ADMIN_MESSAGES_UI_SHOW_MESSAGES_HISTORY_027', '📋 <b>История рассылок</b> (страница {value1}/{value2})\n\n'
-        ).format(value1=page, value2=total_pages)
+        text = texts.t('ADMIN_MESSAGES_UI_SHOW_MESSAGES_HISTORY_027').format(value1=page, value2=total_pages)
 
         for broadcast in broadcasts:
             status_emoji = '✅' if broadcast.status == 'completed' else '❌' if broadcast.status == 'failed' else '⏳'
@@ -720,17 +663,14 @@ async def show_messages_history(callback: types.CallbackQuery, db_user: User, db
             message_preview = (
                 broadcast.message_text[:100] + '...'
                 if broadcast.message_text and len(broadcast.message_text) > 100
-                else (broadcast.message_text or texts.t('ADMIN_MESSAGES_UI_SHOW_MESSAGES_HISTORY_028', '📊 Опрос'))
+                else (broadcast.message_text or texts.t('ADMIN_MESSAGES_UI_SHOW_MESSAGES_HISTORY_028'))
             )
 
             import html
 
             message_preview = html.escape(message_preview)
 
-            text += texts.t(
-                'ADMIN_MESSAGES_UI_SHOW_MESSAGES_HISTORY_029',
-                '\n{value1} <b>{value2}</b>\n📊 Отправлено: {value3}/{value4} ({value5}%)\n🎯 Аудитория: {value6}\n👤 Админ: {value7}\n📝 Сообщение: {value8}\n━━━━━━━━━━━━━━━━━━━━━━━\n',
-            ).format(
+            text += texts.t('ADMIN_MESSAGES_UI_SHOW_MESSAGES_HISTORY_029').format(
                 value1=status_emoji,
                 value2=format_local_datetime(broadcast.created_at, '%d.%m.%Y %H:%M'),
                 value3=broadcast.sent_count,
@@ -755,10 +695,7 @@ async def show_custom_broadcast(callback: types.CallbackQuery, db_user: User, st
     texts = get_texts(db_user.language)
     stats = await get_users_statistics(db)
 
-    text = texts.t(
-        'ADMIN_MESSAGES_UI_SHOW_CUSTOM_BROADCAST_030',
-        '\n📝 <b>Рассылка по критериям</b>\n\n📊 <b>Доступные фильтры:</b>\n\n👥 <b>По регистрации:</b>\n• Сегодня: {value1} чел.\n• За неделю: {value2} чел.\n• За месяц: {value3} чел.\n\n💼 <b>По активности:</b>\n• Активные сегодня: {value4} чел.\n• Неактивные 7+ дней: {value5} чел.\n• Неактивные 30+ дней: {value6} чел.\n\n🔗 <b>По источнику:</b>\n• Через рефералов: {value7} чел.\n• Прямая регистрация: {value8} чел.\n\nВыберите критерий для фильтрации:\n',
-    ).format(
+    text = texts.t('ADMIN_MESSAGES_UI_SHOW_CUSTOM_BROADCAST_030').format(
         value1=stats['today'],
         value2=stats['week'],
         value3=stats['month'],
@@ -782,14 +719,14 @@ async def select_custom_criteria(callback: types.CallbackQuery, db_user: User, s
     criteria = callback.data.replace('criteria_', '')
 
     criteria_names = {
-        'today': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_031', 'Зарегистрированные сегодня'),
-        'week': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_032', 'Зарегистрированные за неделю'),
-        'month': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_033', 'Зарегистрированные за месяц'),
-        'active_today': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_034', 'Активные сегодня'),
-        'inactive_week': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_035', 'Неактивные 7+ дней'),
-        'inactive_month': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_036', 'Неактивные 30+ дней'),
-        'referrals': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_037', 'Пришедшие через рефералов'),
-        'direct': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_038', 'Прямая регистрация'),
+        'today': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_031'),
+        'week': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_032'),
+        'month': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_033'),
+        'active_today': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_034'),
+        'inactive_week': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_035'),
+        'inactive_month': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_036'),
+        'referrals': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_037'),
+        'direct': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_038'),
     }
 
     user_count = await get_custom_users_count(db, criteria)
@@ -797,15 +734,14 @@ async def select_custom_criteria(callback: types.CallbackQuery, db_user: User, s
     await state.update_data(broadcast_target=f'custom_{criteria}')
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_039',
-            '📨 <b>Создание рассылки</b>\n\n🎯 <b>Критерий:</b> {value1}\n👥 <b>Получателей:</b> {value2}\n\nВведите текст сообщения для рассылки:\n\n<i>Поддерживается HTML разметка</i>',
-        ).format(value1=criteria_names.get(criteria, criteria), value2=user_count),
+        texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_039').format(
+            value1=criteria_names.get(criteria, criteria), value2=user_count
+        ),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_078', '❌ Отмена'),
+                        text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_078'),
                         callback_data='admin_messages',
                     )
                 ]
@@ -829,14 +765,14 @@ async def select_broadcast_target(callback: types.CallbackQuery, db_user: User, 
     target = target_aliases.get(raw_target, raw_target)
 
     target_names = {
-        'all': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_041', 'Всем пользователям'),
-        'active': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_042', 'С активной подпиской'),
-        'trial': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_043', 'С триальной подпиской'),
-        'no': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_044', 'Без подписки'),
-        'expiring': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_045', 'С истекающей подпиской'),
-        'expired': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_046', 'С истекшей подпиской'),
-        'active_zero': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_047', 'Активная подписка, трафик 0 ГБ'),
-        'trial_zero': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_048', 'Триальная подписка, трафик 0 ГБ'),
+        'all': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_041'),
+        'active': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_042'),
+        'trial': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_043'),
+        'no': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_044'),
+        'expiring': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_045'),
+        'expired': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_046'),
+        'active_zero': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_047'),
+        'trial_zero': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_048'),
     }
 
     # Обработка фильтра по тарифу
@@ -847,28 +783,23 @@ async def select_broadcast_target(callback: types.CallbackQuery, db_user: User, 
 
         tariff = await get_tariff_by_id(db, tariff_id)
         if tariff:
-            target_name = texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_049', 'Тариф «{value1}»').format(
+            target_name = texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_049').format(
                 value1=html.escape(tariff.name)
             )
         else:
-            target_name = texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_050', 'Тариф #{value1}').format(
-                value1=tariff_id
-            )
+            target_name = texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_050').format(value1=tariff_id)
 
     user_count = await get_target_users_count(db, target)
 
     await state.update_data(broadcast_target=target)
 
     await callback.message.edit_text(
-        texts.t(
-            'ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_051',
-            '📨 <b>Создание рассылки</b>\n\n🎯 <b>Аудитория:</b> {value1}\n👥 <b>Получателей:</b> {value2}\n\nВведите текст сообщения для рассылки:\n\n<i>Поддерживается HTML разметка</i>',
-        ).format(value1=target_name, value2=user_count),
+        texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_051').format(value1=target_name, value2=user_count),
         reply_markup=types.InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     types.InlineKeyboardButton(
-                        text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_078', '❌ Отмена'),
+                        text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_078'),
                         callback_data='admin_messages',
                     )
                 ]
@@ -889,30 +820,17 @@ async def process_broadcast_message(message: types.Message, db_user: User, state
 
     # Без текста (медиа, документ, стикер) message.text равен None (#3169)
     if not broadcast_text:
-        await message.answer(
-            texts.t(
-                'ADMIN_BROADCAST_TEXT_REQUIRED',
-                '❌ Отправьте текст рассылки обычным текстовым сообщением. Фото, видео или документ можно добавить на следующем шаге.',
-            )
-        )
+        await message.answer(texts.t('ADMIN_BROADCAST_TEXT_REQUIRED'))
         return
 
     if len(broadcast_text) > 4000:
-        await message.answer(
-            texts.t(
-                'ADMIN_MESSAGES_UI_PROCESS_BROADCAST_MESSAGE_053',
-                '❌ Сообщение слишком длинное (максимум 4000 символов)',
-            )
-        )
+        await message.answer(texts.t('ADMIN_MESSAGES_UI_PROCESS_BROADCAST_MESSAGE_053'))
         return
 
     await state.update_data(broadcast_message=broadcast_text)
 
     await message.answer(
-        texts.t(
-            'ADMIN_MESSAGES_UI_PROCESS_BROADCAST_MESSAGE_054',
-            '🖼️ <b>Добавление медиафайла</b>\n\nВы можете добавить к сообщению фото, видео или документ.\nИли пропустить этот шаг.\n\nВыберите тип медиа:',
-        ),
+        texts.t('ADMIN_MESSAGES_UI_PROCESS_BROADCAST_MESSAGE_054'),
         reply_markup=get_broadcast_media_keyboard(db_user.language),
         parse_mode='HTML',
     )
@@ -930,25 +848,21 @@ async def handle_media_selection(callback: types.CallbackQuery, db_user: User, s
     media_type = callback.data.replace('add_media_', '')
 
     media_instructions = {
-        'photo': texts.t('ADMIN_MESSAGES_UI_HANDLE_MEDIA_SELECTION_055', '📷 Отправьте фотографию для рассылки:'),
-        'video': texts.t('ADMIN_MESSAGES_UI_HANDLE_MEDIA_SELECTION_056', '🎥 Отправьте видео для рассылки:'),
-        'document': texts.t('ADMIN_MESSAGES_UI_HANDLE_MEDIA_SELECTION_057', '📄 Отправьте документ для рассылки:'),
+        'photo': texts.t('ADMIN_MESSAGES_UI_HANDLE_MEDIA_SELECTION_055'),
+        'video': texts.t('ADMIN_MESSAGES_UI_HANDLE_MEDIA_SELECTION_056'),
+        'document': texts.t('ADMIN_MESSAGES_UI_HANDLE_MEDIA_SELECTION_057'),
     }
 
     await state.update_data(media_type=media_type, waiting_for_media=True)
 
-    instruction_text = texts.t(
-        'ADMIN_MESSAGES_UI_HANDLE_MEDIA_SELECTION_058', '{value1}\n\n<i>Размер файла не должен превышать 50 МБ</i>'
-    ).format(
-        value1=media_instructions.get(
-            media_type, texts.t('ADMIN_MESSAGES_UI_HANDLE_MEDIA_SELECTION_059', 'Отправьте медиафайл:')
-        )
+    instruction_text = texts.t('ADMIN_MESSAGES_UI_HANDLE_MEDIA_SELECTION_058').format(
+        value1=media_instructions.get(media_type, texts.t('ADMIN_MESSAGES_UI_HANDLE_MEDIA_SELECTION_059'))
     )
     instruction_keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_078', '❌ Отмена'),
+                    text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_078'),
                     callback_data='admin_messages',
                 )
             ]
@@ -1000,10 +914,7 @@ async def process_broadcast_media(message: types.Message, db_user: User, state: 
         media_type = 'document'
     else:
         await message.answer(
-            texts.t(
-                'ADMIN_MESSAGES_UI_PROCESS_BROADCAST_MEDIA_061',
-                '❌ Пожалуйста, отправьте {value1} как указано в инструкции.',
-            ).format(value1=_media_label(expected_type, texts))
+            texts.t('ADMIN_MESSAGES_UI_PROCESS_BROADCAST_MEDIA_061').format(value1=_media_label(expected_type, texts))
         )
         return
 
@@ -1020,10 +931,7 @@ async def show_media_preview(message: types.Message, db_user: User, state: FSMCo
     media_type = data.get('media_type')
     media_file_id = data.get('media_file_id')
 
-    preview_text = texts.t(
-        'ADMIN_MESSAGES_UI_SHOW_MEDIA_PREVIEW_062',
-        '🖼️ <b>Медиафайл добавлен</b>\n\n📎 <b>Тип:</b> {value1}\n✅ Файл сохранен и готов к отправке\n\nЧто делать дальше?',
-    ).format(value1=_media_label(media_type, texts))
+    preview_text = texts.t('ADMIN_MESSAGES_UI_SHOW_MEDIA_PREVIEW_062').format(value1=_media_label(media_type, texts))
 
     # Для предпросмотра рассылки используем оригинальный метод без патчинга логотипа
     # чтобы показать именно загруженное фото
@@ -1067,9 +975,7 @@ async def handle_change_media(callback: types.CallbackQuery, db_user: User, stat
     texts = get_texts(db_user.language)
     await safe_edit_or_send_text(
         callback,
-        texts.t(
-            'ADMIN_MESSAGES_UI_HANDLE_CHANGE_MEDIA_063', '🖼️ <b>Изменение медиафайла</b>\n\nВыберите новый тип медиа:'
-        ),
+        texts.t('ADMIN_MESSAGES_UI_HANDLE_CHANGE_MEDIA_063'),
         reply_markup=get_broadcast_media_keyboard(db_user.language),
         parse_mode='HTML',
     )
@@ -1090,15 +996,12 @@ async def show_button_selector_callback(callback: types.CallbackQuery, db_user: 
 
     media_info = ''
     if has_media:
-        media_type = data.get('media_type', texts.t('ADMIN_MESSAGES_UI_SHOW_BUTTON_SELECTOR_CALLBACK_064', 'файл'))
-        media_info = texts.t(
-            'ADMIN_MESSAGES_UI_SHOW_BUTTON_SELECTOR_CALLBACK_065', '\n🖼️ <b>Медиафайл:</b> {value1} добавлен'
-        ).format(value1=_media_label(media_type, texts))
+        media_type = data.get('media_type', texts.t('ADMIN_MESSAGES_UI_SHOW_BUTTON_SELECTOR_CALLBACK_064'))
+        media_info = texts.t('ADMIN_MESSAGES_UI_SHOW_BUTTON_SELECTOR_CALLBACK_065').format(
+            value1=_media_label(media_type, texts)
+        )
 
-    text = texts.t(
-        'ADMIN_MESSAGES_UI_SHOW_BUTTON_SELECTOR_CALLBACK_066',
-        '\n📘 <b>Выбор дополнительных кнопок</b>\n\nВыберите кнопки, которые будут добавлены к сообщению рассылки:\n\n💰 <b>Пополнить баланс</b> — откроет методы пополнения\n🤝 <b>Партнерка</b> — откроет реферальную программу\n🎫 <b>Промокод</b> — откроет форму ввода промокода\n🔗 <b>Подключиться</b> — поможет подключить приложение\n📱 <b>Подписка</b> — покажет состояние подписки\n🛠️ <b>Техподдержка</b> — свяжет с поддержкой\n\n🏠 <b>Кнопка "На главную"</b> включена по умолчанию, но вы можете отключить её при необходимости.{value1}\n\nВыберите нужные кнопки и нажмите "Продолжить":\n',
-    ).format(value1=media_info)
+    text = texts.t('ADMIN_MESSAGES_UI_SHOW_BUTTON_SELECTOR_CALLBACK_066').format(value1=media_info)
 
     keyboard = get_updated_message_buttons_selector_keyboard_with_media(selected_buttons, has_media, db_user.language)
 
@@ -1137,10 +1040,7 @@ async def show_button_selector(message: types.Message, db_user: User, state: FSM
 
     has_media = data.get('has_media', False)
 
-    text = texts.t(
-        'ADMIN_MESSAGES_UI_SHOW_BUTTON_SELECTOR_067',
-        '\n📘 <b>Выбор дополнительных кнопок</b>\n\nВыберите кнопки, которые будут добавлены к сообщению рассылки:\n\n💰 <b>Пополнить баланс</b> — откроет методы пополнения\n🤝 <b>Партнерка</b> — откроет реферальную программу\n🎫 <b>Промокод</b> — откроет форму ввода промокода\n🔗 <b>Подключиться</b> — поможет подключить приложение\n📱 <b>Подписка</b> — покажет состояние подписки\n🛠️ <b>Техподдержка</b> — свяжет с поддержкой\n\n🏠 <b>Кнопка "На главную"</b> включена по умолчанию, но вы можете отключить её при необходимости.\n\nВыберите нужные кнопки и нажмите "Продолжить":\n',
-    )
+    text = texts.t('ADMIN_MESSAGES_UI_SHOW_BUTTON_SELECTOR_067')
 
     keyboard = get_updated_message_buttons_selector_keyboard_with_media(selected_buttons, has_media, db_user.language)
 
@@ -1196,11 +1096,11 @@ async def confirm_button_selection(callback: types.CallbackQuery, db_user: User,
     media_info = ''
     if has_media:
         media_type_names = {
-            'photo': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_068', 'Фотография'),
-            'video': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_069', 'Видео'),
-            'document': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_070', 'Документ'),
+            'photo': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_068'),
+            'video': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_069'),
+            'document': texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_070'),
         }
-        media_info = texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_071', '\n🖼️ <b>Медиафайл:</b> {value1}').format(
+        media_info = texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_071').format(
             value1=media_type_names.get(media_type, media_type)
         )
 
@@ -1208,25 +1108,24 @@ async def confirm_button_selection(callback: types.CallbackQuery, db_user: User,
     button_labels = get_broadcast_button_labels(db_user.language)
     selected_names = [button_labels[key] for key in ordered_keys if key in selected_buttons]
     if selected_names:
-        buttons_info = texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_072', '\n📘 <b>Кнопки:</b> {value1}').format(
+        buttons_info = texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_072').format(
             value1=', '.join(selected_names)
         )
     else:
-        buttons_info = texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_073', '\n📘 <b>Кнопки:</b> отсутствуют')
+        buttons_info = texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_073')
 
-    preview_text = texts.t(
-        'ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_074',
-        '\n📨 <b>Предварительный просмотр рассылки</b>\n\n🎯 <b>Аудитория:</b> {value1}\n👥 <b>Получателей:</b> {value2}\n\n📝 <b>Сообщение:</b>\n{value3}{value4}\n\n{value5}\n\nПодтвердить отправку?\n',
-    ).format(value1=target_display, value2=user_count, value3=message_text, value4=media_info, value5=buttons_info)
+    preview_text = texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_074').format(
+        value1=target_display, value2=user_count, value3=message_text, value4=media_info, value5=buttons_info
+    )
 
     keyboard = [
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_075', '✅ Отправить'),
+                text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_075'),
                 callback_data='admin_confirm_broadcast',
             ),
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_076', '📘 Изменить кнопки'),
+                text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_076'),
                 callback_data='edit_buttons',
             ),
         ]
@@ -1236,7 +1135,7 @@ async def confirm_button_selection(callback: types.CallbackQuery, db_user: User,
         keyboard.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_077', '🖼️ Изменить медиа'),
+                    text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_077'),
                     callback_data='change_media',
                 )
             ]
@@ -1245,7 +1144,7 @@ async def confirm_button_selection(callback: types.CallbackQuery, db_user: User,
     keyboard.append(
         [
             types.InlineKeyboardButton(
-                text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_078', '❌ Отмена'),
+                text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_078'),
                 callback_data='admin_messages',
             )
         ]
@@ -1326,10 +1225,7 @@ async def confirm_broadcast(callback: types.CallbackQuery, db_user: User, state:
 
     await safe_edit_or_send_text(
         callback,
-        texts.t(
-            'ADMIN_MESSAGES_UI_CONFIRM_BROADCAST_079',
-            '📨 <b>Подготовка рассылки...</b>\n\n⏳ Загружаю список получателей...',
-        ),
+        texts.t('ADMIN_MESSAGES_UI_CONFIRM_BROADCAST_079'),
         reply_markup=None,
         parse_mode='HTML',
     )
@@ -1524,16 +1420,11 @@ async def confirm_broadcast(callback: types.CallbackQuery, db_user: User, state:
 
         if phase == 'sending':
             blocked_line = (
-                texts.t('ADMIN_MESSAGES_UI_CONFIRM_BROADCAST_083', '• Заблокировали бота: {value1}\n').format(
-                    value1=current_blocked
-                )
+                texts.t('ADMIN_MESSAGES_UI_CONFIRM_BROADCAST_083').format(value1=current_blocked)
                 if current_blocked
                 else ''
             )
-            return texts.t(
-                'ADMIN_MESSAGES_UI_BUILD_PROGRESS_TEXT_081',
-                '📨 <b>Рассылка в процессе...</b>\n\n[{value1}] {value2}%\n\n📊 <b>Прогресс:</b>\n• Отправлено: {value3}\n{value4}• Ошибок: {value5}\n• Обработано: {value6}/{value7}\n\n⏳ Не закрывайте диалог — рассылка продолжается...',
-            ).format(
+            return texts.t('ADMIN_MESSAGES_UI_BUILD_PROGRESS_TEXT_081').format(
                 value1=bar,
                 value2=percent,
                 value3=current_sent,
@@ -1627,24 +1518,15 @@ async def confirm_broadcast(callback: types.CallbackQuery, db_user: User, state:
 
     success_rate = round(sent_count / total_users_count * 100, 1) if total_users_count else 0
     media_info = (
-        texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_071', '\n🖼️ <b>Медиафайл:</b> {value1}').format(
-            value1=_media_label(media_type, texts)
-        )
+        texts.t('ADMIN_MESSAGES_UI_CONFIRM_BUTTON_SELECTION_071').format(value1=_media_label(media_type, texts))
         if has_media
         else ''
     )
     blocked_line = (
-        texts.t('ADMIN_MESSAGES_UI_CONFIRM_BROADCAST_083', '• Заблокировали бота: {value1}\n').format(
-            value1=blocked_count
-        )
-        if blocked_count
-        else ''
+        texts.t('ADMIN_MESSAGES_UI_CONFIRM_BROADCAST_083').format(value1=blocked_count) if blocked_count else ''
     )
 
-    result_text = texts.t(
-        'ADMIN_MESSAGES_UI_CONFIRM_BROADCAST_084',
-        '✅ <b>Рассылка завершена!</b>\n\n📊 <b>Результат:</b>\n• Отправлено: {value1}\n{value2}• Не доставлено: {value3}\n• Всего пользователей: {value4}\n• Успешность: {value5}%{value6}\n\n<b>Администратор:</b> {value7}',
-    ).format(
+    result_text = texts.t('ADMIN_MESSAGES_UI_CONFIRM_BROADCAST_084').format(
         value1=sent_count,
         value2=blocked_line,
         value3=failed_count,
@@ -1658,7 +1540,7 @@ async def confirm_broadcast(callback: types.CallbackQuery, db_user: User, state:
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BROADCAST_085', '📨 К рассылкам'),
+                    text=texts.t('ADMIN_MESSAGES_UI_CONFIRM_BROADCAST_085'),
                     callback_data='admin_messages',
                 )
             ]
@@ -2243,30 +2125,30 @@ async def get_users_statistics(db: AsyncSession) -> dict:
 def get_target_name(target_type: str, language: str = 'ru') -> str:
     texts = get_texts(language)
     names = {
-        'all': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_041', 'Всем пользователям'),
-        'active': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_042', 'С активной подпиской'),
-        'trial': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_043', 'С триальной подпиской'),
-        'no': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_044', 'Без подписки'),
-        'sub': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_044', 'Без подписки'),
-        'expiring': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_045', 'С истекающей подпиской'),
-        'expired': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_046', 'С истекшей подпиской'),
-        'active_zero': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_047', 'Активная подписка, трафик 0 ГБ'),
-        'trial_zero': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_048', 'Триальная подписка, трафик 0 ГБ'),
-        'zero': texts.t('ADMIN_MESSAGES_UI_GET_TARGET_NAME_095', 'Подписка, трафик 0 ГБ'),
-        'custom_today': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_031', 'Зарегистрированные сегодня'),
-        'custom_week': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_032', 'Зарегистрированные за неделю'),
-        'custom_month': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_033', 'Зарегистрированные за месяц'),
-        'custom_active_today': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_034', 'Активные сегодня'),
-        'custom_inactive_week': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_035', 'Неактивные 7+ дней'),
-        'custom_inactive_month': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_036', 'Неактивные 30+ дней'),
-        'custom_referrals': texts.t('ADMIN_MESSAGES_UI_GET_TARGET_NAME_102', 'Через рефералов'),
-        'custom_direct': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_038', 'Прямая регистрация'),
-        'audience': texts.t('ADMIN_MESSAGES_UI_GET_TARGET_NAME_104', 'По условиям из кабинета'),
+        'all': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_041'),
+        'active': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_042'),
+        'trial': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_043'),
+        'no': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_044'),
+        'sub': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_044'),
+        'expiring': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_045'),
+        'expired': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_046'),
+        'active_zero': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_047'),
+        'trial_zero': texts.t('ADMIN_MESSAGES_UI_SELECT_BROADCAST_TARGET_048'),
+        'zero': texts.t('ADMIN_MESSAGES_UI_GET_TARGET_NAME_095'),
+        'custom_today': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_031'),
+        'custom_week': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_032'),
+        'custom_month': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_033'),
+        'custom_active_today': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_034'),
+        'custom_inactive_week': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_035'),
+        'custom_inactive_month': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_036'),
+        'custom_referrals': texts.t('ADMIN_MESSAGES_UI_GET_TARGET_NAME_102'),
+        'custom_direct': texts.t('ADMIN_MESSAGES_UI_SELECT_CUSTOM_CRITERIA_038'),
+        'audience': texts.t('ADMIN_MESSAGES_UI_GET_TARGET_NAME_104'),
     }
     # Обработка фильтра по тарифу
     if target_type.startswith('tariff_'):
         tariff_id = target_type.split('_')[1]
-        return texts.t('ADMIN_MESSAGES_UI_GET_TARGET_NAME_105', 'По тарифу #{value1}').format(value1=tariff_id)
+        return texts.t('ADMIN_MESSAGES_UI_GET_TARGET_NAME_105').format(value1=tariff_id)
     return names.get(target_type, target_type)
 
 

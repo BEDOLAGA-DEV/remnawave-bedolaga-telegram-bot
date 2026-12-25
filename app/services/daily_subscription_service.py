@@ -79,8 +79,10 @@ class DailySubscriptionService:
                     subscriptions = await get_daily_subscriptions_for_charge(db)
                     stats['checked'] = len(subscriptions)
 
-                    for subscription in subscriptions:
+                    # Откат после сбоя одной подписки сбрасывает все строки сессии: идём по id
+                    for subscription_id in [item.id for item in subscriptions]:
                         try:
+                            subscription = await self._reload_daily_subscription(db, subscription_id)
                             result = await self._process_single_charge(db, subscription)
                             if result == 'charged':
                                 stats['charged'] += 1
@@ -91,10 +93,11 @@ class DailySubscriptionService:
                         except Exception as e:
                             logger.error(
                                 'Ошибка обработки суточной подписки',
-                                subscription_id=subscription.id,
+                                subscription_id=subscription_id,
                                 error=e,
                                 exc_info=True,
                             )
+                            await db.rollback()
                             stats['errors'] += 1
                 except Exception as e:
                     logger.error('Ошибка при обработке подписок', error=e, exc_info=True)
@@ -204,7 +207,7 @@ class DailySubscriptionService:
 
         # Списываем средства
         description = f'Суточная оплата тарифа «{tariff.name}»'
-        charged_subscription_id, charged_user_id = subscription.id, user.id
+        charged_subscription_id = subscription.id
 
         try:
             # commit=False для атомарности: баланс, транзакция и charge_time коммитятся вместе
@@ -334,16 +337,11 @@ class DailySubscriptionService:
                     await db.refresh(user)
             except Exception as e:
                 logger.warning('Не удалось обновить Remnawave', error=e)
-                from app.services.remnawave_retry_queue import remnawave_retry_queue
+                from app.services.remnawave_retry_queue import finish_paid_sync
 
-                await db.rollback()
-                remnawave_retry_queue.enqueue(
-                    subscription_id=charged_subscription_id,
-                    user_id=charged_user_id,
-                    action='update',
-                )
-                await db.refresh(subscription)
-                await db.refresh(user)
+                await finish_paid_sync(db, None, subscription, user)
+                # Откат сбросил и связи: уведомления ниже читают тариф
+                subscription = await self._reload_daily_subscription(db, charged_subscription_id)
 
             # Отправляем уведомление администраторам
             try:
@@ -392,15 +390,12 @@ class DailySubscriptionService:
         if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
             tariff_label = (
                 get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                .t('PAYMENT_NOTICE_010')
                 .format(v0=subscription.tariff.name)
             )
         message = (
             get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-            .t(
-                'DAILY_NOTICE_000',
-                '💳 <b>Суточное списание</b>\n\nСписано: {v0:.2f} ₽\nОстаток баланса: {v1:.2f} ₽{v2}\n\nСледующее списание через 24 часа.',
-            )
+            .t('DAILY_NOTICE_000')
             .format(v0=amount_rubles, v1=balance_rubles, v2=tariff_label)
         )
 
@@ -429,10 +424,7 @@ class DailySubscriptionService:
             tariff_label = f' «{subscription.tariff.name}»'
         message = (
             get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-            .t(
-                'DAILY_NOTICE_001',
-                '⚠️ <b>Подписка{v0} приостановлена</b>\n\nНедостаточно средств для суточной оплаты.\n\nТребуется: {v1:.2f} ₽\nБаланс: {v2:.2f} ₽\n\nПополните баланс, чтобы возобновить подписку.',
-            )
+            .t('DAILY_NOTICE_001')
             .format(v0=tariff_label, v1=required_rubles, v2=balance_rubles)
         )
 
@@ -440,16 +432,14 @@ class DailySubscriptionService:
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                            'BALANCE_TOPUP', '💳 Пополнить баланс'
-                        ),
+                        text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t('BALANCE_TOPUP'),
                         callback_data='menu_balance',
                     )
                 ],
                 [
                     InlineKeyboardButton(
                         text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
-                            'MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'
+                            'MY_SUBSCRIPTION_BUTTON'
                         ),
                         callback_data='menu_subscription',
                     )
@@ -594,6 +584,14 @@ class DailySubscriptionService:
         expired_purchases = expired_result.scalars().all()
         if not expired_purchases:
             return 0
+
+        if not subscription.traffic_limit_gb:
+            # Безлимитный тариф: пакет ждал возврата на лимитный и истёк. В лимите его
+            # не было, менять в подписке и в панели нечего.
+            for purchase in expired_purchases:
+                await db.delete(purchase)
+            await db.commit()
+            return len(expired_purchases)
 
         # Считаем сколько ГБ нужно убрать
         total_expired_gb = sum(p.traffic_gb for p in expired_purchases)
@@ -798,12 +796,11 @@ class DailySubscriptionService:
         if new_limit_gb <= 0:
             return False  # безлимит — за лимит не уйти
 
-        from app.external.remnawave_api import TrafficLimitStrategy
-        from app.services.panel_sync.traffic_strategy import get_traffic_reset_strategy
+        from app.services.panel_sync.traffic_strategy import counter_resets_periodically
 
-        strategy = get_traffic_reset_strategy(subscription.tariff)
-        if strategy == TrafficLimitStrategy.NO_RESET:
-            return False  # панель сама не сбросит — откладывать бессмысленно
+        # MONTH_PAID_PERIOD: панель держит NO_RESET, но счётчик на границе периода обнуляет бот.
+        if not counter_resets_periodically(subscription.tariff):
+            return False  # счётчик сам не обнулится — откладывать бессмысленно
 
         # Защита от вечного откладывания: если докупка просрочена дольше одного
         # цикла сброса (с запасом), не ждём больше — понижаем лимит, used добьёт clamp.
@@ -834,15 +831,12 @@ class DailySubscriptionService:
         if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
             tariff_label = (
                 get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                .t('PAYMENT_NOTICE_010', '\n📦 Тариф: «{v0}»')
+                .t('PAYMENT_NOTICE_010')
                 .format(v0=subscription.tariff.name)
             )
         message = (
             get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-            .t(
-                'DAILY_NOTICE_002',
-                'ℹ️ <b>Сброс докупленного трафика</b>\n\nВаш докупленный трафик ({v0} ГБ) был сброшен, так как прошло 30 дней с момента первой докупки.{v1}\n\nТекущий лимит трафика: {v2} ГБ\n\nВы можете докупить трафик снова в любое время.',
-            )
+            .t('DAILY_NOTICE_002')
             .format(v0=reset_gb, v1=tariff_label, v2=subscription.traffic_limit_gb)
         )
 
@@ -872,6 +866,54 @@ class DailySubscriptionService:
 
         await lift_panel_traffic_limit(db, subscription, service=SubscriptionService())
 
+    async def _can_resume_disabled(self, db, subscription) -> bool:
+        """Хватает ли баланса, чтобы возобновить остановленную суточную подписку.
+
+        Выборка пропускает всех с положительным балансом; без этой проверки подписка
+        с балансом меньше цены суток на каждом цикле включалась и тут же снова
+        выключалась. Пока оплаченные сутки не кончились, возобновление списания не
+        требует, поэтому баланс тогда не важен. Цена — та же, что у списания.
+        """
+        end_date = subscription.end_date
+        if end_date is not None:
+            if end_date.tzinfo is None:
+                end_date = end_date.replace(tzinfo=UTC)
+            if end_date > datetime.now(UTC):
+                return True
+
+        tariff = subscription.tariff
+        if tariff is None:
+            return True  # _process_single_charge сообщит об ошибке, как и раньше
+
+        from app.database.models import UserPromoGroup
+        from app.services.pricing_engine import PricingEngine
+
+        # Предварительная сверка без блокировки: окончательная — в _process_single_charge
+        # под lock_user_for_pricing. Группы загружаются явно: ленивую загрузку в async нельзя.
+        user = (
+            await db.execute(
+                select(User)
+                .where(User.id == subscription.user_id)
+                .options(
+                    selectinload(User.user_promo_groups).selectinload(UserPromoGroup.promo_group),
+                    selectinload(User.promo_group),
+                )
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if user is None:
+            return False
+        daily_price = PricingEngine.daily_subscription_price(subscription, tariff, user)
+        if daily_price > 0 and user.balance_kopeks < daily_price:
+            logger.debug(
+                'Суточная подписка не возобновлена: баланса меньше цены суток',
+                subscription_id=subscription.id,
+                balance_kopeks=user.balance_kopeks,
+                daily_price=daily_price,
+            )
+            return False
+        return True
+
     async def process_auto_resume(self) -> dict:
         """
         Возобновляет DISABLED суточные подписки, у которых появился достаточный баланс.
@@ -885,16 +927,18 @@ class DailySubscriptionService:
                 # 1. Возобновление DISABLED подписок (недостаточно средств → баланс пополнен)
                 try:
                     disabled_subs = await get_disabled_daily_subscriptions_for_resume(db)
-                    for subscription in disabled_subs:
+                    for subscription_id in [item.id for item in disabled_subs]:
                         try:
+                            subscription = await self._reload_daily_subscription(db, subscription_id)
+                            if not await self._can_resume_disabled(db, subscription):
+                                continue
                             # Только активируем — НЕ ставим last_daily_charge_at,
                             # чтобы _process_single_charge корректно его обновил при списании.
                             # Если списание упадёт, подписка останется без last_daily_charge_at
                             # и будет подхвачена на следующем цикле.
-                            _sub_id = subscription.id
                             subscription.status = SubscriptionStatus.ACTIVE.value
                             await db.commit()
-                            subscription = await self._reload_daily_subscription(db, _sub_id)
+                            subscription = await self._reload_daily_subscription(db, subscription_id)
 
                             logger.info(
                                 '✅ Суточная подписка возобновлена (DISABLED→ACTIVE, баланс пополнен)',
@@ -911,10 +955,11 @@ class DailySubscriptionService:
                         except Exception as e:
                             logger.error(
                                 'Ошибка возобновления DISABLED подписки',
-                                subscription_id=subscription.id,
+                                subscription_id=subscription_id,
                                 error=e,
                                 exc_info=True,
                             )
+                            await db.rollback()
                             stats['errors'] += 1
                 except Exception as e:
                     logger.error('Ошибка при обработке DISABLED подписок', error=e, exc_info=True)
@@ -922,13 +967,19 @@ class DailySubscriptionService:
                 # 2. Восстановление EXPIRED подписок (ошибочно экспайрены middleware/CRUD)
                 try:
                     expired_subs = await get_expired_daily_subscriptions_for_recovery(db)
-                    for subscription in expired_subs:
+                    for subscription_id in [item.id for item in expired_subs]:
                         try:
+                            subscription = await self._reload_daily_subscription(db, subscription_id)
+                            if not await self._can_resume_disabled(db, subscription):
+                                # Синхронизация с панелью пометила остановленную подписку истёкшей.
+                                # Возвращаем остановку: включать её до пополнения незачем.
+                                subscription.status = SubscriptionStatus.DISABLED.value
+                                await db.commit()
+                                continue
                             # Восстанавливаем в ACTIVE — charge обновит end_date и last_daily_charge_at
-                            _sub_id = subscription.id
                             subscription.status = SubscriptionStatus.ACTIVE.value
                             await db.commit()
-                            subscription = await self._reload_daily_subscription(db, _sub_id)
+                            subscription = await self._reload_daily_subscription(db, subscription_id)
 
                             logger.warning(
                                 '🔄 Суточная подписка восстановлена (EXPIRED→ACTIVE, ошибочный expire)',
@@ -945,10 +996,11 @@ class DailySubscriptionService:
                         except Exception as e:
                             logger.error(
                                 'Ошибка восстановления EXPIRED подписки',
-                                subscription_id=subscription.id,
+                                subscription_id=subscription_id,
                                 error=e,
                                 exc_info=True,
                             )
+                            await db.rollback()
                             stats['errors'] += 1
                 except Exception as e:
                     logger.error('Ошибка при обработке EXPIRED подписок', error=e, exc_info=True)
@@ -957,8 +1009,9 @@ class DailySubscriptionService:
                 # Оплата за новые сутки обнуляет счётчик — значит, и лимит снимается.
                 try:
                     limited_subs = await get_limited_daily_subscriptions_for_recovery(db)
-                    for subscription in limited_subs:
+                    for subscription_id in [item.id for item in limited_subs]:
                         try:
+                            subscription = await self._reload_daily_subscription(db, subscription_id)
                             if not should_reset_traffic_on_daily_charge(subscription.tariff):
                                 # Списание счётчик не обнулит: либо это выключено
                                 # настройкой (лимит тарифа задуман накопительным),
@@ -966,10 +1019,9 @@ class DailySubscriptionService:
                                 # Брать деньги и оставлять человека в лимите нельзя.
                                 continue
 
-                            _sub_id = subscription.id
                             subscription.status = SubscriptionStatus.ACTIVE.value
                             await db.commit()
-                            subscription = await self._reload_daily_subscription(db, _sub_id)
+                            subscription = await self._reload_daily_subscription(db, subscription_id)
 
                             logger.info(
                                 '🔄 Суточная подписка возвращена из лимита трафика (LIMITED→ACTIVE)',
@@ -987,10 +1039,11 @@ class DailySubscriptionService:
                         except Exception as e:
                             logger.error(
                                 'Ошибка возврата LIMITED подписки',
-                                subscription_id=subscription.id,
+                                subscription_id=subscription_id,
                                 error=e,
                                 exc_info=True,
                             )
+                            await db.rollback()
                             stats['errors'] += 1
                 except Exception as e:
                     logger.error('Ошибка при обработке LIMITED подписок', error=e, exc_info=True)

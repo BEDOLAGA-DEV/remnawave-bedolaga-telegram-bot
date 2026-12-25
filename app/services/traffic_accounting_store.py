@@ -68,7 +68,10 @@ async def initialize_account(
             raise AccountingConflict('Cannot replace accounting identity during bootstrap replay')
         return existing[1]
     ZoneInfo(timezone)
-    if strategy not in {'NO_RESET', 'DAY', 'WEEK', 'MONTH', 'MONTH_ROLLING'} or anchor.tzinfo is None:
+    if (
+        strategy not in {'NO_RESET', 'DAY', 'WEEK', 'MONTH', 'MONTH_ROLLING', 'MONTH_PAID_PERIOD'}
+        or anchor.tzinfo is None
+    ):
         raise AccountingConflict('Invalid accounting calendar')
     state = TrafficAccountingState(
         subscription_id=subscription_id,

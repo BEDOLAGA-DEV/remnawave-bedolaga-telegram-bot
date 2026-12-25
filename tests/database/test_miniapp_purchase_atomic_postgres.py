@@ -26,7 +26,7 @@ TABLES = list(Base.metadata.sorted_tables)
 
 @pytest.fixture(autouse=True)
 def isolated_purchase(monkeypatch):
-    monkeypatch.setattr(settings, 'SALES_MODE', 'tariffs')
+    monkeypatch.setattr(settings, 'SALES_MODE', 'classic')
     monkeypatch.setattr(settings, 'MULTI_TARIFF_ENABLED', False)
     monkeypatch.setattr(settings, 'ADMIN_NOTIFICATIONS_ENABLED', False)
     monkeypatch.setattr(settings, 'RESET_TRAFFIC_ON_PAYMENT', False)
@@ -56,6 +56,10 @@ def _pricing(*, promo=False):
 
 async def _prepare(db, *, promo=False):
     user, subscription, old_end = await _seed(db, datetime.now(UTC))
+    # Классическая покупка работает только с подпиской без тарифа: тарифную
+    # подписку сервис отклоняет (её продлевает тарифный flow).
+    subscription.tariff_id = None
+    await db.commit()
     if promo:
         user.promo_offer_discount_percent = 10
         user.promo_offer_discount_source = 'test'

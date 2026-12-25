@@ -80,6 +80,7 @@ async def test_handlers_capture_recipient_language_before_commit(service, monkey
     committed = False
 
     class User:
+        id = 7
         balance_kopeks = 50000
 
         @property
@@ -93,7 +94,7 @@ async def test_handlers_capture_recipient_language_before_commit(service, monkey
         nonlocal committed
         committed = True
 
-    session = SimpleNamespace(commit=AsyncMock(side_effect=commit))
+    session = SimpleNamespace(commit=AsyncMock(side_effect=commit), flush=AsyncMock(), info={})
 
     async def get_db():
         yield session
@@ -101,8 +102,13 @@ async def test_handlers_capture_recipient_language_before_commit(service, monkey
     monkeypatch.setattr(tribute_service, 'get_db', get_db)
     lookup = AsyncMock(return_value=user)
     monkeypatch.setattr(tribute_service, 'get_user_by_telegram_id', lookup)
-    transaction = SimpleNamespace(description='Original')
+    transaction = SimpleNamespace(id=55, user_id=7, description='Original')
     monkeypatch.setattr(tribute_service, 'get_transaction_by_external_id', AsyncMock(return_value=transaction))
+    from app.services import payment_refund_share
+
+    reverse = AsyncMock()
+    monkeypatch.setattr(payment_refund_share, 'reverse_rewards_for_refund', reverse)
+    monkeypatch.setattr(payment_refund_share, 'lock_source_for_refund', AsyncMock())
     create = AsyncMock()
     monkeypatch.setattr(tribute_service, 'create_transaction', create)
     from app.database.crud import user as user_crud
@@ -120,6 +126,10 @@ async def test_handlers_capture_recipient_language_before_commit(service, monkey
         service._send_refund_notification.assert_awaited_once_with(123, 12345, language='fa')
         assert user.balance_kopeks == 37655
         assert create.await_args.kwargs['amount_kopeks'] == -12345
+        # Транзакция возврата пишется на внутренний users.id, а не на Telegram ID из события.
+        assert create.await_args.kwargs['user_id'] == 7
+        # Комиссии с возвращённого пополнения сторнируются в том же commit.
+        reverse.assert_awaited_once_with(session, 55, 12345)
         assert create.await_args.kwargs['commit'] is False
     lookup.assert_awaited_once_with(session, 123)
     session.commit.assert_awaited_once()

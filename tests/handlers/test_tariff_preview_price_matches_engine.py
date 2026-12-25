@@ -24,6 +24,7 @@ from app.database.models import (
     Subscription,
     SubscriptionStatus,
     Tariff,
+    TrafficPurchase,
     User,
     UserStatus,
     tariff_promo_groups,
@@ -35,6 +36,7 @@ TABLES = (
     User.__table__,
     Subscription.__table__,
     Tariff.__table__,
+    TrafficPurchase.__table__,
     PromoGroup.__table__,
     tariff_promo_groups,
 )

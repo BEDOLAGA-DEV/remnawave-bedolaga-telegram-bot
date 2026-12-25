@@ -437,3 +437,27 @@ async def test_deleted_target_keeps_late_money_accounted(postgres_database, monk
         if not delete_user:
             assert (await db.get(User, 1)).balance_kopeks == 10000
         assert await db.get(Subscription, 1) is None
+
+
+async def test_first_charge_and_auto_charges_are_labelled_for_raffles(postgres_database, monkeypatch):
+    """Первое учтённое списание соглашения — платёж пользователя, следующие — автосписания.
+
+    Возвращённое списание (REFUND_REVIEW) тоже считается бывшим: следующее — автосписание.
+    """
+    from app.database.models import Transaction
+    from app.services import cispay_recurrent_service as service
+    from app.services.raffle.classifier import CISPAY_FIRST_CHARGE_DESCRIPTION
+
+    monkeypatch.setattr(service, 'deliver_cispay_charge', AsyncMock())
+    second = '00000000-0000-4000-8000-000000000004'
+    third = '00000000-0000-4000-8000-000000000005'
+    async with postgres_sessions(postgres_database, list(Base.metadata.sorted_tables), count=1) as (db,):
+        await seed(db)
+        await service.process_cispay_subscription_charge(db, payment())
+        await service.process_cispay_subscription_charge(db, payment(status='REFUNDED'))
+        await service.process_cispay_subscription_charge(db, payment(id=second))
+        await service.process_cispay_subscription_charge(db, payment(id=third))
+        rows = dict((await db.execute(select(Transaction.external_id, Transaction.description))).all())
+    assert rows[f'cisrec:{CHARGE}'] == CISPAY_FIRST_CHARGE_DESCRIPTION
+    assert rows[f'cisrec:{second}'] != CISPAY_FIRST_CHARGE_DESCRIPTION
+    assert rows[f'cisrec:{third}'] != CISPAY_FIRST_CHARGE_DESCRIPTION

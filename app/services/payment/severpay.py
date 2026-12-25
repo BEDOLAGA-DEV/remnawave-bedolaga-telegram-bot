@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from typing import Any
@@ -12,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
+from app.services.payment.payer_identity import account_payer_ref, build_order_id, provider_customer_id
 from app.services.severpay_service import severpay_service
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
@@ -68,17 +68,13 @@ class SeverPayPaymentMixin:
             )
             return None
 
-        # Получаем telegram_id пользователя для order_id
         payment_module = import_module('app.services.payment_service')
-        if user_id is not None:
-            user = await payment_module.get_user_by_id(db, user_id)
-            tg_id = user.telegram_id if user else user_id
-        else:
-            user = None
-            tg_id = 'guest'
+        user = await payment_module.get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
-        # Генерируем уникальный order_id с telegram_id для удобного поиска
-        order_id = f'sp{tg_id}_{uuid.uuid4().hex[:6]}'
+        # Номер заказа: стабильный id плательщика + 48-битный случайный суффикс
+        order_id, order_suffix = build_order_id('sp', payer_ref)
+        customer_id = provider_customer_id(payer_ref, order_suffix)
         amount_rubles = amount_kopeks / 100
         currency = settings.SEVERPAY_CURRENCY
 
@@ -97,9 +93,7 @@ class SeverPayPaymentMixin:
 
         try:
             # SeverPay требует обязательный client_email
-            target_email = email or (
-                f'{user.telegram_id}@telegram.org' if user and user.telegram_id else f'{tg_id}@telegram.org'
-            )
+            target_email = email or f'{customer_id}@telegram.org'
 
             # Используем API для создания платежа
             result = await severpay_service.create_payment(
@@ -107,7 +101,7 @@ class SeverPayPaymentMixin:
                 amount=amount_rubles,
                 currency=currency,
                 client_email=target_email,
-                client_id=str(tg_id),
+                client_id=customer_id,
                 url_return=return_url or settings.SEVERPAY_RETURN_URL,
                 lifetime=lifetime,
             )
@@ -436,6 +430,7 @@ class SeverPayPaymentMixin:
                 user.id,
                 payment.amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения SeverPay', error=error)
@@ -470,10 +465,7 @@ class SeverPayPaymentMixin:
                     user.telegram_id,
                     (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t(
-                            'PAYMENT_NOTICE_000',
-                            '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n💳 Способ: {v1}\n🆔 Транзакция: {v2}\n\nБаланс пополнен автоматически!',
-                        )
+                        .t('PAYMENT_NOTICE_000')
                         .format(v0=settings.format_price(payment.amount_kopeks), v1=display_name, v2=transaction.id)
                     ),
                     parse_mode='HTML',

@@ -337,6 +337,7 @@ class CryptoBotPaymentMixin:
                         user.id,
                         amount_kopeks,
                         getattr(self, 'bot', None),
+                        source_transaction_id=transaction.id,
                     )
                 except Exception as error:
                     logger.error('Ошибка обработки реферального пополнения CryptoBot', error=error)
@@ -364,10 +365,7 @@ class CryptoBotPaymentMixin:
                         keyboard = await self.build_topup_success_keyboard(user)
                         message_text = (
                             get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                            .t(
-                                'PAYMENT_NOTICE_019',
-                                '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n🪙 Платеж: {v1} {v2}\n💱 Курс: 1 USD = {v3:.2f}₽\n🆔 Транзакция: {v4}...\n\nБаланс пополнен автоматически!',
-                            )
+                            .t('PAYMENT_NOTICE_019')
                             .format(
                                 v0=settings.format_price(amount_kopeks),
                                 v1=updated_payment.amount,

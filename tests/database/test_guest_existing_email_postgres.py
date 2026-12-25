@@ -1,4 +1,9 @@
-"""#2985: a paid landing purchase must reach the existing email owner's subscription."""
+"""#2985: a paid landing purchase must reach the existing email owner's subscription.
+
+The payment is applied to the account that already holds the address, but the
+buyer only sees «paid, sign in»: no subscription link, password or one-click
+login for that account, and its password and email mark stay untouched.
+"""
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -30,6 +35,8 @@ pytestmark = pytest.mark.postgres
         ('new', None, 'email'),
         ('expired_trial', None, 'telegram'),
         ('active_paid', 1, 'telegram'),
+        ('expired_paid', 1, 'google'),
+        ('active_paid', 1, 'google'),
     ],
 )
 async def test_etoplatezhi_guest_purchase_reaches_email_owner(
@@ -69,8 +76,11 @@ async def test_etoplatezhi_guest_purchase_reaches_email_owner(
                     email='buyer@example.com',
                     auth_type=owner_auth,
                     telegram_id=101 if owner_auth == 'telegram' else None,
-                    password_hash='test-only-hash',
+                    google_id='google-uid-1' if owner_auth == 'google' else None,
+                    # Вход только через Google: пароля у аккаунта нет.
+                    password_hash=None if owner_auth == 'google' else 'test-only-hash',
                     email_verified=True,
+                    email_verification_source='oauth_google' if owner_auth == 'google' else 'cabinet',
                     language='ru',
                     status='active',
                     balance_kopeks=500,
@@ -125,16 +135,33 @@ async def test_etoplatezhi_guest_purchase_reaches_email_owner(
         assert purchase.user_id == owner.id
         if history != 'new':
             assert owner.id == 42 and owner.balance_kopeks == 500
+            # Аккаунт существовал до покупки: покупатель не получает ни входа, ни ссылки.
+            assert owner.password_hash == (None if owner_auth == 'google' else 'test-only-hash')
+            assert owner.email_verification_source == ('oauth_google' if owner_auth == 'google' else 'cabinet')
+            assert purchase.recipient_warning == guest.EXISTING_ACCOUNT_WARNING
+            assert purchase.auto_login_token is None and purchase.cabinet_password is None
+        else:
+            assert purchase.recipient_warning is None
+            assert owner.email_verification_source == guest.GUEST_PURCHASE_EMAIL_SOURCE
         subscriptions = (await db.scalars(select(Subscription))).all()
         transactions = (await db.scalars(select(Transaction))).all()
         response = _build_purchase_status_response(purchase)
+        assert response.account_login_required is (history != 'new')
+        if history != 'new':
+            assert response.subscription_url is None and response.subscription_crypto_link is None
+            assert response.cabinet_email is None and response.cabinet_password is None
+            assert response.auto_login_token is None
         if history == 'active_paid':
             assert purchase.status == response.status == 'pending_activation'
             assert len(subscriptions) == 1 and subscriptions[0].id == 7
             assert subscriptions[0].end_date == now + timedelta(days=5)
             assert transactions == []
-            await guest.activate_purchase(db, purchase.token)
-            await guest.activate_purchase(db, purchase.token)
+            with pytest.raises(guest.GuestPurchaseLoginRequiredError):
+                await guest.activate_purchase(db, purchase.token, by_link_only=True)
+            with pytest.raises(guest.GuestPurchaseError):
+                await guest.activate_purchase(db, purchase.token, owner_user_id=43)
+            await guest.activate_purchase(db, purchase.token, owner_user_id=42)
+            await guest.activate_purchase(db, purchase.token, owner_user_id=42)
             await db.refresh(subscriptions[0])
             assert purchase.status == 'delivered'
             assert subscriptions[0].end_date == now + timedelta(days=35)
@@ -147,8 +174,12 @@ async def test_etoplatezhi_guest_purchase_reaches_email_owner(
             assert len(paid) == 1 and paid[0].user_id == owner.id and paid[0].tariff_id == 1
             assert now + timedelta(days=29) < paid[0].end_date < now + timedelta(days=31)
             assert paid[0].traffic_limit_gb == 100 and paid[0].device_limit == 2
-            assert response.subscription_url == 'https://vpn.example/sub/test'
-            assert response.cabinet_email == 'buyer@example.com'
+            if history == 'new':
+                assert response.subscription_url == 'https://vpn.example/sub/test'
+                assert response.cabinet_email == 'buyer@example.com'
+            else:
+                owner_view = _build_purchase_status_response(purchase, viewer_is_owner=True)
+                assert owner_view.subscription_url == 'https://vpn.example/sub/test'
             assert len(transactions) == 1
             assert transactions[0].user_id == owner.id and transactions[0].amount_kopeks == -29900
             assert transactions[0].external_id == 'test-guest-payment'

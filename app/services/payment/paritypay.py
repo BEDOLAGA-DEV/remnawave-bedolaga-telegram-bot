@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from typing import Any
@@ -13,6 +12,7 @@ from app.config import settings
 from app.database.models import PaymentMethod, TransactionType
 from app.localization.texts import get_texts
 from app.services.paritypay_service import amount_to_kopeks, paritypay_service
+from app.services.payment.payer_identity import account_payer_ref, build_order_id
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
 
@@ -109,13 +109,11 @@ class ParityPayPaymentMixin:
             return None
 
         payment_module = import_module('app.services.payment_service')
-        if user_id is not None:
-            user = await payment_module.get_user_by_id(db, user_id)
-            tg_id = user.telegram_id if user else user_id
-        else:
-            tg_id = None
+        user = await payment_module.get_user_by_id(db, user_id) if user_id is not None else None
+        payer_ref = account_payer_ref(user, user_id)
 
-        order_id = f'pp{tg_id or "guest"}_{uuid.uuid4().hex[:8]}'
+        # orderId ≤ 64 символов (лимит API); при 12 hex укладываемся с запасом
+        order_id, _ = build_order_id('pp', payer_ref)
         amount_rubles = amount_kopeks / 100
         paritypay_service_name = resolve_paritypay_method(payment_method_type)
 
@@ -295,14 +293,16 @@ class ParityPayPaymentMixin:
                     callback_payload=callback_payload,
                 )
 
-            if internal_status == 'refunded' and payment.is_paid:
-                # Деньги вернулись покупателю уже после зачисления баланса:
-                # автоматически списывать нельзя, но возврат должен быть виден.
-                logger.error(
-                    'ParityPay: возврат по оплаченному платежу, требуется ручная сверка баланса',
-                    order_id=payment.order_id,
-                    user_id=payment.user_id,
-                    amount_kopeks=payment.amount_kopeks,
+            review_outcome = None
+            if internal_status == 'refunded':
+                # REFUNDED — «по счёту выполнен возврат» (docs.paritypay.net, InvoiceStatus).
+                # Сумма возврата и частичность не документированы: в вебхуке только сумма
+                # счёта. Статус сохраняем, деньги и награды не трогаем, админам тревога один
+                # раз; возврат до оплаты не даст позднему PAID зачислить.
+                from app.services.payment.provider_reversals import mark_review
+
+                review_outcome = mark_review(
+                    payment, provider='paritypay', status='REFUNDED', order_id=payment.order_id
                 )
 
             paritypay_crud.remember_paritypay_event(payment, event_key)
@@ -314,6 +314,10 @@ class ParityPayPaymentMixin:
                 paritypay_payment_id=str(paritypay_payment_id),
                 callback_payload=callback_payload,
             )
+            if review_outcome is not None:
+                from app.services.payment.provider_reversals import after_reversal_commit
+
+                await after_reversal_commit(db, review_outcome)
             return True
 
         except Exception as e:
@@ -515,6 +519,7 @@ class ParityPayPaymentMixin:
                 user.id,
                 payment.amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения ParityPay', error=error)
@@ -549,10 +554,7 @@ class ParityPayPaymentMixin:
                     user.telegram_id,
                     (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t(
-                            'PAYMENT_NOTICE_000',
-                            '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n💳 Способ: {v1}\n🆔 Транзакция: {v2}\n\nБаланс пополнен автоматически!',
-                        )
+                        .t('PAYMENT_NOTICE_000')
                         .format(v0=settings.format_price(payment.amount_kopeks), v1=display_name, v2=transaction.id)
                     ),
                     parse_mode='HTML',

@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 import app.handlers.admin.tariff_server_limits as mod
 from app.handlers.admin.tariffs import format_tariff_info, get_tariff_view_keyboard
 
@@ -114,8 +116,37 @@ def test_screen_lists_allowed_squads_with_limits() -> None:
 
     assert any('Amsterdam' in label and '50' in label for label in labels)
     assert not any('Berlin' in label for label in labels)  # не в allowed_squads
-    assert 'admin_tariff_srv_limit:7:sq-1' in callbacks
+    assert 'trf_srvl:7:sq-1' in callbacks
     assert 'admin_tariff_view:7' in callbacks
+
+
+@pytest.mark.parametrize('tariff_id', [1, 10_000, 2_147_483_647])
+def test_server_limit_buttons_fit_telegram_callback_limit(tariff_id) -> None:
+    """Telegram отклоняет всю клавиатуру, если хоть один callback_data длиннее 64 байт."""
+    squad_uuid = '01234567-89ab-cdef-0123-456789abcdef'
+    squads = [SimpleNamespace(squad_uuid=squad_uuid, display_name='Amsterdam')]
+    tariff = _tariff(id=tariff_id, allowed_squads=[squad_uuid], server_traffic_limits={})
+
+    callbacks = _callbacks(mod.get_server_limits_keyboard(tariff, squads, 'ru'))
+
+    assert f'trf_srvl:{tariff_id}:{squad_uuid}' in callbacks
+    assert all(len(data.encode()) <= 64 for data in callbacks), callbacks
+
+
+async def test_server_limit_button_opens_editor_for_full_squad_uuid(monkeypatch) -> None:
+    squad_uuid = '01234567-89ab-cdef-0123-456789abcdef'
+    tariff = _tariff(id=2_147_483_647)
+    monkeypatch.setattr(mod, 'get_tariff_by_id', AsyncMock(return_value=tariff))
+    callback = SimpleNamespace(
+        data=f'trf_srvl:{tariff.id}:{squad_uuid}',
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+    state = SimpleNamespace(set_state=AsyncMock(), update_data=AsyncMock())
+
+    await _unwrap(mod.start_edit_server_limit)(callback, SimpleNamespace(language='ru'), MagicMock(), state)
+
+    state.update_data.assert_awaited_once_with(tariff_id=tariff.id, squad_uuid=squad_uuid, language='ru')
 
 
 def test_screen_lists_all_squads_when_tariff_allows_all() -> None:

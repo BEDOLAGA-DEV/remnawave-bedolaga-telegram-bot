@@ -8,8 +8,10 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from app.services.pricing_engine import RenewalPricing, pricing_engine
+from app.services.tariff_period_validation import is_tariff_period_offered
 from app.services.tariff_purchase_devices import PurchaseDeviceSelection, resolve_purchase_device_selection
 from app.utils.cache import cache
+from app.utils.subscription_utils import resolve_daily_devices_billing_version
 
 
 MAX_PRICE_KOPEKS = 2_147_483_647
@@ -64,10 +66,14 @@ class PurchaseQuote:
 
 def purchase_parameters(request) -> dict[str, Any]:
     """Exclude transport IDs from the immutable identity of the order."""
-    return {
+    parameters = {
         key: getattr(request, key, None)
         for key in ('tariff_id', 'period_days', 'traffic_gb', 'subscription_id', 'selected_device_limit')
     }
+    if getattr(request, 'as_copy', False) is True:
+        # Только у копий: отпечатки и цитаты обычных покупок не меняются.
+        parameters['as_copy'] = True
+    return parameters
 
 
 def purchase_fingerprint(parameters: dict[str, Any]) -> str:
@@ -117,11 +123,7 @@ async def calculate_purchase_quote(
     No database, wallet or panel writes are performed. Confirmation must resolve
     the target again under the wallet lock and compare the agreed terms.
     """
-    if type(period_days) is not int or period_days < 1:
-        raise PurchaseQuoteError('invalid_period')
-    if tariff.is_daily and period_days != 1:
-        raise PurchaseQuoteError('invalid_period')
-    if not tariff.has_configured_price_for_period(period_days):
+    if not is_tariff_period_offered(tariff, period_days):
         raise PurchaseQuoteError('invalid_period')
     validate_purchase_duration(period_days, subscription, now=now)
 
@@ -138,15 +140,18 @@ async def calculate_purchase_quote(
             raise PurchaseQuoteError('invalid_traffic')
         custom_traffic = traffic_limit = traffic_gb
 
+    devices_billing_version = (
+        1
+        if tariff.is_daily and devices.selectable
+        else resolve_daily_devices_billing_version(tariff, subscription, devices.effective_limit)
+    )
     pricing = await pricing_engine.calculate_tariff_purchase_price(
         tariff,
         period_days,
         device_limit=devices.effective_limit,
         custom_traffic_gb=custom_traffic,
         user=user,
-        daily_devices_billing_version=1
-        if tariff.is_daily and devices.selectable
-        else getattr(subscription, 'daily_devices_billing_version', 0),
+        daily_devices_billing_version=devices_billing_version,
     )
     for amount in (
         pricing.base_price,
@@ -177,9 +182,7 @@ async def calculate_purchase_quote(
         next_daily = PricingEngine.daily_subscription_price(
             SimpleNamespace(
                 device_limit=devices.effective_limit,
-                daily_devices_billing_version=1
-                if devices.selectable
-                else getattr(subscription, 'daily_devices_billing_version', 0),
+                daily_devices_billing_version=devices_billing_version,
             ),
             tariff,
             user,

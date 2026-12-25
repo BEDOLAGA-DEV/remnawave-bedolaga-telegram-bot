@@ -30,7 +30,7 @@ from app.utils.pricing_utils import (
     calculate_prorated_price,
 )
 
-from .common import _get_period_hint_from_subscription, logger
+from .common import _get_period_hint_from_subscription, answer_saved, logger
 from .summary import present_subscription_summary
 
 
@@ -45,10 +45,7 @@ async def handle_add_countries(callback: types.CallbackQuery, db_user: User, db:
     if not await _should_show_countries_management(db_user):
         texts = get_texts(db_user.language)
         await callback.answer(
-            texts.t(
-                'COUNTRY_MANAGEMENT_UNAVAILABLE',
-                'ℹ️ Управление серверами недоступно - доступен только один сервер',
-            ),
+            texts.t('COUNTRY_MANAGEMENT_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -60,7 +57,7 @@ async def handle_add_countries(callback: types.CallbackQuery, db_user: User, db:
 
     if not subscription or subscription.is_trial:
         await callback.answer(
-            texts.t('PAID_FEATURE_ONLY', '⚠ Эта функция доступна только для платных подписок'),
+            texts.t('PAID_FEATURE_ONLY'),
             show_alert=True,
         )
         return
@@ -83,23 +80,10 @@ async def handle_add_countries(callback: types.CallbackQuery, db_user: User, db:
     current_list = (
         '\n'.join(f'• {name}' for name in current_countries_names)
         if current_countries_names
-        else texts.t('COUNTRY_MANAGEMENT_NONE', 'Нет подключенных стран')
+        else texts.t('COUNTRY_MANAGEMENT_NONE')
     )
 
-    text = texts.t(
-        'COUNTRY_MANAGEMENT_PROMPT',
-        (
-            '🌍 <b>Управление странами подписки</b>\n\n'
-            '📋 <b>Текущие страны ({current_count}):</b>\n'
-            '{current_list}\n\n'
-            '💡 <b>Инструкция:</b>\n'
-            '✅ - страна подключена\n'
-            '➕ - будет добавлена (платно)\n'
-            '➖ - будет отключена (бесплатно)\n'
-            '⚪ - не выбрана\n\n'
-            '⚠️ <b>Важно:</b> Повторное подключение отключенных стран будет платным!'
-        ),
-    ).format(
+    text = texts.t('COUNTRY_MANAGEMENT_PROMPT').format(
         current_count=len(current_countries),
         current_list=current_list,
     )
@@ -174,7 +158,7 @@ async def handle_manage_country(callback: types.CallbackQuery, db_user: User, db
     if not subscription or subscription.is_trial:
         texts = get_texts(db_user.language)
         await callback.answer(
-            texts.t('PAID_FEATURE_ONLY_SHORT', '⚠ Только для платных подписок'),
+            texts.t('PAID_FEATURE_ONLY_SHORT'),
             show_alert=True,
         )
         return
@@ -188,10 +172,7 @@ async def handle_manage_country(callback: types.CallbackQuery, db_user: User, db
     if country_uuid not in allowed_country_ids:
         texts = get_texts(db_user.language)
         await callback.answer(
-            texts.t(
-                'COUNTRY_NOT_AVAILABLE_PROMOGROUP',
-                '❌ Сервер недоступен для вашей промогруппы',
-            ),
+            texts.t('COUNTRY_NOT_AVAILABLE_PROMOGROUP'),
             show_alert=True,
         )
         return
@@ -234,6 +215,26 @@ async def handle_manage_country(callback: types.CallbackQuery, db_user: User, db
     await callback.answer()
 
 
+async def _after_countries_saved(
+    db: AsyncSession, db_user: User, subscription, transaction, amount_kopeks: int, description: str
+) -> None:
+    """После commit смены серверов: события платежа и доставка в панель (сбой забирает очередь)."""
+    if transaction is not None:
+        from app.database.crud.transaction import emit_transaction_side_effects
+
+        await emit_transaction_side_effects(
+            db,
+            transaction,
+            amount_kopeks=amount_kopeks,
+            user_id=db_user.id,
+            type=TransactionType.SUBSCRIPTION_PAYMENT,
+            description=description,
+        )
+    from app.services.remnawave_retry_queue import deliver_paid_change
+
+    await deliver_paid_change(SubscriptionService(), db, subscription, db_user, create=False)
+
+
 async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     logger.info('🔧 Применение изменений стран')
 
@@ -259,7 +260,7 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
 
     if not added and not removed:
         await callback.answer(
-            texts.t('COUNTRY_CHANGES_NOT_FOUND', '⚠️ Изменения не обнаружены'),
+            texts.t('COUNTRY_CHANGES_NOT_FOUND'),
             show_alert=True,
         )
         return
@@ -276,6 +277,14 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
     # Re-resolve after lock since db_user was refreshed
     subscription, _ = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
+        return
+    # Состав серверов считаем заново под блокировкой: параллельное нажатие уже могло их купить.
+    await db.refresh(subscription, with_for_update=True)
+    current_countries = subscription.connected_squads or []
+    added = [c for c in selected_countries if c not in current_countries]
+    removed = [c for c in current_countries if c not in selected_countries]
+    if not added and not removed:
+        await callback.answer(texts.t('COUNTRY_CHANGES_NOT_FOUND'), show_alert=True)
         return
 
     servers_discount_percent = PricingEngine.get_addon_discount_percent(
@@ -333,19 +342,10 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
 
     if total_cost > 0 and db_user.balance_kopeks < total_cost:
         missing_kopeks = total_cost - db_user.balance_kopeks
-        required_text = texts.t('SUBSCRIPTION_UI_PRICE_FOR_DAYS', '{price} (за {days} дн.)').format(
+        required_text = texts.t('SUBSCRIPTION_UI_PRICE_FOR_DAYS').format(
             price=texts.format_price(total_cost), days=charged_days
         )
-        message_text = texts.t(
-            'ADDON_INSUFFICIENT_FUNDS_MESSAGE',
-            (
-                '⚠️ <b>Недостаточно средств</b>\n\n'
-                'Стоимость услуги: {required}\n'
-                'На балансе: {balance}\n'
-                'Не хватает: {missing}\n\n'
-                'Выберите способ пополнения. Сумма подставится автоматически.'
-            ),
-        ).format(
+        message_text = texts.t('ADDON_INSUFFICIENT_FUNDS_MESSAGE').format(
             required=required_text,
             balance=texts.format_price(db_user.balance_kopeks, round_kopeks=False),
             missing=texts.format_price(missing_kopeks, round_kopeks=False),
@@ -366,33 +366,38 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
     # Проверяем, что пользователь не пытается отключить все страны (должна остаться хотя бы 1 страна)
     if len(selected_countries) == 0:
         await callback.answer(
-            texts.t(
-                'COUNTRIES_MINIMUM_REQUIRED',
-                '❌ Нельзя отключить все страны. Должна быть подключена хотя бы одна страна.',
-            ),
+            texts.t('COUNTRIES_MINIMUM_REQUIRED'),
             show_alert=True,
         )
         return
 
+    saved = False
     try:
+        transaction = None
+        description = f'Добавление стран к подписке: {", ".join(added_names)} за {charged_days} дн.'
         if added and total_cost > 0:
-            success = await subtract_user_balance(
-                db, db_user, total_cost, f'Добавление стран: {", ".join(added_names)} за {charged_days} дн.'
-            )
+            success = await subtract_user_balance(db, db_user, total_cost, description, commit=False)
             if not success:
                 await callback.answer(
-                    texts.t('PAYMENT_CHARGE_ERROR', '⚠️ Ошибка списания средств'),
+                    texts.t('PAYMENT_CHARGE_ERROR'),
                     show_alert=True,
                 )
                 return
 
-            await create_transaction(
+            transaction = await create_transaction(
                 db=db,
                 user_id=db_user.id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 amount_kopeks=total_cost,
-                description=f'Добавление стран к подписке: {", ".join(added_names)} за {charged_days} дн.',
+                description=description,
+                commit=False,
             )
+
+        # Списание, запись о платеже и серверы — один commit: add_subscription_servers
+        # фиксирует всё, что уже отправлено в базу.
+        subscription.connected_squads = selected_countries
+        subscription.updated_at = datetime.now(UTC)
+        await db.flush()
 
         if added:
             from app.database.crud.server_squad import add_user_to_servers, get_server_ids_by_uuids
@@ -401,8 +406,8 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
             added_server_ids = await get_server_ids_by_uuids(db, added)
 
             if added_server_ids:
-                await add_subscription_servers(db, subscription, added_server_ids, added_server_prices)
                 await add_user_to_servers(db, added_server_ids)
+                await add_subscription_servers(db, subscription, added_server_ids, added_server_prices)
 
                 logger.info(
                     '📊 Добавлены серверы с ценами за дн.',
@@ -410,23 +415,9 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
                     value=list(zip(added_server_ids, added_server_prices, strict=False)),
                 )
 
-        subscription.connected_squads = selected_countries
-        subscription.updated_at = datetime.now(UTC)
         await db.commit()
-
-        subscription_service = SubscriptionService()
-        try:
-            await subscription_service.update_remnawave_user(db, subscription, sync_squads=True)
-        except Exception as rw_err:
-            logger.error('Ошибка синхронизации с RemnaWave при смене стран', error=rw_err)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-                remnawave_retry_queue.enqueue(
-                    subscription_id=subscription.id,
-                    user_id=subscription.user_id,
-                    action='update',
-                )
+        saved = True
+        await _after_countries_saved(db, db_user, subscription, transaction, total_cost, description)
 
         await db.refresh(subscription)
 
@@ -440,54 +431,29 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
         except Exception as e:
             logger.error('Ошибка отправки уведомления об изменении серверов', error=e)
 
-        success_text = texts.t(
-            'COUNTRY_CHANGES_SUCCESS_HEADER',
-            '✅ <b>Страны успешно обновлены!</b>\n\n',
-        )
+        success_text = texts.t('COUNTRY_CHANGES_SUCCESS_HEADER')
 
         if added_names:
-            success_text += texts.t(
-                'COUNTRY_CHANGES_ADDED_HEADER',
-                '➕ <b>Добавлены страны:</b>\n',
-            )
+            success_text += texts.t('COUNTRY_CHANGES_ADDED_HEADER')
             success_text += '\n'.join(f'• {name}' for name in added_names)
             if total_cost > 0:
-                success_text += '\n' + texts.t(
-                    'COUNTRY_CHANGES_CHARGED',
-                    '💰 Списано: {amount} (за {days} дн.)',
-                ).format(
+                success_text += '\n' + texts.t('COUNTRY_CHANGES_CHARGED').format(
                     amount=texts.format_price(total_cost),
                     days=charged_days,
                 )
                 if total_discount > 0:
-                    success_text += texts.t(
-                        'COUNTRY_CHANGES_DISCOUNT_INFO',
-                        ' (скидка {percent}%: -{amount})',
-                    ).format(
+                    success_text += texts.t('COUNTRY_CHANGES_DISCOUNT_INFO').format(
                         percent=servers_discount_percent,
                         amount=texts.format_price(total_discount),
                     )
             success_text += '\n'
 
         if removed_names:
-            success_text += '\n' + texts.t(
-                'COUNTRY_CHANGES_REMOVED_HEADER',
-                '➖ <b>Отключены страны:</b>\n',
-            )
+            success_text += '\n' + texts.t('COUNTRY_CHANGES_REMOVED_HEADER')
             success_text += '\n'.join(f'• {name}' for name in removed_names)
-            success_text += (
-                '\n'
-                + texts.t(
-                    'COUNTRY_CHANGES_REMOVED_WARNING',
-                    'ℹ️ Повторное подключение будет платным',
-                )
-                + '\n'
-            )
+            success_text += '\n' + texts.t('COUNTRY_CHANGES_REMOVED_WARNING') + '\n'
 
-        success_text += '\n' + texts.t(
-            'COUNTRY_CHANGES_ACTIVE_COUNT',
-            '🌐 <b>Активных стран:</b> {count}',
-        ).format(count=len(selected_countries))
+        success_text += '\n' + texts.t('COUNTRY_CHANGES_ACTIVE_COUNT').format(count=len(selected_countries))
 
         await callback.message.edit_text(
             success_text, reply_markup=get_back_keyboard(db_user.language), parse_mode='HTML'
@@ -503,8 +469,12 @@ async def apply_countries_changes(callback: types.CallbackQuery, db_user: User, 
         )
 
     except Exception as e:
+        await db.rollback()
         logger.error('⚠️ Ошибка применения изменений', error=e)
-        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(db_user.language))
+        if saved:
+            await answer_saved(callback, texts)
+        else:
+            await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(texts.language))
 
     await callback.answer()
 
@@ -516,7 +486,7 @@ async def select_country(callback: types.CallbackQuery, state: FSMContext, db_us
 
     if 'period_days' not in data:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_CHECKOUT_STALE', '❌ Данные подписки устарели. Начните оформление заново.'),
+            texts.t('SUBSCRIPTION_UI_CHECKOUT_STALE'),
             show_alert=True,
         )
         return
@@ -532,7 +502,7 @@ async def select_country(callback: types.CallbackQuery, state: FSMContext, db_us
 
     if country_uuid not in allowed_country_ids and country_uuid not in selected_countries:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_SERVER_GROUP_UNAVAILABLE', '❌ Сервер недоступен для вашей промогруппы'),
+            texts.t('SUBSCRIPTION_UI_SERVER_GROUP_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -563,7 +533,7 @@ async def countries_continue(callback: types.CallbackQuery, state: FSMContext, d
 
     if not data.get('countries'):
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_SELECT_COUNTRY', '⚠️ Выберите хотя бы одну страну!'),
+            texts.t('SUBSCRIPTION_UI_SELECT_COUNTRY'),
             show_alert=True,
         )
         return
@@ -586,7 +556,7 @@ async def countries_continue(callback: types.CallbackQuery, state: FSMContext, d
 def _localize_fallback_countries(countries: list[dict], language: str | None) -> list[dict]:
     """Localize only our synthetic fallback; keep cached/operator names intact."""
     return [
-        {**country, 'name': get_texts(language).t('SUBSCRIPTION_UI_FREE_SERVER', '🆓 Бесплатный сервер')}
+        {**country, 'name': get_texts(language).t('SUBSCRIPTION_UI_FREE_SERVER')}
         if country.get('uuid') == 'default-free'
         else country
         for country in countries
@@ -721,7 +691,6 @@ async def handle_add_country_to_subscription(
 
     country_uuid = callback.data.split('_')[1]
     data = await state.get_data()
-    logger.info('🔍 Данные состояния', data=data)
 
     selected_countries = data.get('countries', [])
     countries = await _get_available_countries(db_user.promo_group_id, language=db_user.language)
@@ -729,9 +698,7 @@ async def handle_add_country_to_subscription(
 
     if country_uuid not in allowed_country_ids and country_uuid not in selected_countries:
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t(
-                'SUBSCRIPTION_UI_SERVER_GROUP_UNAVAILABLE', '❌ Сервер недоступен для вашей промогруппы'
-            ),
+            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_SERVER_GROUP_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -853,7 +820,7 @@ async def confirm_add_countries_to_subscription(
 
     if not new_countries and not removed_countries:
         await callback.answer(
-            texts.t('SUBSCRIPTION_UI_NO_CHANGES', '⚠️ Изменения не обнаружены'),
+            texts.t('SUBSCRIPTION_UI_NO_CHANGES'),
             show_alert=True,
         )
         return
@@ -863,6 +830,14 @@ async def confirm_add_countries_to_subscription(
     # Re-resolve after lock since db_user was refreshed
     subscription, _ = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
+        return
+    # Состав серверов считаем заново под блокировкой: параллельное нажатие уже могло их купить.
+    await db.refresh(subscription, with_for_update=True)
+    current_countries = subscription.connected_squads or []
+    new_countries = [c for c in selected_countries if c not in current_countries]
+    removed_countries = [c for c in current_countries if c not in selected_countries]
+    if not new_countries and not removed_countries:
+        await callback.answer(texts.t('SUBSCRIPTION_UI_NO_CHANGES'), show_alert=True)
         return
 
     total_price = 0
@@ -905,16 +880,7 @@ async def confirm_add_countries_to_subscription(
 
     if new_countries and total_price > 0 and db_user.balance_kopeks < total_price:
         missing_kopeks = total_price - db_user.balance_kopeks
-        message_text = texts.t(
-            'ADDON_INSUFFICIENT_FUNDS_MESSAGE',
-            (
-                '⚠️ <b>Недостаточно средств</b>\n\n'
-                'Стоимость услуги: {required}\n'
-                'На балансе: {balance}\n'
-                'Не хватает: {missing}\n\n'
-                'Выберите способ пополнения. Сумма подставится автоматически.'
-            ),
-        ).format(
+        message_text = texts.t('ADDON_INSUFFICIENT_FUNDS_MESSAGE').format(
             required=texts.format_price(total_price, round_kopeks=False),
             balance=texts.format_price(db_user.balance_kopeks, round_kopeks=False),
             missing=texts.format_price(missing_kopeks, round_kopeks=False),
@@ -932,73 +898,67 @@ async def confirm_add_countries_to_subscription(
         await callback.answer()
         return
 
+    saved = False
     try:
         # Проверяем, что пользователь не пытается отключить все страны (должна остаться хотя бы 1 страна)
         if len(selected_countries) == 0:
             await callback.answer(
-                texts.t(
-                    'COUNTRIES_MINIMUM_REQUIRED',
-                    '❌ Нельзя отключить все страны. Должна быть подключена хотя бы одна страна.',
-                ),
+                texts.t('COUNTRIES_MINIMUM_REQUIRED'),
                 show_alert=True,
             )
             return
 
+        transaction = None
+        description = f'Добавление стран к подписке: {", ".join(new_countries_names)}'
         if new_countries and total_price > 0:
-            success = await subtract_user_balance(
-                db, db_user, total_price, f'Добавление стран к подписке: {", ".join(new_countries_names)}'
-            )
+            success = await subtract_user_balance(db, db_user, total_price, description, commit=False)
 
             if not success:
                 await callback.answer(
-                    texts.t('SUBSCRIPTION_UI_DEBIT_FAILED', '❌ Ошибка списания средств'),
+                    texts.t('SUBSCRIPTION_UI_DEBIT_FAILED'),
                     show_alert=True,
                 )
                 return
 
-            await create_transaction(
+            transaction = await create_transaction(
                 db=db,
                 user_id=db_user.id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 amount_kopeks=total_price,
-                description=f'Добавление стран к подписке: {", ".join(new_countries_names)}',
+                description=description,
+                commit=False,
             )
 
         subscription.connected_squads = selected_countries
         subscription.updated_at = datetime.now(UTC)
         await db.commit()
-
-        subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription, sync_squads=True)
+        saved = True
+        await _after_countries_saved(db, db_user, subscription, transaction, total_price, description)
 
         await db.refresh(db_user)
         await db.refresh(subscription)
 
-        success_text = texts.t('SUBSCRIPTION_UI_COUNTRIES_UPDATED', '✅ Страны успешно обновлены!\n\n')
+        success_text = texts.t('SUBSCRIPTION_UI_COUNTRIES_UPDATED')
 
         if new_countries_names:
-            success_text += texts.t('SUBSCRIPTION_UI_COUNTRIES_ADDED', '➕ Добавлены страны:\n{countries}\n').format(
+            success_text += texts.t('SUBSCRIPTION_UI_COUNTRIES_ADDED').format(
                 countries=chr(10).join(f'• {name}' for name in new_countries_names)
             )
             if total_price > 0:
-                success_text += texts.t('SUBSCRIPTION_UI_CHARGED_AMOUNT', '💰 Списано: {amount}').format(
-                    amount=texts.format_price(total_price)
-                )
+                success_text += texts.t('SUBSCRIPTION_UI_CHARGED_AMOUNT').format(amount=texts.format_price(total_price))
                 if total_discount_value > 0:
-                    success_text += texts.t(
-                        'SUBSCRIPTION_UI_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount})'
-                    ).format(percent=servers_discount_percent, amount=texts.format_price(total_discount_value))
+                    success_text += texts.t('SUBSCRIPTION_UI_DISCOUNT_SUFFIX').format(
+                        percent=servers_discount_percent, amount=texts.format_price(total_discount_value)
+                    )
                 success_text += '\n'
 
         if removed_countries_names:
-            success_text += texts.t(
-                'SUBSCRIPTION_UI_COUNTRIES_REMOVED', '\n➖ Отключены страны:\n{countries}\n'
-            ).format(countries=chr(10).join(f'• {name}' for name in removed_countries_names))
-            success_text += texts.t('SUBSCRIPTION_UI_RECONNECT_PAID', 'ℹ️ Повторное подключение будет платным\n')
+            success_text += texts.t('SUBSCRIPTION_UI_COUNTRIES_REMOVED').format(
+                countries=chr(10).join(f'• {name}' for name in removed_countries_names)
+            )
+            success_text += texts.t('SUBSCRIPTION_UI_RECONNECT_PAID')
 
-        success_text += texts.t('SUBSCRIPTION_UI_COUNTRIES_ACTIVE', '\n🌍 Активных стран: {count}').format(
-            count=len(selected_countries)
-        )
+        success_text += texts.t('SUBSCRIPTION_UI_COUNTRIES_ACTIVE').format(count=len(selected_countries))
 
         await callback.message.edit_text(success_text, reply_markup=get_back_keyboard(db_user.language))
 
@@ -1010,8 +970,12 @@ async def confirm_add_countries_to_subscription(
         )
 
     except Exception as e:
+        await db.rollback()
         logger.error('Ошибка обновления стран подписки', error=e)
-        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(db_user.language))
+        if saved:
+            await answer_saved(callback, texts)
+        else:
+            await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(texts.language))
 
     await state.clear()
     await callback.answer()

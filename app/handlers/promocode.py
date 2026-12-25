@@ -91,6 +91,14 @@ async def activate_promocode_for_registration(
 
 _NO_SAVED_STATE = object()
 
+# Код, не поместившийся в callback_data (Telegram даёт 64 байта), ждёт выбора подписки здесь.
+_LONG_CODE_KEY = 'promo_sub_code'
+
+
+def _subscription_choice_callback(subscription_id: int, code: str) -> str:
+    data = f'promo_sub:{subscription_id}:{code}'
+    return data if len(data.encode()) <= 64 else f'promo_sub:{subscription_id}:'
+
 
 async def _restore_previous_state(state: FSMContext) -> None:
     """Восстанавливает FSM-состояние, которое было до входа в промокод-флоу."""
@@ -114,10 +122,7 @@ async def process_promocode(message: types.Message, db_user: User, state: FSMCon
 
     if not code:
         await message.answer(
-            texts.t(
-                'PROMOCODE_EMPTY_INPUT',
-                '❌ Введите корректный промокод',
-            ),
+            texts.t('PROMOCODE_EMPTY_INPUT'),
             reply_markup=get_back_keyboard(db_user.language),
         )
         return
@@ -133,10 +138,7 @@ async def process_promocode(message: types.Message, db_user: User, state: FSMCon
     if promo_limiter.is_blocked(message.from_user.id):
         cooldown = promo_limiter.get_block_cooldown(message.from_user.id)
         await message.answer(
-            texts.t(
-                'PROMO_RATE_LIMITED',
-                '⏳ Слишком много попыток. Попробуйте через {cooldown} сек.',
-            ).format(cooldown=cooldown),
+            texts.t('PROMO_RATE_LIMITED').format(cooldown=cooldown),
             reply_markup=get_back_keyboard(db_user.language),
         )
         await _restore_previous_state(state)
@@ -145,10 +147,7 @@ async def process_promocode(message: types.Message, db_user: User, state: FSMCon
     # Лимит на стакинг (макс активаций в день)
     if not promo_limiter.can_activate(message.from_user.id):
         await message.answer(
-            texts.t(
-                'PROMO_DAILY_LIMIT',
-                '❌ Достигнут лимит активаций промокодов на сегодня. Попробуйте завтра.',
-            ),
+            texts.t('PROMO_DAILY_LIMIT'),
             reply_markup=get_back_keyboard(db_user.language),
         )
         await _restore_previous_state(state)
@@ -175,19 +174,18 @@ async def process_promocode(message: types.Message, db_user: User, state: FSMCon
                 [
                     types.InlineKeyboardButton(
                         text=texts.t('PROMOCODE_SUBSCRIPTION_OPTION').format(name=name, days=days),
-                        callback_data=f'promo_sub:{sub["id"]}:{promo_code}',
+                        callback_data=_subscription_choice_callback(sub['id'], promo_code),
                     )
                 ]
             )
         buttons.append([types.InlineKeyboardButton(text=texts.CANCEL, callback_data='back_to_menu')])
         await message.answer(
-            texts.t(
-                'PROMOCODE_SELECT_SUBSCRIPTION',
-                '🎟️ К какой подписке применить промокод?',
-            ),
+            texts.t('PROMOCODE_SELECT_SUBSCRIPTION'),
             reply_markup=types.InlineKeyboardMarkup(inline_keyboard=buttons),
         )
         await _restore_previous_state(state)
+        if any(row[0].callback_data.endswith(':') for row in buttons):
+            await state.update_data({_LONG_CODE_KEY: promo_code})
     else:
         # Записываем неудачную попытку только для not_found (перебор)
         if result['error'] == 'not_found':
@@ -197,39 +195,19 @@ async def process_promocode(message: types.Message, db_user: User, state: FSMCon
         error_messages = {
             'not_found': texts.PROMOCODE_INVALID,
             'expired': texts.PROMOCODE_EXPIRED,
-            'inactive': texts.t('PROMOCODE_INACTIVE', '❌ Промокод деактивирован'),
-            'not_yet_valid': texts.t('PROMOCODE_NOT_YET_VALID', '❌ Промокод ещё не начал действовать'),
+            'inactive': texts.t('PROMOCODE_INACTIVE'),
+            'not_yet_valid': texts.t('PROMOCODE_NOT_YET_VALID'),
             'used': texts.PROMOCODE_USED,
             'already_used_by_user': texts.PROMOCODE_USED,
-            'user_not_found': texts.t('PROMOCODE_USER_NOT_FOUND', '❌ Пользователь не найден'),
-            'not_first_purchase': texts.t(
-                'PROMOCODE_NOT_FIRST_PURCHASE', '❌ Этот промокод доступен только для первой покупки'
-            ),
-            'active_discount_exists': texts.t(
-                'PROMOCODE_ACTIVE_DISCOUNT_EXISTS',
-                '❌ У вас уже есть активная скидка. Используйте её перед активацией новой.',
-            ),
-            'no_subscription_for_days': texts.t(
-                'PROMOCODE_NO_SUBSCRIPTION',
-                '❌ Для активации этого промокода необходима подписка (активная или просроченная).',
-            ),
-            'subscription_not_found': texts.t('PROMOCODE_SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена.'),
-            'traffic_not_applicable': texts.t(
-                'PROMOCODE_TRAFFIC_NOT_APPLICABLE',
-                '❌ Этот промокод даёт только трафик, а у вашей подписки он безлимитный. Код не потрачен.',
-            ),
-            'daily_limit': texts.t(
-                'PROMO_DAILY_LIMIT',
-                '❌ Достигнут лимит активаций промокодов на сегодня. Попробуйте завтра.',
-            ),
-            'trial_subscription_exists': texts.t(
-                'PROMOCODE_TRIAL_SUBSCRIPTION_EXISTS',
-                '❌ У вас уже есть подписка, поэтому триал-промокод применить нельзя.',
-            ),
-            'trial_provisioning_failed': texts.t(
-                'PROMOCODE_TRIAL_PROVISIONING_FAILED',
-                '❌ Не удалось выдать триал прямо сейчас. Попробуйте позже.',
-            ),
+            'user_not_found': texts.t('PROMOCODE_USER_NOT_FOUND'),
+            'not_first_purchase': texts.t('PROMOCODE_NOT_FIRST_PURCHASE'),
+            'active_discount_exists': texts.t('PROMOCODE_ACTIVE_DISCOUNT_EXISTS'),
+            'no_subscription_for_days': texts.t('PROMOCODE_NO_SUBSCRIPTION'),
+            'subscription_not_found': texts.t('PROMOCODE_SUBSCRIPTION_NOT_FOUND'),
+            'traffic_not_applicable': texts.t('PROMOCODE_TRAFFIC_NOT_APPLICABLE'),
+            'daily_limit': texts.t('PROMO_DAILY_LIMIT'),
+            'trial_subscription_exists': texts.t('PROMOCODE_TRIAL_SUBSCRIPTION_EXISTS'),
+            'trial_provisioning_failed': texts.t('PROMOCODE_TRIAL_PROVISIONING_FAILED'),
             'server_error': texts.ERROR,
         }
 
@@ -251,15 +229,37 @@ async def handle_promo_subscription_select(
     try:
         sub_id = int(parts[1])
         code = ':'.join(parts[2:])  # code may contain colons
+        if not code:
+            code = (await state.get_data()).get(_LONG_CODE_KEY) or ''
     except (ValueError, IndexError):
         await callback.answer(texts.t('PROMOCODE_INVALID_SELECTION'), show_alert=True)
+        return
+
+    from app.utils.promo_rate_limiter import promo_limiter, validate_promo_format
+
+    # The code comes from callback_data, which the client controls: same checks as typed input.
+    if not validate_promo_format(code):
+        await callback.answer(texts.t('PROMOCODE_INVALID_SELECTION'), show_alert=True)
+        return
+
+    if promo_limiter.is_blocked(callback.from_user.id):
+        cooldown = promo_limiter.get_block_cooldown(callback.from_user.id)
+        await callback.answer(
+            texts.t('PROMO_RATE_LIMITED').format(cooldown=cooldown),
+            show_alert=True,
+        )
+        return
+
+    if not promo_limiter.can_activate(callback.from_user.id):
+        await callback.answer(
+            texts.t('PROMO_DAILY_LIMIT'),
+            show_alert=True,
+        )
         return
 
     result = await activate_promocode_for_registration(db, db_user.id, code, callback.bot, subscription_id=sub_id)
 
     if result['success']:
-        from app.utils.promo_rate_limiter import promo_limiter
-
         promo_limiter.record_activation(callback.from_user.id)
         if callback.message:
             await callback.message.edit_text(
@@ -267,9 +267,12 @@ async def handle_promo_subscription_select(
                 reply_markup=get_back_keyboard(db_user.language),
             )
     else:
+        if result.get('error') == 'not_found':
+            promo_limiter.record_failed_attempt(callback.from_user.id)
+            promo_limiter.cleanup()
         error_text = texts.PROMOCODE_INVALID
         if result.get('error') == 'subscription_not_found':
-            error_text = texts.t('PROMOCODE_SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена')
+            error_text = texts.t('PROMOCODE_SUBSCRIPTION_NOT_FOUND')
         if callback.message:
             await callback.message.edit_text(error_text, reply_markup=get_back_keyboard(db_user.language))
     await callback.answer()

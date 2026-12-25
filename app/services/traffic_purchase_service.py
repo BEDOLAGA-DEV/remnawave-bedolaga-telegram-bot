@@ -201,8 +201,14 @@ async def finish_traffic_purchase(db, subscription, transaction=None):
     from app.database.crud.transaction import emit_transaction_side_effects
     from app.database.models import TransactionType
     from app.services.recurrent_amount import sync_recurrent_bindings_after_price_change
+    from app.services.user_cart_service import user_cart_service
 
+    subscription_id = subscription.id
     if transaction is not None:
+        # Отложенная докупка больше не нужна: кнопка корзины и автопокупка списали бы деньги ещё раз.
+        cart = await user_cart_service.get_user_cart(transaction.user_id)
+        if cart and cart.get('cart_mode') == 'add_traffic' and cart.get('subscription_id') == subscription_id:
+            await user_cart_service.delete_processed_cart(transaction.user_id, cart)
         await emit_transaction_side_effects(
             db,
             transaction,
@@ -211,7 +217,7 @@ async def finish_traffic_purchase(db, subscription, transaction=None):
             type=TransactionType.SUBSCRIPTION_PAYMENT,
             description=transaction.description,
         )
-    await sync_recurrent_bindings_after_price_change(db, subscription.id)
+    await sync_recurrent_bindings_after_price_change(db, subscription_id)
 
 
 async def prepare_user_tariff_switch(db, subscription):
@@ -227,8 +233,9 @@ async def prepare_user_tariff_switch(db, subscription):
     from app.database.models import TrafficPurchase
     from app.services.cispay_recurrent_guard import require_no_cispay
     from app.services.paid_traffic_reset_service import prepare_admin_tariff_accounting
-    from app.services.traffic_accounting_service import reconcile_account_locked
+    from app.services.traffic_accounting_service import AccountingAccountMissing, reconcile_account_locked
 
+    subscription_id = subscription.id
     # Migration below owns separate transactions and takes the same User lock.
     # This early check must not retain that lock while waiting for migration.
     # Recheck under the returned accounting lease before the caller can charge.
@@ -244,14 +251,71 @@ async def prepare_user_tariff_switch(db, subscription):
                 )
             )
         )
-        if has_packages or mode == 'migrating':
-            subscription, panel = await prepare_traffic_purchase(db, subscription)
+        if (has_packages and await _has_panel_account(db, subscription)) or mode == 'migrating':
+            try:
+                subscription, panel = await prepare_traffic_purchase(db, subscription)
+            except AccountingAccountMissing:
+                # Аккаунта в панели больше нет: расхода не узнать, смена идёт как без учёта.
+                from app.services.remnawave_retry_queue import refresh_expired_rows
+
+                await db.rollback()
+                await refresh_expired_rows(db)  # вызывающий ещё держит тариф и пользователя
+                return await prepare_admin_tariff_accounting(db, await db.get(Subscription, subscription_id))
             await require_no_cispay(db, user_id=subscription.user_id, subscription_id=subscription.id)
             await reconcile_account_locked(db, subscription, panel)
             return subscription, panel
     subscription, panel = await prepare_admin_tariff_accounting(db, subscription)
     await require_no_cispay(db, user_id=subscription.user_id, subscription_id=subscription.id)
     return subscription, panel
+
+
+async def _has_panel_account(db, subscription) -> bool:
+    from app.database.models import User
+
+    row = (
+        await db.execute(
+            select(Subscription.remnawave_id, User.remnawave_id)
+            .join(User, User.id == Subscription.user_id)
+            .where(Subscription.id == subscription.id)
+        )
+    ).one_or_none()
+    return row is not None and any(row)
+
+
+async def settle_packages_before_switch(db, subscription) -> bool:
+    """Принять подписку с пакетами в учёт трафика до смены тарифа со сбросом расхода.
+
+    Без учёта пакет переносился целиком, а счётчик обнулялся: израсходованные гигабайты
+    выдавались ещё раз. Учёт знает остаток, и на новый тариф переходит только он.
+
+    Вызывать до списания денег. True — транзакция закрыта и блокировки отпущены: вызывающий
+    начинает операцию заново, со всеми проверками. Отказ учёта пробрасывается.
+    """
+    from app.database.models import TrafficPurchase
+
+    mode = getattr(subscription, 'traffic_accounting_mode', None) or 'legacy'
+    # Аккаунта в панели уже нет, принимать нечего: повторный заход идёт без учёта.
+    unavailable = db.info.setdefault('packages_without_panel_account', set())
+    if mode == 'managed' or not subscription.traffic_limit_gb or subscription.id in unavailable:
+        return False
+    if mode == 'legacy':
+        packages = await db.scalar(
+            select(TrafficPurchase.id)
+            .where(TrafficPurchase.subscription_id == subscription.id, TrafficPurchase.expires_at > datetime.now(UTC))
+            .limit(1)
+        )
+        if packages is None or not await _has_panel_account(db, subscription):
+            return False
+    await db.commit()  # учёт открывает свои сессии и ждал бы нашу блокировку
+    try:
+        prepared, _panel = await prepare_user_tariff_switch(db, subscription)
+    except BaseException:
+        await db.rollback()
+        raise
+    if prepared.traffic_accounting_mode != 'managed':
+        unavailable.add(prepared.id)
+    await db.commit()
+    return True
 
 
 async def lock_daily_accounting_subscription(db, subscription, user_id):

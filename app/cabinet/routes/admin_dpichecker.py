@@ -55,6 +55,7 @@ download_router = APIRouter(prefix='/dpichecker', tags=['Cabinet Admin DPI//CHEC
 
 DownloadKind = Literal['report', 'noisy']
 DOWNLOAD_TTL_SECONDS = 5 * 60
+DOWNLOAD_TOKEN_PURPOSE = 'dpichecker'
 TELEGRAM_WEB_ORIGIN = 'https://web.telegram.org'
 
 GATEWAY_DETAIL = (
@@ -431,7 +432,7 @@ async def download_link(
         await _service()._action(db, action_id, 'check' if kind == 'report' else 'noisy')
     except Exception as exc:
         raise _http(exc) from exc
-    token = make_media_token(f'dpichecker:{kind}:{action_id}', ttl_seconds=DOWNLOAD_TTL_SECONDS)
+    token = make_media_token(f'{kind}:{action_id}', purpose=DOWNLOAD_TOKEN_PURPOSE, ttl_seconds=DOWNLOAD_TTL_SECONDS)
     url = public_url(request, request.url_for('dpichecker_signed_download', kind=kind, action_id=action_id))
     return DownloadLinkOut(url=f'{url}?token={token}', file_name=_download_name(kind, action_id))
 
@@ -443,7 +444,7 @@ async def signed_download(
     token: str = Query(''),
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> Response:
-    if not _verify_media_token(f'dpichecker:{kind}:{action_id}', token):
+    if not _verify_media_token(f'{kind}:{action_id}', token, purpose=DOWNLOAD_TOKEN_PURPOSE):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Файл не найден')
     try:
         method = _service().report_csv if kind == 'report' else _service().noisy_csv

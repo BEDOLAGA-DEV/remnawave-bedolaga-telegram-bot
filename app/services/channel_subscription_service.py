@@ -7,6 +7,7 @@ Architecture for 100k+ users:
 """
 
 import asyncio
+import time
 from datetime import UTC, datetime
 
 import structlog
@@ -39,12 +40,17 @@ GOOD_STATUSES = (ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR, ChatMe
 # How long a DB record is considered fresh (no API call needed)
 DB_FRESHNESS_SECONDS = 1800  # 30 min
 
+# The cabinet asks on every request, so a stored "not a member" is re-checked at most
+# this often per user. Shorter than the 5 s pause of the cabinet's check button.
+_RECHECK_INTERVAL_SECONDS = 4.0
+
 
 class ChannelSubscriptionService:
     """Centralized service for channel subscription verification."""
 
     def __init__(self, bot: Bot | None = None):
         self.bot = bot
+        self._rechecked_at: dict[int, float] = {}
 
     # -- Public API ---------------------------------------------------------------
 
@@ -114,11 +120,19 @@ class ChannelSubscriptionService:
         self,
         telegram_id: int,
         channels: list[dict],
+        *,
+        force_api: bool = False,
     ) -> dict[str, bool]:
         """Internal: check subscriptions for a given list of channels.
 
         Avoids double-fetching required_channels when called from
         get_unsubscribed_channels or get_channels_with_status.
+
+        ``force_api`` — the user pressed "check subscription": Redis and the
+        stored rows are not trusted, every channel is asked via the API. If the
+        API cannot answer (the bot cannot see the channel's members), the user
+        is let through like a new user would be, instead of being held by an old
+        stored "not a member".
         """
         if not channels:
             return {}
@@ -128,7 +142,7 @@ class ChannelSubscriptionService:
 
         # Layer 1: Redis cache (single MGET round-trip)
         all_channel_ids = [ch['channel_id'] for ch in channels]
-        cached_statuses = await ChannelSubCache.get_sub_statuses(telegram_id, all_channel_ids)
+        cached_statuses = {} if force_api else await ChannelSubCache.get_sub_statuses(telegram_id, all_channel_ids)
         for ch in channels:
             channel_id = ch['channel_id']
             cached = cached_statuses.get(channel_id)
@@ -148,7 +162,7 @@ class ChannelSubscriptionService:
                     channel_id = ch['channel_id']
                     sub = sub_map.get(channel_id)
 
-                    if sub and sub.checked_at:
+                    if sub and sub.checked_at and not force_api:
                         age = (datetime.now(UTC) - sub.checked_at).total_seconds()
                         if age < DB_FRESHNESS_SECONDS:
                             result[channel_id] = sub.is_member
@@ -166,6 +180,20 @@ class ChannelSubscriptionService:
                 for ch in channels_needing_api:
                     check_result = await self._rate_limited_check(telegram_id, ch['channel_id'])
                     if check_result is None:
+                        if force_api:
+                            # The user asked to re-check and the API cannot answer:
+                            # an old stored "not a member" would hold them forever,
+                            # since nothing can ever confirm the join. Let them
+                            # through like a user without a stored row.
+                            logger.warning(
+                                'Channel membership cannot be checked, letting the user through',
+                                telegram_id=telegram_id,
+                                channel_id=ch['channel_id'],
+                            )
+                            result[ch['channel_id']] = True
+                            await upsert_user_channel_sub(db, telegram_id, ch['channel_id'], True)
+                            await ChannelSubCache.set_sub_status(telegram_id, ch['channel_id'], True)
+                            continue
                         # Uncertain — keep last known DB value if any, otherwise
                         # default to True so a transient API hiccup never punishes
                         # a paying user (Telegram bug #313502).
@@ -196,9 +224,13 @@ class ChannelSubscriptionService:
 
         return result
 
-    async def is_user_subscribed_to_all(self, telegram_id: int) -> bool:
+    async def is_user_subscribed_to_all(self, telegram_id: int, *, force_api: bool = False) -> bool:
         """Quick check: is user subscribed to ALL required channels?"""
-        subs = await self.check_user_subscriptions(telegram_id)
+        if force_api:
+            channels = await self.get_required_channels()
+            subs = await self._check_user_subscriptions_for_channels(telegram_id, channels, force_api=True)
+        else:
+            subs = await self.check_user_subscriptions(telegram_id)
         if not subs:
             return True  # No required channels = subscribed
         return all(subs.values())
@@ -214,10 +246,39 @@ class ChannelSubscriptionService:
                 unsubscribed.append(ch)
         return unsubscribed
 
-    async def get_channels_with_status(self, telegram_id: int) -> list[dict]:
-        """Get all required channels with per-channel subscription status (for cabinet API)."""
+    def _may_recheck(self, telegram_id: int) -> bool:
+        now = time.monotonic()
+        if now - self._rechecked_at.get(telegram_id, -_RECHECK_INTERVAL_SECONDS) < _RECHECK_INTERVAL_SECONDS:
+            return False
+        self._rechecked_at = {
+            user: checked for user, checked in self._rechecked_at.items() if now - checked < _RECHECK_INTERVAL_SECONDS
+        }
+        self._rechecked_at[telegram_id] = now
+        return True
+
+    async def _recheck_missing(self, telegram_id: int, subs: dict[str, bool]) -> None:
+        """Ask Telegram again about the channels a stored answer calls unjoined; update ``subs`` in place."""
+        missing = [channel_id for channel_id, is_member in subs.items() if not is_member]
+        if not missing or not self.bot or not self._may_recheck(telegram_id):
+            return
+        for channel_id in missing:
+            # None means "could not determine": the stored answer stays.
+            if await self._rate_limited_check(telegram_id, channel_id):
+                subs[channel_id] = True
+                await self.on_user_joined(telegram_id, channel_id)
+
+    async def get_channels_with_status(
+        self, telegram_id: int, *, force_api: bool = False, recheck_missing: bool = False
+    ) -> list[dict]:
+        """Get all required channels with per-channel subscription status (for cabinet API).
+
+        ``recheck_missing`` — for surfaces without their own "check" call: someone who has just
+        joined must not wait until the stored "not a member" expires. Members cost no API calls.
+        """
         channels = await self.get_required_channels()
-        subs = await self._check_user_subscriptions_for_channels(telegram_id, channels)
+        subs = await self._check_user_subscriptions_for_channels(telegram_id, channels, force_api=force_api)
+        if recheck_missing:
+            await self._recheck_missing(telegram_id, subs)
 
         result = []
         for ch in channels:

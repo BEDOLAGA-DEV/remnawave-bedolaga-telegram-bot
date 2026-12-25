@@ -179,6 +179,10 @@ if 'yookassa' not in sys.modules:
             self.data['receipt'] = value
             return self
 
+        def set_save_payment_method(self, value):
+            self.data['save_payment_method'] = value
+            return self
+
         def set_payment_method_data(self, value):
             self.data['payment_method_data'] = value
             return self
@@ -208,6 +212,45 @@ if 'yookassa' not in sys.modules:
     sys.modules['yookassa.domain.common.confirmation_type'] = confirmation_module
     sys.modules['yookassa.domain.exceptions'] = exceptions_module
     sys.modules['yookassa.domain.exceptions.not_found_error'] = not_found_module
+
+
+def _drop_shared_remnawave_sessions() -> None:
+    from app.external.remnawave_api import RemnaWaveAPI
+
+    for session, _loop in RemnaWaveAPI._shared_sessions.values():
+        if not session.closed:
+            # Loop теста уже закрыт — закрыть транспорты нельзя, только отвязать коннектор.
+            session.detach()
+    RemnaWaveAPI._shared_sessions.clear()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_shared_remnawave_sessions():
+    """Общая HTTP-сессия RemnaWaveAPI привязана к loop, а у каждого теста свой loop."""
+    _drop_shared_remnawave_sessions()
+    yield
+    _drop_shared_remnawave_sessions()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_default_strategy_reconcile():
+    """Ворота и флаги сверки общей стратегии сброса — состояние процесса, не теста."""
+    from app.services import traffic_reset_strategy_change as change
+
+    saved = (change._settled, change._managed_pending, change._kick)
+    change._settled, change._managed_pending, change._kick = False, True, None
+    yield
+    change._settled, change._managed_pending, change._kick = saved
+
+
+@pytest.fixture(autouse=True)
+def _raffle_pii_keyring():
+    """Связка ключей анкет кэшируется в памяти процесса, а база у каждого теста своя."""
+    from app.services.raffle import pii
+
+    pii.reset_cache()
+    yield
+    pii.reset_cache()
 
 
 @pytest.fixture

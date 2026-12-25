@@ -15,6 +15,7 @@ from app.services.apple_iap import (
     AppleIAPNotificationService,
     apple_iap_fulfillment_service,
 )
+from app.webapi.dependencies import has_valid_api_token
 
 
 logger = structlog.get_logger(__name__)
@@ -63,7 +64,9 @@ def create_apple_iap_router(bot: Any = None) -> APIRouter:
         return JSONResponse({'status': 'ok', 'reason': reason})
 
     @router.get('/health/apple-iap')
-    async def apple_iap_health() -> JSONResponse:
+    async def apple_iap_health(request: Request) -> JSONResponse:
+        if not await has_valid_api_token(request):
+            return JSONResponse({'status': 'ok'})
         return JSONResponse(
             {
                 'status': 'ok',

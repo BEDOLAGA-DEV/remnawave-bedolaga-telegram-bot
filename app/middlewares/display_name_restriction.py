@@ -15,6 +15,7 @@ from aiogram.types import (
 
 from app.config import settings
 from app.localization.texts import get_texts
+from app.utils.payment_confirmation import is_payment_confirmation
 from app.utils.support_access import is_support_handler
 
 
@@ -78,7 +79,7 @@ class DisplayNameRestrictionMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
-        if is_support_handler(event, data):
+        if is_payment_confirmation(event) or is_support_handler(event, data):
             return await handler(event, data)
 
         user: TgUser | None = None
@@ -102,11 +103,7 @@ class DisplayNameRestrictionMiddleware(BaseMiddleware):
             suspicious_value = display_name if display_suspicious else username
             language = self._resolve_language(user, data)
             texts = get_texts(language)
-            warning = texts.get(
-                'SUSPICIOUS_DISPLAY_NAME_BLOCKED',
-                '🚫 Ваше отображаемое имя похоже на ссылку или служебный аккаунт. '
-                'Пожалуйста, измените имя и попробуйте снова.',
-            )
+            warning = texts.get('SUSPICIOUS_DISPLAY_NAME_BLOCKED')
 
             logger.warning(
                 '🚫 DisplayNameRestriction: user blocked due to suspicious name',

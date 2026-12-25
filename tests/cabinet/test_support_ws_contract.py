@@ -334,6 +334,8 @@ async def test_support_ws_reply_notifies_legacy_user_websocket(monkeypatch) -> N
 
 @pytest.mark.asyncio
 async def test_privileged_ws_reply_writes_permission_audit_without_sensitive_payload(monkeypatch) -> None:
+    # The forwarded address is taken only from a configured proxy peer.
+    monkeypatch.setattr(support_ws.settings, 'CABINET_TRUSTED_PROXIES', '127.0.0.1')
     session = _session()
     session.context.role = 'support'
     session.context.user.id = 20
@@ -396,6 +398,8 @@ async def test_privileged_ws_reply_writes_permission_audit_without_sensitive_pay
 
 @pytest.mark.asyncio
 async def test_privileged_ws_status_update_writes_permission_audit(monkeypatch) -> None:
+    # The forwarded address is taken only from a configured proxy peer.
+    monkeypatch.setattr(support_ws.settings, 'CABINET_TRUSTED_PROXIES', '127.0.0.1')
     session = _session()
     session.context.role = 'admin'
     session.context.user.id = 20

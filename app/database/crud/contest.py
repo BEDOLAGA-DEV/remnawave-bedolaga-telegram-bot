@@ -148,13 +148,6 @@ async def finish_round(db: AsyncSession, round_obj: ContestRound) -> ContestRoun
     return round_obj
 
 
-async def increment_winner_count(db: AsyncSession, round_obj: ContestRound) -> ContestRound:
-    round_obj.winners_count += 1
-    await db.commit()
-    await db.refresh(round_obj)
-    return round_obj
-
-
 # Attempts
 async def get_attempt(db: AsyncSession, round_id: int, user_id: int) -> ContestAttempt | None:
     result = await db.execute(
@@ -175,6 +168,7 @@ async def create_attempt(
     user_id: int,
     answer: str | None,
     is_winner: bool,
+    commit: bool = True,
 ) -> ContestAttempt:
     attempt = ContestAttempt(
         round_id=round_id,
@@ -183,6 +177,9 @@ async def create_attempt(
         is_winner=is_winner,
     )
     db.add(attempt)
+    if not commit:
+        await db.flush()
+        return attempt
     await db.commit()
     await db.refresh(attempt)
     return attempt
@@ -194,11 +191,15 @@ async def update_attempt(
     *,
     answer: str | None = None,
     is_winner: bool = False,
+    commit: bool = True,
 ) -> ContestAttempt:
     """Update existing attempt with answer and winner status."""
     if answer is not None:
         attempt.answer = answer
     attempt.is_winner = is_winner
+    if not commit:
+        await db.flush()
+        return attempt
     await db.commit()
     await db.refresh(attempt)
     return attempt

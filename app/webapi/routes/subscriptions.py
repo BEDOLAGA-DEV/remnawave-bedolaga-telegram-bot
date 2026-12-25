@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.config import settings
 from app.database.crud.server_squad import get_effective_tariff_squad_uuids
 from app.database.crud.subscription import (
+    SubscriptionChangedUnderLock,
     add_subscription_devices,
     add_subscription_squad,
     create_paid_subscription,
@@ -24,6 +25,7 @@ from app.database.crud.subscription import (
 )
 from app.database.crud.user import get_user_by_id
 from app.database.models import Subscription, SubscriptionStatus
+from app.services.remnawave_retry_queue import deliver_paid_change
 from app.services.subscription_service import SubscriptionService
 from app.services.traffic_purchase_service import add_subscription_traffic
 
@@ -283,6 +285,14 @@ async def extend_subscription_endpoint(
             raise ValueError('Failed to update user in Remnawave')
     except HTTPException:
         raise
+    except SubscriptionChangedUnderLock:
+        # Nothing was changed yet; restoring the snapshot taken before the lock
+        # would write the stale state over the change made meanwhile.
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail='Subscription changed while it was being extended; reload it and try again',
+        ) from None
     except Exception:
         logger.exception(
             'Failed to sync subscription with Remnawave during extend',
@@ -324,15 +334,14 @@ async def add_subscription_traffic_endpoint(
 
     # Синхронизируем с RemnaWave и явно включаем пользователя на панели
     service = SubscriptionService()
-    await service.update_remnawave_user(db, subscription)
-
     user = await get_user_by_id(db, subscription.user_id)
+    synced = await deliver_paid_change(service, db, subscription, user, create=False)
     _enable_panel_user_id = (
         subscription.remnawave_id
         if settings.is_multi_tariff_enabled() and subscription.remnawave_id
         else (user.remnawave_id if user else None)
     )
-    if user and _enable_panel_user_id and subscription.status == 'active':
+    if synced is not None and _enable_panel_user_id and subscription.status == 'active':
         await service.enable_remnawave_user(_enable_panel_user_id)
 
     subscription = await _get_subscription(db, subscription.id)
@@ -354,15 +363,14 @@ async def add_subscription_devices_endpoint(
 
     # Синхронизируем с RemnaWave и явно включаем пользователя на панели
     service = SubscriptionService()
-    await service.update_remnawave_user(db, subscription)
-
     user = await get_user_by_id(db, subscription.user_id)
+    synced = await deliver_paid_change(service, db, subscription, user, create=False)
     _enable_panel_user_id = (
         subscription.remnawave_id
         if settings.is_multi_tariff_enabled() and subscription.remnawave_id
         else (user.remnawave_id if user else None)
     )
-    if user and _enable_panel_user_id and subscription.status == 'active':
+    if synced is not None and _enable_panel_user_id and subscription.status == 'active':
         await service.enable_remnawave_user(_enable_panel_user_id)
 
     subscription = await _get_subscription(db, subscription.id)

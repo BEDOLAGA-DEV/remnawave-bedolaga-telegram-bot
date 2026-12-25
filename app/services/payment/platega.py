@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from importlib import import_module
 from typing import Any
 
+import structlog
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,8 +17,14 @@ from app.database.models import PaymentMethod, Subscription, TransactionType
 from app.localization.texts import get_texts
 from app.services.payment.payer_identity import PayerIdentity, resolve_user_payer
 from app.services.platega_service import PlategaService
+from app.services.raffle.classifier import PLATEGA_FIRST_CHARGE_DESCRIPTION
 from app.utils.payment_logger import payment_logger as logger
 from app.utils.user_utils import format_referrer_info
+
+
+# Логгеры платёжных модулей (app.payments) не доходят до админ-чата — споры и
+# чарджбэки по зачисленным платежам сообщаем отдельным логгером вне этих фильтров.
+alert_logger = structlog.get_logger('app.platega_alert')
 
 
 def _parse_next_charge(raw: Any) -> datetime | None:
@@ -41,7 +49,148 @@ class PlategaPaymentMixin:
 
     _SUCCESS_STATUSES = {'CONFIRMED'}
     _FAILED_STATUSES = {'FAILED', 'CANCELED', 'EXPIRED'}
+    # Статусы после зачисления: средства уже на балансе, нужен разбор человеком.
+    _POST_PAYMENT_STATUSES = {'DISPUTED', 'CHARGEBACKED', 'PARTIALLY_REFUNDED'}
+
+    @staticmethod
+    def _alert_platega_post_payment_status(
+        payment: Any,
+        *,
+        previous_status: str | None,
+        new_status: str,
+        source: str,
+    ) -> None:
+        """Тревога админам о споре/чарджбэке/возврате по зачисленному платежу.
+
+        Вызывается после commit и только при смене статуса — ретрай того же
+        коллбека повторно не тревожит. Баланс автоматически не списывается.
+        """
+        alert_logger.error(
+            'Platega: спор или возврат по зачисленному платежу — разобрать вручную',
+            payment_id=payment.id,
+            user_id=payment.user_id,
+            amount_kopeks=payment.amount_kopeks,
+            platega_transaction_id=payment.platega_transaction_id,
+            previous_status=previous_status,
+            new_status=new_status,
+            source=source,
+        )
+
     _PENDING_STATUSES = {'PENDING', 'INPROGRESS'}
+    # docs.platega.com: CHARGEBACKED — «Статус терминальный», вся сумма вернулась плательщику
+    # (чарджбэк проигран или полный возврат); PARTIALLY_REFUNDED — каждый частичный возврат,
+    # refundedAmount — сколько возвращено всего, refundStatus Succeeded/Declined. DISPUTED —
+    # спор открыт, не решён: ничего не сторнируется. Баланс по решению владельца не
+    # списывается — его решает админ, комиссия и билеты сторнируются.
+    _REVERSAL_STATUSES = {'CHARGEBACKED', 'PARTIALLY_REFUNDED'}
+
+    async def _platega_review_refund(
+        self, db: AsyncSession, payment: Any, payload: dict[str, Any], refund_id: Any, *, money_returned: bool
+    ) -> bool:
+        """Частичный возврат без применимой суммы: статус и тревога — по каждому возврату."""
+        from app.services.payment.provider_reversals import after_reversal_commit, mark_review
+
+        platega_crud = import_module('app.database.crud.platega')
+        locked = await platega_crud.get_platega_payment_by_id_for_update(db, payment.id)
+        if not locked:
+            await db.rollback()
+            return False
+        was_paid = bool(locked.is_paid or locked.transaction_id)
+        outcome = mark_review(
+            locked,
+            provider='platega',
+            status='PARTIALLY_REFUNDED',
+            money_returned=money_returned,
+            event_key=f'refund:{refund_id or payload.get("refundedAmount")}:{payload.get("refundStatus")}',
+            refund_status=payload.get('refundStatus'),
+        )
+        locked.status = 'PARTIALLY_REFUNDED'
+        locked.callback_payload = payload
+        if was_paid:
+            locked.is_paid = True
+        locked.updated_at = datetime.now(UTC)
+        await db.commit()
+        await after_reversal_commit(db, outcome)
+        return True
+
+    @staticmethod
+    def _credit_blocked(payment: Any) -> bool:
+        """Под блокировкой строки: возврат/чарджбэк уже учтён — CONFIRMED не зачисляет."""
+        from app.services.payment.provider_reversals import reversal_blocks_credit
+
+        if reversal_blocks_credit(payment):
+            logger.warning('Platega: платёж уже возвращён, оплата не зачисляется', payment_id=payment.id)
+            return True
+        return False
+
+    async def _platega_reversal_outcome(
+        self, db: AsyncSession, payment: Any, payload: dict[str, Any], status_raw: str
+    ) -> bool | None:
+        """Сторно комиссии и билетов по проигранному чарджбэку или частичному возврату.
+
+        Отклонённый возврат или неясная сумма — только статус и тревога по каждому
+        возврату (``_platega_review_refund``). ``False`` — строку платежа не взять.
+        Заголовки X-MerchantId/X-Secret проверены в webserver.
+        """
+        from app.database.models import PaymentMethod, PlategaPayment
+        from app.services.payment.provider_reversals import Reversal, apply_reversal, lock_payment_source
+
+        cumulative = None
+        key = 'chargebacked'
+        if status_raw == 'PARTIALLY_REFUNDED':
+            refund_id = payload.get('refundId')
+            if str(payload.get('refundStatus') or '') != 'Succeeded':
+                # Отклонённый возврат — деньги не двигались; о каждом таком возврате — тревога.
+                return await self._platega_review_refund(db, payment, payload, refund_id, money_returned=False)
+            try:
+                cumulative = int((Decimal(str(payload.get('refundedAmount'))) * 100).to_integral_value())
+                original = int((Decimal(str(payload.get('amount'))) * 100).to_integral_value())
+            except (InvalidOperation, ValueError, TypeError):
+                cumulative = original = None
+            # Единицы — те же, что у суммы платежа: amount совпадает с платежом, возврат не больше.
+            if original != payment.amount_kopeks or cumulative is None or not 0 < cumulative <= payment.amount_kopeks:
+                return await self._platega_review_refund(db, payment, payload, refund_id, money_returned=True)
+            key = f'refund:{refund_id or cumulative}'
+        platega_crud = import_module('app.database.crud.platega')
+        try:
+            await lock_payment_source(db, PlategaPayment, payment.id)
+            locked = await platega_crud.get_platega_payment_by_id_for_update(db, payment.id)
+            if not locked:
+                await db.rollback()
+                return False
+            previous_status = locked.status
+            was_paid = bool(locked.is_paid or locked.transaction_id)
+            outcome = await apply_reversal(
+                db,
+                locked,
+                Reversal(
+                    provider='platega',
+                    payment_method=PaymentMethod.PLATEGA,
+                    status=status_raw,
+                    key=key,
+                    cumulative_kopeks=cumulative,
+                    debit_balance=False,
+                ),
+                payment_amount_kopeks=locked.amount_kopeks,
+            )
+            locked.status = status_raw
+            locked.callback_payload = payload
+            if was_paid:
+                locked.is_paid = True  # факт зачисления липкий
+            locked.updated_at = datetime.now(UTC)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
+        if outcome is not None:
+            from app.services.payment.provider_reversals import after_reversal_commit
+
+            await after_reversal_commit(db, outcome)
+        if was_paid and previous_status != status_raw:
+            self._alert_platega_post_payment_status(
+                locked, previous_status=previous_status, new_status=status_raw, source='webhook'
+            )
+        return True
 
     async def create_platega_payment(
         self,
@@ -277,10 +426,14 @@ class PlategaPaymentMixin:
             description=getattr(tariff, 'name', None) or 'Подписка',
         )
 
-        platega_id = (response or {}).get('transactionId')
+        platega_id = (response or {}).get('transactionId') or (response or {}).get('id')
         if not platega_id:
             raise RuntimeError('Platega не вернула transactionId при создании подписки')
-        redirect_url = (response or {}).get('redirect')
+        # Разбор ответа — статический помощник класса: имя PlategaService в модуле
+        # может быть подменено фабрикой клиента без этого метода.
+        from app.services import platega_service as platega_service_module
+
+        redirect_url = platega_service_module.PlategaService.parse_redirect_url(response)
 
         try:
             record = await sub_crud.create_platega_subscription(
@@ -537,6 +690,12 @@ class PlategaPaymentMixin:
                 )
                 return
 
+            # Срок считаем от строки, перечитанной под lock'ом, как Lava и Cashera:
+            # иначе продление, закоммиченное после db.get, перезаписалось бы
+            # устаревшей датой окончания.
+            from app.database.crud.subscription import _lock_subscription_row, reconcile_tariff_traffic_limit
+
+            await _lock_subscription_row(db, subscription)
             # Оверлей грейса, осевший в подписке, — не её срок: иначе новый период
             # отсчитывался бы от конца грейса.
             from app.services.grace_access_echo import undo_grace_overlay_echo
@@ -544,9 +703,11 @@ class PlategaPaymentMixin:
             await undo_grace_overlay_echo(db, subscription)
             subscription.extend_subscription(record.charge_days)
             # Условия тарифа на новый период: база тарифа + активные докупки.
-            from app.database.crud.subscription import reconcile_tariff_traffic_limit
-
             await reconcile_tariff_traffic_limit(db, subscription)
+            # Как CRUD-продление с paid_period: подтянуть обновление управляемой квоты к новому циклу.
+            from app.services.traffic_paid_period import align_managed_paid_period_refresh
+
+            await align_managed_paid_period_refresh(db, subscription, now=datetime.now(UTC))
 
             # Списание по локально ОТМЕНЁННОЙ записи = удалённая отмена не
             # прошла (сбой Platega в момент cancel). Деньги взяты — продлеваем
@@ -559,6 +720,9 @@ class PlategaPaymentMixin:
             if not was_cancelled:
                 record.status = 'ACTIVE'
             record.last_charge_at = datetime.now(UTC)
+            # Первое списание подписки подтверждает сам пользователь, следующие — автосписания;
+            # описание различает их для розыгрышей (count_recurrent_payments).
+            is_first_charge = (record.charges_success or 0) == 0
             record.charges_success += 1
             record.next_charge_at = _parse_next_charge(fields.next_charge_at)
 
@@ -567,15 +731,15 @@ class PlategaPaymentMixin:
                 user_id=record.user_id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 amount_kopeks=record.amount_kopeks,
-                description='СБП-автопродление Platega',
+                description=PLATEGA_FIRST_CHARGE_DESCRIPTION if is_first_charge else 'СБП-автопродление Platega',
                 payment_method=PaymentMethod.PLATEGA,
                 external_id=charge_id,
                 commit=False,
             )
 
-            from app.services.traffic_base_grant_service import stage_paid_base_grant
+            from app.services.traffic_base_grant_service import stage_collected_payment_grant
 
-            await stage_paid_base_grant(
+            await stage_collected_payment_grant(
                 db,
                 subscription,
                 operation_key=f'platega:payment:{tx.id}',
@@ -630,23 +794,20 @@ class PlategaPaymentMixin:
             # PK) — если синк стоит раньше emit_transaction_side_effects/notify,
             # их чтения record.amount_kopeks/record.user_id падают
             # MissingGreenlet вместо тихого best-effort. Поэтому синк — последним,
-            # а id для лога берём заранее, до вызова, чтобы сам except не упал.
-            subscription_id_for_log = subscription.id
-            try:
-                from app.services.subscription_service import SubscriptionService
+            # а при сбое изменение (и обнуление трафика) довозит очередь.
+            from app.database.models import User
+            from app.services.remnawave_retry_queue import deliver_paid_change
+            from app.services.subscription_service import SubscriptionService
 
-                await SubscriptionService().update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
-                    reset_reason='СБП-автопродление',
-                )
-            except Exception as sync_error:  # best-effort: продление уже в БД, не откатываем
-                logger.warning(
-                    'Синк панели после СБП-автопродления не удался',
-                    error=str(sync_error),
-                    subscription_id=subscription_id_for_log,
-                )
+            await deliver_paid_change(
+                SubscriptionService(),
+                db,
+                subscription,
+                await db.get(User, record.user_id),
+                create=False,
+                reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
+                reset_reason='СБП-автопродление',
+            )
             return
 
         if status in pr.CHARGE_FAILED:
@@ -725,11 +886,11 @@ class PlategaPaymentMixin:
 
             texts = get_texts(user.language)
             messages = {
-                'confirmed': texts.t('SBP_RECURRING_NOTIFY_CONFIRMED', '✅ Подписка продлена автосписанием через СБП.'),
-                'failed': texts.t('SBP_RECURRING_NOTIFY_FAILED', '⚠️ Не удалось списать оплату по СБП-автопродлению.'),
-                'past_due': texts.t('SBP_RECURRING_NOTIFY_PAST_DUE', '⚠️ СБП-автопродление просрочено.'),
-                'cancelled': texts.t('SBP_RECURRING_NOTIFY_CANCELLED', 'ℹ️ СБП-автопродление отменено.'),
-                'activated': texts.t('SBP_RECURRING_NOTIFY_ACTIVATED', '✅ СБП-автопродление активировано.'),
+                'confirmed': texts.t('SBP_RECURRING_NOTIFY_CONFIRMED'),
+                'failed': texts.t('SBP_RECURRING_NOTIFY_FAILED'),
+                'past_due': texts.t('SBP_RECURRING_NOTIFY_PAST_DUE'),
+                'cancelled': texts.t('SBP_RECURRING_NOTIFY_CANCELLED'),
+                'activated': texts.t('SBP_RECURRING_NOTIFY_ACTIVATED'),
             }
             text = messages.get(kind)
             if text:
@@ -759,6 +920,12 @@ class PlategaPaymentMixin:
             logger.warning('Platega webhook: платеж не найден', transaction_id=transaction_id)
             return False
 
+        incoming_status = str(payload.get('status') or '').strip().upper()
+        if incoming_status in self._REVERSAL_STATUSES:
+            outcome = await self._platega_reversal_outcome(db, payment, payload, incoming_status)
+            if outcome is not False:
+                return True
+
         # Lock payment row immediately to prevent concurrent webhook processing (TOCTOU race)
         platega_crud = import_module('app.database.crud.platega')
         locked = await platega_crud.get_platega_payment_by_id_for_update(db, payment.id)
@@ -767,19 +934,32 @@ class PlategaPaymentMixin:
             return False
         payment = locked
 
-        status_raw = str(payload.get('status') or '').upper()
+        status_raw = str(payload.get('status') or '').strip().upper()
         if not status_raw:
             logger.warning('Platega webhook без статуса для платежа', payment_id=payment.id)
             return False
 
         if status_raw in self._SUCCESS_STATUSES:
-            if payment.is_paid:
+            if payment.is_paid or payment.transaction_id:
                 logger.info('Platega платеж уже помечен как оплачен', correlation_id=payment.correlation_id)
                 # Update callback payload without releasing the lock prematurely
                 payment.callback_payload = payload
+                # Статус меняем, только когда is_paid восстанавливается по transaction_id:
+                # ретрай CONFIRMED не должен стирать спор/возврат по зачисленному платежу.
+                if not payment.is_paid:
+                    payment.status = status_raw
+                payment.is_paid = True
                 if transaction_id and not payment.platega_transaction_id:
                     payment.platega_transaction_id = transaction_id
                 payment.updated_at = datetime.now(UTC)
+                await db.commit()
+                return True
+
+            from app.services.payment.provider_reversals import reversal_blocks_credit
+
+            if reversal_blocks_credit(payment):
+                # Чарджбэк/возврат пришёл раньше CONFIRMED: деньги у плательщика, не зачисляем.
+                logger.warning('Platega: платёж уже возвращён, CONFIRMED не зачисляется', payment_id=payment.id)
                 await db.commit()
                 return True
 
@@ -804,18 +984,27 @@ class PlategaPaymentMixin:
                 status=status_raw,
                 callback_payload=payload,
                 platega_transaction_id=transaction_id or None,
-                is_paid=False,
+                # Поздний неуспешный/спорный коллбек не должен затирать факт зачисления средств.
+                is_paid=bool(payment.is_paid or payment.transaction_id),
             )
             logger.info('Platega платеж перешёл в статус', correlation_id=payment.correlation_id, status_raw=status_raw)
             return True
 
+        previous_status = payment.status
+        was_paid = bool(payment.is_paid or payment.transaction_id)
         await payment_module.update_platega_payment(
             db,
             payment=payment,
             status=status_raw,
             callback_payload=payload,
             platega_transaction_id=transaction_id or None,
+            # Факт зачисления липкий: спор/возврат его не отменяет.
+            is_paid=True if was_paid else None,
         )
+        if was_paid and status_raw in self._POST_PAYMENT_STATUSES and previous_status != status_raw:
+            self._alert_platega_post_payment_status(
+                payment, previous_status=previous_status, new_status=status_raw, source='webhook'
+            )
         return True
 
     async def get_platega_payment_status(
@@ -852,9 +1041,16 @@ class PlategaPaymentMixin:
                 locked = await platega_crud.get_platega_payment_by_id_for_update(db, payment.id)
                 if not locked:
                     logger.error('Platega status check: не удалось заблокировать платёж', payment_id=payment.id)
-                elif locked.is_paid:
+                elif locked.is_paid or locked.transaction_id:
                     # Another concurrent handler already processed — skip
                     logger.info('Platega платеж уже оплачен после блокировки', correlation_id=locked.correlation_id)
+                    if not locked.is_paid:
+                        locked.is_paid = True
+                        locked.updated_at = datetime.now(UTC)
+                        await db.commit()
+                    payment = locked
+                elif self._credit_blocked(locked):
+                    await db.commit()
                     payment = locked
                 else:
                     payment = locked
@@ -869,8 +1065,16 @@ class PlategaPaymentMixin:
                     result = await self._finalize_platega_payment(db, payment, remote_payload)
                     if result is not None:
                         payment = result
+            elif (
+                status_changed
+                and remote_status in self._REVERSAL_STATUSES
+                and await self._platega_reversal_outcome(db, payment, remote_payload, remote_status)
+            ):
+                # Ответ API Platega — аутентифицированный источник: сторно как по вебхуку.
+                payment = await payment_module.get_platega_payment_by_id(db, local_payment_id)
             elif status_changed:
                 # Non-success status change — safe to persist without lock
+                previous_status = payment.status
                 payment.status = remote_status
                 payment.metadata_json = {
                     **(getattr(payment, 'metadata_json', {}) or {}),
@@ -878,6 +1082,10 @@ class PlategaPaymentMixin:
                 }
                 payment.updated_at = datetime.now(UTC)
                 await db.commit()
+                if payment.is_paid and remote_status in self._POST_PAYMENT_STATUSES:
+                    self._alert_platega_post_payment_status(
+                        payment, previous_status=previous_status, new_status=remote_status, source='status_check'
+                    )
 
         return {
             'payment': payment,
@@ -1056,6 +1264,7 @@ class PlategaPaymentMixin:
                 user.id,
                 payment.amount_kopeks,
                 getattr(self, 'bot', None),
+                source_transaction_id=transaction.id,
             )
         except Exception as error:
             logger.error('Ошибка обработки реферального пополнения Platega', error=error)
@@ -1092,10 +1301,7 @@ class PlategaPaymentMixin:
                     user.telegram_id,
                     (
                         get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
-                        .t(
-                            'PAYMENT_NOTICE_007',
-                            '✅ <b>Пополнение успешно!</b>\n\n💰 Сумма: {v0}\n🦊 Способ: {v1}\n🆔 Транзакция: {v2}\n\nБаланс пополнен автоматически!',
-                        )
+                        .t('PAYMENT_NOTICE_007')
                         .format(v0=settings.format_price(payment.amount_kopeks), v1=method_title, v2=transaction.id)
                     ),
                     parse_mode='HTML',
@@ -1179,8 +1385,12 @@ async def purchase_tariff_with_sbp_recurring(
     quote_id=None,
     checkout_id=None,
     channel: str = 'cabinet',
+    as_copy: bool = False,
 ) -> dict[str, Any]:
     """Оформление подписки на тариф с оплатой через СБП-автопродление Platega.
+
+    ``as_copy`` — ещё одна копия тарифа, который у человека уже живёт: под неё
+    заводится своя заготовка с ключом копии, живые подписки тарифа не трогаются.
 
     Первое списание Platega = подтверждение привязки в банке, поэтому «купить
     с автооплатой» — это привязка + первый чардж, который продлит/оживит
@@ -1219,6 +1429,7 @@ async def purchase_tariff_with_sbp_recurring(
             checkout_id=checkout_id,
             subscription_id=subscription_id,
             channel=channel,
+            as_copy=as_copy,
         )
         result = await enable_platega_sbp_recurring(db, user_id=user.id, subscription=subscription, tariff=tariff)
         return {**result, 'subscription_id': subscription.id}
@@ -1229,7 +1440,13 @@ async def purchase_tariff_with_sbp_recurring(
         get_subscription_by_user_id,
     )
 
-    if subscription_id is not None:
+    if as_copy:
+        if subscription_id is not None or not settings.is_multi_tariff_enabled():
+            raise ValueError('checkout_conflict')
+        from app.services.recurrent_purchase_selection import resolve_new_copy_placeholder
+
+        subscription = await resolve_new_copy_placeholder(db, user_id=user.id, tariff=tariff)
+    elif subscription_id is not None:
         from app.services.recurrent_purchase_selection import resolve_recurrent_purchase_selection
 
         subscription = await resolve_recurrent_purchase_selection(

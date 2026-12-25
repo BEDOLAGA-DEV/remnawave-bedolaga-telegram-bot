@@ -142,6 +142,8 @@ async def redeem_coupon(db: AsyncSession, token: str, user: User) -> CouponRedem
     period_days = coupon.batch.period_days
     batch_id = coupon.batch_id
     coupon_id = coupon.id
+    user_id = user.id
+    managed = False
 
     # Claim under row lock: reload the row FOR UPDATE and re-check — a
     # concurrent redemption or batch revoke may have won between the two reads.
@@ -159,6 +161,8 @@ async def redeem_coupon(db: AsyncSession, token: str, user: User) -> CouponRedem
 
     try:
         subscription, renewed = await _grant_subscription_days(db, user, tariff, period_days)
+        subscription_id = subscription.id
+        managed = getattr(subscription, 'traffic_accounting_mode', None) == 'managed'
         end_date = subscription.end_date
         traffic_limit_gb = subscription.traffic_limit_gb
         device_limit = subscription.device_limit
@@ -166,6 +170,8 @@ async def redeem_coupon(db: AsyncSession, token: str, user: User) -> CouponRedem
         coupon.status = CouponStatus.REDEEMED.value
         coupon.redeemed_by = user.id
         coupon.redeemed_at = datetime.now(UTC)
+        # Managed traffic accounting delivers only what the transaction already holds.
+        await db.flush()
 
         # create_remnawave_user() commits the session internally on success
         # (persisting claim+grant atomically) and swallows panel/API errors,
@@ -179,9 +185,21 @@ async def redeem_coupon(db: AsyncSession, token: str, user: User) -> CouponRedem
         # changes. Do not remove without re-auditing that contract.
         await db.commit()
     except Exception:
-        logger.exception('Не удалось погасить купон', coupon_id=coupon_id, user_id=user.id)
+        logger.exception('Не удалось погасить купон', coupon_id=coupon_id, user_id=user_id)
         await db.rollback()
-        raise CouponRedemptionError('internal') from None
+        if not managed:
+            raise CouponRedemptionError('internal') from None
+        # Managed accounting commits the grant before it writes to the panel: then the
+        # days are already given and only the delivery is left for the retry queue.
+        await db.refresh(coupon)
+        await db.refresh(user)
+        if coupon.status != CouponStatus.REDEEMED.value or coupon.redeemed_by != user_id:
+            raise CouponRedemptionError('internal') from None
+        from app.services.remnawave_retry_queue import remnawave_retry_queue
+
+        remnawave_retry_queue.enqueue(
+            subscription_id=subscription_id, user_id=user_id, action='update', reset_attempts=True
+        )
 
     logger.info(
         'Купон погашен',

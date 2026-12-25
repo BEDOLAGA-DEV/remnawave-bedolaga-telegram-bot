@@ -95,6 +95,7 @@ class EmailNotificationTemplates:
             NotificationType.GUEST_GIFT_RECEIVED: self._guest_gift_received_template,
             NotificationType.GUEST_CABINET_CREDENTIALS: self._guest_cabinet_credentials_template,
             NotificationType.GUEST_GIFT_LINK_BUYER: self._guest_gift_link_buyer_template,
+            NotificationType.RAFFLE_NOTIFICATION: self._raffle_notification_template,
         }
         webhook_map = {
             NotificationType(type_value): partial(self._webhook_event_email, kind)
@@ -214,6 +215,14 @@ class EmailNotificationTemplates:
         text = texts.get(language, texts['en'])
 
         return f'<p style="text-align: center;"><a href="{self.cabinet_url}" class="button">{text}</a></p>'
+
+    def render_cabinet_notice(self, content_html: str, language: str) -> str:
+        """Готовый фрагмент письма в общем макете, с кнопкой «Открыть личный кабинет».
+
+        Для служебных писем без своего типа в редакторе: кнопка ведёт на главную
+        страницу кабинета и никакого входа сама по себе не даёт.
+        """
+        return self._get_base_template(f'{content_html}{self._get_cabinet_button(language)}', language)
 
     def _link_button(self, url: str, language: str, texts: dict[str, str]) -> str:
         """Кнопка с произвольной ссылкой в том же стиле, что кнопка кабинета."""
@@ -2127,6 +2136,8 @@ class EmailNotificationTemplates:
         # поддержки вполне может содержать угловые скобки («откройте <config>»).
         preview = html.escape(str(context.get('reply_preview', '') or '')).replace('\n', '<br>')
         has_photo = bool(context.get('has_photo'))
+        # Фото описывает отдельная строка; о файле другого типа письмо тоже говорит.
+        has_attachment = bool(context.get('has_attachment'))
 
         subjects = {
             'ru': f'Ответ по тикету #{ticket_id}',
@@ -2143,7 +2154,19 @@ class EmailNotificationTemplates:
             'zh': '<p>回复包含图片，可在个人中心查看。</p>',
             'fa': '<p>پاسخ شامل تصویر است؛ آن را در پنل کاربری مشاهده کنید.</p>',
         }
-        photo_note = photo_notes.get(language, photo_notes['ru']) if has_photo else ''
+        attachment_notes = {
+            'ru': '<p>К ответу приложен файл — он доступен в кабинете.</p>',
+            'en': '<p>The reply includes an attachment — it is available in your dashboard.</p>',
+            'ua': '<p>До відповіді додано файл — він доступний у кабінеті.</p>',
+            'zh': '<p>回复包含附件，可在个人中心查看。</p>',
+            'fa': '<p>پاسخ شامل پیوست است؛ آن را در پنل کاربری مشاهده کنید.</p>',
+        }
+        if has_photo:
+            photo_note = photo_notes.get(language, photo_notes['ru'])
+        elif has_attachment:
+            photo_note = attachment_notes.get(language, attachment_notes['ru'])
+        else:
+            photo_note = ''
 
         bodies = {
             'ru': f"""
@@ -2172,6 +2195,34 @@ class EmailNotificationTemplates:
         return {
             'subject': subjects.get(language, subjects['ru']),
             'body_html': self._get_base_template(bodies.get(language, bodies['ru']), language),
+        }
+
+    def _raffle_notification_template(self, language: str, context: dict[str, Any]) -> dict[str, str]:
+        """Уведомление розыгрыша: тема и текст приходят готовыми из правила или локали.
+
+        ``message_text`` — обычный текст (уже с подставленными значениями), он
+        экранируется здесь; переносы строк становятся ``<br>``.
+        """
+        title = html.escape(str(context.get('raffle_title', '') or ''))
+        message = html.escape(str(context.get('message_text', '') or '')).replace('\n', '<br>')
+        subjects = {
+            'ru': f'Розыгрыш «{title}»',
+            'en': f'Raffle "{title}"',
+            'ua': f'Розіграш «{title}»',
+            'zh': f'抽奖「{title}」',
+            'fa': f'قرعه‌کشی «{title}»',
+        }
+        subject = str(context.get('subject') or '') or subjects.get(language, subjects['ru'])
+        body = f"""
+                <h2>{title}</h2>
+                <div class="highlight">
+                    <p>{message}</p>
+                </div>
+                {self._get_cabinet_button(language)}
+            """
+        return {
+            'subject': subject,
+            'body_html': self._get_base_template(body, language),
         }
 
     # ============================================================================

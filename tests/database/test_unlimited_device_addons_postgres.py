@@ -103,19 +103,26 @@ async def test_unlimited_devices_cannot_be_sold_additional_slots(
             assert len(transactions) == 2
             assert {row.type for row in transactions} == {'subscription_payment', 'refund'}
             assert sum(row.amount_kopeks for row in transactions) == 0
+            if entry == 'telegram_change':
+                # The refunded charge no longer counts as spent (promo-group thresholds).
+                payment = next(row for row in transactions if row.type == 'subscription_payment')
+                assert payment.is_completed is False
         else:
             assert transactions == []
         devices.user_cart_service.save_user_cart.assert_not_awaited()
 
 
+# The cabinet entries ('purchase', 'legacy') charge and add the slots in one
+# commit under the row locks, so no other writer can change the limit between
+# the debit and the grant: see test_device_purchase_holds_lock_postgres.py.
 @pytest.mark.parametrize('mode', ['classic', 'tariff', 'multi'])
-@pytest.mark.parametrize('entry', ['purchase', 'legacy', 'auto', 'telegram_change'])
+@pytest.mark.parametrize('entry', ['auto', 'telegram_change'])
 async def test_unlimited_granted_after_debit_refunds_and_preserves_limit(postgres_database, monkeypatch, mode, entry):
     await test_unlimited_devices_cannot_be_sold_additional_slots(postgres_database, monkeypatch, mode, entry, race=True)
 
 
 @pytest.mark.parametrize('mode', ['classic', 'tariff', 'multi'])
-@pytest.mark.parametrize('entry', ['purchase', 'legacy', 'auto', 'telegram_change'])
+@pytest.mark.parametrize('entry', ['auto', 'telegram_change'])
 async def test_concurrent_device_increase_refunds_with_balanced_ledger(postgres_database, monkeypatch, mode, entry):
     await test_unlimited_devices_cannot_be_sold_additional_slots(
         postgres_database, monkeypatch, mode, entry, race=True, concurrent_limit=10

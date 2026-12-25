@@ -1,4 +1,5 @@
-from app.services.pricing_engine import TariffSwitchPricingUnavailableError
+from app.services.pricing_engine import PricingEngine, TariffSwitchPricingUnavailableError
+from app.services.remnawave_retry_queue import deliver_paid_change
 
 
 """Покупка подписки по тарифам."""
@@ -6,6 +7,7 @@ from app.services.pricing_engine import TariffSwitchPricingUnavailableError
 import asyncio
 import html
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import structlog
@@ -27,14 +29,24 @@ from app.database.crud.tariff import get_tariff_by_id, get_tariffs_for_user
 from app.database.crud.transaction import create_transaction
 from app.database.crud.user import subtract_user_balance
 from app.database.database import AsyncSessionLocal
-from app.database.models import PaymentMethod, Tariff, Transaction, TransactionType, User
+from app.database.models import PaymentMethod, Subscription, Tariff, Transaction, TransactionType, User
 from app.localization.texts import Texts, get_texts
 from app.services.admin_notification_service import AdminNotificationService
 from app.services.panel_sync import should_create_panel_account
 from app.services.subscription_service import SubscriptionService
-from app.services.tariff_switch_policy import remaining_days_for_switch, should_reset_used_traffic
+from app.services.tariff_switch_policy import (
+    TariffSwitchLimits,
+    apply_tariff_traffic_limit,
+    paid_to_free_switch_blocked_for,
+    paid_to_free_switch_message,
+    should_reset_used_traffic,
+    switch_remaining_days,
+    tariff_switch_limits,
+)
+from app.services.traffic_base_grant_service import stage_paid_base_grant
 from app.services.user_cart_service import user_cart_service
 from app.utils.decorators import error_handler
+from app.utils.formatters import format_days_declension
 from app.utils.formatting import format_period, format_price_kopeks, format_traffic
 from app.utils.fsm_selection import mutate_fsm_if_current
 from app.utils.legacy_subscription import is_legacy_subscription as _legacy_subscription
@@ -42,9 +54,17 @@ from app.utils.pricing_utils import calculate_period_device_cost
 from app.utils.promo_offer import get_user_active_promo_discount_percent
 from app.utils.subscription_time import local_days_until
 from app.utils.subscription_utils import (
+    daily_devices_billing_version_after_switch,
+    resolve_daily_devices_billing_version,
     resolve_tariff_cart_traffic,
     resolve_tariff_purchase_device_limit,
-    resolve_tariff_renewal_device_limit,
+)
+
+from .common import (
+    TARIFF_COPY_STATE_KEY,
+    answer_saved,
+    finish_paid_sync,
+    is_tariff_copy_data as _is_tariff_copy_data,
 )
 
 
@@ -99,6 +119,11 @@ async def _resolve_subscription(callback, db_user, db, state=None):
     return await resolve_subscription_from_context(callback, db_user, db, state)
 
 
+def _paid_until_stamp(subscription: Subscription) -> int:
+    """Срок, который клиент видел на экране оплаты: после оплаты он другой, и повторное нажатие не списывает снова."""
+    return int(subscription.end_date.timestamp())
+
+
 async def _resolve_switch_subscription(callback, db_user, db, state=None):
     subscription, selected_id = await _resolve_switch_subscription_target(callback, db_user, db, state)
     if subscription is not None:
@@ -116,8 +141,8 @@ async def _resolve_switch_subscription_target(callback, db_user, db, state=None)
     """Resolve the subscription for tariff-switch flows (issue #3012).
 
     Unlike the generic resolver, this NEVER reads the trailing callback segment as
-    a subscription_id — switch callbacks end in tariff_id/period, which the generic
-    resolver would mistake for a sub_id (and renew/switch the WRONG subscription
+    a subscription_id — switch callbacks end in tariff_id, period or the end-date stamp, which the
+    generic resolver would mistake for a sub_id (and renew/switch the WRONG subscription
     when that number equals one of the user's subscription ids). The switch entry
     (show_tariff_switch_list / show_instant_switch_list) stores the chosen
     subscription in FSM ``active_subscription_id``, so it is authoritative for
@@ -140,9 +165,7 @@ async def _resolve_switch_subscription_target(callback, db_user, db, state=None)
             else None
         )
         if not sub or sub.is_pending_trial:
-            await callback.answer(
-                get_texts(db_user.language).t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True
-            )
+            await callback.answer(get_texts(db_user.language).t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
             return None, None
         return sub, sub.id
 
@@ -165,9 +188,7 @@ async def _resolve_switch_subscription_target(callback, db_user, db, state=None)
     if len(active_subs) == 1:
         return active_subs[0], active_subs[0].id
 
-    await callback.answer(
-        get_texts(db_user.language).t('TARIFF_PURCHASE_SELECT_SUBSCRIPTION', 'Выберите подписку'), show_alert=True
-    )
+    await callback.answer(get_texts(db_user.language).t('TARIFF_PURCHASE_SELECT_SUBSCRIPTION'), show_alert=True)
     return None, None
 
 
@@ -178,7 +199,22 @@ async def _reject_unavailable_tariff(callback: types.CallbackQuery, tariff: Tari
     group = PricingEngine.resolve_promo_group(user)
     if tariff.is_available_for_promo_group(group.id if group else None):
         return False
-    await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+    await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
+    return True
+
+
+async def _reject_paid_to_free_switch(
+    callback: types.CallbackQuery, db: AsyncSession, user: User, subscription, tariff: Tariff
+) -> bool:
+    """Запретить переход с действующей платной подписки на бесплатный тариф, объяснив причину.
+
+    Смена тарифа, смена с выбором периода и покупка бесплатного тарифа поверх платной
+    подписки одинаково переносят оплаченные дни на бесплатный тариф — см.
+    ``paid_to_free_switch_blocked``.
+    """
+    if not await paid_to_free_switch_blocked_for(db, subscription, tariff):
+        return False
+    await callback.answer(paid_to_free_switch_message(user.language), show_alert=True)
     return True
 
 
@@ -187,8 +223,8 @@ async def _reject_unavailable_checkout_squads(callback, squads, texts: Texts) ->
 
     try:
         await validate_checkout_squads(squads)
-    except CheckoutSquadsUnavailableError as error:
-        message = texts.t('TARIFF_SERVERS_UNAVAILABLE', error.message)
+    except CheckoutSquadsUnavailableError:
+        message = texts.t('TARIFF_SERVERS_UNAVAILABLE')
         try:
             await callback.answer(message, show_alert=True)
         except Exception:
@@ -234,21 +270,19 @@ def format_tariffs_list_text(
 ) -> str:
     """Форматирует текст со списком тарифов для отображения."""
     texts = get_texts(db_user.language if db_user else 'ru')
-    lines = [texts.t('TARIFF_PURCHASE_LIST_TITLE', '📦 <b>Выберите тариф</b>')]
+    lines = [texts.t('TARIFF_PURCHASE_LIST_TITLE')]
     if purchased_tariff_ids is None:
         purchased_tariff_ids = set()
 
     if has_period_discounts:
-        lines.append(texts.t('TARIFF_PURCHASE_PERIOD_DISCOUNTS_HINT', '🎁 <i>Скидки по периодам</i>'))
+        lines.append(texts.t('TARIFF_PURCHASE_PERIOD_DISCOUNTS_HINT'))
 
     lines.append('')
 
     for tariff in tariffs:
         # Трафик компактно
         traffic_gb = tariff.traffic_limit_gb
-        traffic = (
-            '∞' if traffic_gb == 0 else texts.t('TARIFF_PURCHASE_TRAFFIC_GB', '{traffic} ГБ').format(traffic=traffic_gb)
-        )
+        traffic = '∞' if traffic_gb == 0 else texts.t('TARIFF_PURCHASE_TRAFFIC_GB').format(traffic=traffic_gb)
 
         # Цена
         is_daily = getattr(tariff, 'is_daily', False)
@@ -263,7 +297,7 @@ def format_tariffs_list_text(
                 if daily_discount > 0:
                     daily_price = _apply_promo_discount(daily_price, group_pct, offer_pct)
                     discount_icon = '🔥'
-            price_text = texts.t('TARIFF_PURCHASE_PRICE_PER_DAY', '🔄 {price}/день{icon}').format(
+            price_text = texts.t('TARIFF_PURCHASE_PRICE_PER_DAY').format(
                 price=format_price_kopeks(daily_price, compact=True), icon=discount_icon
             )
         else:
@@ -278,7 +312,7 @@ def format_tariffs_list_text(
                 if discount_percent > 0:
                     min_price = _apply_promo_discount(min_price, group_pct, offer_pct)
                     discount_icon = '🔥'
-                price_text = texts.t('TARIFF_PURCHASE_PRICE_FROM', 'от {price}{icon}').format(
+                price_text = texts.t('TARIFF_PURCHASE_PRICE_FROM').format(
                     price=format_price_kopeks(min_price, compact=True), icon=discount_icon
                 )
 
@@ -308,7 +342,7 @@ def get_tariffs_keyboard(
         purchased_tariff_ids = set()
     buttons = []
 
-    badge = texts.t('TARIFF_BEST_VALUE_BADGE', '⭐ выгодно')
+    badge = texts.t('TARIFF_BEST_VALUE_BADGE')
     for tariff in tariffs:
         if tariff.id in purchased_tariff_ids:
             # Уже купленный тариф важнее подсказки: галочка отвечает на вопрос
@@ -325,6 +359,76 @@ def get_tariffs_keyboard(
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
+async def _silent_answer(*_args, **_kwargs) -> None:
+    """На нажатие уже ответили предупреждением; повторный показ экрана второй раз не отвечает."""
+
+
+async def _refuse_changed_terms(callback, texts: Texts, show, data: str, db_user, db, state) -> None:
+    """Условия уже не те, что на экране: денег не берём и показываем экран с новыми."""
+    await callback.answer(texts.t('CISREC_ERROR_QUOTECHANGED'), show_alert=True)
+    screen = SimpleNamespace(
+        data=data,
+        message=callback.message,
+        bot=callback.bot,
+        from_user=getattr(callback, 'from_user', None),
+        answer=_silent_answer,
+    )
+    await show(screen, db_user, db, state)
+
+
+async def _settle_packages(callback, db: AsyncSession, subscription, texts: Texts) -> bool | None:
+    """Учёт пакетов перед сменой тарифа: True — начать подтверждение заново, None — отказ, денег не брали."""
+    from app.services.traffic_purchase_service import settle_packages_before_switch
+
+    try:
+        return await settle_packages_before_switch(db, subscription)
+    except Exception as error:
+        logger.error('Смена тарифа: учёт трафика недоступен', error=error)
+        await callback.answer(texts.t('SUBSCRIPTION_UI_ACCOUNTING_UNAVAILABLE'), show_alert=True)
+        return None
+
+
+def _limits_text(limits: TariffSwitchLimits, texts: Texts, extra_devices_price: int | None = None) -> tuple[str, str]:
+    """Трафик и устройства после смены для экранов подтверждения и итога.
+
+    ``extra_devices_price`` — сколько из цены приходится на устройства сверх тарифа;
+    None, если смена их не оплачивает и цена войдёт в продление.
+    """
+    traffic = format_traffic(limits.traffic_limit_gb, language=texts.language)
+    if limits.kept_traffic_gb and limits.traffic_limit_gb:
+        traffic = texts.t('TARIFF_SWITCH_TRAFFIC_WITH_KEPT').format(total=traffic, kept=limits.kept_traffic_gb)
+    if not limits.extra_devices:
+        return traffic, str(limits.device_limit)
+    if extra_devices_price is None:
+        return traffic, texts.t('TARIFF_SWITCH_DEVICES_EXTRA_LATER').format(
+            total=limits.device_limit, extra=limits.extra_devices
+        )
+    return traffic, texts.t('TARIFF_SWITCH_DEVICES_EXTRA_PRICED').format(
+        total=limits.device_limit, extra=limits.extra_devices, price=format_price_kopeks(extra_devices_price)
+    )
+
+
+def _period_price_text(tariff: Tariff, period: int, db_user: User | None, device_limit: int | None) -> str:
+    """Цена периода на кнопке — та же, что в подтверждении: с доп. устройствами и скидками."""
+    from app.services.pricing_engine import PricingEngine
+
+    base_price = tariff.period_prices[str(period)]
+    devices_cost = _calc_extra_devices_cost(tariff, device_limit, period) if device_limit is not None else 0
+    promo_group = PricingEngine.resolve_promo_group(db_user) if db_user else None
+    period_pct = promo_group.get_discount_percent('period', period) if promo_group else 0
+    devices_pct = promo_group.get_discount_percent('devices', period) if promo_group else 0
+    offer_pct = get_user_active_promo_discount_percent(db_user) if db_user else 0
+    subtotal = PricingEngine.apply_discount(base_price, period_pct) + PricingEngine.apply_discount(
+        devices_cost, devices_pct
+    )
+    price = PricingEngine.apply_discount(subtotal, offer_pct)
+    original = base_price + devices_cost
+    if price < original:
+        percent = round((1 - price / original) * 100) if devices_cost else _get_user_period_discount(db_user, period)[2]
+        return f'{format_price_kopeks(price)} 🔥−{percent}%'
+    return format_price_kopeks(price)
+
+
 def _period_button_text(tariff: Tariff, period: int, price_text: str, texts) -> str:
     """Единый текст кнопки периода: подпись, цена и отметка выгодного периода.
 
@@ -336,7 +440,7 @@ def _period_button_text(tariff: Tariff, period: int, price_text: str, texts) -> 
     """
     label = f'{format_period(period, language=texts.language)} — {price_text}'
     if tariff.highlight_period_days is not None and int(tariff.highlight_period_days) == period:
-        return f'{texts.t("TARIFF_PERIOD_BEST_VALUE_BADGE", "⭐ выгодно")} · {label}'
+        return f'{texts.t("TARIFF_PERIOD_BEST_VALUE_BADGE")} · {label}'
     return label
 
 
@@ -345,6 +449,7 @@ def get_tariff_periods_keyboard(
     language: str,
     db_user: User | None = None,
     back_callback: str = 'menu_buy',
+    device_limit: int | None = None,
 ) -> InlineKeyboardMarkup:
     """Создает клавиатуру выбора периода для тарифа с учетом скидок по периодам."""
     texts = get_texts(language)
@@ -353,19 +458,7 @@ def get_tariff_periods_keyboard(
     prices = tariff.period_prices or {}
     for period_str in sorted(prices.keys(), key=int):
         period = int(period_str)
-        price = prices[period_str]
-
-        # Получаем скидку для конкретного периода
-        group_pct, offer_pct, discount_percent = 0, 0, 0
-        if db_user:
-            group_pct, offer_pct, discount_percent = _get_user_period_discount(db_user, period)
-
-        if discount_percent > 0:
-            price = _apply_promo_discount(price, group_pct, offer_pct)
-            price_text = f'{format_price_kopeks(price)} 🔥−{discount_percent}%'
-        else:
-            price_text = format_price_kopeks(price)
-
+        price_text = _period_price_text(tariff, period, db_user, device_limit)
         button_text = _period_button_text(tariff, period, price_text, texts)
         buttons.append([InlineKeyboardButton(text=button_text, callback_data=f'tariff_period:{tariff.id}:{period}')])
 
@@ -379,6 +472,7 @@ def get_tariff_periods_keyboard_with_traffic(
     language: str,
     db_user: User | None = None,
     back_callback: str = 'menu_buy',
+    device_limit: int | None = None,
 ) -> InlineKeyboardMarkup:
     """Клавиатура выбора периода для тарифа с кастомным трафиком (переход к настройке трафика)."""
     texts = get_texts(language)
@@ -387,19 +481,7 @@ def get_tariff_periods_keyboard_with_traffic(
     prices = tariff.period_prices or {}
     for period_str in sorted(prices.keys(), key=int):
         period = int(period_str)
-        price = prices[period_str]
-
-        # Получаем скидку для конкретного периода
-        group_pct, offer_pct, discount_percent = 0, 0, 0
-        if db_user:
-            group_pct, offer_pct, discount_percent = _get_user_period_discount(db_user, period)
-
-        if discount_percent > 0:
-            price = _apply_promo_discount(price, group_pct, offer_pct)
-            price_text = f'{format_price_kopeks(price)} 🔥−{discount_percent}%'
-        else:
-            price_text = format_price_kopeks(price)
-
+        price_text = _period_price_text(tariff, period, db_user, device_limit)
         button_text = _period_button_text(tariff, period, price_text, texts)
         # Используем другой callback для перехода к настройке трафика
         buttons.append(
@@ -421,7 +503,7 @@ def get_tariff_confirm_keyboard(
     buttons = [
         [
             InlineKeyboardButton(
-                text=texts.t('TARIFF_PURCHASE_CONFIRM_BUTTON', '✅ Подтвердить покупку'),
+                text=texts.t('TARIFF_PURCHASE_CONFIRM_BUTTON'),
                 callback_data=f'tariff_confirm:{tariff_id}:{period}',
             )
         ],
@@ -433,7 +515,7 @@ def get_tariff_confirm_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('SBP_PURCHASE_BUTTON', '⚡ Оформить с автооплатой СБП'),
+                    text=texts.t('SBP_PURCHASE_BUTTON'),
                     callback_data=f'tariff_sbp:{tariff_id}',
                 )
             ]
@@ -442,7 +524,7 @@ def get_tariff_confirm_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('LAVA_PURCHASE_BUTTON', '⚡ Оформить с автооплатой Lava'),
+                    text=texts.t('LAVA_PURCHASE_BUTTON'),
                     callback_data=f'tariff_lava:{tariff_id}',
                 )
             ]
@@ -451,7 +533,7 @@ def get_tariff_confirm_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('CASHERA_PURCHASE_BUTTON', '⚡ Оформить с автооплатой Cashera'),
+                    text=texts.t('CASHERA_PURCHASE_BUTTON'),
                     callback_data=f'tariff_cashera:{tariff_id}',
                 )
             ]
@@ -501,7 +583,7 @@ def get_tariff_insufficient_balance_keyboard(
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'), callback_data='balance_topup')],
+            [InlineKeyboardButton(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
             *sbp_rows,
             [back_button],
         ]
@@ -554,7 +636,7 @@ def get_tariff_extend_insufficient_balance_keyboard(
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'), callback_data='balance_topup')],
+            [InlineKeyboardButton(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
             [back_button],
         ]
     )
@@ -569,18 +651,12 @@ def _sbp_purchase_rows(tariff_id: int, texts, period: int | None = None) -> list
         and type(period) is int
         and 7 <= period <= 360
     ):
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    text=texts.t('CISREC_TITLE', 'Автоплатёж CisPay'), callback_data=f'tariff_cispay:{tariff_id}'
-                )
-            ]
-        )
+        rows.append([InlineKeyboardButton(text=texts.t('CISREC_TITLE'), callback_data=f'tariff_cispay:{tariff_id}')])
     if settings.is_platega_recurrent_enabled():
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('SBP_PURCHASE_BUTTON', '⚡ Оформить с автооплатой СБП'),
+                    text=texts.t('SBP_PURCHASE_BUTTON'),
                     callback_data=f'tariff_sbp:{tariff_id}',
                 )
             ]
@@ -589,7 +665,7 @@ def _sbp_purchase_rows(tariff_id: int, texts, period: int | None = None) -> list
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('LAVA_PURCHASE_BUTTON', '⚡ Оформить с автооплатой Lava'),
+                    text=texts.t('LAVA_PURCHASE_BUTTON'),
                     callback_data=f'tariff_lava:{tariff_id}',
                 )
             ]
@@ -598,7 +674,7 @@ def _sbp_purchase_rows(tariff_id: int, texts, period: int | None = None) -> list
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('CASHERA_PURCHASE_BUTTON', '⚡ Оформить с автооплатой Cashera'),
+                    text=texts.t('CASHERA_PURCHASE_BUTTON'),
                     callback_data=f'tariff_cashera:{tariff_id}',
                 )
             ]
@@ -616,23 +692,20 @@ def format_tariff_info_for_user(
 
     traffic = format_traffic(tariff.traffic_limit_gb, language=texts.language)
 
-    text = texts.t(
-        'TARIFF_PURCHASE_INFO',
-        '📦 <b>{name}</b>\n\n<b>Параметры:</b>\n• Трафик: {traffic}\n• Устройств: {devices}\n',
-    ).format(name=html.escape(tariff.name), traffic=traffic, devices=tariff.device_limit)
+    text = texts.t('TARIFF_PURCHASE_INFO').format(
+        name=html.escape(tariff.name), traffic=traffic, devices=tariff.device_limit
+    )
 
     if tariff.description:
         text += f'\n📝 {html.escape(tariff.description)}\n'
 
     if discount_percent > 0:
-        text += texts.t('TARIFF_PURCHASE_YOUR_DISCOUNT', '\n🎁 <b>Ваша скидка: {percent}%</b>\n').format(
-            percent=discount_percent
-        )
+        text += texts.t('TARIFF_PURCHASE_YOUR_DISCOUNT').format(percent=discount_percent)
 
     # Для суточных тарифов не показываем выбор периода
     is_daily = getattr(tariff, 'is_daily', False)
     if not is_daily:
-        text += texts.t('TARIFF_PURCHASE_CHOOSE_PERIOD', '\nВыберите период подписки:')
+        text += texts.t('TARIFF_PURCHASE_CHOOSE_PERIOD')
 
     return text
 
@@ -647,7 +720,7 @@ def get_daily_tariff_confirm_keyboard(
     buttons = [
         [
             InlineKeyboardButton(
-                text=texts.t('TARIFF_PURCHASE_CONFIRM_BUTTON', '✅ Подтвердить покупку'),
+                text=texts.t('TARIFF_PURCHASE_CONFIRM_BUTTON'),
                 callback_data=f'daily_tariff_confirm:{tariff_id}',
             )
         ],
@@ -656,7 +729,7 @@ def get_daily_tariff_confirm_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('SBP_PURCHASE_BUTTON', '⚡ Оформить с автооплатой СБП'),
+                    text=texts.t('SBP_PURCHASE_BUTTON'),
                     callback_data=f'tariff_sbp:{tariff_id}',
                 )
             ]
@@ -665,7 +738,7 @@ def get_daily_tariff_confirm_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('LAVA_PURCHASE_BUTTON', '⚡ Оформить с автооплатой Lava'),
+                    text=texts.t('LAVA_PURCHASE_BUTTON'),
                     callback_data=f'tariff_lava:{tariff_id}',
                 )
             ]
@@ -674,7 +747,7 @@ def get_daily_tariff_confirm_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('CASHERA_PURCHASE_BUTTON', '⚡ Оформить с автооплатой Cashera'),
+                    text=texts.t('CASHERA_PURCHASE_BUTTON'),
                     callback_data=f'tariff_cashera:{tariff_id}',
                 )
             ]
@@ -692,7 +765,7 @@ def get_daily_tariff_insufficient_balance_keyboard(
     texts = get_texts(language)
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'), callback_data='balance_topup')],
+            [InlineKeyboardButton(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
             *_sbp_purchase_rows(tariff_id, texts),
             [InlineKeyboardButton(text=texts.BACK, callback_data=back_callback)],
         ]
@@ -732,9 +805,7 @@ def get_custom_tariff_keyboard(
 
         # Текущее значение
         days_row.append(
-            InlineKeyboardButton(
-                text=texts.t('TARIFF_PURCHASE_DAYS_BUTTON', '📅 {days} дн.').format(days=days), callback_data='noop'
-            )
+            InlineKeyboardButton(text=texts.t('TARIFF_PURCHASE_DAYS_BUTTON').format(days=days), callback_data='noop')
         )
 
         # +1 / +7 / +30
@@ -762,7 +833,7 @@ def get_custom_tariff_keyboard(
         # Текущее значение
         traffic_row.append(
             InlineKeyboardButton(
-                text=texts.t('TARIFF_PURCHASE_TRAFFIC_BUTTON', '📊 {traffic} ГБ').format(traffic=traffic_gb),
+                text=texts.t('TARIFF_PURCHASE_TRAFFIC_BUTTON').format(traffic=traffic_gb),
                 callback_data='noop',
             )
         )
@@ -782,7 +853,7 @@ def get_custom_tariff_keyboard(
     buttons.append(
         [
             InlineKeyboardButton(
-                text=texts.t('TARIFF_PURCHASE_CONFIRM_BUTTON', '✅ Подтвердить покупку'),
+                text=texts.t('TARIFF_PURCHASE_CONFIRM_BUTTON'),
                 callback_data=f'custom_confirm:{tariff_id}',
             )
         ]
@@ -828,6 +899,10 @@ def _calculate_custom_tariff_price(
     return period_price, traffic_price, total_price
 
 
+async def _is_tariff_copy_purchase(state, tariff_id: int) -> bool:
+    return state is not None and _is_tariff_copy_data(await state.get_data(), tariff_id)
+
+
 async def _resolve_purchase_subscription(db, db_user, tariff, state=None, *, source_data=None):
     if not settings.is_multi_tariff_enabled():
         return await get_subscription_by_user_id(db, db_user.id)
@@ -836,6 +911,10 @@ async def _resolve_purchase_subscription(db, db_user, tariff, state=None, *, sou
 
     if source_data is None:
         source_data = await state.get_data() if state else {}
+    if _is_tariff_copy_data(source_data, tariff.id):
+        # Новая копия: продлевать нечего. Истёкшую копию или триал покупка
+        # подхватит сама (create_paid_subscription с copy_key).
+        return None
     source_id = source_data.get('target_subscription_id') or source_data.get('active_subscription_id')
     if source_id:
         selected = await get_subscription_by_id_for_user(db, int(source_id), db_user.id)
@@ -877,6 +956,28 @@ def _without_device_incompatible_recurring(keyboard):
     )
 
 
+async def _checkout_terms(
+    db, db_user, tariff, subscription, period: int, device_limit: int, custom_traffic_gb: int | None, selected
+) -> str:
+    """Отпечаток цены и лимитов показанной покупки (см. ``TariffSwitchLimits.terms``)."""
+    from app.services.pricing_engine import pricing_engine
+
+    pricing = await pricing_engine.calculate_tariff_purchase_price(
+        tariff,
+        period,
+        device_limit=device_limit,
+        custom_traffic_gb=custom_traffic_gb,
+        user=db_user,
+        daily_devices_billing_version=1
+        if tariff.is_daily and selected is not None
+        else resolve_daily_devices_billing_version(tariff, subscription, device_limit),
+    )
+    limits = await tariff_switch_limits(
+        db, subscription, tariff, device_limit=device_limit, base_traffic_gb=custom_traffic_gb
+    )
+    return limits.terms(pricing.final_total)
+
+
 async def _bind_tariff_purchase_keyboard(
     keyboard,
     *,
@@ -894,11 +995,13 @@ async def _bind_tariff_purchase_keyboard(
 
     if not fixed:
         subscription = await _resolve_purchase_subscription(db, db_user, tariff, state)
-    choice = (await state.get_data()).get('tariff_device_selection') or {}
+    state_data = await state.get_data()
+    as_copy = _is_tariff_copy_data(state_data, tariff.id)
+    choice = state_data.get('tariff_device_selection') or {}
     if subscription is None and settings.is_multi_tariff_enabled() and choice.get('tariff_id') == tariff.id:
         from app.database.crud.subscription import resolve_trial_conversion_candidate
 
-        subscription = await resolve_trial_conversion_candidate(db, db_user.id, tariff.id)
+        subscription = await resolve_trial_conversion_candidate(db, db_user.id, tariff.id, as_copy=as_copy)
     cart = {
         'cart_mode': 'daily_tariff_purchase' if tariff.is_daily else 'tariff_purchase',
         'tariff_id': tariff.id,
@@ -907,6 +1010,12 @@ async def _bind_tariff_purchase_keyboard(
         'custom_traffic_gb': custom_traffic_gb if tariff.can_purchase_custom_traffic() else None,
         'tariff_checkout_id': str(uuid4()),
     }
+    if as_copy:
+        from app.database.crud.subscription import new_tariff_copy_key
+
+        # Ключ — на каждый показанный чекаут: повтор этого же чекаута упрётся в
+        # уникальность ключа, а следующая покупка копии получит свой.
+        cart['copy_key'] = new_tariff_copy_key()
     devices, selected = await _purchase_device_selection(tariff, subscription, state)
     if selected is not None:
         from types import SimpleNamespace
@@ -933,7 +1042,14 @@ async def _bind_tariff_purchase_keyboard(
             device_parameters=parameters,
             device_quote_terms=purchase_quote_terms(SimpleNamespace(**parameters), subscription, quote),
         )
-    checkout = {'cart': dict(cart), 'identity': dict(cart), 'fresh_fixed': fixed}
+    checkout = {
+        'cart': dict(cart),
+        'identity': dict(cart),
+        'fresh_fixed': fixed,
+        'terms': await _checkout_terms(
+            db, db_user, tariff, subscription, period, devices.effective_limit, cart['custom_traffic_gb'], selected
+        ),
+    }
     await state.update_data(
         restored_tariff_checkout=checkout,
         target_subscription_id=cart['subscription_id'],
@@ -954,7 +1070,7 @@ async def _bind_tariff_purchase_keyboard(
                 -1,
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('CISREC_TITLE', 'Автоплатёж CisPay'),
+                        text=get_texts(db_user.language).t('CISREC_TITLE'),
                         callback_data=f'tariff_cispay:{tariff.id}',
                     )
                 ],
@@ -968,7 +1084,7 @@ async def _bind_tariff_purchase_keyboard(
                 -1,
                 [
                     InlineKeyboardButton(
-                        text=get_texts(db_user.language).t('HOTREC_TITLE', 'Автоплатёж HOT Pay'),
+                        text=get_texts(db_user.language).t('HOTREC_TITLE'),
                         callback_data=f'tariff_payhot:{tariff.id}',
                     )
                 ],
@@ -1019,7 +1135,7 @@ async def handle_tariff_devices_change(callback, db_user, db, state):
     parts = callback.data.split(':')
     if not checkout or len(parts) != 4:
         await callback.answer(
-            texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED', 'Подтверждение устарело. Выберите тариф заново.'),
+            texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED'),
             show_alert=True,
         )
         return
@@ -1027,7 +1143,7 @@ async def handle_tariff_devices_change(callback, db_user, db, state):
     token = _saved_tariff_checkout_external_id(db_user.id, checkout['identity']).rsplit(':', 1)[-1][:24]
     if parts[1] != str(cart['tariff_id']) or parts[3] != token:
         await callback.answer(
-            texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED', 'Подтверждение устарело. Выберите тариф заново.'),
+            texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED'),
             show_alert=True,
         )
         return
@@ -1048,7 +1164,7 @@ async def handle_tariff_devices_change(callback, db_user, db, state):
         )
     except (ValueError, DeviceSelectionError, PurchaseQuoteError):
         await callback.answer(
-            texts.t('TARIFF_PURCHASE_DEVICE_SELECTION_CHANGED', 'Этот вариант недоступен. Выберите тариф заново.'),
+            texts.t('TARIFF_PURCHASE_DEVICE_SELECTION_CHANGED'),
             show_alert=True,
         )
         return
@@ -1085,7 +1201,7 @@ async def prompt_tariff_device_limit(callback, db_user, db, state):
     token = _saved_tariff_checkout_external_id(db_user.id, checkout['identity']).rsplit(':', 1)[-1][:24]
     if parts[1] != str(cart['tariff_id']) or parts[2] != token:
         await callback.answer(
-            texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED', 'Подтверждение устарело. Выберите тариф заново.'),
+            texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED'),
             show_alert=True,
         )
         return
@@ -1099,9 +1215,7 @@ async def prompt_tariff_device_limit(callback, db_user, db, state):
     await state.set_state(SubscriptionStates.entering_tariff_device_limit)
     await state.update_data(device_input_token=token)
     await callback.message.answer(
-        texts.t('TARIFF_PURCHASE_DEVICE_INPUT', 'Введите количество устройств целым числом от {min} до {max}.').format(
-            min=devices.min_limit, max=devices.max_limit
-        )
+        texts.t('TARIFF_PURCHASE_DEVICE_INPUT').format(min=devices.min_limit, max=devices.max_limit)
     )
     await callback.answer()
 
@@ -1117,7 +1231,7 @@ async def receive_tariff_device_limit(message, db_user, db, state):
         await state.set_state(None)
         return
     if not value.isascii() or not value.isdecimal() or len(value) > 10:
-        await message.answer(texts.t('TARIFF_PURCHASE_DEVICE_INTEGER', 'Введите целое положительное число устройств.'))
+        await message.answer(texts.t('TARIFF_PURCHASE_DEVICE_INTEGER'))
         return
 
     async def answer(text=None, **kwargs):
@@ -1183,56 +1297,45 @@ async def format_custom_tariff_preview(
 
     texts = get_texts(db_user.language if db_user else 'ru')
     traffic_display = (
-        texts.t('TARIFF_PURCHASE_TRAFFIC_GB', '{traffic} ГБ').format(traffic=traffic_gb)
+        texts.t('TARIFF_PURCHASE_TRAFFIC_GB').format(traffic=traffic_gb)
         if traffic_gb > 0
         else format_traffic(tariff.traffic_limit_gb, language=texts.language)
     )
 
-    text = texts.t('TARIFF_PURCHASE_CUSTOM_TITLE', '📦 <b>{name}</b>\n\n<b>Настройте параметры:</b>\n').format(
-        name=html.escape(tariff.name)
-    )
+    text = texts.t('TARIFF_PURCHASE_CUSTOM_TITLE').format(name=html.escape(tariff.name))
 
     if tariff.can_purchase_custom_days():
-        text += texts.t('TARIFF_PURCHASE_CUSTOM_DAYS_LINE', '📅 Дней: <b>{days}</b> (от {min} до {max})\n').format(
-            days=days, min=tariff.min_days, max=tariff.max_days
-        )
+        text += texts.t('TARIFF_PURCHASE_CUSTOM_DAYS_LINE').format(days=days, min=tariff.min_days, max=tariff.max_days)
         text += f'   💰 {format_price_kopeks(period_price)}\n'
     else:
         # Фиксированный период - показываем без возможности изменения
-        text += texts.t('TARIFF_PURCHASE_CUSTOM_PERIOD_LINE', '📅 Период: <b>{period}</b>\n').format(
+        text += texts.t('TARIFF_PURCHASE_CUSTOM_PERIOD_LINE').format(
             period=format_period(days, language=texts.language)
         )
         text += f'   💰 {format_price_kopeks(period_price)}\n'
 
     if tariff.can_purchase_custom_traffic():
-        text += texts.t(
-            'TARIFF_PURCHASE_CUSTOM_TRAFFIC_LINE', '📊 Трафик: <b>{traffic} ГБ</b> (от {min} до {max})\n'
-        ).format(traffic=traffic_gb, min=tariff.min_traffic_gb, max=tariff.max_traffic_gb)
+        text += texts.t('TARIFF_PURCHASE_CUSTOM_TRAFFIC_LINE').format(
+            traffic=traffic_gb, min=tariff.min_traffic_gb, max=tariff.max_traffic_gb
+        )
         text += f'   💰 +{format_price_kopeks(traffic_price)}\n'
     else:
-        text += texts.t('TARIFF_PURCHASE_TRAFFIC_LINE', '📊 Трафик: {traffic}\n').format(traffic=traffic_display)
+        text += texts.t('TARIFF_PURCHASE_TRAFFIC_LINE').format(traffic=traffic_display)
 
-    text += texts.t('TARIFF_PURCHASE_DEVICES_LINE', '📱 Устройств: {devices}\n').format(
-        devices=Texts.format_device_limit(device_limit)
-    )
+    text += texts.t('TARIFF_PURCHASE_DEVICES_LINE').format(devices=Texts.format_device_limit(device_limit))
 
     if has_discount:
-        text += texts.t('TARIFF_PURCHASE_DISCOUNT_LINE', '\n🎁 <b>Скидка: {percent}%</b>\n').format(
-            percent=discount_percent
-        )
+        text += texts.t('TARIFF_PURCHASE_DISCOUNT_LINE').format(percent=discount_percent)
 
-    text += texts.t(
-        'TARIFF_PURCHASE_TOTAL_AND_BALANCE',
-        '\n<b>💰 Итого: {total}</b>\n\n💳 Ваш баланс: {balance}',
-    ).format(total=format_price_kopeks(total_price), balance=format_price_kopeks(user_balance))
+    text += texts.t('TARIFF_PURCHASE_TOTAL_AND_BALANCE').format(
+        total=format_price_kopeks(total_price), balance=format_price_kopeks(user_balance)
+    )
 
     if user_balance < total_price:
         missing = total_price - user_balance
-        text += texts.t('TARIFF_PURCHASE_MISSING_LINE', '\n⚠️ <b>Не хватает: {amount}</b>').format(
-            amount=format_price_kopeks(missing)
-        )
+        text += texts.t('TARIFF_PURCHASE_MISSING_LINE').format(amount=format_price_kopeks(missing))
     else:
-        text += texts.t('TARIFF_PURCHASE_AFTER_PAYMENT_LINE', '\nПосле оплаты: {amount}').format(
+        text += texts.t('TARIFF_PURCHASE_AFTER_PAYMENT_LINE').format(
             amount=format_price_kopeks(user_balance - total_price)
         )
 
@@ -1256,10 +1359,7 @@ async def show_tariffs_list(
 
     if not tariffs:
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_PURCHASE_NO_TARIFFS',
-                '😔 <b>Нет доступных тарифов</b>\n\nК сожалению, сейчас нет тарифов для покупки.',
-            ),
+            texts.t('TARIFF_PURCHASE_NO_TARIFFS'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[[InlineKeyboardButton(text=texts.BACK, callback_data='back_to_menu')]]
             ),
@@ -1268,20 +1368,11 @@ async def show_tariffs_list(
         return
 
     # Один доступный тариф — сразу к периоду/подтверждению, без экрана «выбора из одной кнопки».
-    # Кроме случая, когда покупать нечего: в мультитарифе `_proceed_with_selected_tariff`
-    # на уже активном тарифе только показывает всплывающее уведомление и выходит,
-    # ничего не перерисовывая, — кнопка «Купить подписку» выглядела бы мёртвой.
-    # Тогда показываем список: там тариф помечен галочкой и понятно, почему.
+    # Если он у человека уже есть, `_proceed_with_selected_tariff` сам спросит, продлить
+    # имеющуюся подписку или купить ещё одну.
     if len(tariffs) == 1:
-        _already_owned = False
-        if settings.is_multi_tariff_enabled():
-            from app.database.crud.subscription import get_active_subscriptions_by_user_id
-
-            _active = await get_active_subscriptions_by_user_id(db, db_user.id)
-            _already_owned = any(s.tariff_id == tariffs[0].id and not s.is_trial for s in _active)
-        if not _already_owned:
-            await _proceed_with_selected_tariff(callback, db_user, db, state, tariffs[0].id, skip_selection=True)
-            return
+        await _proceed_with_selected_tariff(callback, db_user, db, state, tariffs[0].id, skip_selection=True)
+        return
 
     # В мульти-тарифе определяем какие тарифы уже куплены
     purchased_tariff_ids: set[int] = set()
@@ -1355,24 +1446,28 @@ async def _proceed_with_selected_tariff(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
-    # В мульти-тарифе проверяем не куплен ли уже этот тариф
-    if settings.is_multi_tariff_enabled():
-        from app.database.crud.subscription import get_active_subscriptions_by_user_id
+    # В мульти-тарифе тариф может уже жить у человека: тогда спрашиваем, продлить
+    # имеющуюся подписку или купить ещё одну копию. Ответ «ещё одну» приходит
+    # сюда же с признаком копии в состоянии.
+    if settings.is_multi_tariff_enabled() and not await _is_tariff_copy_purchase(state, tariff_id):
+        from app.database.crud.subscription import get_live_subscriptions_by_user_and_tariff
 
-        _active = await get_active_subscriptions_by_user_id(db, db_user.id)
-        _existing = next((s for s in _active if s.tariff_id == tariff_id and not s.is_trial), None)
-        if _existing:
-            days_left = local_days_until(_existing.end_date) if _existing.end_date else 0
-            await callback.answer(
-                texts.t(
-                    'TARIFF_PURCHASE_ALREADY_ACTIVE',
-                    'Тариф «{name}» уже активен ({days} дн.). Продлите через "Мои подписки".',
-                ).format(name=tariff.name, days=days_left),
-                show_alert=True,
-            )
+        owned = await get_live_subscriptions_by_user_and_tariff(db, db_user.id, tariff_id)
+        if owned:
+            await _show_tariff_copy_choice(callback, db_user, tariff, owned, back_callback)
+            return
+
+    # Покупка бесплатного тарифа поверх действующей платной подписки — тот же переход
+    # с платного на бесплатный, что и смена тарифа.
+    if tariff.is_free:
+        try:
+            purchase_source = await _resolve_purchase_subscription(db, db_user, tariff, state)
+        except LookupError:
+            purchase_source = None
+        if await _reject_paid_to_free_switch(callback, db, db_user, purchase_source, tariff):
             return
 
     # Проверяем, суточный ли это тариф
@@ -1383,20 +1478,23 @@ async def _proceed_with_selected_tariff(
         try:
             _daily_existing_sub = await _resolve_purchase_subscription(db, db_user, tariff, state)
         except LookupError:
-            await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+            await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
             return
         devices, _selected_devices = await _purchase_device_selection(tariff, _daily_existing_sub, state)
         effective_device_limit = devices.effective_limit
         from app.services.pricing_engine import pricing_engine
 
+        devices_billing_version = (
+            1
+            if devices.selectable
+            else resolve_daily_devices_billing_version(tariff, _daily_existing_sub, effective_device_limit)
+        )
         quote = await pricing_engine.calculate_tariff_purchase_price(
             tariff,
             period_days=1,
             device_limit=effective_device_limit,
             user=db_user,
-            daily_devices_billing_version=1
-            if devices.selectable
-            else getattr(_daily_existing_sub, 'daily_devices_billing_version', 0),
+            daily_devices_billing_version=devices_billing_version,
         )
         daily_price = quote.final_total
         from types import SimpleNamespace
@@ -1406,25 +1504,22 @@ async def _proceed_with_selected_tariff(
         next_daily_price = PricingEngine.daily_subscription_price(
             SimpleNamespace(
                 device_limit=effective_device_limit,
-                daily_devices_billing_version=1
-                if devices.selectable
-                else getattr(_daily_existing_sub, 'daily_devices_billing_version', 0),
+                daily_devices_billing_version=devices_billing_version,
             ),
             tariff,
             db_user,
         )
         _, _, daily_discount = _get_user_period_discount(db_user, 1)
         discount_text = (
-            texts.t('TARIFF_PURCHASE_DAILY_DISCOUNT_LINE', '\n💎 Скидка: {percent}%').format(percent=daily_discount)
-            if daily_discount > 0
-            else ''
+            texts.t('TARIFF_PURCHASE_DAILY_DISCOUNT_LINE').format(percent=daily_discount) if daily_discount > 0 else ''
         )
         if next_daily_price != daily_price:
-            discount_text += texts.t('TARIFF_PURCHASE_NEXT_DAILY_CHARGE', '\nСо следующих суток: {price}/день.').format(
+            discount_text += texts.t('TARIFF_PURCHASE_NEXT_DAILY_CHARGE').format(
                 price=format_price_kopeks(next_daily_price)
             )
         user_balance = db_user.balance_kopeks or 0
-        traffic = format_traffic(tariff.traffic_limit_gb, language=texts.language)
+        limits = await tariff_switch_limits(db, _daily_existing_sub, tariff, device_limit=effective_device_limit)
+        traffic, devices_text = _limits_text(limits, texts, quote.devices_price)
 
         daily_keyboard = await _bind_tariff_purchase_keyboard(
             get_daily_tariff_confirm_keyboard(tariff_id, db_user.language, back_callback=back_callback),
@@ -1438,21 +1533,10 @@ async def _proceed_with_selected_tariff(
         )
         if user_balance >= daily_price:
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_PURCHASE_DAILY_CONFIRM',
-                    '✅ <b>Подтверждение покупки</b>\n\n'
-                    '📦 Тариф: <b>{name}</b>\n'
-                    '📊 Трафик: {traffic}\n'
-                    '📱 Устройств: {devices}\n'
-                    '🔄 Тип: <b>Суточный</b>\n\n'
-                    '💰 <b>Цена: {price}/день</b>{discount}\n\n'
-                    '💳 Ваш баланс: {balance}\n\n'
-                    'ℹ️ Средства будут списываться автоматически раз в сутки.\n'
-                    'Вы можете приостановить подписку в любой момент.',
-                ).format(
+                texts.t('TARIFF_PURCHASE_DAILY_CONFIRM').format(
                     name=html.escape(tariff.name),
                     traffic=traffic,
-                    devices=effective_device_limit,
+                    devices=devices_text,
                     price=format_price_kopeks(daily_price),
                     discount=discount_text,
                     balance=format_price_kopeks(user_balance),
@@ -1483,33 +1567,24 @@ async def _proceed_with_selected_tariff(
             bound = (await state.get_data()).get('restored_tariff_checkout')
             if bound and bound['cart'].get('selected_device_limit') is not None:
                 cart_data.update(bound['cart'])
+            elif bound and bound['cart'].get('copy_key'):
+                cart_data['copy_key'] = bound['cart']['copy_key']
             if not await user_cart_service.save_user_cart(db_user.id, cart_data):
                 await callback.answer(
-                    texts.t('TARIFF_PURCHASE_CART_UNAVAILABLE', 'Не удалось сохранить заказ. Попробуйте ещё раз.'),
+                    texts.t('TARIFF_PURCHASE_CART_UNAVAILABLE'),
                     show_alert=True,
                 )
                 return
 
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_PURCHASE_DAILY_INSUFFICIENT',
-                    '❌ <b>Недостаточно средств</b>\n\n'
-                    '📦 Тариф: <b>{name}</b>\n'
-                    '🔄 Тип: Суточный\n'
-                    '💰 Цена: {price}/день{discount}\n\n'
-                    '💳 Ваш баланс: {balance}\n'
-                    '⚠️ Не хватает: <b>{missing}</b>',
-                ).format(
+                texts.t('TARIFF_PURCHASE_DAILY_INSUFFICIENT').format(
                     name=html.escape(tariff.name),
                     price=format_price_kopeks(daily_price),
                     discount=discount_text,
                     balance=format_price_kopeks(user_balance),
                     missing=format_price_kopeks(missing),
                 )
-                + texts.t(
-                    'TARIFF_PURCHASE_CART_SAVED_HINT',
-                    '\n\n🛒 <i>Корзина сохранена! После пополнения баланса подписка будет оформлена автоматически.</i>',
-                ),
+                + texts.t('TARIFF_PURCHASE_CART_SAVED_HINT'),
                 reply_markup=InlineKeyboardMarkup(
                     inline_keyboard=[
                         *daily_keyboard.inline_keyboard[:-1],
@@ -1521,6 +1596,14 @@ async def _proceed_with_selected_tariff(
                 parse_mode='HTML',
             )
     else:
+        # Переход на другой тариф: на кнопках та же цена, что и в подтверждении
+        try:
+            purchase_target = await _resolve_purchase_subscription(db, db_user, tariff, state)
+        except LookupError:
+            await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
+            return
+        period_device_limit = resolve_tariff_purchase_device_limit(tariff, purchase_target)
+
         # Проверяем, есть ли кастомные дни или трафик
         can_custom_days = tariff.can_purchase_custom_days()
         can_custom_traffic = tariff.can_purchase_custom_traffic()
@@ -1584,13 +1667,13 @@ async def _proceed_with_selected_tariff(
             # Только кастомный трафик - сначала выбираем период из period_prices
             # Показываем обычный выбор периода, трафик будет на следующем шаге
             await callback.message.edit_text(
-                format_tariff_info_for_user(tariff, db_user.language)
-                + texts.t(
-                    'TARIFF_PURCHASE_TRAFFIC_SETUP_HINT',
-                    '\n\n📊 <i>После выбора периода вы сможете настроить трафик</i>',
-                ),
+                format_tariff_info_for_user(tariff, db_user.language) + texts.t('TARIFF_PURCHASE_TRAFFIC_SETUP_HINT'),
                 reply_markup=get_tariff_periods_keyboard_with_traffic(
-                    tariff, db_user.language, db_user=db_user, back_callback=back_callback
+                    tariff,
+                    db_user.language,
+                    db_user=db_user,
+                    back_callback=back_callback,
+                    device_limit=period_device_limit,
                 ),
                 parse_mode='HTML',
             )
@@ -1599,7 +1682,11 @@ async def _proceed_with_selected_tariff(
             await callback.message.edit_text(
                 format_tariff_info_for_user(tariff, db_user.language),
                 reply_markup=get_tariff_periods_keyboard(
-                    tariff, db_user.language, db_user=db_user, back_callback=back_callback
+                    tariff,
+                    db_user.language,
+                    db_user=db_user,
+                    back_callback=back_callback,
+                    device_limit=period_device_limit,
                 ),
                 parse_mode='HTML',
             )
@@ -1617,7 +1704,78 @@ async def select_tariff(
 ):
     """Обрабатывает выбор тарифа."""
     tariff_id = int(callback.data.split(':')[1])
+    # Новый выбор из списка — новый вопрос: прошлое «купить ещё одну» не переносится.
+    await state.update_data(**{TARIFF_COPY_STATE_KEY: None})
     await _proceed_with_selected_tariff(callback, db_user, db, state, tariff_id)
+
+
+def _tariff_copy_choice_keyboard(tariff: Tariff, owned: list, back_callback: str, texts) -> InlineKeyboardMarkup:
+    from app.utils.timezone import format_local_datetime
+
+    rows = []
+    for subscription in owned:
+        until = format_local_datetime(subscription.end_date, '%d.%m.%Y')
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=texts.t('TARIFF_COPY_EXTEND_BUTTON').format(date=until),
+                    callback_data=f'tariff_extend:{subscription.id}:{tariff.id}',
+                )
+            ]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=texts.t('TARIFF_COPY_BUY_BUTTON'),
+                callback_data=f'tariff_copy:{tariff.id}',
+            )
+        ]
+    )
+    rows.append([InlineKeyboardButton(text=texts.BACK, callback_data=back_callback)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _show_tariff_copy_choice(callback, db_user: User, tariff: Tariff, owned: list, back_callback: str) -> None:
+    """Тариф уже есть: продлить имеющуюся подписку (какую) или купить ещё одну."""
+    texts = get_texts(db_user.language)
+    await callback.message.edit_text(
+        texts.t('TARIFF_COPY_CHOICE_TEXT').format(name=html.escape(tariff.name)),
+        reply_markup=_tariff_copy_choice_keyboard(tariff, owned, back_callback, texts),
+        parse_mode='HTML',
+    )
+    await callback.answer()
+
+
+@error_handler
+async def buy_tariff_copy(
+    callback: types.CallbackQuery,
+    db_user: User,
+    db: AsyncSession,
+    state: FSMContext,
+):
+    """«Купить ещё одну»: дальше обычная покупка тарифа, но новой подпиской."""
+    texts = get_texts(db_user.language)
+    tariff_id = int(callback.data.split(':')[1])
+    if not settings.is_multi_tariff_enabled():
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
+        return
+    from app.database.crud.subscription import get_active_subscriptions_by_user_id
+
+    active = await get_active_subscriptions_by_user_id(db, db_user.id)
+    if sum(not sub.is_trial for sub in active) >= settings.get_max_active_subscriptions():
+        await callback.answer(
+            texts.t('TARIFF_PURCHASE_MAX_SUBSCRIPTIONS').format(max=settings.get_max_active_subscriptions()),
+            show_alert=True,
+        )
+        return
+    skip_selection = bool((await state.get_data()).get('tariff_selection_skipped'))
+    await state.update_data(
+        **{TARIFF_COPY_STATE_KEY: tariff_id},
+        target_subscription_id=None,
+        active_subscription_id=None,
+        tariff_device_selection=None,
+    )
+    await _proceed_with_selected_tariff(callback, db_user, db, state, tariff_id, skip_selection=skip_selection)
 
 
 @error_handler
@@ -1643,7 +1801,7 @@ async def handle_custom_days_change(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     state_data = await state.get_data()
@@ -1728,7 +1886,7 @@ async def handle_custom_traffic_change(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     state_data = await state.get_data()
@@ -1792,15 +1950,13 @@ async def _confirm_tariff_checkout(callback, state, db_user, db, tariff, period)
     base_parts = 3 if callback_parts[0] == 'tariff_confirm' else 2
     if not checkout:
         await callback.answer(
-            texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED', 'Подтверждение устарело. Выберите тариф заново.'),
+            texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED'),
             show_alert=True,
         )
         return True
     cart = checkout['cart']
     if cart.get('tariff_id') != tariff.id or cart.get('period_days') != period:
-        await callback.answer(
-            texts.t('TARIFF_PURCHASE_CART_CORRUPTED', '❌ Данные корзины повреждены'), show_alert=True
-        )
+        await callback.answer(texts.t('TARIFF_PURCHASE_CART_CORRUPTED'), show_alert=True)
         return True
 
     from app.services.subscription_auto_purchase_service import (
@@ -1813,9 +1969,7 @@ async def _confirm_tariff_checkout(callback, state, db_user, db, tariff, period)
     identity = checkout['identity']
     expected_token = _saved_tariff_checkout_external_id(user_id, identity).rsplit(':', 1)[-1][:24]
     if len(callback_parts) != base_parts + 1 or callback_parts[-1] != expected_token:
-        await callback.answer(
-            texts.t('TARIFF_PURCHASE_CART_CORRUPTED', '❌ Данные корзины повреждены'), show_alert=True
-        )
+        await callback.answer(texts.t('TARIFF_PURCHASE_CART_CORRUPTED'), show_alert=True)
         return True
     if checkout.get('fresh_fixed') and settings.is_multi_tariff_enabled() and cart.get('subscription_id') is None:
         selected = await _resolve_purchase_subscription(db, db_user, tariff, state)
@@ -1823,14 +1977,46 @@ async def _confirm_tariff_checkout(callback, state, db_user, db, tariff, period)
             active = await get_active_subscriptions_by_user_id(db, user_id)
             if sum(not sub.is_trial for sub in active) >= settings.get_max_active_subscriptions():
                 await callback.answer(
-                    texts.t('TARIFF_PURCHASE_MAX_SUBSCRIPTIONS', '❌ Максимум подписок: {max}').format(
-                        max=settings.get_max_active_subscriptions()
-                    ),
+                    texts.t('TARIFF_PURCHASE_MAX_SUBSCRIPTIONS').format(max=settings.get_max_active_subscriptions()),
                     show_alert=True,
                 )
                 return True
     if await _reject_unavailable_checkout_squads(callback, tariff.allowed_squads, texts):
         return True
+    if tariff.is_free:
+        try:
+            purchase_source = await _resolve_purchase_subscription(db, db_user, tariff, state)
+        except LookupError:
+            purchase_source = None
+        if await _reject_paid_to_free_switch(callback, db, db_user, purchase_source, tariff):
+            return True
+
+    # Выбранные в покупке устройства сверяет сама покупка (device_quote_terms).
+    if checkout.get('terms') and cart.get('selected_device_limit') is None:
+        source = None
+        if cart.get('subscription_id') is not None:
+            source = await get_subscription_by_id_for_user(db, cart['subscription_id'], user_id)
+        elif not cart.get('copy_key'):
+            try:
+                source = await _resolve_purchase_subscription(db, db_user, tariff, state)
+            except LookupError:
+                source = None
+        terms = await _checkout_terms(
+            db,
+            db_user,
+            tariff,
+            source,
+            period,
+            resolve_tariff_purchase_device_limit(tariff, source),
+            cart.get('custom_traffic_gb'),
+            None,
+        )
+        if terms != checkout['terms']:
+            show, data = select_tariff, f'tariff_select:{tariff_id}'
+            if checkout.get('fresh_fixed') and not tariff.is_daily:
+                show, data = select_tariff_period, f'tariff_period:{tariff_id}:{period}'
+            await _refuse_changed_terms(callback, texts, show, data, db_user, db, state)
+            return True
 
     await callback.answer()
     if cart.get('selected_device_limit') is not None:
@@ -1846,21 +2032,13 @@ async def _confirm_tariff_checkout(callback, state, db_user, db, tariff, period)
                 missing_amount=missing,
             )
             if not await user_cart_service.save_user_cart(user_id, saved_cart):
-                await callback.message.edit_text(
-                    texts.t(
-                        'TARIFF_PURCHASE_CART_UNAVAILABLE',
-                        'Не удалось сохранить заказ. Вернитесь к выбору тарифа и повторите покупку.',
-                    )
-                )
+                await callback.message.edit_text(texts.t('TARIFF_PURCHASE_CART_UNAVAILABLE'))
                 return True
             keyboard = _without_device_incompatible_recurring(
                 get_tariff_insufficient_balance_keyboard(tariff_id, period, db_user.language, missing_kopeks=missing)
             )
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_PURCHASE_DEVICE_TOPUP',
-                    'Для покупки не хватает {amount}. Пополните баланс — выбранные срок и устройства сохранятся.',
-                ).format(amount=format_price_kopeks(missing)),
+                texts.t('TARIFF_PURCHASE_DEVICE_TOPUP').format(amount=format_price_kopeks(missing)),
                 reply_markup=keyboard,
             )
             return True
@@ -1875,25 +2053,23 @@ async def _confirm_tariff_checkout(callback, state, db_user, db, tariff, period)
         )
     )
     if payment is None:
-        await callback.message.edit_text(
-            texts.t('TARIFF_PURCHASE_ERROR', '❌ Произошла ошибка при оформлении подписки')
-        )
+        await callback.message.edit_text(texts.t('TARIFF_PURCHASE_ERROR'))
         return True
     if not payment.is_completed:
-        await callback.message.edit_text(
-            texts.t('TARIFF_PURCHASE_IN_PROGRESS', '⏳ Покупка уже обрабатывается. Повторное списание не требуется.')
-        )
+        await callback.message.edit_text(texts.t('TARIFF_PURCHASE_IN_PROGRESS'))
         return True
 
-    if cart.get('subscription_id') is not None:
+    if cart.get('copy_key'):
+        from app.database.crud.subscription import get_subscription_by_copy_key
+
+        subscription = await get_subscription_by_copy_key(db, cart['copy_key'], user_id)
+    elif cart.get('subscription_id') is not None:
         subscription = await get_subscription_by_id_for_user(db, cart['subscription_id'], user_id)
     else:
         active = await get_active_subscriptions_by_user_id(db, user_id)
         subscription = next((sub for sub in active if sub.tariff_id == tariff_id), None)
     if subscription is None or subscription.tariff_id != tariff_id:
-        await callback.message.edit_text(
-            texts.t('TARIFF_PURCHASE_ERROR', '❌ Произошла ошибка при оформлении подписки')
-        )
+        await callback.message.edit_text(texts.t('TARIFF_PURCHASE_ERROR'))
         return True
     await db.refresh(tariff)
     await state.clear()
@@ -1907,16 +2083,7 @@ async def _confirm_tariff_checkout(callback, state, db_user, db, tariff, period)
         target_subscription_id=subscription.id,
     )
     await callback.message.edit_text(
-        texts.t(
-            'TARIFF_PURCHASE_SUCCESS',
-            '🎉 <b>Подписка успешно оформлена!</b>\n\n'
-            '📦 Тариф: <b>{name}</b>\n'
-            '📊 Трафик: {traffic}\n'
-            '📱 Устройств: {devices}\n'
-            '📅 Период: {period}\n'
-            '💰 Списано: {price}\n\n'
-            'Перейдите в раздел «Подписка» для подключения.',
-        ).format(
+        texts.t('TARIFF_PURCHASE_SUCCESS').format(
             name=html.escape(tariff.name),
             traffic=format_traffic(subscription.traffic_limit_gb, language=texts.language),
             devices=subscription.device_limit,
@@ -1927,7 +2094,7 @@ async def _confirm_tariff_checkout(callback, state, db_user, db, tariff, period)
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                        text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                         callback_data=f'sm:{subscription.id}'
                         if settings.is_multi_tariff_enabled()
                         else 'menu_subscription',
@@ -1954,7 +2121,7 @@ async def handle_custom_confirm(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     # Lock user BEFORE price computation to prevent TOCTOU on promo offer
@@ -1990,12 +2157,12 @@ async def select_tariff_period_with_traffic(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     if not tariff.can_purchase_custom_traffic():
         await callback.answer(
-            texts.t('TARIFF_PURCHASE_CUSTOM_TRAFFIC_UNAVAILABLE', 'Кастомный трафик недоступен для этого тарифа'),
+            texts.t('TARIFF_PURCHASE_CUSTOM_TRAFFIC_UNAVAILABLE'),
             show_alert=True,
         )
         return
@@ -2075,7 +2242,7 @@ async def select_tariff_period(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     # Существующая подписка этого тарифа нужна ДО расчёта цены: confirm передаёт
@@ -2089,7 +2256,7 @@ async def select_tariff_period(
         if source_id:
             selected = await get_subscription_by_id_for_user(db, int(source_id), db_user.id)
             if selected is None:
-                await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+                await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
                 return
             if selected.tariff_id in (None, tariff_id):
                 _existing_sub = selected
@@ -2114,7 +2281,7 @@ async def select_tariff_period(
         user=db_user,
         **(
             {'daily_devices_billing_version': 1}
-            if getattr(_existing_sub, 'daily_devices_billing_version', 0) == 1 and _existing_sub.tariff_id == tariff.id
+            if resolve_daily_devices_billing_version(tariff, _existing_sub, device_limit)
             else {}
         ),
     )
@@ -2129,7 +2296,8 @@ async def select_tariff_period(
     # Проверяем баланс
     user_balance = db_user.balance_kopeks or 0
 
-    traffic = format_traffic(tariff.traffic_limit_gb, language=texts.language)
+    limits = await tariff_switch_limits(db, _existing_sub, tariff, device_limit=shown_device_limit)
+    traffic, devices_text = _limits_text(limits, texts, result.devices_price)
 
     confirm_keyboard = await _bind_tariff_purchase_keyboard(
         get_tariff_confirm_keyboard(tariff_id, period, db_user.language),
@@ -2145,26 +2313,15 @@ async def select_tariff_period(
         # Показываем подтверждение
         discount_text = ''
         if discount_percent > 0:
-            discount_text = texts.t(
-                'TARIFF_PURCHASE_DISCOUNT_SHORT_LINE', '\n🎁 Скидка: {percent}% (-{amount})'
-            ).format(percent=discount_percent, amount=format_price_kopeks(total_discount))
+            discount_text = texts.t('TARIFF_PURCHASE_DISCOUNT_SHORT_LINE').format(
+                percent=discount_percent, amount=format_price_kopeks(total_discount)
+            )
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_PURCHASE_CONFIRM',
-                '✅ <b>Подтверждение покупки</b>\n\n'
-                '📦 Тариф: <b>{name}</b>\n'
-                '📊 Трафик: {traffic}\n'
-                '📱 Устройств: {devices}\n'
-                '📅 Период: {period}\n'
-                '{discount}\n'
-                '💰 <b>Итого: {total}</b>\n\n'
-                '💳 Ваш баланс: {balance}\n'
-                'После оплаты: {after}',
-            ).format(
+            texts.t('TARIFF_PURCHASE_CONFIRM').format(
                 name=html.escape(tariff.name),
                 traffic=traffic,
-                devices=shown_device_limit,
+                devices=devices_text,
                 period=format_period(period, language=texts.language),
                 discount=discount_text,
                 total=format_price_kopeks(final_price),
@@ -2197,16 +2354,13 @@ async def select_tariff_period(
             'subscription_id': _existing_sub.id if _existing_sub else None,
         }
         bound_cart = (await state.get_data())['restored_tariff_checkout']['cart']
-        for key in ('selected_device_limit', 'device_parameters', 'device_quote_terms', 'subscription_id'):
+        for key in ('selected_device_limit', 'device_parameters', 'device_quote_terms', 'subscription_id', 'copy_key'):
             if key in bound_cart:
                 cart_data[key] = bound_cart[key]
         saved = await user_cart_service.save_user_cart(db_user.id, cart_data)
         if selected_devices is not None and not saved:
             await callback.answer(
-                texts.t(
-                    'TARIFF_PURCHASE_CART_UNAVAILABLE',
-                    'Не удалось сохранить заказ. Вернитесь к выбору тарифа и повторите покупку.',
-                ),
+                texts.t('TARIFF_PURCHASE_CART_UNAVAILABLE'),
                 show_alert=True,
             )
             return
@@ -2230,25 +2384,14 @@ async def select_tariff_period(
         ]
         insufficient_keyboard.inline_keyboard[0:0] = device_rows
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_PURCHASE_INSUFFICIENT',
-                '❌ <b>Недостаточно средств</b>\n\n'
-                '📦 Тариф: <b>{name}</b>\n'
-                '📅 Период: {period}\n'
-                '💰 Стоимость: {price}\n\n'
-                '💳 Ваш баланс: {balance}\n'
-                '⚠️ Не хватает: <b>{missing}</b>',
-            ).format(
+            texts.t('TARIFF_PURCHASE_INSUFFICIENT').format(
                 name=html.escape(tariff.name),
                 period=format_period(period, language=texts.language),
                 price=format_price_kopeks(final_price),
                 balance=format_price_kopeks(user_balance),
                 missing=format_price_kopeks(missing),
             )
-            + texts.t(
-                'TARIFF_PURCHASE_CART_SAVED_HINT',
-                '\n\n🛒 <i>Корзина сохранена! После пополнения баланса подписка будет оформлена автоматически.</i>',
-            ),
+            + texts.t('TARIFF_PURCHASE_CART_SAVED_HINT'),
             reply_markup=insufficient_keyboard,
             parse_mode='HTML',
         )
@@ -2289,12 +2432,12 @@ async def confirm_tariff_purchase(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     # Validate period is available for this tariff
     if str(period) not in (tariff.period_prices or {}):
-        await callback.answer(texts.t('TARIFF_PURCHASE_PERIOD_UNAVAILABLE', 'Период недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_PERIOD_UNAVAILABLE'), show_alert=True)
         return
 
     # Lock user BEFORE price computation to prevent TOCTOU on promo offer
@@ -2323,17 +2466,17 @@ async def confirm_daily_tariff_purchase(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     is_daily = getattr(tariff, 'is_daily', False)
     if not is_daily:
-        await callback.answer(texts.t('TARIFF_PURCHASE_NOT_DAILY', 'Это не суточный тариф'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_NOT_DAILY'), show_alert=True)
         return
 
     daily_price = getattr(tariff, 'daily_price_kopeks', 0)
     if daily_price <= 0:
-        await callback.answer(texts.t('TARIFF_PURCHASE_INVALID_PRICE', 'Некорректная цена тарифа'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_INVALID_PRICE'), show_alert=True)
         return
 
     # Lock user BEFORE price computation to prevent TOCTOU on promo offer
@@ -2355,17 +2498,43 @@ async def confirm_daily_tariff_purchase(
             db, db_user, tariff, state, source_data=selection_data
         )
     except LookupError:
-        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
         return
-    from app.database.crud.subscription import get_subscription_by_user_and_tariff
+    # Поиск подписки мог закоммитить и отпустить кошелёк: берём его снова и перечитываем подписку.
+    db_user = await lock_user_for_pricing(db, db_user.id)
+    if existing_subscription is not None:
+        settled = await _settle_packages(callback, db, existing_subscription, texts)
+        if settled is None:
+            return
+        if settled:
+            await confirm_daily_tariff_purchase(callback, db_user, db, state)
+            return
+    from app.database.crud.subscription import find_tariff_purchase_conflict
 
-    active_target = await get_subscription_by_user_and_tariff(db, db_user.id, tariff.id)
-    if active_target is not None and active_target.id != getattr(existing_subscription, 'id', None):
+    copy_key = None
+    if _is_tariff_copy_data(selection_data, tariff.id):
+        from app.database.crud.subscription import new_tariff_copy_key
+
+        copy_key = ((bound or {}).get('cart') or {}).get('copy_key') or new_tariff_copy_key()
+    if copy_key is not None:
+        from app.database.crud.subscription import TariffCopyLimitError, ensure_new_tariff_copy_allowed
+
+        try:
+            await ensure_new_tariff_copy_allowed(db, db_user.id, copy_key)
+        except TariffCopyLimitError as error:
+            await callback.answer(
+                texts.t('TARIFF_PURCHASE_MAX_SUBSCRIPTIONS').format(max=error.max_subscriptions),
+                show_alert=True,
+            )
+            return
+    active_target = await find_tariff_purchase_conflict(
+        db, db_user.id, tariff.id, existing_subscription, as_copy=copy_key is not None
+    )
+    if active_target is not None:
         await callback.answer(
-            texts.t(
-                'TARIFF_PURCHASE_ALREADY_ACTIVE',
-                'Тариф «{name}» уже активен ({days} дн.). Продлите через "Мои подписки".',
-            ).format(name=tariff.name, days=local_days_until(active_target.end_date)),
+            texts.t('TARIFF_PURCHASE_ALREADY_ACTIVE').format(
+                name=tariff.name, days=local_days_until(active_target.end_date)
+            ),
             show_alert=True,
         )
         return
@@ -2377,10 +2546,7 @@ async def confirm_daily_tariff_purchase(
         and not existing_subscription.is_daily_paused
     ):
         await callback.answer(
-            texts.t(
-                'TARIFF_PURCHASE_ALREADY_ACTIVE',
-                'Тариф «{name}» уже активен ({days} дн.). Продлите через "Мои подписки".',
-            ).format(
+            texts.t('TARIFF_PURCHASE_ALREADY_ACTIVE').format(
                 name=tariff.name,
                 days=local_days_until(existing_subscription.end_date),
             ),
@@ -2410,6 +2576,9 @@ async def confirm_daily_tariff_purchase(
         logger.warning('Cannot capture daily checkout cart for conditional cleanup', error=error)
 
     effective_device_limit = resolve_tariff_purchase_device_limit(tariff, existing_subscription)
+    devices_billing_version = resolve_daily_devices_billing_version(
+        tariff, existing_subscription, effective_device_limit
+    )
 
     # Apply group + promo-offer discounts via PricingEngine (single source of truth)
     from app.services.pricing_engine import pricing_engine
@@ -2419,21 +2588,21 @@ async def confirm_daily_tariff_purchase(
         period_days=1,
         device_limit=effective_device_limit,
         user=db_user,
-        **(
-            {'daily_devices_billing_version': 1}
-            if getattr(existing_subscription, 'daily_devices_billing_version', 0) == 1
-            else {}
-        ),
+        **({'daily_devices_billing_version': 1} if devices_billing_version else {}),
     )
     final_daily_price = pricing_result.final_total
     consume_promo = pricing_result.promo_offer_discount > 0
 
+    limits = await tariff_switch_limits(db, existing_subscription, tariff, device_limit=effective_device_limit)
+    shown_terms = (bound or {}).get('terms')
+    if shown_terms is not None and shown_terms != limits.terms(final_daily_price):
+        await _refuse_changed_terms(callback, texts, select_tariff, f'tariff_select:{tariff_id}', db_user, db, state)
+        return
+
     # Проверяем баланс (user already locked, balance is fresh)
     user_balance = db_user.balance_kopeks or 0
     if final_daily_price > 0 and user_balance < final_daily_price:
-        await callback.answer(
-            texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT', 'Недостаточно средств на балансе'), show_alert=True
-        )
+        await callback.answer(texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT'), show_alert=True)
         return
 
     squads = tariff.allowed_squads or []
@@ -2465,16 +2634,15 @@ async def confirm_daily_tariff_purchase(
             commit=False,
         ):
             await db.rollback()
-            await callback.message.edit_text(texts.t('TARIFF_PURCHASE_CHARGE_ERROR', '❌ Ошибка списания баланса'))
+            await callback.message.edit_text(texts.t('TARIFF_PURCHASE_CHARGE_ERROR'))
             return
         if existing_subscription:
             subscription = existing_subscription
             if subscription.is_trial:
                 subscription._converted_from_trial = True
-            if subscription.tariff_id != tariff.id:
-                subscription.daily_devices_billing_version = 0
+            subscription.daily_devices_billing_version = devices_billing_version
             subscription.tariff_id = tariff.id
-            subscription.traffic_limit_gb = tariff.traffic_limit_gb
+            await apply_tariff_traffic_limit(db, subscription, tariff)
             subscription.device_limit = effective_device_limit
             subscription.connected_squads = squads
             subscription.status = 'active'
@@ -2486,13 +2654,6 @@ async def confirm_daily_tariff_purchase(
             subscription.traffic_used_gb = 0.0
             subscription.end_date = datetime.now(UTC) + timedelta(days=1)
             subscription.pending_panel_expire_at = subscription.end_date
-            from sqlalchemy import delete as sql_delete
-
-            from app.database.models import TrafficPurchase
-
-            await db.execute(sql_delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
-            subscription.purchased_traffic_gb = 0
-            subscription.traffic_reset_at = None
         else:
             subscription = await create_paid_subscription(
                 db=db,
@@ -2503,6 +2664,7 @@ async def confirm_daily_tariff_purchase(
                 connected_squads=squads,
                 tariff_id=tariff.id,
                 commit=False,
+                copy_key=copy_key,
             )
         subscription.last_daily_charge_at = datetime.now(UTC)
         subscription.is_daily_paused = False
@@ -2514,6 +2676,7 @@ async def confirm_daily_tariff_purchase(
             description=description,
             commit=False,
         )
+        await stage_paid_base_grant(db, subscription, operation_key=f'daily-purchase:{transaction.id}')
         await db.commit()
         await db.refresh(subscription)
     except Exception as error:
@@ -2524,9 +2687,7 @@ async def confirm_daily_tariff_purchase(
             error=error,
             exc_info=True,
         )
-        await callback.message.edit_text(
-            texts.t('TARIFF_PURCHASE_ERROR', '❌ Произошла ошибка при оформлении подписки')
-        )
+        await callback.message.edit_text(texts.t('TARIFF_PURCHASE_ERROR'))
         return
 
     from app.database.crud.transaction import emit_transaction_side_effects
@@ -2543,33 +2704,14 @@ async def confirm_daily_tariff_purchase(
 
     # Обновляем пользователя в Remnawave
     # При покупке тарифа ВСЕГДА сбрасываем трафик в панели
-    try:
-        subscription_service = SubscriptionService()
-        _should_create = await should_create_panel_account(db, subscription, db_user)
-
-        if _should_create:
-            await subscription_service.create_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=True,
-                reset_reason='покупка суточного тарифа',
-            )
-        else:
-            await subscription_service.update_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=True,
-                reset_reason='покупка суточного тарифа',
-            )
-    except Exception as e:
-        logger.error('Ошибка обновления Remnawave', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        remnawave_retry_queue.enqueue(
-            subscription_id=subscription.id,
-            user_id=db_user.id,
-            action='create',
-        )
+    await deliver_paid_change(
+        SubscriptionService(),
+        db,
+        subscription,
+        db_user,
+        reset_traffic=True,
+        reset_reason='покупка суточного тарифа',
+    )
 
     # Отправляем уведомление админу
     try:
@@ -2598,20 +2740,10 @@ async def confirm_daily_tariff_purchase(
         # Payment is committed. Do not overwrite a newer dialog with its result.
         return
 
-    traffic = format_traffic(tariff.traffic_limit_gb, language=texts.language)
+    traffic, _ = _limits_text(limits, texts)
 
     await callback.message.edit_text(
-        texts.t(
-            'TARIFF_PURCHASE_DAILY_SUCCESS',
-            '🎉 <b>Суточная подписка оформлена!</b>\n\n'
-            '📦 Тариф: <b>{name}</b>\n'
-            '📊 Трафик: {traffic}\n'
-            '📱 Устройств: {devices}\n'
-            '🔄 Тип: Суточный\n'
-            '💰 Списано: {price}\n\n'
-            'ℹ️ Следующее списание через 24 часа.\n'
-            'Перейдите в раздел «Подписка» для подключения.',
-        ).format(
+        texts.t('TARIFF_PURCHASE_DAILY_SUCCESS').format(
             name=html.escape(tariff.name),
             traffic=traffic,
             devices=effective_device_limit,
@@ -2621,7 +2753,7 @@ async def confirm_daily_tariff_purchase(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                        text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                         callback_data=f'sm:{subscription.id}'
                         if settings.is_multi_tariff_enabled() and subscription
                         else 'menu_subscription',
@@ -2662,42 +2794,13 @@ def get_tariff_extend_keyboard(
     show_switch: bool = False,
 ) -> InlineKeyboardMarkup:
     """Создает клавиатуру выбора периода для продления по тарифу с учетом скидок по периодам."""
-    from app.services.pricing_engine import PricingEngine
-
     texts = get_texts(language)
     buttons = []
-
-    promo_group = PricingEngine.resolve_promo_group(db_user) if db_user else None
 
     prices = tariff.period_prices or {}
     for period_str in sorted(prices.keys(), key=int):
         period = int(period_str)
-        base_price = prices[period_str]
-
-        # Стоимость дополнительных устройств
-        devices_cost = 0
-        if subscription_device_limit is not None:
-            devices_cost = _calc_extra_devices_cost(tariff, subscription_device_limit, period)
-
-        # Per-category group discounts (period + devices separately, like PricingEngine)
-        period_pct = promo_group.get_discount_percent('period', period) if promo_group else 0
-        devices_pct = promo_group.get_discount_percent('devices', period) if promo_group else 0
-        offer_pct = get_user_active_promo_discount_percent(db_user) if db_user else 0
-
-        discounted_base = PricingEngine.apply_discount(base_price, period_pct)
-        discounted_devices = PricingEngine.apply_discount(devices_cost, devices_pct)
-        subtotal = discounted_base + discounted_devices
-        price = PricingEngine.apply_discount(subtotal, offer_pct)
-
-        # Combined display discount
-        total_original = base_price + devices_cost
-        has_discount = price < total_original and total_original > 0
-        if has_discount:
-            combined_pct = round((1 - price / total_original) * 100)
-            price_text = f'{format_price_kopeks(price)} 🔥−{combined_pct}%'
-        else:
-            price_text = format_price_kopeks(price)
-
+        price_text = _period_price_text(tariff, period, db_user, subscription_device_limit)
         button_text = _period_button_text(tariff, period, price_text, texts)
         # subscription_id ОБЯЗАН быть первым сегментом: иначе резолвер по callback
         # принял бы хвостовой {period} за subscription_id (см. issue #3012 —
@@ -2715,7 +2818,7 @@ def get_tariff_extend_keyboard(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=texts.t('CHANGE_TARIFF_BUTTON', '📦 Тариф'),
+                    text=texts.t('CHANGE_TARIFF_BUTTON'),
                     callback_data=f'tariff_switch_for:{subscription_id}',
                 )
             ]
@@ -2730,6 +2833,7 @@ def get_tariff_extend_confirm_keyboard(
     tariff_id: int,
     period: int,
     language: str,
+    paid_until: int,
 ) -> InlineKeyboardMarkup:
     """Создает клавиатуру подтверждения продления по тарифу."""
     texts = get_texts(language)
@@ -2737,8 +2841,8 @@ def get_tariff_extend_confirm_keyboard(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('TARIFF_RENEW_CONFIRM_BUTTON', '✅ Подтвердить продление'),
-                    callback_data=f'tariff_ext_confirm:{subscription_id}:{tariff_id}:{period}',
+                    text=texts.t('TARIFF_RENEW_CONFIRM_BUTTON'),
+                    callback_data=f'tariff_ext_confirm:{subscription_id}:{tariff_id}:{period}:{paid_until}',
                 )
             ],
             [InlineKeyboardButton(text=texts.BACK, callback_data='subscription_extend')],
@@ -2782,28 +2886,19 @@ async def show_tariff_extend(
                         _t = await get_tariff_by_id(db, sub.tariff_id)
                         tariff_name = _t.name if _t else f'#{sub.id}'
                     else:
-                        tariff_name = texts.t('TARIFF_PURCHASE_SUBSCRIPTION_FALLBACK', 'Подписка #{id}').format(
-                            id=sub.id
-                        )
+                        tariff_name = texts.t('TARIFF_PURCHASE_SUBSCRIPTION_FALLBACK').format(id=sub.id)
                     days_left = local_days_until(sub.end_date) if sub.end_date else 0
                     keyboard.append(
                         [
                             InlineKeyboardButton(
-                                text=texts.t('TARIFF_RENEW_SUB_BUTTON', '🔄 {name} ({days}д.)').format(
-                                    name=tariff_name, days=days_left
-                                ),
+                                text=texts.t('TARIFF_RENEW_SUB_BUTTON').format(name=tariff_name, days=days_left),
                                 callback_data=f'se:{sub.id}',
                             )
                         ]
                     )
-                keyboard.append(
-                    [InlineKeyboardButton(text=texts.t('BACK_BUTTON', '◀️ Назад'), callback_data='back_to_menu')]
-                )
+                keyboard.append([InlineKeyboardButton(text=texts.t('BACK_BUTTON'), callback_data='back_to_menu')])
                 await callback.message.edit_text(
-                    texts.t(
-                        'TARIFF_RENEW_PICK_SUBSCRIPTION',
-                        '🔄 <b>Продление подписки</b>\n\nВыберите подписку для продления:',
-                    ),
+                    texts.t('TARIFF_RENEW_PICK_SUBSCRIPTION'),
                     reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard),
                     parse_mode='HTML',
                 )
@@ -2816,7 +2911,7 @@ async def show_tariff_extend(
     else:
         subscription = await get_subscription_by_user_id(db, db_user.id)
     if not subscription:
-        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
         return
 
     if not subscription.tariff_id:
@@ -2824,7 +2919,7 @@ async def show_tariff_extend(
         promo_group_id = getattr(db_user, 'promo_group_id', None)
         tariffs = await get_tariffs_for_user(db, promo_group_id)
         if not tariffs:
-            await callback.answer(texts.t('TARIFF_PURCHASE_NO_TARIFFS_ALERT', 'Нет доступных тарифов'), show_alert=True)
+            await callback.answer(texts.t('TARIFF_PURCHASE_NO_TARIFFS_ALERT'), show_alert=True)
             return
 
         keyboard = []
@@ -2833,19 +2928,12 @@ async def show_tariff_extend(
                 continue
             keyboard.append([InlineKeyboardButton(text=f'📦 {t.name}', callback_data=f'tariff_select:{t.id}')])
         if not keyboard:
-            await callback.answer(
-                texts.t('TARIFF_RENEW_NO_TARIFFS', 'Нет доступных тарифов для продления'), show_alert=True
-            )
+            await callback.answer(texts.t('TARIFF_RENEW_NO_TARIFFS'), show_alert=True)
             return
-        keyboard.append([InlineKeyboardButton(text=texts.t('BACK_BUTTON', '◀️ Назад'), callback_data='back_to_menu')])
+        keyboard.append([InlineKeyboardButton(text=texts.t('BACK_BUTTON'), callback_data='back_to_menu')])
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_RENEW_CHOOSE_TARIFF',
-                '🔄 <b>Выберите тариф для продления</b>\n\n'
-                'Для продления подписки необходимо выбрать тариф.\n'
-                'Подписка будет обновлена с параметрами выбранного тарифа.',
-            ),
+            texts.t('TARIFF_RENEW_CHOOSE_TARIFF'),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard),
             parse_mode='HTML',
         )
@@ -2854,7 +2942,7 @@ async def show_tariff_extend(
 
     tariff = await get_tariff_by_id(db, subscription.tariff_id)
     if not tariff:
-        await callback.answer(texts.t('TARIFF_PURCHASE_TARIFF_NOT_FOUND', 'Тариф не найден'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_TARIFF_NOT_FOUND'), show_alert=True)
         return
 
     # Скрытый/неактивный тариф (например, триальный после промокода) —
@@ -2864,23 +2952,16 @@ async def show_tariff_extend(
         tariffs = await get_tariffs_for_user(db, promo_group_id)
         active_tariffs = [t for t in tariffs if not t.is_daily]
         if not active_tariffs:
-            await callback.answer(
-                texts.t('TARIFF_RENEW_NO_TARIFFS', 'Нет доступных тарифов для продления'), show_alert=True
-            )
+            await callback.answer(texts.t('TARIFF_RENEW_NO_TARIFFS'), show_alert=True)
             return
 
         keyboard = []
         for t in active_tariffs:
             keyboard.append([InlineKeyboardButton(text=f'📦 {t.name}', callback_data=f'tariff_select:{t.id}')])
-        keyboard.append([InlineKeyboardButton(text=texts.t('BACK_BUTTON', '◀️ Назад'), callback_data='back_to_menu')])
+        keyboard.append([InlineKeyboardButton(text=texts.t('BACK_BUTTON'), callback_data='back_to_menu')])
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_RENEW_CHOOSE_TARIFF',
-                '🔄 <b>Выберите тариф для продления</b>\n\n'
-                'Для продления подписки необходимо выбрать тариф.\n'
-                'Подписка будет обновлена с параметрами выбранного тарифа.',
-            ),
+            texts.t('TARIFF_RENEW_CHOOSE_TARIFF'),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard),
             parse_mode='HTML',
         )
@@ -2901,21 +2982,12 @@ async def show_tariff_extend(
 
     discount_hint = ''
     if has_period_discounts:
-        discount_hint = texts.t(
-            'TARIFF_RENEW_PERIOD_DISCOUNTS_HINT', '\n🎁 <i>Скидки зависят от выбранного периода</i>'
-        )
+        discount_hint = texts.t('TARIFF_RENEW_PERIOD_DISCOUNTS_HINT')
 
     actual_device_limit = subscription.device_limit or tariff.device_limit
 
     await callback.message.edit_text(
-        texts.t(
-            'TARIFF_RENEW_TITLE',
-            '🔄 <b>Продление подписки</b>{discount_hint}\n\n'
-            '📦 Тариф: <b>{name}</b>\n'
-            '📊 Трафик: {traffic}\n'
-            '📱 Устройств: {devices}\n\n'
-            'Выберите период продления:',
-        ).format(
+        texts.t('TARIFF_RENEW_TITLE').format(
             discount_hint=discount_hint,
             name=html.escape(tariff.name),
             traffic=traffic,
@@ -2963,14 +3035,14 @@ async def select_tariff_extend_period(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     # Грузим подписку СТРОГО по id из callback + user_id, без резолвера (он принял
     # бы хвостовой период за id подписки — см. issue #3012).
     subscription = await get_subscription_by_id_for_user(db, sub_id, db_user.id)
     if not subscription:
-        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
         return
     actual_device_limit = subscription.device_limit or tariff.device_limit
 
@@ -3003,23 +3075,12 @@ async def select_tariff_extend_period(
     if user_balance >= final_price:
         discount_text = ''
         if discount_percent > 0:
-            discount_text = texts.t(
-                'TARIFF_PURCHASE_DISCOUNT_SHORT_LINE', '\n🎁 Скидка: {percent}% (-{amount})'
-            ).format(percent=discount_percent, amount=format_price_kopeks(total_discount))
+            discount_text = texts.t('TARIFF_PURCHASE_DISCOUNT_SHORT_LINE').format(
+                percent=discount_percent, amount=format_price_kopeks(total_discount)
+            )
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_RENEW_CONFIRM',
-                '✅ <b>Подтверждение продления</b>\n\n'
-                '📦 Тариф: <b>{name}</b>\n'
-                '📊 Трафик: {traffic}\n'
-                '📱 Устройств: {devices}\n'
-                '📅 Период: {period}\n'
-                '{discount}\n'
-                '💰 <b>К оплате: {total}</b>\n\n'
-                '💳 Ваш баланс: {balance}\n'
-                'После оплаты: {after}',
-            ).format(
+            texts.t('TARIFF_RENEW_CONFIRM').format(
                 name=html.escape(tariff.name),
                 traffic=traffic,
                 devices=actual_device_limit,
@@ -3029,7 +3090,9 @@ async def select_tariff_extend_period(
                 balance=format_price_kopeks(user_balance),
                 after=format_price_kopeks(user_balance - final_price),
             ),
-            reply_markup=get_tariff_extend_confirm_keyboard(subscription.id, tariff_id, period, db_user.language),
+            reply_markup=get_tariff_extend_confirm_keyboard(
+                subscription.id, tariff_id, period, db_user.language, _paid_until_stamp(subscription)
+            ),
             parse_mode='HTML',
         )
     else:
@@ -3055,25 +3118,14 @@ async def select_tariff_extend_period(
         await user_cart_service.save_user_cart(db_user.id, cart_data)
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_PURCHASE_INSUFFICIENT',
-                '❌ <b>Недостаточно средств</b>\n\n'
-                '📦 Тариф: <b>{name}</b>\n'
-                '📅 Период: {period}\n'
-                '💰 Стоимость: {price}\n\n'
-                '💳 Ваш баланс: {balance}\n'
-                '⚠️ Не хватает: <b>{missing}</b>',
-            ).format(
+            texts.t('TARIFF_PURCHASE_INSUFFICIENT').format(
                 name=html.escape(tariff.name),
                 period=format_period(period, language=texts.language),
                 price=format_price_kopeks(final_price),
                 balance=format_price_kopeks(user_balance),
                 missing=format_price_kopeks(missing),
             )
-            + texts.t(
-                'TARIFF_RENEW_CART_SAVED_HINT',
-                '\n\n🛒 <i>Корзина сохранена! После пополнения баланса подписка будет продлена автоматически.</i>',
-            ),
+            + texts.t('TARIFF_RENEW_CART_SAVED_HINT'),
             reply_markup=get_tariff_extend_insufficient_balance_keyboard(
                 tariff_id,
                 subscription.id if subscription else None,
@@ -3103,7 +3155,7 @@ async def confirm_tariff_extend(
     """Подтверждает продление по тарифу."""
     texts = get_texts(db_user.language)
 
-    # tariff_ext_confirm:{sub_id}:{tariff_id}:{period}
+    # tariff_ext_confirm:{sub_id}:{tariff_id}:{period}:{paid_until}
     parts = callback.data.split(':')
     try:
         sub_id = int(parts[1])
@@ -3112,19 +3164,17 @@ async def confirm_tariff_extend(
     except (IndexError, ValueError):
         # Устаревшая/обрезанная кнопка (старый формат без subscription_id) — НЕ
         # списываем деньги, просим начать заново (issue #3012).
-        await callback.answer(
-            texts.t('TARIFF_RENEW_SESSION_EXPIRED', 'Сессия устарела, откройте продление заново'), show_alert=True
-        )
+        await callback.answer(texts.t('TARIFF_RENEW_SESSION_EXPIRED'), show_alert=True)
         return
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     # Validate period is available for this tariff
     if str(period) not in (tariff.period_prices or {}):
-        await callback.answer(texts.t('TARIFF_PURCHASE_PERIOD_UNAVAILABLE', 'Период недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_PERIOD_UNAVAILABLE'), show_alert=True)
         return
 
     from sqlalchemy.orm import selectinload
@@ -3145,7 +3195,7 @@ async def confirm_tariff_extend(
         .execution_options(populate_existing=True)
     )
     if not subscription:
-        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
         return
 
     # Защита от рассинхрона до списания: продлеваемая подписка должна
@@ -3159,9 +3209,13 @@ async def confirm_tariff_extend(
             user_id=db_user.id,
         )
         await callback.answer(
-            texts.t('TARIFF_RENEW_MISMATCH', 'Несоответствие подписки и тарифа, откройте продление заново'),
+            texts.t('TARIFF_RENEW_MISMATCH'),
             show_alert=True,
         )
+        return
+
+    if parts[4:] != [str(_paid_until_stamp(subscription))]:
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
         return
 
     conversion_terms = {}
@@ -3191,9 +3245,7 @@ async def confirm_tariff_extend(
     # Проверяем баланс
     user_balance = db_user.balance_kopeks or 0
     if final_price > 0 and user_balance < final_price:
-        await callback.answer(
-            texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT', 'Недостаточно средств на балансе'), show_alert=True
-        )
+        await callback.answer(texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT'), show_alert=True)
         return
 
     checkout_squads = conversion_terms.get('connected_squads', subscription.connected_squads)
@@ -3207,6 +3259,7 @@ async def confirm_tariff_extend(
     except Exception:
         pass
 
+    paid = False
     try:
         try:
             # Списываем баланс
@@ -3222,9 +3275,7 @@ async def confirm_tariff_extend(
             if not success:
                 await db.rollback()
                 try:
-                    await callback.message.edit_text(
-                        texts.t('TARIFF_PURCHASE_CHARGE_ERROR', '❌ Ошибка списания баланса')
-                    )
+                    await callback.message.edit_text(texts.t('TARIFF_PURCHASE_CHARGE_ERROR'))
                 except Exception:
                     pass
                 return
@@ -3236,6 +3287,7 @@ async def confirm_tariff_extend(
             subscription = await extend_subscription(
                 db,
                 subscription,
+                remember_purchase_period=True,
                 days=period,
                 tariff_id=tariff.id if was_trial else None,
                 traffic_limit_gb=tariff.traffic_limit_gb if was_trial else None,
@@ -3243,6 +3295,7 @@ async def confirm_tariff_extend(
                 connected_squads=checkout_squads if was_trial else None,
                 paid_traffic_reset=settings.RESET_TRAFFIC_ON_PAYMENT or was_trial,
                 commit=False,
+                paid_period=True,
             )
 
             transaction = await create_transaction(
@@ -3254,6 +3307,7 @@ async def confirm_tariff_extend(
                 commit=False,
             )
             await db.commit()
+            paid = True
         except BaseException:
             await db.rollback()
             raise
@@ -3280,33 +3334,23 @@ async def confirm_tariff_extend(
         )
 
         # Обновляем пользователя в Remnawave
+        sync = {
+            'reset_traffic': settings.RESET_TRAFFIC_ON_PAYMENT or was_trial,
+            'reset_reason': 'конвертация триала' if was_trial else 'продление тарифа',
+        }
+        retry, synced = {'subscription_id': subscription.id, 'user_id': db_user.id, **sync}, None
         try:
             subscription_service = SubscriptionService()
             _should_create = await should_create_panel_account(db, subscription, db_user)
 
             if _should_create:
-                await subscription_service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT or was_trial,
-                    reset_reason='конвертация триала' if was_trial else 'продление тарифа',
-                )
+                synced = await subscription_service.create_remnawave_user(db, subscription, **sync)
             else:
-                await subscription_service.update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT or was_trial,
-                    reset_reason='конвертация триала' if was_trial else 'продление тарифа',
-                )
+                synced = await subscription_service.update_remnawave_user(db, subscription, **sync)
         except Exception as e:
             logger.error('Ошибка обновления Remnawave', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
 
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=db_user.id,
-                action='create',
-            )
+        await finish_paid_sync(db, synced, retry, db_user, subscription, tariff)
 
         # Отправляем уведомление админу
         try:
@@ -3340,15 +3384,7 @@ async def confirm_tariff_extend(
         traffic = format_traffic(tariff.traffic_limit_gb, language=texts.language)
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_RENEW_SUCCESS',
-                '🎉 <b>Подписка успешно продлена!</b>\n\n'
-                '📦 Тариф: <b>{name}</b>\n'
-                '📊 Трафик: {traffic}\n'
-                '📱 Устройств: {devices}\n'
-                '📅 Добавлено: {period}\n'
-                '💰 Списано: {price}',
-            ).format(
+            texts.t('TARIFF_RENEW_SUCCESS').format(
                 name=html.escape(tariff.name),
                 traffic=traffic,
                 devices=actual_device_limit,
@@ -3359,7 +3395,7 @@ async def confirm_tariff_extend(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                             callback_data=f'sm:{subscription.id}'
                             if settings.is_multi_tariff_enabled() and subscription
                             else 'menu_subscription',
@@ -3372,10 +3408,11 @@ async def confirm_tariff_extend(
         )
     except Exception as e:
         logger.error('Ошибка при продлении тарифа', error=e, exc_info=True)
+        if paid:
+            await answer_saved(callback, texts)
+            return
         try:
-            await callback.message.edit_text(
-                texts.t('TARIFF_RENEW_ERROR', '❌ Произошла ошибка при продлении подписки')
-            )
+            await callback.message.edit_text(texts.t('TARIFF_RENEW_ERROR'))
         except Exception:
             pass
 
@@ -3393,15 +3430,15 @@ def format_tariff_switch_list_text(
     """Форматирует текст со списком тарифов для переключения."""
     texts = get_texts(db_user.language if db_user else 'ru')
     lines = [
-        texts.t('TARIFF_SWITCH_LIST_TITLE', '📦 <b>Смена тарифа</b>'),
-        texts.t('TARIFF_SWITCH_CURRENT_LINE', '📌 Текущий: <b>{name}</b>').format(name=current_tariff_name),
+        texts.t('TARIFF_SWITCH_LIST_TITLE'),
+        texts.t('TARIFF_SWITCH_CURRENT_LINE').format(name=current_tariff_name),
     ]
 
     if has_period_discounts:
-        lines.append(texts.t('TARIFF_PURCHASE_PERIOD_DISCOUNTS_HINT', '🎁 <i>Скидки по периодам</i>'))
+        lines.append(texts.t('TARIFF_PURCHASE_PERIOD_DISCOUNTS_HINT'))
 
     lines.append('')
-    lines.append(texts.t('TARIFF_SWITCH_FULL_PRICE_NOTE', '⚠️ Оплачивается полная стоимость.'))
+    lines.append(texts.t('TARIFF_SWITCH_FULL_PRICE_NOTE'))
     lines.append('')
 
     for tariff in tariffs:
@@ -3409,9 +3446,7 @@ def format_tariff_switch_list_text(
             continue
 
         traffic_gb = tariff.traffic_limit_gb
-        traffic = (
-            '∞' if traffic_gb == 0 else texts.t('TARIFF_PURCHASE_TRAFFIC_GB', '{traffic} ГБ').format(traffic=traffic_gb)
-        )
+        traffic = '∞' if traffic_gb == 0 else texts.t('TARIFF_PURCHASE_TRAFFIC_GB').format(traffic=traffic_gb)
 
         # Проверяем суточный ли тариф
         is_daily = getattr(tariff, 'is_daily', False)
@@ -3426,7 +3461,7 @@ def format_tariff_switch_list_text(
                 if daily_discount > 0:
                     daily_price = _apply_promo_discount(daily_price, group_pct, offer_pct)
                     discount_icon = '🔥'
-            price_text = texts.t('TARIFF_PURCHASE_PRICE_PER_DAY', '🔄 {price}/день{icon}').format(
+            price_text = texts.t('TARIFF_PURCHASE_PRICE_PER_DAY').format(
                 price=format_price_kopeks(daily_price, compact=True), icon=discount_icon
             )
         else:
@@ -3440,7 +3475,7 @@ def format_tariff_switch_list_text(
                 if discount_percent > 0:
                     min_price = _apply_promo_discount(min_price, group_pct, offer_pct)
                     discount_icon = '🔥'
-                price_text = texts.t('TARIFF_PURCHASE_PRICE_FROM', 'от {price}{icon}').format(
+                price_text = texts.t('TARIFF_PURCHASE_PRICE_FROM').format(
                     price=format_price_kopeks(min_price, compact=True), icon=discount_icon
                 )
 
@@ -3478,6 +3513,7 @@ def get_tariff_switch_periods_keyboard(
     tariff: Tariff,
     language: str,
     db_user: User | None = None,
+    device_limit: int | None = None,
 ) -> InlineKeyboardMarkup:
     """Создает клавиатуру выбора периода для переключения тарифа с учетом скидок по периодам."""
     texts = get_texts(language)
@@ -3486,19 +3522,7 @@ def get_tariff_switch_periods_keyboard(
     prices = tariff.period_prices or {}
     for period_str in sorted(prices.keys(), key=int):
         period = int(period_str)
-        price = prices[period_str]
-
-        # Получаем скидку для конкретного периода
-        group_pct, offer_pct, discount_percent = 0, 0, 0
-        if db_user:
-            group_pct, offer_pct, discount_percent = _get_user_period_discount(db_user, period)
-
-        if discount_percent > 0:
-            price = _apply_promo_discount(price, group_pct, offer_pct)
-            price_text = f'{format_price_kopeks(price)} 🔥−{discount_percent}%'
-        else:
-            price_text = format_price_kopeks(price)
-
+        price_text = _period_price_text(tariff, period, db_user, device_limit)
         button_text = _period_button_text(tariff, period, price_text, texts)
         buttons.append([InlineKeyboardButton(text=button_text, callback_data=f'tariff_sw_period:{tariff.id}:{period}')])
 
@@ -3511,6 +3535,8 @@ def get_tariff_switch_confirm_keyboard(
     tariff_id: int,
     period: int,
     language: str,
+    paid_until: int,
+    terms: str,
 ) -> InlineKeyboardMarkup:
     """Создает клавиатуру подтверждения переключения тарифа."""
     texts = get_texts(language)
@@ -3518,8 +3544,8 @@ def get_tariff_switch_confirm_keyboard(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('TARIFF_SWITCH_CONFIRM_BUTTON', '✅ Подтвердить переключение'),
-                    callback_data=f'tariff_sw_confirm:{tariff_id}:{period}',
+                    text=texts.t('TARIFF_SWITCH_CONFIRM_BUTTON'),
+                    callback_data=f'tariff_sw_confirm:{tariff_id}:{period}:{paid_until}:{terms}',
                 )
             ],
             [InlineKeyboardButton(text=texts.BACK, callback_data=f'tariff_sw_select:{tariff_id}')],
@@ -3536,7 +3562,7 @@ def get_tariff_switch_insufficient_balance_keyboard(
     texts = get_texts(language)
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'), callback_data='balance_topup')],
+            [InlineKeyboardButton(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
             [InlineKeyboardButton(text=texts.BACK, callback_data=f'tariff_sw_select:{tariff_id}')],
         ]
     )
@@ -3545,8 +3571,8 @@ def get_tariff_switch_insufficient_balance_keyboard(
 def _switch_current_tariff_name(texts, is_legacy_subscription: bool) -> str:
     """Подпись «Текущий: …» в списке тарифов, пока сам тариф не найден."""
     if is_legacy_subscription:
-        return texts.t('TARIFF_SWITCH_LEGACY_CURRENT', 'подписка без тарифа')
-    return texts.t('SUBSCRIPTION_STATUS_UNKNOWN', 'Неизвестно')
+        return texts.t('TARIFF_SWITCH_LEGACY_CURRENT')
+    return texts.t('SUBSCRIPTION_STATUS_UNKNOWN')
 
 
 @error_handler
@@ -3574,22 +3600,13 @@ async def show_tariff_switch_list(
 
     # Истёкшая подписка: смены тарифа нет, предлагаем купить новый тариф с нуля
     # (раньше кнопка «Тариф» вела сюда в тупик на истёкшей подписке).
-    subscription_expired = not subscription.end_date or subscription.end_date <= datetime.now(UTC)
+    subscription_expired = switch_remaining_days(subscription) == 0
     if subscription_expired and not is_legacy_subscription:
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_SWITCH_EXPIRED',
-                '❌ <b>Переключение недоступно</b>\n\n'
-                'У вашей подписки не осталось активных дней.\n'
-                'Оформите новый тариф с нуля.',
-            ),
+            texts.t('TARIFF_SWITCH_EXPIRED'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('BUY_TARIFF_BUTTON', '📦 Купить тариф'), callback_data='menu_buy'
-                        )
-                    ],
+                    [InlineKeyboardButton(text=texts.t('BUY_TARIFF_BUTTON'), callback_data='menu_buy')],
                     [InlineKeyboardButton(text=texts.BACK, callback_data='menu_subscription')],
                 ]
             ),
@@ -3604,10 +3621,7 @@ async def show_tariff_switch_list(
     switch_disabled = not settings.TARIFF_SWITCH_UPGRADE_ENABLED and not settings.TARIFF_SWITCH_DOWNGRADE_ENABLED
     if switch_disabled and not is_legacy_subscription:
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_SWITCH_DISABLED',
-                '🚫 <b>Смена тарифа недоступна</b>\n\nАдминистратор отключил возможность смены тарифа.',
-            ),
+            texts.t('TARIFF_SWITCH_DISABLED'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[[InlineKeyboardButton(text=texts.BACK, callback_data='menu_subscription')]]
             ),
@@ -3620,28 +3634,21 @@ async def show_tariff_switch_list(
     promo_group_id = getattr(db_user, 'promo_group_id', None)
     tariffs = await get_tariffs_for_user(db, promo_group_id)
 
-    # Filter out ALL tariffs user already has active subscriptions for
-    if settings.is_multi_tariff_enabled():
-        _all_active = await get_active_subscriptions_by_user_id(db, db_user.id)
-        _purchased_ids = {s.tariff_id for s in _all_active if s.tariff_id}
-        available_tariffs = [t for t in tariffs if t.id not in _purchased_ids]
-    else:
-        available_tariffs = [t for t in tariffs if t.id != current_tariff_id]
+    # Сменить можно на любой тариф, кроме текущего. Тариф, который у человека уже
+    # есть в другой подписке, тоже доступен: эта подписка станет его копией.
+    available_tariffs = [t for t in tariffs if t.id != current_tariff_id]
 
     # Фильтруем по разрешённым направлениям (upgrade/downgrade)
     current_tariff = await get_tariff_by_id(db, current_tariff_id) if current_tariff_id else None
     if current_tariff:
-        remaining_days = remaining_days_for_switch(subscription.end_date)
+        remaining_days = switch_remaining_days(subscription)
         available_tariffs = _filter_tariffs_by_switch_direction(
             available_tariffs, current_tariff, remaining_days, db_user
         )
 
     if not available_tariffs:
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_SWITCH_NO_TARIFFS',
-                '😔 <b>Нет доступных тарифов для переключения</b>\n\nВы уже используете единственный доступный тариф.',
-            ),
+            texts.t('TARIFF_SWITCH_NO_TARIFFS'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[[InlineKeyboardButton(text=texts.BACK, callback_data='menu_subscription')]]
             ),
@@ -3698,7 +3705,7 @@ async def select_tariff_switch(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     # Проверяем разрешение на смену в данном направлении
@@ -3706,39 +3713,35 @@ async def select_tariff_switch(
     if current_subscription_sw and current_subscription_sw.tariff_id:
         cur_tariff_sw = await get_tariff_by_id(db, current_subscription_sw.tariff_id)
         if cur_tariff_sw:
-            rem_days = remaining_days_for_switch(current_subscription_sw.end_date)
+            rem_days = switch_remaining_days(current_subscription_sw)
             try:
                 _, is_up = _calculate_instant_switch_cost(cur_tariff_sw, tariff, rem_days, db_user)
             except TariffSwitchPricingUnavailableError:
-                await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+                await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
                 return
             if is_up and not settings.TARIFF_SWITCH_UPGRADE_ENABLED:
-                await callback.answer(
-                    texts.t('TARIFF_SWITCH_UPGRADE_DISABLED', 'Повышение тарифа недоступно'), show_alert=True
-                )
+                await callback.answer(texts.t('TARIFF_SWITCH_UPGRADE_DISABLED'), show_alert=True)
                 return
             if not is_up and not settings.TARIFF_SWITCH_DOWNGRADE_ENABLED:
-                await callback.answer(
-                    texts.t('TARIFF_SWITCH_DOWNGRADE_DISABLED', 'Понижение тарифа недоступно'), show_alert=True
-                )
+                await callback.answer(texts.t('TARIFF_SWITCH_DOWNGRADE_DISABLED'), show_alert=True)
                 return
 
-    traffic = format_traffic(tariff.traffic_limit_gb, language=texts.language)
+    if await _reject_paid_to_free_switch(callback, db, db_user, current_subscription_sw, tariff):
+        return
+
+    limits = await tariff_switch_limits(db, current_subscription_sw, tariff)
 
     # Проверяем, суточный ли это тариф
     is_daily = getattr(tariff, 'is_daily', False)
 
     if is_daily:
         # Для суточного тарифа показываем подтверждение без выбора периода
-        raw_daily_price = getattr(tariff, 'daily_price_kopeks', 0)
-        group_pct, offer_pct, daily_discount = _get_user_period_discount(db_user, 1)
-        daily_price = (
-            _apply_promo_discount(raw_daily_price, group_pct, offer_pct) if daily_discount > 0 else raw_daily_price
-        )
+        daily_pricing = await _daily_switch_pricing(tariff, limits.device_limit, db_user)
+        daily_price = daily_pricing.final_total
+        traffic, devices_text = _limits_text(limits, texts, daily_pricing.devices_price)
+        _, _, daily_discount = _get_user_period_discount(db_user, 1)
         discount_text = (
-            texts.t('TARIFF_PURCHASE_DAILY_DISCOUNT_LINE', '\n💎 Скидка: {percent}%').format(percent=daily_discount)
-            if daily_discount > 0
-            else ''
+            texts.t('TARIFF_PURCHASE_DAILY_DISCOUNT_LINE').format(percent=daily_discount) if daily_discount > 0 else ''
         )
         user_balance = db_user.balance_kopeks or 0
 
@@ -3750,28 +3753,14 @@ async def select_tariff_switch(
             # «осталось 0 дн.» в тексте про потерю дней смысла не имеет.
             whole_days_left = max(0, (current_subscription.end_date - datetime.now(UTC)).days)
             if whole_days_left > 1:
-                days_warning = '\n\n' + texts.t(
-                    'DAILY_SWITCH_WARNING',
-                    '⚠️ <b>Внимание!</b> У вас осталось {days} дн. подписки.\nПри смене на суточный тариф они будут утеряны!',
-                ).format(days=whole_days_left)
+                days_warning = '\n\n' + texts.t('DAILY_SWITCH_WARNING').format(days=whole_days_left)
 
         if user_balance >= daily_price:
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_SWITCH_DAILY_CONFIRM',
-                    '✅ <b>Подтверждение смены тарифа</b>\n\n'
-                    '📦 Новый тариф: <b>{name}</b>\n'
-                    '📊 Трафик: {traffic}\n'
-                    '📱 Устройств: {devices}\n'
-                    '🔄 Тип: <b>Суточный</b>\n\n'
-                    '💰 <b>Цена: {price}/день</b>{discount}\n\n'
-                    '💳 Ваш баланс: {balance}{warning}\n\n'
-                    'ℹ️ Средства будут списываться автоматически раз в сутки.\n'
-                    'Вы можете приостановить подписку в любой момент.',
-                ).format(
+                texts.t('TARIFF_SWITCH_DAILY_CONFIRM').format(
                     name=html.escape(tariff.name),
                     traffic=traffic,
-                    devices=tariff.device_limit,
+                    devices=devices_text,
                     price=format_price_kopeks(daily_price),
                     discount=discount_text,
                     balance=format_price_kopeks(user_balance),
@@ -3781,8 +3770,8 @@ async def select_tariff_switch(
                     inline_keyboard=[
                         [
                             InlineKeyboardButton(
-                                text=texts.t('TARIFF_SWITCH_CONFIRM_BUTTON', '✅ Подтвердить переключение'),
-                                callback_data=f'daily_tariff_switch_confirm:{tariff_id}',
+                                text=texts.t('TARIFF_SWITCH_CONFIRM_BUTTON'),
+                                callback_data=f'daily_tariff_switch_confirm:{tariff_id}:{limits.terms(daily_price)}',
                             )
                         ],
                         [InlineKeyboardButton(text=texts.BACK, callback_data='tariff_switch')],
@@ -3793,15 +3782,7 @@ async def select_tariff_switch(
         else:
             missing = daily_price - user_balance
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_PURCHASE_DAILY_INSUFFICIENT',
-                    '❌ <b>Недостаточно средств</b>\n\n'
-                    '📦 Тариф: <b>{name}</b>\n'
-                    '🔄 Тип: Суточный\n'
-                    '💰 Цена: {price}/день{discount}\n\n'
-                    '💳 Ваш баланс: {balance}\n'
-                    '⚠️ Не хватает: <b>{missing}</b>',
-                ).format(
+                texts.t('TARIFF_PURCHASE_DAILY_INSUFFICIENT').format(
                     name=html.escape(tariff.name),
                     price=format_price_kopeks(daily_price),
                     discount=discount_text,
@@ -3811,33 +3792,29 @@ async def select_tariff_switch(
                 + days_warning,
                 reply_markup=InlineKeyboardMarkup(
                     inline_keyboard=[
-                        [
-                            InlineKeyboardButton(
-                                text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'), callback_data='balance_topup'
-                            )
-                        ],
+                        [InlineKeyboardButton(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
                         [InlineKeyboardButton(text=texts.BACK, callback_data='tariff_switch')],
                     ]
                 ),
                 parse_mode='HTML',
             )
     else:
-        # Для обычного тарифа показываем выбор периода
-        info_text = texts.t(
-            'TARIFF_SWITCH_NEW_TARIFF_INFO',
-            '📦 <b>{name}</b>\n\n<b>Параметры нового тарифа:</b>\n• Трафик: {traffic}\n• Устройств: {devices}\n',
-        ).format(name=html.escape(tariff.name), traffic=traffic, devices=tariff.device_limit)
+        # Для обычного тарифа показываем выбор периода; цена доп. устройств уже в цене на кнопках
+        traffic, _ = _limits_text(limits, texts)
+        info_text = texts.t('TARIFF_SWITCH_NEW_TARIFF_INFO').format(
+            name=html.escape(tariff.name), traffic=traffic, devices=limits.device_limit
+        )
 
         if tariff.description:
             info_text += f'\n📝 {html.escape(tariff.description)}\n'
 
-        info_text += texts.t(
-            'TARIFF_SWITCH_FULL_PRICE_CHOOSE_PERIOD', '\n⚠️ Оплачивается полная стоимость тарифа.\nВыберите период:'
-        )
+        info_text += texts.t('TARIFF_SWITCH_FULL_PRICE_CHOOSE_PERIOD')
 
         await callback.message.edit_text(
             info_text,
-            reply_markup=get_tariff_switch_periods_keyboard(tariff, db_user.language, db_user=db_user),
+            reply_markup=get_tariff_switch_periods_keyboard(
+                tariff, db_user.language, db_user=db_user, device_limit=limits.device_limit
+            ),
             parse_mode='HTML',
         )
 
@@ -3861,19 +3838,26 @@ async def select_tariff_switch_period(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     data = await state.get_data()
     current_tariff_id = data.get('current_tariff_id')
 
+    # Текущая подписка (с которой переходят): у старой подписки тарифа нет,
+    # и в подтверждении так и пишем, а не «Неизвестно».
+    subscription, _sw_period_sub_id = await _resolve_switch_subscription(callback, db_user, db, state)
+    if await _reject_paid_to_free_switch(callback, db, db_user, subscription, tariff):
+        return
+
     # Calculate price via PricingEngine (per-category discounts: period + devices for new tariff)
     from app.services.pricing_engine import pricing_engine
 
+    limits = await tariff_switch_limits(db, subscription, tariff)
     result = await pricing_engine.calculate_tariff_purchase_price(
         tariff,
         period,
-        device_limit=tariff.device_limit or 0,
+        device_limit=limits.device_limit,
         user=db_user,
     )
     final_price = result.final_total
@@ -3886,11 +3870,7 @@ async def select_tariff_switch_period(
     # Проверяем баланс
     user_balance = db_user.balance_kopeks or 0
 
-    traffic = format_traffic(tariff.traffic_limit_gb, language=texts.language)
-
-    # Текущая подписка (с которой переходят): у старой подписки тарифа нет,
-    # и в подтверждении так и пишем, а не «Неизвестно».
-    subscription, _sw_period_sub_id = await _resolve_switch_subscription(callback, db_user, db, state)
+    traffic, devices_text = _limits_text(limits, texts, result.devices_price)
     is_legacy_subscription = _legacy_subscription(subscription)
 
     # Получаем текущий тариф для отображения
@@ -3901,54 +3881,42 @@ async def select_tariff_switch_period(
             current_tariff_name = html.escape(current_tariff.name)
 
     # При смене тарифа устанавливается ровно оплаченный период
-    time_info = texts.t('TARIFF_SWITCH_WILL_SET_LINE', '⏰ Будет установлено: {days} дней').format(days=period)
+    time_info = texts.t('TARIFF_SWITCH_WILL_SET_LINE').format(
+        days=period, days_text=format_days_declension(period, texts.language)
+    )
 
     if user_balance >= final_price:
         discount_text = ''
         if discount_percent > 0:
-            discount_text = texts.t(
-                'TARIFF_PURCHASE_DISCOUNT_SHORT_LINE', '\n🎁 Скидка: {percent}% (-{amount})'
-            ).format(percent=discount_percent, amount=format_price_kopeks(total_discount))
+            discount_text = texts.t('TARIFF_PURCHASE_DISCOUNT_SHORT_LINE').format(
+                percent=discount_percent, amount=format_price_kopeks(total_discount)
+            )
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_SWITCH_CONFIRM',
-                '✅ <b>Подтверждение переключения тарифа</b>\n\n'
-                '📌 Текущий тариф: <b>{current}</b>\n'
-                '📦 Новый тариф: <b>{name}</b>\n'
-                '📊 Трафик: {traffic}\n'
-                '📱 Устройств: {devices}\n'
-                '{time_info}\n'
-                '{discount}\n'
-                '💰 <b>К оплате: {total}</b>\n\n'
-                '💳 Ваш баланс: {balance}\n'
-                'После оплаты: {after}',
-            ).format(
+            texts.t('TARIFF_SWITCH_CONFIRM').format(
                 current=current_tariff_name,
                 name=html.escape(tariff.name),
                 traffic=traffic,
-                devices=tariff.device_limit,
+                devices=devices_text,
                 time_info=time_info,
                 discount=discount_text,
                 total=format_price_kopeks(final_price),
                 balance=format_price_kopeks(user_balance),
                 after=format_price_kopeks(user_balance - final_price),
             ),
-            reply_markup=get_tariff_switch_confirm_keyboard(tariff_id, period, db_user.language),
+            reply_markup=get_tariff_switch_confirm_keyboard(
+                tariff_id,
+                period,
+                db_user.language,
+                _paid_until_stamp(subscription) if subscription else 0,
+                limits.terms(final_price),
+            ),
             parse_mode='HTML',
         )
     else:
         missing = final_price - user_balance
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_PURCHASE_INSUFFICIENT',
-                '❌ <b>Недостаточно средств</b>\n\n'
-                '📦 Тариф: <b>{name}</b>\n'
-                '📅 Период: {period}\n'
-                '💰 Стоимость: {price}\n\n'
-                '💳 Ваш баланс: {balance}\n'
-                '⚠️ Не хватает: <b>{missing}</b>',
-            ).format(
+            texts.t('TARIFF_PURCHASE_INSUFFICIENT').format(
                 name=html.escape(tariff.name),
                 period=format_period(period, language=texts.language),
                 price=format_price_kopeks(final_price),
@@ -3982,12 +3950,12 @@ async def confirm_tariff_switch(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     # Validate period is available for this tariff
     if str(period) not in (tariff.period_prices or {}):
-        await callback.answer(texts.t('TARIFF_PURCHASE_PERIOD_UNAVAILABLE', 'Период недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_PERIOD_UNAVAILABLE'), show_alert=True)
         return
 
     from app.database.crud.user import lock_user_for_pricing
@@ -4000,7 +3968,7 @@ async def confirm_tariff_switch(
     # Проверяем наличие подписки (switched FROM — resolved via FSM state)
     subscription, _sw_confirm_sub_id = await _resolve_switch_subscription(callback, db_user, db, state)
     if not subscription:
-        await callback.answer(texts.t('NO_SUBSCRIPTION_ERROR', '❌ У вас нет активной подписки'), show_alert=True)
+        await callback.answer(texts.t('NO_SUBSCRIPTION_ERROR'), show_alert=True)
         return
 
     from sqlalchemy.orm import selectinload
@@ -4015,35 +3983,46 @@ async def confirm_tariff_switch(
         .execution_options(populate_existing=True)
     )
     if subscription is None:
-        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
         return
+
+    if await _reject_paid_to_free_switch(callback, db, db_user, subscription, tariff):
+        return
+
+    if parts[3:4] != [str(_paid_until_stamp(subscription))]:
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
+        return
+
+    if subscription.tariff_id != tariff.id:
+        settled = await _settle_packages(callback, db, subscription, texts)
+        if settled is None:
+            return
+        if settled:
+            await confirm_tariff_switch(callback, db_user, db, state)
+            return
 
     # Проверяем разрешение на смену в данном направлении
     if subscription.tariff_id and subscription.tariff_id != tariff_id:
         cur_tariff_obj = await get_tariff_by_id(db, subscription.tariff_id)
         if cur_tariff_obj:
-            rem_days = remaining_days_for_switch(subscription.end_date)
+            rem_days = switch_remaining_days(subscription)
             try:
                 _, is_up = _calculate_instant_switch_cost(cur_tariff_obj, tariff, rem_days, db_user)
             except TariffSwitchPricingUnavailableError:
-                await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+                await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
                 return
             if is_up and not settings.TARIFF_SWITCH_UPGRADE_ENABLED:
-                await callback.answer(
-                    texts.t('TARIFF_SWITCH_UPGRADE_DISABLED', 'Повышение тарифа недоступно'), show_alert=True
-                )
+                await callback.answer(texts.t('TARIFF_SWITCH_UPGRADE_DISABLED'), show_alert=True)
                 return
             if not is_up and not settings.TARIFF_SWITCH_DOWNGRADE_ENABLED:
-                await callback.answer(
-                    texts.t('TARIFF_SWITCH_DOWNGRADE_DISABLED', 'Понижение тарифа недоступно'), show_alert=True
-                )
+                await callback.answer(texts.t('TARIFF_SWITCH_DOWNGRADE_DISABLED'), show_alert=True)
                 return
 
     # Calculate price via PricingEngine (handles per-category discounts + extra devices)
     from app.services.pricing_engine import pricing_engine
 
-    # New tariff device_limit applies on switch (extra devices not transferred)
-    effective_device_limit = tariff.device_limit or 0
+    # Устройства сверх нового тарифа остаются и входят в цену периода, как при продлении
+    effective_device_limit = resolve_tariff_purchase_device_limit(tariff, subscription)
     result = await pricing_engine.calculate_tariff_purchase_price(
         tariff,
         period,
@@ -4053,12 +4032,17 @@ async def confirm_tariff_switch(
     final_price = result.final_total
     consume_promo = result.promo_offer_discount > 0
 
+    limits = await tariff_switch_limits(db, subscription, tariff, device_limit=effective_device_limit)
+    if parts[4:] != [limits.terms(final_price)]:
+        await _refuse_changed_terms(
+            callback, texts, select_tariff_switch_period, f'tariff_sw_period:{tariff_id}:{period}', db_user, db, state
+        )
+        return
+
     # Проверяем баланс
     user_balance = db_user.balance_kopeks or 0
     if final_price > 0 and user_balance < final_price:
-        await callback.answer(
-            texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT', 'Недостаточно средств на балансе'), show_alert=True
-        )
+        await callback.answer(texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT'), show_alert=True)
         return
 
     # Получаем список серверов из тарифа
@@ -4081,6 +4065,7 @@ async def confirm_tariff_switch(
     except Exception:
         pass
 
+    paid = False
     try:
         try:
             # Списываем баланс
@@ -4096,9 +4081,7 @@ async def confirm_tariff_switch(
             if not success:
                 await db.rollback()
                 try:
-                    await callback.message.edit_text(
-                        texts.t('TARIFF_PURCHASE_CHARGE_ERROR', '❌ Ошибка списания баланса')
-                    )
+                    await callback.message.edit_text(texts.t('TARIFF_PURCHASE_CHARGE_ERROR'))
                 except Exception:
                     pass
                 return
@@ -4108,16 +4091,15 @@ async def confirm_tariff_switch(
             days_for_new_tariff = period
 
             # Обновляем подписку с новыми параметрами тарифа
-            # Сохраняем докупленные устройства при продлении того же тарифа
-            if subscription.tariff_id == tariff.id:
-                effective_device_limit = resolve_tariff_renewal_device_limit(
-                    tariff.device_limit, subscription.device_limit
-                )
-            else:
-                effective_device_limit = tariff.device_limit
+            if subscription.tariff_id != tariff.id:
+                from app.database.crud.subscription import ensure_tariff_copy_key
+
+                # Тариф уже есть в другой подписке — эта станет его копией.
+                await ensure_tariff_copy_key(db, subscription, tariff.id)
             subscription = await extend_subscription(
                 db,
                 subscription,
+                remember_purchase_period=True,
                 days=days_for_new_tariff,  # Даем ровно оплаченный период
                 tariff_id=tariff.id,
                 traffic_limit_gb=tariff.traffic_limit_gb,
@@ -4125,6 +4107,7 @@ async def confirm_tariff_switch(
                 connected_squads=squads,
                 paid_traffic_reset=should_reset_used_traffic(final_price),
                 commit=False,
+                paid_period=final_price > 0,
             )
 
             transaction = await create_transaction(
@@ -4136,6 +4119,7 @@ async def confirm_tariff_switch(
                 commit=False,
             )
             await db.commit()
+            paid = True
         except BaseException:
             await db.rollback()
             raise
@@ -4162,34 +4146,20 @@ async def confirm_tariff_switch(
         )
 
         # Обновляем пользователя в Remnawave
+        sync = {'reset_traffic': should_reset_used_traffic(final_price), 'reset_reason': 'переключение тарифа'}
+        retry, synced = {'subscription_id': subscription.id, 'user_id': db_user.id, **sync}, None
         try:
             subscription_service = SubscriptionService()
             _should_create = await should_create_panel_account(db, subscription, db_user)
 
-            reset_used_traffic = should_reset_used_traffic(final_price)
             if _should_create:
-                await subscription_service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='переключение тарифа',
-                )
+                synced = await subscription_service.create_remnawave_user(db, subscription, **sync)
             else:
-                await subscription_service.update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='переключение тарифа',
-                )
+                synced = await subscription_service.update_remnawave_user(db, subscription, **sync)
         except Exception as e:
             logger.error('Ошибка обновления Remnawave при переключении тарифа', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
 
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=db_user.id,
-                action='create',
-            )
+        await finish_paid_sync(db, synced, retry, db_user, subscription, tariff)
 
         # Гарантированный сброс устройств при смене тарифа
         await db.refresh(db_user)
@@ -4249,25 +4219,18 @@ async def confirm_tariff_switch(
 
         await state.clear()
 
-        traffic = format_traffic(tariff.traffic_limit_gb, language=texts.language)
+        traffic, _ = _limits_text(limits, texts)
 
         # При смене тарифа устанавливается оплаченный период
-        time_info = texts.t('TARIFF_SWITCH_PERIOD_LINE', '📅 Период: {days} дней').format(days=days_for_new_tariff)
+        time_info = texts.t('TARIFF_SWITCH_PERIOD_LINE').format(
+            days=days_for_new_tariff, days_text=format_days_declension(days_for_new_tariff, texts.language)
+        )
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_SWITCH_SUCCESS',
-                '🎉 <b>Тариф успешно изменён!</b>\n\n'
-                '📦 Новый тариф: <b>{name}</b>\n'
-                '📊 Трафик: {traffic}\n'
-                '📱 Устройств: {devices}\n'
-                '💰 Списано: {price}\n'
-                '{time_info}\n\n'
-                'Перейдите в раздел «Подписка» для просмотра деталей.',
-            ).format(
+            texts.t('TARIFF_SWITCH_SUCCESS').format(
                 name=html.escape(tariff.name),
                 traffic=traffic,
-                devices=tariff.device_limit,
+                devices=subscription.device_limit,
                 price=format_price_kopeks(final_price),
                 time_info=time_info,
             ),
@@ -4275,7 +4238,7 @@ async def confirm_tariff_switch(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                             callback_data=f'sm:{subscription.id}'
                             if settings.is_multi_tariff_enabled() and subscription
                             else 'menu_subscription',
@@ -4289,10 +4252,11 @@ async def confirm_tariff_switch(
 
     except Exception as e:
         logger.error('Ошибка при переключении тарифа', error=e, exc_info=True)
+        if paid:
+            await answer_saved(callback, texts)
+            return
         try:
-            await callback.message.edit_text(
-                texts.t('TARIFF_SWITCH_ERROR', '❌ Произошла ошибка при переключении тарифа')
-            )
+            await callback.message.edit_text(texts.t('TARIFF_SWITCH_ERROR'))
         except Exception:
             pass
 
@@ -4314,17 +4278,17 @@ async def confirm_daily_tariff_switch(
     tariff = await get_tariff_by_id(db, tariff_id)
 
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     is_daily = getattr(tariff, 'is_daily', False)
     if not is_daily:
-        await callback.answer(texts.t('TARIFF_PURCHASE_NOT_DAILY', 'Это не суточный тариф'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_NOT_DAILY'), show_alert=True)
         return
 
     daily_price = getattr(tariff, 'daily_price_kopeks', 0)
     if daily_price <= 0:
-        await callback.answer(texts.t('TARIFF_PURCHASE_INVALID_PRICE', 'Некорректная цена тарифа'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_INVALID_PRICE'), show_alert=True)
         return
 
     # Lock user BEFORE price computation to prevent TOCTOU on promo offer
@@ -4335,33 +4299,14 @@ async def confirm_daily_tariff_switch(
     if await _reject_unavailable_tariff(callback, tariff, db_user, texts):
         return
 
-    # Apply group + promo-offer discounts via PricingEngine (single source of truth)
-    from app.services.pricing_engine import pricing_engine
-
-    pricing_result = await pricing_engine.calculate_tariff_purchase_price(
-        tariff,
-        period_days=1,
-        device_limit=tariff.device_limit,
-        user=db_user,
-    )
-    final_daily_price = pricing_result.final_total
-    consume_promo = pricing_result.breakdown.get('offer_discount_pct', 0) > 0
-
-    # Проверяем баланс (user already locked, balance is fresh)
-    user_balance = db_user.balance_kopeks or 0
-    if final_daily_price > 0 and user_balance < final_daily_price:
-        await callback.answer(
-            texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT', 'Недостаточно средств на балансе'), show_alert=True
-        )
-        return
-
     # Проверяем наличие подписки — ищем подписку FROM (текущую), не TO (новый тариф)
     subscription, _sub_id = await _resolve_switch_subscription(callback, db_user, db, state)
     if not subscription:
-        await callback.answer(texts.t('NO_SUBSCRIPTION_ERROR', '❌ У вас нет активной подписки'), show_alert=True)
+        await callback.answer(texts.t('NO_SUBSCRIPTION_ERROR'), show_alert=True)
         return
 
     from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
 
     from app.database.models import Subscription
 
@@ -4369,31 +4314,59 @@ async def confirm_daily_tariff_switch(
         await db.execute(
             select(Subscription)
             .where(Subscription.id == subscription.id, Subscription.user_id == db_user.id)
+            .options(selectinload(Subscription.tariff))
             .with_for_update()
             .execution_options(populate_existing=True)
         )
     ).scalar_one()
     was_trial = bool(subscription.is_trial)
 
+    if subscription.tariff_id == tariff.id and not was_trial and switch_remaining_days(subscription) > 0:
+        # Первое нажатие уже перевело на этот тариф и списало день
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
+        return
+
+    settled = await _settle_packages(callback, db, subscription, texts)
+    if settled is None:
+        return
+    if settled:
+        await confirm_daily_tariff_switch(callback, db_user, db, state)
+        return
+
+    # Устройства сверх нового тарифа остаются и входят в цену дня
+    new_device_limit = resolve_tariff_purchase_device_limit(tariff, subscription)
+    pricing_result = await _daily_switch_pricing(tariff, new_device_limit, db_user)
+    final_daily_price = pricing_result.final_total
+    consume_promo = pricing_result.breakdown.get('offer_discount_pct', 0) > 0
+
+    limits = await tariff_switch_limits(db, subscription, tariff, device_limit=new_device_limit)
+    if callback.data.split(':')[2:] != [limits.terms(final_daily_price)]:
+        await _refuse_changed_terms(
+            callback, texts, select_tariff_switch, f'tariff_sw_select:{tariff_id}', db_user, db, state
+        )
+        return
+
+    # Проверяем баланс (user already locked, balance is fresh)
+    user_balance = db_user.balance_kopeks or 0
+    if final_daily_price > 0 and user_balance < final_daily_price:
+        await callback.answer(texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT'), show_alert=True)
+        return
+
     # Проверяем разрешение на смену в данном направлении
     if subscription.tariff_id and subscription.tariff_id != tariff_id:
         cur_tariff_daily = await get_tariff_by_id(db, subscription.tariff_id)
         if cur_tariff_daily:
-            rem_days = remaining_days_for_switch(subscription.end_date)
+            rem_days = switch_remaining_days(subscription)
             try:
                 _, is_up = _calculate_instant_switch_cost(cur_tariff_daily, tariff, rem_days, db_user)
             except TariffSwitchPricingUnavailableError:
-                await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+                await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
                 return
             if is_up and not settings.TARIFF_SWITCH_UPGRADE_ENABLED:
-                await callback.answer(
-                    texts.t('TARIFF_SWITCH_UPGRADE_DISABLED', 'Повышение тарифа недоступно'), show_alert=True
-                )
+                await callback.answer(texts.t('TARIFF_SWITCH_UPGRADE_DISABLED'), show_alert=True)
                 return
             if not is_up and not settings.TARIFF_SWITCH_DOWNGRADE_ENABLED:
-                await callback.answer(
-                    texts.t('TARIFF_SWITCH_DOWNGRADE_DISABLED', 'Понижение тарифа недоступно'), show_alert=True
-                )
+                await callback.answer(texts.t('TARIFF_SWITCH_DOWNGRADE_DISABLED'), show_alert=True)
                 return
 
     # Получаем список серверов из тарифа
@@ -4430,30 +4403,23 @@ async def confirm_daily_tariff_switch(
         if not success:
             await db.rollback()
             try:
-                await callback.message.edit_text(texts.t('TARIFF_PURCHASE_CHARGE_ERROR', '❌ Ошибка списания баланса'))
+                await callback.message.edit_text(texts.t('TARIFF_PURCHASE_CHARGE_ERROR'))
             except Exception:
                 pass
             return
 
         # Обновляем подписку на суточный тариф
-        # Сбрасываем лимит устройств на базу нового тарифа (докупленные не переносятся)
-        from app.database.crud.subscription import calc_device_limit_on_tariff_switch
-
-        old_tariff = await get_tariff_by_id(db, subscription.tariff_id) if subscription.tariff_id else None
         if subscription.tariff_id != tariff.id:
-            subscription.daily_devices_billing_version = 0
-        subscription.tariff_id = tariff.id
-        subscription.traffic_limit_gb = tariff.traffic_limit_gb
-        subscription.device_limit = (
-            tariff.device_limit
-            if was_trial
-            else calc_device_limit_on_tariff_switch(
-                current_device_limit=subscription.device_limit,
-                old_tariff_device_limit=old_tariff.device_limit if old_tariff else None,
-                new_tariff_device_limit=tariff.device_limit,
-                max_device_limit=getattr(tariff, 'max_device_limit', None),
+            subscription.daily_devices_billing_version = daily_devices_billing_version_after_switch(
+                tariff, new_device_limit
             )
-        )
+            from app.database.crud.subscription import ensure_tariff_copy_key
+
+            # Тариф уже есть в другой подписке — эта станет его копией.
+            await ensure_tariff_copy_key(db, subscription, tariff.id)
+        subscription.tariff_id = tariff.id
+        await apply_tariff_traffic_limit(db, subscription, tariff)
+        subscription.device_limit = new_device_limit
         subscription.connected_squads = squads
         subscription.status = 'active'
         if was_trial:
@@ -4467,15 +4433,6 @@ async def confirm_daily_tariff_switch(
         subscription.end_date = datetime.now(UTC) + timedelta(days=1)
         subscription.pending_panel_expire_at = subscription.end_date
 
-        # Сбрасываем докупленный трафик при смене тарифа
-        from sqlalchemy import delete as sql_delete
-
-        from app.database.models import TrafficPurchase
-
-        await db.execute(sql_delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
-        subscription.purchased_traffic_gb = 0
-        subscription.traffic_reset_at = None
-
         # Счётчик трафика обнуляет только ОПЛАЧЕННОЕ переключение (см. tariff_switch_policy).
         reset_used_traffic = was_trial or should_reset_used_traffic(final_daily_price)
         if reset_used_traffic:
@@ -4488,6 +4445,9 @@ async def confirm_daily_tariff_switch(
             amount_kopeks=final_daily_price,
             description=f'Смена на суточный тариф {tariff.name} (первый день)',
             commit=False,
+        )
+        await stage_paid_base_grant(
+            db, subscription, operation_key=f'daily-switch:{transaction.id}', reset_base=reset_used_traffic
         )
         await db.commit()
         await db.refresh(subscription)
@@ -4503,33 +4463,14 @@ async def confirm_daily_tariff_switch(
         )
 
         # Обновляем пользователя в Remnawave (сброс трафика по админ-настройке)
-        try:
-            subscription_service = SubscriptionService()
-            _should_create = await should_create_panel_account(db, subscription, db_user)
-
-            if _should_create:
-                await subscription_service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='смена на суточный тариф',
-                )
-            else:
-                await subscription_service.update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='смена на суточный тариф',
-                )
-        except Exception as e:
-            logger.error('Ошибка обновления Remnawave', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=db_user.id,
-                action='create',
-            )
+        await deliver_paid_change(
+            SubscriptionService(),
+            db,
+            subscription,
+            db_user,
+            reset_traffic=reset_used_traffic,
+            reset_reason='смена на суточный тариф',
+        )
 
         # Гарантированный сброс устройств при смене тарифа
         await db.refresh(db_user)
@@ -4582,29 +4523,20 @@ async def confirm_daily_tariff_switch(
 
         await state.clear()
 
-        traffic = format_traffic(tariff.traffic_limit_gb, language=texts.language)
+        traffic, _ = _limits_text(limits, texts)
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_SWITCH_DAILY_SUCCESS',
-                '🎉 <b>Тариф успешно изменён!</b>\n\n'
-                '📦 Новый тариф: <b>{name}</b>\n'
-                '📊 Трафик: {traffic}\n'
-                '📱 Устройств: {devices}\n'
-                '🔄 Тип: Суточный\n'
-                '💰 Списано: {price}\n\n'
-                'ℹ️ Следующее списание через 24 часа.',
-            ).format(
+            texts.t('TARIFF_SWITCH_DAILY_SUCCESS').format(
                 name=html.escape(tariff.name),
                 traffic=traffic,
-                devices=tariff.device_limit,
+                devices=subscription.device_limit,
                 price=format_price_kopeks(final_daily_price),
             ),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                            text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                             callback_data=f'sm:{subscription.id}'
                             if settings.is_multi_tariff_enabled() and subscription
                             else 'menu_subscription',
@@ -4623,9 +4555,7 @@ async def confirm_daily_tariff_switch(
         await db.rollback()
         logger.error('Ошибка при смене на суточный тариф', error=e, exc_info=True)
         try:
-            await callback.message.edit_text(
-                texts.t('TARIFF_SWITCH_ERROR', '❌ Произошла ошибка при переключении тарифа')
-            )
+            await callback.message.edit_text(texts.t('TARIFF_SWITCH_ERROR'))
         except Exception:
             pass
 
@@ -4633,11 +4563,26 @@ async def confirm_daily_tariff_switch(
 # ==================== Мгновенное переключение тарифов (без выбора периода) ====================
 
 
+async def _daily_switch_pricing(tariff: Tariff, device_limit: int, db_user: User):
+    """Цена первого дня суточного тарифа после смены, вместе с оставшимися доп. устройствами."""
+    from app.services.pricing_engine import pricing_engine
+
+    return await pricing_engine.calculate_tariff_purchase_price(
+        tariff,
+        period_days=1,
+        device_limit=device_limit,
+        user=db_user,
+        daily_devices_billing_version=daily_devices_billing_version_after_switch(tariff, device_limit),
+    )
+
+
 def _calculate_instant_switch_cost(
     current_tariff: Tariff,
     new_tariff: Tariff,
     remaining_days: int,
     db_user: User | None = None,
+    *,
+    device_limit: int | None = None,
 ) -> tuple[int, bool]:
     """Рассчитывает стоимость мгновенного переключения тарифа.
 
@@ -4652,6 +4597,7 @@ def _calculate_instant_switch_cost(
         new_tariff,
         remaining_days,
         user=db_user,
+        device_limit=device_limit,
     )
     return result.upgrade_cost, result.is_upgrade
 
@@ -4685,6 +4631,7 @@ def format_instant_switch_list_text(
     current_tariff: Tariff,
     remaining_days: int,
     db_user: User | None = None,
+    subscription: Subscription | None = None,
 ) -> str:
     """Форматирует текст со списком тарифов для мгновенного переключения."""
     upgrade_ok = settings.TARIFF_SWITCH_UPGRADE_ENABLED
@@ -4692,18 +4639,16 @@ def format_instant_switch_list_text(
 
     texts = get_texts(db_user.language if db_user else 'ru')
     lines = [
-        texts.t('TARIFF_SWITCH_INSTANT_TITLE', '📦 <b>Мгновенная смена тарифа</b>'),
-        texts.t('TARIFF_SWITCH_CURRENT_LINE', '📌 Текущий: <b>{name}</b>').format(
-            name=html.escape(current_tariff.name)
-        ),
-        texts.t('TARIFF_SWITCH_DAYS_LEFT_LINE', '⏰ Осталось: <b>{days} дн.</b>').format(days=remaining_days),
+        texts.t('TARIFF_SWITCH_INSTANT_TITLE'),
+        texts.t('TARIFF_SWITCH_CURRENT_LINE').format(name=html.escape(current_tariff.name)),
+        texts.t('TARIFF_SWITCH_DAYS_LEFT_LINE').format(days=remaining_days),
         '',
-        texts.t('TARIFF_SWITCH_KEEP_DAYS_NOTE', '💡 При переключении остаток дней сохраняется.'),
+        texts.t('TARIFF_SWITCH_KEEP_DAYS_NOTE'),
     ]
     if upgrade_ok:
-        lines.append(texts.t('TARIFF_SWITCH_UPGRADE_NOTE', '⬆️ Повышение тарифа = доплата за разницу'))
+        lines.append(texts.t('TARIFF_SWITCH_UPGRADE_NOTE'))
     if downgrade_ok:
-        lines.append(texts.t('TARIFF_SWITCH_DOWNGRADE_NOTE', '⬇️ Понижение = бесплатно'))
+        lines.append(texts.t('TARIFF_SWITCH_DOWNGRADE_NOTE'))
     lines.append('')
 
     for tariff in tariffs:
@@ -4711,20 +4656,24 @@ def format_instant_switch_list_text(
             continue
 
         traffic_gb = tariff.traffic_limit_gb
-        traffic = (
-            '∞' if traffic_gb == 0 else texts.t('TARIFF_PURCHASE_TRAFFIC_GB', '{traffic} ГБ').format(traffic=traffic_gb)
-        )
+        traffic = '∞' if traffic_gb == 0 else texts.t('TARIFF_PURCHASE_TRAFFIC_GB').format(traffic=traffic_gb)
 
         # Рассчитываем стоимость переключения
         try:
-            cost, is_upgrade = _calculate_instant_switch_cost(current_tariff, tariff, remaining_days, db_user)
+            cost, is_upgrade = _calculate_instant_switch_cost(
+                current_tariff,
+                tariff,
+                remaining_days,
+                db_user,
+                device_limit=resolve_tariff_purchase_device_limit(tariff, subscription),
+            )
         except TariffSwitchPricingUnavailableError:
             continue
 
         if is_upgrade:
             cost_text = f'⬆️ +{format_price_kopeks(cost, compact=True)}'
         else:
-            cost_text = texts.t('TARIFF_SWITCH_FREE_LABEL', '⬇️ Бесплатно')
+            cost_text = texts.t('TARIFF_SWITCH_FREE_LABEL')
 
         lines.append(f'<b>{html.escape(tariff.name)}</b> — {traffic} / {tariff.device_limit} 📱 {cost_text}')
 
@@ -4742,6 +4691,7 @@ def get_instant_switch_keyboard(
     remaining_days: int,
     language: str,
     db_user: User | None = None,
+    subscription: Subscription | None = None,
 ) -> InlineKeyboardMarkup:
     """Создает клавиатуру для мгновенного переключения тарифа."""
     texts = get_texts(language)
@@ -4753,14 +4703,20 @@ def get_instant_switch_keyboard(
 
         # Рассчитываем стоимость
         try:
-            cost, is_upgrade = _calculate_instant_switch_cost(current_tariff, tariff, remaining_days, db_user)
+            cost, is_upgrade = _calculate_instant_switch_cost(
+                current_tariff,
+                tariff,
+                remaining_days,
+                db_user,
+                device_limit=resolve_tariff_purchase_device_limit(tariff, subscription),
+            )
         except TariffSwitchPricingUnavailableError:
             continue
 
         if is_upgrade:
             btn_text = f'{tariff.name} (+{format_price_kopeks(cost, compact=True)})'
         else:
-            btn_text = texts.t('TARIFF_SWITCH_BUTTON_FREE', '{name} (бесплатно)').format(name=tariff.name)
+            btn_text = texts.t('TARIFF_SWITCH_BUTTON_FREE').format(name=tariff.name)
 
         buttons.append([InlineKeyboardButton(text=btn_text, callback_data=f'instant_sw_preview:{tariff.id}')])
 
@@ -4772,6 +4728,7 @@ def get_instant_switch_keyboard(
 def get_instant_switch_confirm_keyboard(
     tariff_id: int,
     language: str,
+    terms: str,
 ) -> InlineKeyboardMarkup:
     """Создает клавиатуру подтверждения мгновенного переключения."""
     texts = get_texts(language)
@@ -4779,8 +4736,8 @@ def get_instant_switch_confirm_keyboard(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=texts.t('TARIFF_SWITCH_CONFIRM_BUTTON', '✅ Подтвердить переключение'),
-                    callback_data=f'instant_sw_confirm:{tariff_id}',
+                    text=texts.t('TARIFF_SWITCH_CONFIRM_BUTTON'),
+                    callback_data=f'instant_sw_confirm:{tariff_id}:{terms}',
                 )
             ],
             [InlineKeyboardButton(text=texts.BACK, callback_data='instant_switch')],
@@ -4796,7 +4753,7 @@ def get_instant_switch_insufficient_balance_keyboard(
     texts = get_texts(language)
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=texts.t('BALANCE_TOPUP', '💳 Пополнить баланс'), callback_data='balance_topup')],
+            [InlineKeyboardButton(text=texts.t('BALANCE_TOPUP'), callback_data='balance_topup')],
             [InlineKeyboardButton(text=texts.BACK, callback_data='instant_switch')],
         ]
     )
@@ -4829,7 +4786,7 @@ async def show_instant_switch_list(
     # Получаем текущий тариф
     current_tariff = await get_tariff_by_id(db, subscription.tariff_id)
     if not current_tariff:
-        await callback.answer(texts.t('TARIFF_SWITCH_CURRENT_NOT_FOUND', 'Текущий тариф не найден'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_SWITCH_CURRENT_NOT_FOUND'), show_alert=True)
         return
 
     # Смена С бесплатного (0₽) тарифа: prorated instant-switch неприменим —
@@ -4843,23 +4800,14 @@ async def show_instant_switch_list(
         return
 
     now = datetime.now(UTC)
-    remaining_days = remaining_days_for_switch(subscription.end_date, now)
+    remaining_days = switch_remaining_days(subscription, now)
 
-    if not subscription.end_date or subscription.end_date <= now:
+    if remaining_days == 0:
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_SWITCH_EXPIRED',
-                '❌ <b>Переключение недоступно</b>\n\n'
-                'У вашей подписки не осталось активных дней.\n'
-                'Оформите новый тариф с нуля.',
-            ),
+            texts.t('TARIFF_SWITCH_EXPIRED'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text=texts.t('BUY_TARIFF_BUTTON', '📦 Купить тариф'), callback_data='menu_buy'
-                        )
-                    ],
+                    [InlineKeyboardButton(text=texts.t('BUY_TARIFF_BUTTON'), callback_data='menu_buy')],
                     [InlineKeyboardButton(text=texts.BACK, callback_data='menu_subscription')],
                 ]
             ),
@@ -4871,10 +4819,7 @@ async def show_instant_switch_list(
     # Проверяем, разрешена ли смена тарифа хотя бы в одном направлении
     if not settings.TARIFF_SWITCH_UPGRADE_ENABLED and not settings.TARIFF_SWITCH_DOWNGRADE_ENABLED:
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_SWITCH_DISABLED',
-                '🚫 <b>Смена тарифа недоступна</b>\n\nАдминистратор отключил возможность смены тарифа.',
-            ),
+            texts.t('TARIFF_SWITCH_DISABLED'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[[InlineKeyboardButton(text=texts.BACK, callback_data='menu_subscription')]]
             ),
@@ -4887,23 +4832,16 @@ async def show_instant_switch_list(
     promo_group_id = getattr(db_user, 'promo_group_id', None)
     tariffs = await get_tariffs_for_user(db, promo_group_id)
 
-    # Filter out ALL tariffs user already has active subscriptions for
-    if settings.is_multi_tariff_enabled():
-        _all_active_instant = await get_active_subscriptions_by_user_id(db, db_user.id)
-        _purchased_ids_instant = {s.tariff_id for s in _all_active_instant if s.tariff_id}
-        available_tariffs = [t for t in tariffs if t.id not in _purchased_ids_instant]
-    else:
-        available_tariffs = [t for t in tariffs if t.id != current_tariff.id]
+    # Сменить можно на любой тариф, кроме текущего. Тариф, который у человека уже
+    # есть в другой подписке, тоже доступен: эта подписка станет его копией.
+    available_tariffs = [t for t in tariffs if t.id != current_tariff.id]
 
     # Фильтруем по разрешённым направлениям (upgrade/downgrade)
     available_tariffs = _filter_tariffs_by_switch_direction(available_tariffs, current_tariff, remaining_days, db_user)
 
     if not available_tariffs:
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_SWITCH_NO_TARIFFS',
-                '😔 <b>Нет доступных тарифов для переключения</b>\n\nВы уже используете единственный доступный тариф.',
-            ),
+            texts.t('TARIFF_SWITCH_NO_TARIFFS'),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[[InlineKeyboardButton(text=texts.BACK, callback_data='menu_subscription')]]
             ),
@@ -4913,12 +4851,14 @@ async def show_instant_switch_list(
         return
 
     # Формируем текст со списком тарифов
-    switch_text = format_instant_switch_list_text(available_tariffs, current_tariff, remaining_days, db_user)
+    switch_text = format_instant_switch_list_text(
+        available_tariffs, current_tariff, remaining_days, db_user, subscription
+    )
 
     await callback.message.edit_text(
         switch_text,
         reply_markup=get_instant_switch_keyboard(
-            available_tariffs, current_tariff, remaining_days, db_user.language, db_user
+            available_tariffs, current_tariff, remaining_days, db_user.language, db_user, subscription
         ),
         parse_mode='HTML',
     )
@@ -4945,24 +4885,24 @@ async def preview_instant_switch(
     new_tariff = await get_tariff_by_id(db, tariff_id)
 
     if not new_tariff or not new_tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     # Получаем данные из состояния
     data = await state.get_data()
     current_tariff_id = data.get('current_tariff_id')
-    remaining_days = data.get('remaining_days', 0)
 
     # Resolve the subscription being switched FROM (via FSM state active_subscription_id)
     subscription, _isw_sub_id = await _resolve_switch_subscription(callback, db_user, db, state)
     if not subscription or not subscription.tariff_id:
-        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
         return
 
-    current_tariff_id = current_tariff_id or subscription.tariff_id
+    # Считаем по подписке, как и подтверждение: сохранённое на экране списка могло устареть
+    current_tariff_id = subscription.tariff_id
     current_tariff = await get_tariff_by_id(db, current_tariff_id)
     if not current_tariff:
-        await callback.answer(texts.t('TARIFF_SWITCH_CURRENT_NOT_FOUND', 'Текущий тариф не найден'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_SWITCH_CURRENT_NOT_FOUND'), show_alert=True)
         return
 
     # Бесплатный (0₽) исходный тариф не переключается через prorated instant-switch
@@ -4971,100 +4911,83 @@ async def preview_instant_switch(
         await show_tariff_switch_list(callback, db_user, db, state)
         return
 
-    if not remaining_days and subscription.end_date:
-        remaining_days = remaining_days_for_switch(subscription.end_date)
+    if await _reject_paid_to_free_switch(callback, db, db_user, subscription, new_tariff):
+        return
+
+    remaining_days = switch_remaining_days(subscription)
 
     # Рассчитываем стоимость переключения
+    limits = await tariff_switch_limits(db, subscription, new_tariff)
     try:
-        upgrade_cost, is_upgrade = _calculate_instant_switch_cost(current_tariff, new_tariff, remaining_days, db_user)
+        upgrade_cost, is_upgrade = _calculate_instant_switch_cost(
+            current_tariff, new_tariff, remaining_days, db_user, device_limit=limits.device_limit
+        )
     except TariffSwitchPricingUnavailableError:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     # Проверяем разрешение на смену в данном направлении
     if is_upgrade and not settings.TARIFF_SWITCH_UPGRADE_ENABLED:
-        await callback.answer(texts.t('TARIFF_SWITCH_UPGRADE_DISABLED', 'Повышение тарифа недоступно'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_SWITCH_UPGRADE_DISABLED'), show_alert=True)
         return
     if not is_upgrade and not settings.TARIFF_SWITCH_DOWNGRADE_ENABLED:
-        await callback.answer(
-            texts.t('TARIFF_SWITCH_DOWNGRADE_DISABLED', 'Понижение тарифа недоступно'), show_alert=True
-        )
+        await callback.answer(texts.t('TARIFF_SWITCH_DOWNGRADE_DISABLED'), show_alert=True)
         return
 
     # Проверяем баланс
     user_balance = db_user.balance_kopeks or 0
 
-    traffic = format_traffic(new_tariff.traffic_limit_gb, language=texts.language)
-    current_traffic = format_traffic(current_tariff.traffic_limit_gb, language=texts.language)
+    traffic, devices_text = _limits_text(limits, texts)
+    if current_tariff.is_daily and not new_tariff.is_daily and limits.extra_devices:
+        # Уход с суточного тарифа покупает целый период: доп. устройства уже в доплате
+        devices_text = str(limits.device_limit)
+    current_traffic = format_traffic(subscription.traffic_limit_gb, language=texts.language)
+    current_devices = subscription.device_limit
+    # Уход с суточного тарифа покупает целый период: показываем его, а не остаток суток
+    shown_days = remaining_days
+    if current_tariff.is_daily and not new_tariff.is_daily:
+        shown_days = PricingEngine.get_tariff_daily_rate_fraction(new_tariff)[1]
 
     # Проверяем, суточный ли новый тариф
     is_new_daily = getattr(new_tariff, 'is_daily', False)
     daily_warning = ''
     if is_new_daily and remaining_days > 1:
-        daily_warning = '\n\n' + texts.t(
-            'DAILY_SWITCH_WARNING',
-            '⚠️ <b>Внимание!</b> У вас осталось {days} дн. подписки.\nПри смене на суточный тариф они будут утеряны!',
-        ).format(days=remaining_days)
+        daily_warning = '\n\n' + texts.t('DAILY_SWITCH_WARNING').format(days=remaining_days)
 
     # Для суточного тарифа особая логика показа
     if is_new_daily:
-        raw_daily_price = getattr(new_tariff, 'daily_price_kopeks', 0)
-        # Применяем групповую скидку + promo-offer для отображения
-        daily_group_pct, daily_offer_pct, daily_discount = _get_user_period_discount(db_user, 1)
-        daily_price = (
-            _apply_promo_discount(raw_daily_price, daily_group_pct, daily_offer_pct)
-            if daily_discount > 0
-            else raw_daily_price
-        )
+        daily_pricing = await _daily_switch_pricing(new_tariff, limits.device_limit, db_user)
+        daily_price = daily_pricing.final_total
+        traffic, devices_text = _limits_text(limits, texts, daily_pricing.devices_price)
+        _, _, daily_discount = _get_user_period_discount(db_user, 1)
         discount_text = (
-            texts.t('TARIFF_PURCHASE_DAILY_DISCOUNT_LINE', '\n💎 Скидка: {percent}%').format(percent=daily_discount)
-            if daily_discount > 0
-            else ''
+            texts.t('TARIFF_PURCHASE_DAILY_DISCOUNT_LINE').format(percent=daily_discount) if daily_discount > 0 else ''
         )
         user_balance = db_user.balance_kopeks or 0
 
         if user_balance >= daily_price:
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_SWITCH_DAILY_PREVIEW',
-                    '🔄 <b>Переключение на суточный тариф</b>\n\n'
-                    '📌 Текущий: <b>{current}</b>\n'
-                    '   • Трафик: {current_traffic}\n'
-                    '   • Устройств: {current_devices}\n\n'
-                    '📦 Новый: <b>{name}</b>\n'
-                    '   • Трафик: {traffic}\n'
-                    '   • Устройств: {devices}\n'
-                    '   • Тип: 🔄 Суточный\n\n'
-                    '💰 <b>Цена: {price}/день</b>{discount}\n\n'
-                    '💳 Ваш баланс: {balance}{warning}\n\n'
-                    'ℹ️ Средства будут списываться автоматически раз в сутки.',
-                ).format(
+                texts.t('TARIFF_SWITCH_DAILY_PREVIEW').format(
                     current=html.escape(current_tariff.name),
                     current_traffic=current_traffic,
-                    current_devices=current_tariff.device_limit,
+                    current_devices=current_devices,
                     name=html.escape(new_tariff.name),
                     traffic=traffic,
-                    devices=new_tariff.device_limit,
+                    devices=devices_text,
                     price=format_price_kopeks(daily_price),
                     discount=discount_text,
                     balance=format_price_kopeks(user_balance),
                     warning=daily_warning,
                 ),
-                reply_markup=get_instant_switch_confirm_keyboard(tariff_id, db_user.language),
+                reply_markup=get_instant_switch_confirm_keyboard(
+                    tariff_id, db_user.language, limits.terms(daily_price)
+                ),
                 parse_mode='HTML',
             )
         else:
             missing = daily_price - user_balance
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_PURCHASE_DAILY_INSUFFICIENT',
-                    '❌ <b>Недостаточно средств</b>\n\n'
-                    '📦 Тариф: <b>{name}</b>\n'
-                    '🔄 Тип: Суточный\n'
-                    '💰 Цена: {price}/день{discount}\n\n'
-                    '💳 Ваш баланс: {balance}\n'
-                    '⚠️ Не хватает: <b>{missing}</b>',
-                ).format(
+                texts.t('TARIFF_PURCHASE_DAILY_INSUFFICIENT').format(
                     name=html.escape(new_tariff.name),
                     price=format_price_kopeks(daily_price),
                     discount=discount_text,
@@ -5090,45 +5013,27 @@ async def preview_instant_switch(
         # Upgrade - нужна доплата
         if user_balance >= upgrade_cost:
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_SWITCH_UPGRADE_PREVIEW',
-                    '⬆️ <b>Повышение тарифа</b>\n\n'
-                    '📌 Текущий: <b>{current}</b>\n'
-                    '   • Трафик: {current_traffic}\n'
-                    '   • Устройств: {current_devices}\n\n'
-                    '📦 Новый: <b>{name}</b>\n'
-                    '   • Трафик: {traffic}\n'
-                    '   • Устройств: {devices}\n\n'
-                    '⏰ Осталось дней: <b>{days}</b>\n'
-                    '💰 <b>Доплата: {cost}</b>\n\n'
-                    '💳 Ваш баланс: {balance}\n'
-                    'После оплаты: {after}',
-                ).format(
+                texts.t('TARIFF_SWITCH_UPGRADE_PREVIEW').format(
                     current=html.escape(current_tariff.name),
                     current_traffic=current_traffic,
-                    current_devices=current_tariff.device_limit,
+                    current_devices=current_devices,
                     name=html.escape(new_tariff.name),
                     traffic=traffic,
-                    devices=new_tariff.device_limit,
-                    days=remaining_days,
+                    devices=devices_text,
+                    days=shown_days,
                     cost=format_price_kopeks(upgrade_cost),
                     balance=format_price_kopeks(user_balance),
                     after=format_price_kopeks(user_balance - upgrade_cost),
                 ),
-                reply_markup=get_instant_switch_confirm_keyboard(tariff_id, db_user.language),
+                reply_markup=get_instant_switch_confirm_keyboard(
+                    tariff_id, db_user.language, limits.terms(upgrade_cost)
+                ),
                 parse_mode='HTML',
             )
         else:
             missing = upgrade_cost - user_balance
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_SWITCH_UPGRADE_INSUFFICIENT',
-                    '❌ <b>Недостаточно средств</b>\n\n'
-                    '📦 Новый тариф: <b>{name}</b>\n'
-                    '💰 Требуется доплата: {cost}\n\n'
-                    '💳 Ваш баланс: {balance}\n'
-                    '⚠️ Не хватает: <b>{missing}</b>',
-                ).format(
+                texts.t('TARIFF_SWITCH_UPGRADE_INSUFFICIENT').format(
                     name=html.escape(new_tariff.name),
                     cost=format_price_kopeks(upgrade_cost),
                     balance=format_price_kopeks(user_balance),
@@ -5140,27 +5045,16 @@ async def preview_instant_switch(
     else:
         # Downgrade или тот же уровень - бесплатно
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_SWITCH_DOWNGRADE_PREVIEW',
-                '⬇️ <b>Переключение тарифа</b>\n\n'
-                '📌 Текущий: <b>{current}</b>\n'
-                '   • Трафик: {current_traffic}\n'
-                '   • Устройств: {current_devices}\n\n'
-                '📦 Новый: <b>{name}</b>\n'
-                '   • Трафик: {traffic}\n'
-                '   • Устройств: {devices}\n\n'
-                '⏰ Осталось дней: <b>{days}</b>\n'
-                '💰 <b>Бесплатно</b> (понижение/равный тариф)',
-            ).format(
+            texts.t('TARIFF_SWITCH_DOWNGRADE_PREVIEW').format(
                 current=html.escape(current_tariff.name),
                 current_traffic=current_traffic,
-                current_devices=current_tariff.device_limit,
+                current_devices=current_devices,
                 name=html.escape(new_tariff.name),
                 traffic=traffic,
-                devices=new_tariff.device_limit,
-                days=remaining_days,
+                devices=devices_text,
+                days=shown_days,
             ),
-            reply_markup=get_instant_switch_confirm_keyboard(tariff_id, db_user.language),
+            reply_markup=get_instant_switch_confirm_keyboard(tariff_id, db_user.language, limits.terms(upgrade_cost)),
             parse_mode='HTML',
         )
 
@@ -5216,16 +5110,10 @@ def _localize_recurrent_purchase_error(error: object, language: str) -> str:
         value,
     )
     if match:
-        return texts.t(
-            'RECURRENT_UI_LAVA_PRICE_MISMATCH',
-            'Продукт Lava стоит {price} ₽, а продление подписки — {renewal} ₽ за {days} дн. Заведите продукт с актуальной ценой.',
-        ).format(**match.groupdict())
+        return texts.t('RECURRENT_UI_LAVA_PRICE_MISMATCH').format(**match.groupdict())
     match = re.fullmatch('Тариф не имеет цены за период (?P<days>\\d+) дней — СБП-автопродление недоступно', value)
     if match:
-        return texts.t(
-            'RECURRENT_UI_SBP_NO_PERIOD_PRICE',
-            'Тариф не имеет цены за период {days} дней — СБП-автопродление недоступно',
-        ).format(**match.groupdict())
+        return texts.t('RECURRENT_UI_SBP_NO_PERIOD_PRICE').format(**match.groupdict())
     return value
 
 
@@ -5238,9 +5126,11 @@ async def _prepare_telegram_recurrent_devices(callback, db_user, db, state, tari
 
     texts = get_texts(db_user.language)
     data = await state.get_data()
+    # Покупка ещё одной копии тарифа идёт к провайдеру тем же признаком.
+    copy_arguments = {'as_copy': True} if _is_tariff_copy_data(data, tariff.id) else {}
     choice = data.get('tariff_device_selection') or {}
     if choice.get('tariff_id') != tariff.id:
-        return {}
+        return copy_arguments
     selected = choice.get('limit')
     checkout = data.get('restored_tariff_checkout') or {}
     cart = checkout.get('cart') or {}
@@ -5257,8 +5147,11 @@ async def _prepare_telegram_recurrent_devices(callback, db_user, db, state, tari
         )
         if valid:
             return {
-                key: consent[key]
-                for key in ('selected_device_limit', 'quote_id', 'checkout_id', 'channel', 'subscription_id')
+                **{
+                    key: consent[key]
+                    for key in ('selected_device_limit', 'quote_id', 'checkout_id', 'channel', 'subscription_id')
+                },
+                **({'as_copy': True} if consent.get('as_copy') else {}),
             }
     else:
         expected = _saved_tariff_checkout_external_id(db_user.id, checkout.get('identity') or {}).rsplit(':', 1)[-1][
@@ -5280,6 +5173,7 @@ async def _prepare_telegram_recurrent_devices(callback, db_user, db, state, tari
                     selected_device_limit=selected,
                     subscription_id=cart.get('subscription_id'),
                     channel='telegram',
+                    **copy_arguments,
                 )
             except ValueError as error:
                 await callback.answer(_localize_recurrent_purchase_error(error, db_user.language), show_alert=True)
@@ -5295,20 +5189,18 @@ async def _prepare_telegram_recurrent_devices(callback, db_user, db, state, tari
                 subscription_id=cart.get('subscription_id'),
                 source_identity=checkout['identity'],
                 token=token,
+                **copy_arguments,
             )
             await state.update_data(recurrent_device_checkout=consent)
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_PURCHASE_RECURRENT_DEVICE_REVIEW',
-                    'Автоматическая оплата\n\nУстройств: {devices}\nСписание: {amount}\nПериод: {days} дн.\n\nПроверьте сумму и период перед переходом к оплате.',
-                ).format(
+                texts.t('TARIFF_PURCHASE_RECURRENT_DEVICE_REVIEW').format(
                     devices=selected, amount=format_price_kopeks(preview['amount_kopeks']), days=preview['charge_days']
                 ),
                 reply_markup=InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             InlineKeyboardButton(
-                                text=texts.t('TARIFF_PURCHASE_CONFIRM_BUTTON', '✅ Подтвердить покупку'),
+                                text=texts.t('TARIFF_PURCHASE_CONFIRM_BUTTON'),
                                 callback_data=f'{parts[0]}:{tariff.id}:confirm:{token}',
                             )
                         ],
@@ -5319,7 +5211,7 @@ async def _prepare_telegram_recurrent_devices(callback, db_user, db, state, tari
             await callback.answer()
             return None
     await callback.answer(
-        texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED', 'Подтверждение устарело. Выберите тариф заново.'),
+        texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED'),
         show_alert=True,
     )
     return None
@@ -5343,7 +5235,7 @@ async def purchase_tariff_with_lava(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     device_arguments = await _prepare_telegram_recurrent_devices(callback, db_user, db, state, tariff, 'lava')
@@ -5359,26 +5251,18 @@ async def purchase_tariff_with_lava(
         return
     except Exception:
         await callback.answer(
-            texts.t('LAVA_RECURRING_ENABLE_ERROR', '❌ Не удалось подключить автопродление Lava. Попробуйте позже.'),
+            texts.t('LAVA_RECURRING_ENABLE_ERROR'),
             show_alert=True,
         )
         return
 
     redirect_url = result.get('redirect_url')
-    text = texts.t(
-        'LAVA_RECURRING_ENABLE_SUCCESS',
-        '⚡ <b>Автопродление Lava</b>\n\nОплатите первый счёт по кнопке ниже.\nПосле оплаты автопродление станет активным.',
-    )
-    text += '\n\n' + texts.t(
-        'LAVA_PURCHASE_PENDING_NOTE',
-        'ℹ️ Подписка активируется после оплаты первого счёта.',
-    )
+    text = texts.t('LAVA_RECURRING_ENABLE_SUCCESS')
+    text += '\n\n' + texts.t('LAVA_PURCHASE_PENDING_NOTE')
 
     buttons = []
     if redirect_url:
-        buttons.append(
-            [InlineKeyboardButton(text=texts.t('LAVA_RECURRING_PAY_BUTTON', '💳 Оплатить'), url=redirect_url)]
-        )
+        buttons.append([InlineKeyboardButton(text=texts.t('LAVA_RECURRING_PAY_BUTTON'), url=redirect_url)])
     buttons.append([InlineKeyboardButton(text=texts.BACK, callback_data='tariff_list')])
 
     await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
@@ -5402,7 +5286,7 @@ async def purchase_tariff_with_cashera(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     device_arguments = await _prepare_telegram_recurrent_devices(callback, db_user, db, state, tariff, 'cashera')
@@ -5418,25 +5302,17 @@ async def purchase_tariff_with_cashera(
         return
     except Exception:
         await callback.answer(
-            texts.t(
-                'CASHERA_RECURRING_ENABLE_ERROR', '❌ Не удалось подключить автопродление Cashera. Попробуйте позже.'
-            ),
+            texts.t('CASHERA_RECURRING_ENABLE_ERROR'),
             show_alert=True,
         )
         return
 
     redirect_url = result.get('redirect_url')
-    text = texts.t(
-        'CASHERA_RECURRING_ENABLE_SUCCESS',
-        '⚡ <b>Автопродление Cashera</b>\n\nПодтвердите автосписания по кнопке ниже.\n'
-        'После подтверждения и первого списания подписка продлится автоматически.',
-    )
+    text = texts.t('CASHERA_RECURRING_ENABLE_SUCCESS')
 
     buttons = []
     if redirect_url:
-        buttons.append(
-            [InlineKeyboardButton(text=texts.t('CASHERA_RECURRING_PAY_BUTTON', '💳 Подтвердить'), url=redirect_url)]
-        )
+        buttons.append([InlineKeyboardButton(text=texts.t('CASHERA_RECURRING_PAY_BUTTON'), url=redirect_url)])
     buttons.append([InlineKeyboardButton(text=texts.BACK, callback_data='tariff_list')])
 
     await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
@@ -5456,32 +5332,52 @@ async def confirm_instant_switch(
     new_tariff = await get_tariff_by_id(db, tariff_id)
 
     if not new_tariff or not new_tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     # Проверяем подписку (switched FROM — resolved via FSM state)
     subscription, _isw_confirm_sub_id = await _resolve_switch_subscription(callback, db_user, db, state)
     if not subscription:
-        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
         return
 
     from app.database.crud.user import lock_user_for_pricing
+    from app.services.traffic_purchase_service import prepare_user_tariff_switch
 
-    db_user = await lock_user_for_pricing(db, db_user.id)
+    # Как в кабинете и мини-приложении: докупленные пакеты сначала пересчитывает учёт трафика, иначе в панели остался бы
+    # прежний лимит.
+    # Строка подписки приходит под блокировкой и перечитанной: первое нажатие могло уже сменить тариф.
+    user_id = db_user.id
+    await db.commit()  # учёт открывает свою сессию и ждал бы нашу же блокировку клиента
+    try:
+        subscription, accounting_panel = await prepare_user_tariff_switch(db, subscription)
+    except Exception as e:
+        await db.rollback()
+        logger.error('Смена тарифа: учёт трафика недоступен', error=e)
+        await callback.answer(texts.t('SUBSCRIPTION_UI_ACCOUNTING_UNAVAILABLE'), show_alert=True)
+        return
+    db_user = await lock_user_for_pricing(db, user_id)
 
     if await _reject_unavailable_tariff(callback, new_tariff, db_user, texts):
+        return
+
+    if subscription.tariff_id == tariff_id:
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
         return
 
     # Recompute upgrade_cost under lock (FSM-stored value may be stale)
     current_tariff = await get_tariff_by_id(db, subscription.tariff_id) if subscription.tariff_id else None
     if not current_tariff:
-        await callback.answer(texts.t('TARIFF_SWITCH_CURRENT_NOT_FOUND', 'Текущий тариф не найден'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_SWITCH_CURRENT_NOT_FOUND'), show_alert=True)
         return
 
     # Бесплатный (0₽) исходный тариф: prorated-списание запрещено — переключение
     # идёт только через флоу с выбором периода (полная цена, сброс бесплатных дней).
     if settings.TARIFF_SWITCH_RESET_FREE_DAYS and current_tariff.is_free:
         await show_tariff_switch_list(callback, db_user, db, state)
+        return
+
+    if await _reject_paid_to_free_switch(callback, db, db_user, subscription, new_tariff):
         return
 
     # Получаем список серверов из нового тарифа
@@ -5501,49 +5397,56 @@ async def confirm_instant_switch(
     from app.services.grace_access_echo import undo_grace_overlay_echo
 
     await undo_grace_overlay_echo(db, subscription)
-    remaining_days = remaining_days_for_switch(subscription.end_date)
+    remaining_days = switch_remaining_days(subscription)
 
     # An old confirmation button must not charge a trial or a subscription
     # whose paid access was disabled/expired after opening the switch screen.
     if subscription.is_trial or subscription.status not in ('active', 'limited') or remaining_days <= 0:
-        await callback.answer(
-            texts.t('TARIFF_SWITCH_ERROR', '❌ Произошла ошибка при переключении тарифа'), show_alert=True
-        )
+        await callback.answer(texts.t('TARIFF_SWITCH_ERROR'), show_alert=True)
         return
 
     # Use full TariffSwitchResult to access offer_discount_pct for consume_promo_offer flag
     from app.services.pricing_engine import pricing_engine
 
+    # Устройства сверх нового тарифа остаются за подпиской
+    new_device_limit = resolve_tariff_purchase_device_limit(new_tariff, subscription)
     try:
         switch_result = pricing_engine.calculate_tariff_switch_cost(
             current_tariff,
             new_tariff,
             remaining_days,
             user=db_user,
+            device_limit=new_device_limit,
         )
     except TariffSwitchPricingUnavailableError:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
     upgrade_cost = switch_result.upgrade_cost
     is_upgrade = switch_result.is_upgrade
     consume_promo = switch_result.offer_discount_pct > 0
 
+    limits = await tariff_switch_limits(db, subscription, new_tariff, device_limit=new_device_limit)
+    shown_price = upgrade_cost
+    if new_tariff.is_daily:
+        shown_price = (await _daily_switch_pricing(new_tariff, new_device_limit, db_user)).final_total
+    if callback.data.split(':')[2:] != [limits.terms(shown_price)]:
+        await _refuse_changed_terms(
+            callback, texts, preview_instant_switch, f'instant_sw_preview:{tariff_id}', db_user, db, state
+        )
+        return
+
     # Проверяем разрешение на смену в данном направлении
     if is_upgrade and not settings.TARIFF_SWITCH_UPGRADE_ENABLED:
-        await callback.answer(texts.t('TARIFF_SWITCH_UPGRADE_DISABLED', 'Повышение тарифа недоступно'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_SWITCH_UPGRADE_DISABLED'), show_alert=True)
         return
     if not is_upgrade and not settings.TARIFF_SWITCH_DOWNGRADE_ENABLED:
-        await callback.answer(
-            texts.t('TARIFF_SWITCH_DOWNGRADE_DISABLED', 'Понижение тарифа недоступно'), show_alert=True
-        )
+        await callback.answer(texts.t('TARIFF_SWITCH_DOWNGRADE_DISABLED'), show_alert=True)
         return
 
     # Проверяем баланс если это upgrade (use locked user's fresh balance)
     user_balance = db_user.balance_kopeks or 0
     if is_upgrade and user_balance < upgrade_cost:
-        await callback.answer(
-            texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT', 'Недостаточно средств на балансе'), show_alert=True
-        )
+        await callback.answer(texts.t('MINIAPP_PURCHASE_STATUS_INSUFFICIENT'), show_alert=True)
         return
 
     # Отвечаем на callback СРАЗУ — до тяжёлых операций (панель, транзакции),
@@ -5553,6 +5456,8 @@ async def confirm_instant_switch(
     except Exception:
         pass
 
+    paid = False
+    charged, charged_days, charge_text = 0, remaining_days, f'Переключение на тариф {new_tariff.name}'
     try:
         # Списываем баланс если это upgrade
         # upgrade_cost includes both group + offer discounts from PricingEngine
@@ -5561,112 +5466,87 @@ async def confirm_instant_switch(
                 db,
                 db_user,
                 upgrade_cost,
-                f'Переключение на тариф {new_tariff.name}',
+                charge_text,
                 consume_promo_offer=consume_promo,
                 mark_as_paid_subscription=True,
+                commit=False,  # деньги и новый тариф — одной транзакцией, иначе блокировка снимается раньше срока
             )
             if not success:
                 try:
-                    await callback.message.edit_text(
-                        texts.t('TARIFF_PURCHASE_CHARGE_ERROR', '❌ Ошибка списания баланса')
-                    )
+                    await callback.message.edit_text(texts.t('TARIFF_PURCHASE_CHARGE_ERROR'))
                 except Exception:
                     pass
                 return
+            charged = upgrade_cost
+            charged_days = switch_result.new_period_days or remaining_days
 
         # Проверяем, суточный ли новый тариф
         is_new_daily = getattr(new_tariff, 'is_daily', False)
+        if is_new_daily:
+            # Apply group + promo-offer discounts via PricingEngine (single source of truth)
+            daily_pricing = await _daily_switch_pricing(new_tariff, new_device_limit, db_user)
+            daily_price = daily_pricing.final_total
+
+            # Списываем первый день если ещё не списано (upgrade_cost был 0).
+            # До правки подписки: списание перечитывает её из базы и потеряло бы новый тариф.
+            if upgrade_cost == 0 and 0 < daily_price <= user_balance:
+                charge_text = f'Переключение на суточный тариф {new_tariff.name} (первый день)'
+                success = await subtract_user_balance(
+                    db,
+                    db_user,
+                    daily_price,
+                    charge_text,
+                    consume_promo_offer=daily_pricing.breakdown.get('offer_discount_pct', 0) > 0,
+                    mark_as_paid_subscription=True,
+                    commit=False,
+                )
+                if not success:
+                    try:
+                        await callback.message.edit_text(texts.t('TARIFF_PURCHASE_INSUFFICIENT_FUNDS'))
+                    except Exception:
+                        pass
+                    return
+                charged, charged_days = daily_price, 1
 
         # Обновляем подписку с новыми параметрами тарифа
-        # Сбрасываем лимит устройств на базу нового тарифа (докупленные не переносятся)
-        from app.database.crud.subscription import calc_device_limit_on_tariff_switch
+        from app.database.crud.subscription import ensure_tariff_copy_key
 
-        old_tariff = await get_tariff_by_id(db, subscription.tariff_id) if subscription.tariff_id else None
+        # Тариф уже есть в другой подписке — эта станет его копией.
+        await ensure_tariff_copy_key(db, subscription, new_tariff.id)
         subscription.tariff_id = new_tariff.id
-        subscription.daily_devices_billing_version = 0
-        subscription.traffic_limit_gb = new_tariff.traffic_limit_gb
-        subscription.device_limit = calc_device_limit_on_tariff_switch(
-            current_device_limit=subscription.device_limit,
-            old_tariff_device_limit=old_tariff.device_limit if old_tariff else None,
-            new_tariff_device_limit=new_tariff.device_limit,
-            max_device_limit=getattr(new_tariff, 'max_device_limit', None),
+        if accounting_panel is not None:
+            subscription.tariff = new_tariff
+        subscription.daily_devices_billing_version = daily_devices_billing_version_after_switch(
+            new_tariff, new_device_limit
         )
+        await apply_tariff_traffic_limit(db, subscription, new_tariff)
+        subscription.device_limit = new_device_limit
         subscription.connected_squads = squads
-
-        # Сбрасываем докупленный трафик при смене тарифа
-        from sqlalchemy import delete as sql_delete
-
-        from app.database.models import TrafficPurchase
-
-        await db.execute(sql_delete(TrafficPurchase).where(TrafficPurchase.subscription_id == subscription.id))
-        subscription.purchased_traffic_gb = 0
-        subscription.traffic_reset_at = None
 
         # Счётчик трафика обнуляет только ОПЛАЧЕННОЕ переключение (см. tariff_switch_policy).
         reset_used_traffic = should_reset_used_traffic(upgrade_cost)
         if reset_used_traffic:
+            # Оплаченная смена тарифа начинает новый цикл MONTH_PAID_PERIOD, бесплатная — нет.
+            from app.services.traffic_paid_period import restart_paid_period
+
+            restart_paid_period(subscription, now=datetime.now(UTC))
+        if reset_used_traffic and accounting_panel is None:
             subscription.traffic_used_gb = 0.0
 
         if is_new_daily:
             # Для суточного тарифа - сбрасываем на 1 день и настраиваем суточные параметры
-            # Apply group + promo-offer discounts via PricingEngine (single source of truth)
-            daily_pricing = await pricing_engine.calculate_tariff_purchase_price(
-                new_tariff,
-                period_days=1,
-                device_limit=new_tariff.device_limit,
-                user=db_user,
-            )
-            daily_price = daily_pricing.final_total
-            consume_promo_for_daily = daily_pricing.breakdown.get('offer_discount_pct', 0) > 0
-
-            # Списываем первый день если ещё не списано (upgrade_cost был 0)
-            if upgrade_cost == 0 and daily_price > 0:
-                if user_balance >= daily_price:
-                    success = await subtract_user_balance(
-                        db,
-                        db_user,
-                        daily_price,
-                        f'Переключение на суточный тариф {new_tariff.name} (первый день)',
-                        consume_promo_offer=consume_promo_for_daily,
-                        mark_as_paid_subscription=True,
-                    )
-                    if not success:
-                        try:
-                            await callback.message.edit_text(
-                                texts.t('TARIFF_PURCHASE_INSUFFICIENT_FUNDS', '❌ Недостаточно средств')
-                            )
-                        except Exception:
-                            pass
-                        return
-                    await create_transaction(
-                        db,
-                        user_id=db_user.id,
-                        type=TransactionType.SUBSCRIPTION_PAYMENT,
-                        amount_kopeks=daily_price,
-                        description=f'Переключение на суточный тариф {new_tariff.name} (первый день)',
-                    )
-
-                    # Уведомление админу о списании за первый день суточного тарифа
-                    try:
-                        admin_notification_service = AdminNotificationService(callback.bot)
-                        await admin_notification_service.send_subscription_purchase_notification(
-                            db,
-                            db_user,
-                            subscription,
-                            None,
-                            1,
-                            was_trial_conversion=False,
-                            amount_kopeks=daily_price,
-                            purchase_type='tariff_switch',
-                        )
-                    except Exception as e:
-                        logger.error('Ошибка отправки уведомления админу', error=e)
-
             subscription.end_date = datetime.now(UTC) + timedelta(days=1)
             subscription.pending_panel_expire_at = subscription.end_date
             subscription.is_trial = False
             subscription.is_daily_paused = False
             subscription.last_daily_charge_at = datetime.now(UTC)
+        elif switch_result.new_period_days > 0:
+            # С суточного тарифа оплачен целый период — как в кабинете и мини-приложении
+            subscription.last_purchased_period_days = switch_result.new_period_days
+            subscription.end_date = datetime.now(UTC) + timedelta(days=switch_result.new_period_days)
+            subscription.pending_panel_expire_at = subscription.end_date
+            subscription.is_daily_paused = False
+            subscription.last_daily_charge_at = None
 
         # Новый тариф дал трафик — снять «трафик кончился», иначе открытый
         # грейс удержит Telegram-only оверлей в панели.
@@ -5674,40 +5554,77 @@ async def confirm_instant_switch(
 
         lift_traffic_limit_after_switch(subscription)
 
+        # Списание, новый тариф и запись в истории — одним commit, как в кабинете; бесплатная смена — нулевой записью.
+        switch_transaction = await create_transaction(
+            db,
+            user_id=db_user.id,
+            type=TransactionType.SUBSCRIPTION_PAYMENT,
+            amount_kopeks=charged,
+            description=charge_text if charged else f"Переход на тариф '{new_tariff.name}'",
+            commit=False,
+        )
+
+        if accounting_panel is not None:
+            from app.services.traffic_accounting_service import change_managed_tariff_locked
+
+            await change_managed_tariff_locked(
+                db,
+                subscription,
+                accounting_panel,
+                operation_key=f'user-switch:{switch_transaction.id}',
+                reset_base=reset_used_traffic,
+            )
         await db.commit()
+        paid = True
+
+        if charged:
+            from app.database.crud.transaction import emit_transaction_side_effects
+
+            await emit_transaction_side_effects(
+                db,
+                switch_transaction,
+                amount_kopeks=charged,
+                user_id=db_user.id,
+                type=TransactionType.SUBSCRIPTION_PAYMENT,
+                payment_method=PaymentMethod.BALANCE,
+                description=charge_text,
+            )
+        await db.refresh(db_user)
         await db.refresh(subscription)
 
+        if charged:
+            try:
+                admin_notification_service = AdminNotificationService(callback.bot)
+                await admin_notification_service.send_subscription_purchase_notification(
+                    db,
+                    db_user,
+                    subscription,
+                    switch_transaction,
+                    charged_days,
+                    was_trial_conversion=False,
+                    amount_kopeks=charged,
+                    purchase_type='tariff_switch',
+                )
+            except Exception as e:
+                logger.error('Ошибка отправки уведомления админу', error=e)
+
         # Обновляем пользователя в Remnawave (сброс трафика по админ-настройке)
+        sync = {'reset_traffic': reset_used_traffic, 'reset_reason': 'мгновенное переключение тарифа'}
+        retry, synced = {'subscription_id': subscription.id, 'user_id': db_user.id, **sync}, None
         try:
             subscription_service = SubscriptionService()
             _should_create = await should_create_panel_account(db, subscription, db_user)
 
             if _should_create:
-                await subscription_service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='мгновенное переключение тарифа',
-                )
+                synced = await subscription_service.create_remnawave_user(db, subscription, **sync)
             else:
-                await subscription_service.update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='мгновенное переключение тарифа',
-                )
+                synced = await subscription_service.update_remnawave_user(db, subscription, **sync)
         except Exception as e:
             logger.error('Ошибка обновления Remnawave при мгновенном переключении', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
 
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=db_user.id,
-                action='create',
-            )
+        await finish_paid_sync(db, synced, retry, db_user, subscription, new_tariff)
 
         # Гарантированный сброс устройств при смене тарифа
-        await db.refresh(db_user)
         _reset_panel_id_instant = (
             subscription.remnawave_id
             if settings.is_multi_tariff_enabled() and subscription.remnawave_id
@@ -5741,59 +5658,24 @@ async def confirm_instant_switch(
             except Exception as e:
                 logger.error('Ошибка сброса устройств при переключении тарифа', error=e)
 
-        # Создаем транзакцию если была оплата
-        if is_upgrade and upgrade_cost > 0:
-            await create_transaction(
-                db,
-                user_id=db_user.id,
-                type=TransactionType.SUBSCRIPTION_PAYMENT,
-                amount_kopeks=upgrade_cost,
-                description=f'Переключение на тариф {new_tariff.name}',
-            )
-
-            # Отправляем уведомление админу
-            try:
-                admin_notification_service = AdminNotificationService(callback.bot)
-                await admin_notification_service.send_subscription_purchase_notification(
-                    db,
-                    db_user,
-                    subscription,
-                    None,
-                    remaining_days,
-                    was_trial_conversion=False,
-                    amount_kopeks=upgrade_cost,
-                    purchase_type='tariff_switch',
-                )
-            except Exception as e:
-                logger.error('Ошибка отправки уведомления админу', error=e)
-
         await state.clear()
 
-        traffic = format_traffic(new_tariff.traffic_limit_gb, language=texts.language)
+        traffic, _ = _limits_text(limits, texts)
 
         # Для суточного тарифа другое сообщение об успехе
         if is_new_daily:
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_SWITCH_DAILY_SUCCESS',
-                    '🎉 <b>Тариф успешно изменён!</b>\n\n'
-                    '📦 Новый тариф: <b>{name}</b>\n'
-                    '📊 Трафик: {traffic}\n'
-                    '📱 Устройств: {devices}\n'
-                    '🔄 Тип: Суточный\n'
-                    '💰 Списано: {price}\n\n'
-                    'ℹ️ Следующее списание через 24 часа.',
-                ).format(
+                texts.t('TARIFF_SWITCH_DAILY_SUCCESS').format(
                     name=html.escape(new_tariff.name),
                     traffic=traffic,
-                    devices=new_tariff.device_limit,
+                    devices=subscription.device_limit,
                     price=format_price_kopeks(daily_price),
                 ),
                 reply_markup=InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             InlineKeyboardButton(
-                                text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                                text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                                 callback_data=f'sm:{subscription.id}'
                                 if settings.is_multi_tariff_enabled() and subscription
                                 else 'menu_subscription',
@@ -5806,33 +5688,23 @@ async def confirm_instant_switch(
             )
         else:
             if is_upgrade:
-                cost_text = texts.t('TARIFF_SWITCH_CHARGED_LINE', '💰 Списано: {price}').format(
-                    price=format_price_kopeks(upgrade_cost)
-                )
+                cost_text = texts.t('TARIFF_SWITCH_CHARGED_LINE').format(price=format_price_kopeks(upgrade_cost))
             else:
-                cost_text = texts.t('TARIFF_SWITCH_FREE_COST_LINE', '💰 Бесплатно')
+                cost_text = texts.t('TARIFF_SWITCH_FREE_COST_LINE')
 
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_SWITCH_INSTANT_SUCCESS',
-                    '🎉 <b>Тариф успешно изменён!</b>\n\n'
-                    '📦 Новый тариф: <b>{name}</b>\n'
-                    '📊 Трафик: {traffic}\n'
-                    '📱 Устройств: {devices}\n'
-                    '⏰ Осталось дней: {days}\n'
-                    '{cost_text}',
-                ).format(
+                texts.t('TARIFF_SWITCH_INSTANT_SUCCESS').format(
                     name=html.escape(new_tariff.name),
                     traffic=traffic,
-                    devices=new_tariff.device_limit,
-                    days=remaining_days,
+                    devices=subscription.device_limit,
+                    days=switch_result.new_period_days or remaining_days,
                     cost_text=cost_text,
                 ),
                 reply_markup=InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             InlineKeyboardButton(
-                                text=texts.t('MY_SUBSCRIPTION_BUTTON', '📱 Моя подписка'),
+                                text=texts.t('MY_SUBSCRIPTION_BUTTON'),
                                 callback_data=f'sm:{subscription.id}'
                                 if settings.is_multi_tariff_enabled() and subscription
                                 else 'menu_subscription',
@@ -5845,11 +5717,13 @@ async def confirm_instant_switch(
             )
 
     except Exception as e:
+        await db.rollback()
         logger.error('Ошибка при мгновенном переключении тарифа', error=e, exc_info=True)
+        if paid:
+            await answer_saved(callback, texts)
+            return
         try:
-            await callback.message.edit_text(
-                texts.t('TARIFF_SWITCH_ERROR', '❌ Произошла ошибка при переключении тарифа')
-            )
+            await callback.message.edit_text(texts.t('TARIFF_SWITCH_ERROR'))
         except Exception:
             pass
 
@@ -5875,7 +5749,7 @@ async def _add_payhot_restored_purchase_button(keyboard, db_user, db, state, car
         -1,
         [
             InlineKeyboardButton(
-                text=get_texts(db_user.language).t('HOTREC_TITLE', 'Автоплатёж HOT Pay'),
+                text=get_texts(db_user.language).t('HOTREC_TITLE'),
                 callback_data=f'tariff_payhot:{cart["tariff_id"]}:{token}',
             )
         ],
@@ -5899,16 +5773,12 @@ async def return_to_saved_tariff_cart(
         tariff_id = 0
 
     if not tariff_id:
-        await callback.answer(
-            texts.t('TARIFF_PURCHASE_CART_CORRUPTED', '❌ Данные корзины повреждены'), show_alert=True
-        )
+        await callback.answer(texts.t('TARIFF_PURCHASE_CART_CORRUPTED'), show_alert=True)
         return
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(
-            texts.t('TARIFF_PURCHASE_NO_LONGER_AVAILABLE', '❌ Тариф больше недоступен'), show_alert=True
-        )
+        await callback.answer(texts.t('TARIFF_PURCHASE_NO_LONGER_AVAILABLE'), show_alert=True)
         # Очищаем корзину (per-subscription в multi-tariff)
         _cart_sub_id = cart_data.get('subscription_id')
         if _cart_sub_id and settings.is_multi_tariff_enabled():
@@ -5918,9 +5788,7 @@ async def return_to_saved_tariff_cart(
         return
 
     if cart_mode not in ('tariff_purchase', 'daily_tariff_purchase', 'extend'):
-        await callback.answer(
-            texts.t('TARIFF_PURCHASE_CART_CORRUPTED', '❌ Данные корзины повреждены'), show_alert=True
-        )
+        await callback.answer(texts.t('TARIFF_PURCHASE_CART_CORRUPTED'), show_alert=True)
         return
     if await _reject_unavailable_tariff(callback, tariff, db_user, texts):
         return
@@ -5929,19 +5797,24 @@ async def return_to_saved_tariff_cart(
         source_id = int(cart_data['subscription_id']) if cart_data.get('subscription_id') is not None else None
         period = 1 if cart_mode == 'daily_tariff_purchase' else int(cart_data.get('period_days', 30))
     except (TypeError, ValueError):
-        await callback.answer(
-            texts.t('TARIFF_PURCHASE_CART_CORRUPTED', '❌ Данные корзины повреждены'), show_alert=True
-        )
+        await callback.answer(texts.t('TARIFF_PURCHASE_CART_CORRUPTED'), show_alert=True)
         return
+    # Корзина копии тарифа: продлевать нечего, и найденная по тарифу живая
+    # подписка не должна превратить покупку копии в продление.
+    as_copy = bool(cart_data.get('copy_key')) and cart_mode != 'extend' and settings.is_multi_tariff_enabled()
+    if as_copy:
+        await state.update_data(**{TARIFF_COPY_STATE_KEY: tariff_id})
     if source_id is not None:
         subscription = await get_subscription_by_id_for_user(db, source_id, db_user.id)
         if subscription is None:
-            await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+            await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
             return
+    elif as_copy:
+        subscription = None
     else:
         subscription = await _resolve_purchase_subscription(db, db_user, tariff)
     if cart_mode == 'extend' and (subscription is None or subscription.tariff_id != tariff_id):
-        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND', '❌ Подписка не найдена'), show_alert=True)
+        await callback.answer(texts.t('SUBSCRIPTION_NOT_FOUND'), show_alert=True)
         return
     if (
         settings.is_multi_tariff_enabled()
@@ -5952,7 +5825,7 @@ async def return_to_saved_tariff_cart(
         # reinterpret an old cart as a purchase for a different subscription.
         if source_id is not None:
             await callback.answer(
-                texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED', 'Подтверждение устарело. Выберите тариф заново.'),
+                texts.t('TARIFF_PURCHASE_CONFIRMATION_EXPIRED'),
                 show_alert=True,
             )
             return
@@ -5965,7 +5838,7 @@ async def return_to_saved_tariff_cart(
         and (cart_mode != 'tariff_purchase' or tariff.get_price_for_custom_days(period) is None)
     ):
         await callback.answer(
-            texts.t('TARIFF_PURCHASE_PERIOD_UNAVAILABLE_FOR_TARIFF', 'Выбранный период недоступен для этого тарифа'),
+            texts.t('TARIFF_PURCHASE_PERIOD_UNAVAILABLE_FOR_TARIFF'),
             show_alert=True,
         )
         return
@@ -5978,9 +5851,7 @@ async def return_to_saved_tariff_cart(
         if custom_traffic_gb is not None and cart_mode != 'tariff_purchase':
             raise ValueError('Unsupported custom traffic cart mode')
     except ValueError:
-        await callback.answer(
-            texts.t('TARIFF_PURCHASE_CART_CORRUPTED', '❌ Данные корзины повреждены'), show_alert=True
-        )
+        await callback.answer(texts.t('TARIFF_PURCHASE_CART_CORRUPTED'), show_alert=True)
         return
 
     from app.services.pricing_engine import pricing_engine
@@ -6011,10 +5882,7 @@ async def return_to_saved_tariff_cart(
                 raise PurchaseQuoteError('quote_changed')
         except (DeviceSelectionError, PurchaseQuoteError):
             await callback.answer(
-                texts.t(
-                    'TARIFF_PURCHASE_DEVICE_SELECTION_CHANGED',
-                    'Условия изменились. Выберите тариф заново — покажем актуальную стоимость.',
-                ),
+                texts.t('TARIFF_PURCHASE_DEVICE_SELECTION_CHANGED'),
                 show_alert=True,
             )
             return
@@ -6031,8 +5899,7 @@ async def return_to_saved_tariff_cart(
             user=db_user,
             **(
                 {'daily_devices_billing_version': 1}
-                if getattr(subscription, 'daily_devices_billing_version', 0) == 1
-                and subscription.tariff_id == tariff.id
+                if resolve_daily_devices_billing_version(tariff, subscription, effective_device_limit)
                 else {}
             ),
         )
@@ -6051,7 +5918,20 @@ async def return_to_saved_tariff_cart(
     if cart_mode == 'daily_tariff_purchase':
         cart_data['daily_price_kopeks'] = total_price
     await state.update_data(
-        restored_tariff_checkout={'cart': dict(cart_data), 'identity': checkout_identity}
+        restored_tariff_checkout={
+            'cart': dict(cart_data),
+            'identity': checkout_identity,
+            'terms': await _checkout_terms(
+                db,
+                db_user,
+                tariff,
+                subscription,
+                period,
+                effective_device_limit,
+                custom_traffic_gb,
+                cart_data.get('selected_device_limit'),
+            ),
+        }
         if cart_mode == 'tariff_purchase' or cart_data.get('selected_device_limit') is not None
         else None,
         selected_tariff_id=tariff_id,
@@ -6074,15 +5954,7 @@ async def return_to_saved_tariff_cart(
 
         if cart_mode == 'daily_tariff_purchase':
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_PURCHASE_STILL_INSUFFICIENT_DAILY',
-                    '❌ <b>Все еще недостаточно средств</b>\n\n'
-                    '📦 Тариф: <b>{name}</b>\n'
-                    '🔄 Тип: Суточный\n'
-                    '💰 Стоимость: {price}\n\n'
-                    '💳 Ваш баланс: {balance}\n'
-                    '⚠️ Не хватает: <b>{missing}</b>',
-                ).format(
+                texts.t('TARIFF_PURCHASE_STILL_INSUFFICIENT_DAILY').format(
                     name=html.escape(tariff.name),
                     price=format_price_kopeks(total_price),
                     balance=format_price_kopeks(user_balance),
@@ -6094,15 +5966,7 @@ async def return_to_saved_tariff_cart(
         elif cart_mode == 'extend':
             period = cart_data.get('period_days', 30)
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_PURCHASE_STILL_INSUFFICIENT',
-                    '❌ <b>Все еще недостаточно средств</b>\n\n'
-                    '📦 Тариф: <b>{name}</b>\n'
-                    '📅 Период: {period}\n'
-                    '💰 Стоимость: {price}\n\n'
-                    '💳 Ваш баланс: {balance}\n'
-                    '⚠️ Не хватает: <b>{missing}</b>',
-                ).format(
+                texts.t('TARIFF_PURCHASE_STILL_INSUFFICIENT').format(
                     name=html.escape(tariff.name),
                     period=format_period(period, language=texts.language),
                     price=format_price_kopeks(total_price),
@@ -6121,15 +5985,7 @@ async def return_to_saved_tariff_cart(
         else:  # tariff_purchase
             period = cart_data.get('period_days', 30)
             await callback.message.edit_text(
-                texts.t(
-                    'TARIFF_PURCHASE_STILL_INSUFFICIENT',
-                    '❌ <b>Все еще недостаточно средств</b>\n\n'
-                    '📦 Тариф: <b>{name}</b>\n'
-                    '📅 Период: {period}\n'
-                    '💰 Стоимость: {price}\n\n'
-                    '💳 Ваш баланс: {balance}\n'
-                    '⚠️ Не хватает: <b>{missing}</b>',
-                ).format(
+                texts.t('TARIFF_PURCHASE_STILL_INSUFFICIENT').format(
                     name=html.escape(tariff.name),
                     period=format_period(period, language=texts.language),
                     price=format_price_kopeks(total_price),
@@ -6161,17 +6017,7 @@ async def return_to_saved_tariff_cart(
                         button.callback_data += f':{token}'
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_PURCHASE_DAILY_CART_CONFIRM',
-                '✅ <b>Подтверждение покупки</b>\n\n'
-                '📦 Тариф: <b>{name}</b>\n'
-                '📊 Трафик: {traffic}\n'
-                '📱 Устройств: {devices}\n'
-                '🔄 Тип: Суточный\n'
-                '💰 <b>Стоимость в день: {price}</b>\n\n'
-                '💳 Ваш баланс: {balance}\n'
-                'После оплаты: {after}',
-            ).format(
+            texts.t('TARIFF_PURCHASE_DAILY_CART_CONFIRM').format(
                 name=html.escape(tariff.name),
                 traffic=traffic,
                 devices=effective_device_limit,
@@ -6187,26 +6033,15 @@ async def return_to_saved_tariff_cart(
 
         discount_text = ''
         if discount_percent > 0:
-            discount_text = texts.t(
-                'TARIFF_PURCHASE_DISCOUNT_SHORT_LINE', '\n🎁 Скидка: {percent}% (-{amount})'
-            ).format(percent=discount_percent, amount=format_price_kopeks(discount_amount))
+            discount_text = texts.t('TARIFF_PURCHASE_DISCOUNT_SHORT_LINE').format(
+                percent=discount_percent, amount=format_price_kopeks(discount_amount)
+            )
 
         # subscription_id обязателен в callback продления (issue #3012), берём из корзины
         _extend_sub_id = cart_data.get('subscription_id')
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_RENEW_CONFIRM',
-                '✅ <b>Подтверждение продления</b>\n\n'
-                '📦 Тариф: <b>{name}</b>\n'
-                '📊 Трафик: {traffic}\n'
-                '📱 Устройств: {devices}\n'
-                '📅 Период: {period}\n'
-                '{discount}\n'
-                '💰 <b>К оплате: {total}</b>\n\n'
-                '💳 Ваш баланс: {balance}\n'
-                'После оплаты: {after}',
-            ).format(
+            texts.t('TARIFF_RENEW_CONFIRM').format(
                 name=html.escape(tariff.name),
                 traffic=traffic,
                 devices=effective_device_limit,
@@ -6220,8 +6055,11 @@ async def return_to_saved_tariff_cart(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
-                            text=texts.t('TARIFF_RENEW_CONFIRM_BUTTON', '✅ Подтвердить продление'),
-                            callback_data=f'tariff_ext_confirm:{_extend_sub_id}:{tariff_id}:{period}',
+                            text=texts.t('TARIFF_RENEW_CONFIRM_BUTTON'),
+                            callback_data=(
+                                f'tariff_ext_confirm:{_extend_sub_id}:{tariff_id}:{period}'
+                                f':{_paid_until_stamp(subscription)}'
+                            ),
                         )
                     ],
                     [
@@ -6246,23 +6084,12 @@ async def return_to_saved_tariff_cart(
 
         discount_text = ''
         if discount_percent > 0:
-            discount_text = texts.t(
-                'TARIFF_PURCHASE_DISCOUNT_SHORT_LINE', '\n🎁 Скидка: {percent}% (-{amount})'
-            ).format(percent=discount_percent, amount=format_price_kopeks(discount_amount))
+            discount_text = texts.t('TARIFF_PURCHASE_DISCOUNT_SHORT_LINE').format(
+                percent=discount_percent, amount=format_price_kopeks(discount_amount)
+            )
 
         await callback.message.edit_text(
-            texts.t(
-                'TARIFF_PURCHASE_CONFIRM',
-                '✅ <b>Подтверждение покупки</b>\n\n'
-                '📦 Тариф: <b>{name}</b>\n'
-                '📊 Трафик: {traffic}\n'
-                '📱 Устройств: {devices}\n'
-                '📅 Период: {period}\n'
-                '{discount}\n'
-                '💰 <b>Итого: {total}</b>\n\n'
-                '💳 Ваш баланс: {balance}\n'
-                'После оплаты: {after}',
-            ).format(
+            texts.t('TARIFF_PURCHASE_CONFIRM').format(
                 name=html.escape(tariff.name),
                 traffic=traffic,
                 devices=effective_device_limit,
@@ -6276,7 +6103,7 @@ async def return_to_saved_tariff_cart(
             parse_mode='HTML',
         )
 
-    await callback.answer(texts.t('TARIFF_PURCHASE_CART_RESTORED', '✅ Корзина восстановлена!'))
+    await callback.answer(texts.t('TARIFF_PURCHASE_CART_RESTORED'))
 
 
 async def purchase_tariff_with_sbp(
@@ -6298,7 +6125,7 @@ async def purchase_tariff_with_sbp(
 
     tariff = await get_tariff_by_id(db, tariff_id)
     if not tariff or not tariff.is_active:
-        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE', 'Тариф недоступен'), show_alert=True)
+        await callback.answer(texts.t('TARIFF_PURCHASE_UNAVAILABLE'), show_alert=True)
         return
 
     device_arguments = await _prepare_telegram_recurrent_devices(callback, db_user, db, state, tariff, 'platega')
@@ -6314,32 +6141,18 @@ async def purchase_tariff_with_sbp(
         return
     except RuntimeError:
         await callback.answer(
-            texts.t(
-                'SBP_RECURRING_ENABLE_ERROR', '❌ Не удалось подключить автопродление через СБП. Попробуйте позже.'
-            ),
+            texts.t('SBP_RECURRING_ENABLE_ERROR'),
             show_alert=True,
         )
         return
 
     redirect_url = result.get('redirect_url')
-    text = texts.t(
-        'SBP_RECURRING_ENABLE_SUCCESS',
-        '⚡ <b>Автопродление через СБП</b>\n\nПодтвердите подключение в банковском приложении по кнопке ниже.\nПосле подтверждения автопродление станет активным.',
-    )
-    text += '\n\n' + texts.t(
-        'SBP_PURCHASE_PENDING_NOTE',
-        'ℹ️ Подписка активируется после подтверждения и первого списания.',
-    )
+    text = texts.t('SBP_RECURRING_ENABLE_SUCCESS')
+    text += '\n\n' + texts.t('SBP_PURCHASE_PENDING_NOTE')
 
     buttons = []
     if redirect_url:
-        buttons.append(
-            [
-                InlineKeyboardButton(
-                    text=texts.t('SBP_RECURRING_CONFIRM_BUTTON', '🏦 Подтвердить в банке'), url=redirect_url
-                )
-            ]
-        )
+        buttons.append([InlineKeyboardButton(text=texts.t('SBP_RECURRING_CONFIRM_BUTTON'), url=redirect_url)])
     buttons.append([InlineKeyboardButton(text=texts.BACK, callback_data='tariff_list')])
 
     await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
@@ -6358,6 +6171,8 @@ def register_tariff_purchase_handlers(dp: Dispatcher):
 
     # Выбор тарифа
     dp.callback_query.register(select_tariff, F.data.startswith('tariff_select:'))
+    # Тариф уже есть — купить ещё одну копию
+    dp.callback_query.register(buy_tariff_copy, F.data.startswith('tariff_copy:'))
 
     # Выбор периода
     dp.callback_query.register(handle_tariff_devices_change, F.data.startswith('tariff_devices:'))

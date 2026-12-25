@@ -232,6 +232,10 @@ class DonutService:
     def verify_callback_signature(self, payload: dict[str, Any]) -> bool:
         """Верификация подписи callback (HMAC-SHA256, hex)."""
         try:
+            if not self.secret.strip():
+                # Пустой ключ подписи — отказ: HMAC с ключом b'' посчитает кто угодно.
+                logger.warning('Donut webhook: секрет подписи не задан, отклоняем')
+                return False
             received = (payload.get('signature') or '').strip()
             if not received:
                 logger.warning('Donut callback: отсутствует signature')
@@ -250,11 +254,7 @@ class DonutService:
             ]
             expected = self._hmac_hex(self._build_signature_string(parts))
             if not hmac.compare_digest(expected.lower(), received.lower()):
-                logger.warning(
-                    'Donut callback: invalid signature',
-                    expected_prefix=expected[:8],
-                    received_prefix=received[:8],
-                )
+                logger.warning('Donut callback: invalid signature', transaction_id=payload.get('transaction_id'))
                 return False
             return True
         except Exception as error:

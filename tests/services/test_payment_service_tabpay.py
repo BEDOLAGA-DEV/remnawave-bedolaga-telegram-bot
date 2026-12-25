@@ -525,8 +525,11 @@ async def test_callback_non_final_status_updates_record(monkeypatch: pytest.Monk
 
 @pytest.mark.anyio('asyncio')
 async def test_callback_refund_after_success_is_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Списание, сторно и порядок блокировок — tests/database/test_provider_chargebacks_postgres.py.
     payment = FakeTabPayPayment(status='success', is_paid=True)
     update_mock = _patch_callback_crud(monkeypatch, payment)
+    monkeypatch.setattr('app.services.payment.provider_reversals.lock_payment_source', AsyncMock())
+    monkeypatch.setattr('app.services.payment.provider_reversals.apply_reversal', AsyncMock(return_value=None))
 
     service = _make_service()
     result = await service.process_tabpay_callback(DummySession(), _webhook_payload(status='REFUNDED'))

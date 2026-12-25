@@ -49,6 +49,8 @@ class TrafficAccountingWorker:
         self.concurrency = concurrency
         self.drain_pause_seconds = drain_pause_seconds
         self.task = None
+        self.reset_task = None
+        self._paid_period_scan = None
         self._legacy_cursor = 0
         self._legacy_cooldowns = OrderedDict()
 
@@ -66,17 +68,22 @@ class TrafficAccountingWorker:
             logger.info('Traffic accounting worker waits for configured panel API')
             return
         self.task = asyncio.create_task(self._run(), name='traffic-accounting-worker')
+        if self.reset_task is None or self.reset_task.done():
+            # Отдельная задача: опрос панели по классическим сбросам не задерживает доставку учёта.
+            self.reset_task = asyncio.create_task(self._run_paid_period_resets(), name='traffic-paid-period-resets')
 
     async def stop(self):
-        task = self.task
-        if task is not None:
+        for attribute in ('task', 'reset_task'):
+            task = getattr(self, attribute)
+            if task is None:
+                continue
             task.cancel()
             done, _ = await asyncio.wait([task], timeout=5)
             if done:
                 await asyncio.gather(task, return_exceptions=True)
-                self.task = None
+                setattr(self, attribute, None)
             else:
-                logger.error('Traffic accounting worker cancellation timed out')
+                logger.error('Traffic accounting worker cancellation timed out', task=attribute)
         from app.services.traffic_accounting_service import stop_projection_tasks
 
         await stop_projection_tasks(timeout=5)
@@ -91,6 +98,26 @@ class TrafficAccountingWorker:
             except Exception as error:
                 logger.warning('Traffic accounting scan failed', error_type=type(error).__name__)
             await asyncio.sleep(self.drain_pause_seconds if processed >= self.batch_size else self.interval_seconds)
+
+    async def _run_paid_period_resets(self):
+        from app.services import traffic_reset_strategy_change as strategy_change
+
+        while True:
+            # Сначала сверка общей стратегии: при старте она же переносит смену
+            # через .env, а её ворота держат сканирование ниже до снятия отметок.
+            try:
+                await strategy_change.reconcile_default_reset_strategy(self._factory())
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.warning('Default traffic reset strategy reconcile failed', error_type=type(error).__name__)
+            try:
+                await self.run_paid_period_resets()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.warning('Paid-period traffic reset scan failed', error_type=type(error).__name__)
+            await strategy_change.wait_for_kick(self.poll_seconds)
 
     async def _legacy_candidates(self, db, now):
         allowance = max(1, self.batch_size // 5)
@@ -188,6 +215,19 @@ class TrafficAccountingWorker:
                 tasks.create_task(process_candidate(subscription_id, phase))
         return len(ordered)
 
+    async def run_paid_period_resets(self, *, now=None):
+        """Legacy MONTH_PAID_PERIOD subscriptions: the panel cannot reset them itself.
+
+        One bounded pass (count and time budget) per call; the scan cursor lives on
+        the worker so the next pass continues where this one stopped.
+        """
+        from app.services.traffic_paid_period import PaidPeriodResetScan
+
+        if self._paid_period_scan is None:
+            self._paid_period_scan = PaidPeriodResetScan()
+        async with self.service_factory().get_api_client() as api:
+            return await self._paid_period_scan.run(self._factory(), api, now=now)
+
     async def _process_candidate(self, subscription_id, phase, *, now=None):
         operation_time = now if now is not None else datetime.now(UTC)
         error_type = None
@@ -195,13 +235,26 @@ class TrafficAccountingWorker:
             async with asyncio.timeout(self.request_timeout):
                 async with self.service_factory().get_api_client() as api:
                     if phase in ('legacy', 'prepared'):
-                        await ensure_managed_account(
-                            self._factory(),
-                            api,
-                            subscription_id,
-                            now=operation_time,
-                            timezone=settings.REMNAWAVE_TRAFFIC_RESET_TIMEZONE,
-                        )
+                        try:
+                            await ensure_managed_account(
+                                self._factory(),
+                                api,
+                                subscription_id,
+                                now=operation_time,
+                                timezone=settings.REMNAWAVE_TRAFFIC_RESET_TIMEZONE,
+                            )
+                        except AccountingAccountMissing:
+                            from app.services.traffic_accounting_lifecycle import abandon_unstarted_migration
+
+                            async with self._factory()() as db, db.begin():
+                                abandoned = await abandon_unstarted_migration(db, subscription_id)
+                            if not abandoned:
+                                raise
+                            logger.warning(
+                                'Traffic accounting migration dropped: the panel account no longer exists',
+                                subscription_id=subscription_id,
+                            )
+                            return
                     if phase == 'recreating':
                         from app.services.traffic_accounting_recreation import ensure_account_recreated
 

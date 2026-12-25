@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import html
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -760,6 +762,14 @@ async def cleanup_blocked_broadcast_users(blocked_telegram_ids: list[int]) -> No
 broadcast_service = BroadcastService()
 
 
+_HEADER_BREAKS = re.compile(r'[\r\n\u2028\u2029]+')
+
+
+def _strip_header_breaks(value: str) -> str:
+    """Тема письма — заголовок: CR/LF в нём недопустимы (подмена заголовков)."""
+    return _HEADER_BREAKS.sub(' ', value).strip()
+
+
 class EmailBroadcastService:
     """Handles email broadcast execution triggered from the admin web API."""
 
@@ -1115,14 +1125,30 @@ class EmailBroadcastService:
         return sent_count, failed_count, False
 
     @staticmethod
-    def _render_template(template: str, recipient: _EmailRecipient, unsubscribe_url: str = '') -> str:
-        """Подставляет переменные в шаблон email."""
+    def _render_template(
+        template: str, recipient: _EmailRecipient, unsubscribe_url: str = '', *, as_html: bool = True
+    ) -> str:
+        """Подставляет переменные в шаблон email.
+
+        ``user_name`` и ``email`` приходят от пользователя (имя в Telegram, адрес
+        при регистрации), поэтому в HTML-тело они идут экранированными: иначе
+        имя вида ``<a href=...>`` становится живой ссылкой в письме с домена
+        оператора. В теме (``as_html=False``) экранирование не нужно, но
+        переводы строк вырезаются — тема это заголовок письма.
+        """
         if not template:
             return template
 
-        result = template.replace('{{user_name}}', recipient.user_name)
-        result = result.replace('{{email}}', recipient.email)
-        result = result.replace('{{unsubscribe_url}}', unsubscribe_url)
+        values = {
+            '{{user_name}}': recipient.user_name or '',
+            '{{email}}': recipient.email or '',
+            '{{unsubscribe_url}}': unsubscribe_url or '',
+        }
+        result = template
+        for placeholder, value in values.items():
+            result = result.replace(placeholder, html.escape(value, quote=True) if as_html else value)
+        if not as_html:
+            result = _strip_header_breaks(result)
         return result
 
     @staticmethod
@@ -1146,7 +1172,7 @@ class EmailBroadcastService:
             unsubscribe_url=unsubscribe_url,
             context={'username': recipient.user_name, 'email': recipient.email, 'unsubscribe_url': unsubscribe_url},
         )
-        return render(subject, recipient, unsubscribe_url), body_html
+        return render(subject, recipient, unsubscribe_url, as_html=False), body_html
 
     async def _mark_finished(
         self,

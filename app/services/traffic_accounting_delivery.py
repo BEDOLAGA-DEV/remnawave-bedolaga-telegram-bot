@@ -18,6 +18,46 @@ from app.services.traffic_accounting_store import load_account
 logger = structlog.get_logger(__name__)
 
 
+async def reset_counter_once(db, api, subscription, panel, state):
+    """Reset the panel counter for a committed calendar refresh, at most once.
+
+    The panel's ``last_traffic_reset_at`` is the durable proof: when it is at or
+    after the boundary, a previous attempt (whose response or commit was lost)
+    already reset it. A repeat is harmless for accounting (usage settles from the
+    lifetime counter), so a panel without that marker is reset and cleared here.
+    The caller projects limit = remaining right after, under the same lease.
+    """
+    from app.services.panel_sync.writer import reset_panel_traffic_counter
+    from app.services.traffic_accounting_service import read_counters
+    from app.services.traffic_accounting_store import _aware
+
+    boundary = _aware(state.counter_reset_after)
+    last_reset = getattr(panel, 'last_traffic_reset_at', None)
+    already = (
+        state.phase != 'ready'
+        or state.grace_excluded
+        or (
+            getattr(panel, 'last_traffic_reset_at_known', False)
+            and last_reset is not None
+            and _aware(last_reset) >= boundary
+        )
+    )
+    if not already:
+        identity = read_counters(panel).identity
+        await reset_panel_traffic_counter(api, user_id=panel.id)
+        panel = await _fresh_panel(db, api, subscription)
+        if read_counters(panel).identity != identity:
+            raise AccountingConflict('Panel account changed during counter reset')
+        logger.info(
+            'Managed traffic counter reset at calendar refresh',
+            subscription_id=subscription.id,
+            boundary=boundary.isoformat(),
+        )
+    state.counter_reset_after = None
+    await db.flush()
+    return panel
+
+
 async def deliver_account_projection(session_factory, api, subscription_id, *, now=None):
     """Commit fresh usage and disable ownership before any external PATCH.
 
@@ -66,6 +106,10 @@ async def deliver_account_projection(session_factory, api, subscription_id, *, n
                     return restored
                 # Grace exit explicitly queues the latest paid projection.
                 return panel
+            if state.counter_reset_after is not None:
+                panel = await reset_counter_once(db, api, subscription, panel, state)
+                account = await reconcile_account_locked(db, subscription, panel, now=moment)
+                _, state = await load_account(db, subscription_id)
             unlimited = state.phase == 'unlimited'
             empty = not unlimited and account.remaining_bytes(moment) == 0
             if empty and not state.quota_disabled and subscription.status != 'disabled':

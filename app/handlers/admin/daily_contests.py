@@ -1,3 +1,4 @@
+import html
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -6,6 +7,7 @@ from aiogram import Dispatcher, F, types
 from aiogram.fsm.context import FSMContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database.crud.contest import (
     clear_attempts,
     create_round,
@@ -19,11 +21,22 @@ from app.keyboards.admin import (
 )
 from app.localization.texts import get_texts
 from app.services.contest_rotation_service import contest_rotation_service
+from app.services.contests.attempt_service import (
+    MAX_CUSTOM_PRIZE_LENGTH,
+    MAX_PRIZE_DAYS,
+    MAX_PRIZE_KOPEKS,
+    is_valid_prize_type,
+    parse_prize_value,
+)
+from app.services.contests.enums import PrizeType
 from app.states import AdminStates
 from app.utils.decorators import admin_required, error_handler
 
 
 logger = structlog.get_logger(__name__)
+
+# Balance prizes are stored in kopeks; the example shows the admin what a number means.
+_BALANCE_EXAMPLE_KOPEKS = 50000
 
 EDITABLE_FIELDS: dict[str, dict] = {
     'prize_type': {'type': str, 'label': 'тип приза (days/balance/custom)'},
@@ -50,17 +63,17 @@ async def show_daily_contests(
     texts = get_texts(db_user.language)
     templates = await list_templates(db, enabled_only=False)
 
-    lines = [texts.t('ADMIN_DAILY_CONTESTS_TITLE', '📆 Ежедневные конкурсы')]
+    lines = [texts.t('ADMIN_DAILY_CONTESTS_TITLE')]
     if not templates:
-        lines.append(texts.t('ADMIN_CONTESTS_EMPTY', 'Пока нет созданных конкурсов.'))
+        lines.append(texts.t('ADMIN_CONTESTS_EMPTY'))
     else:
         for tpl in templates:
             status = '🟢' if tpl.is_enabled else '⚪️'
-            prize_info = f'{tpl.prize_value} ({tpl.prize_type})' if tpl.prize_type else tpl.prize_value
+            prize_value = _prize_value_display(tpl.prize_type, tpl.prize_value)
+            prize_info = f'{prize_value} ({tpl.prize_type})' if tpl.prize_type else prize_value
             lines.append(
                 texts.t(
                     'ADMIN_DAILY_CONTEST_UI_017',
-                    '{value1} <b>{value2}</b> (slug: {value3}) — приз {value4}, макс {value5}',
                 ).format(value1=status, value2=tpl.name, value3=tpl.slug, value4=prize_info, value5=tpl.max_winners)
             )
 
@@ -69,7 +82,7 @@ async def show_daily_contests(
         keyboard_rows.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_DAILY_CONTEST_UI_021', '❌ Закрыть все активные раунды'),
+                    text=texts.t('ADMIN_DAILY_CONTEST_UI_021'),
                     callback_data='admin_daily_close_all',
                 )
             ]
@@ -77,7 +90,7 @@ async def show_daily_contests(
         keyboard_rows.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_DAILY_CONTEST_UI_022', '🧹 Сбросить попытки во всех активных раундах'),
+                    text=texts.t('ADMIN_DAILY_CONTEST_UI_022'),
                     callback_data='admin_daily_reset_all_attempts',
                 )
             ]
@@ -85,7 +98,7 @@ async def show_daily_contests(
         keyboard_rows.append(
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('ADMIN_DAILY_CONTEST_UI_023', '▶️ Запустить все активные конкурсы'),
+                    text=texts.t('ADMIN_DAILY_CONTEST_UI_023'),
                     callback_data='admin_daily_start_all',
                 )
             ]
@@ -119,25 +132,23 @@ async def show_daily_contest(
     try:
         template_id = int(callback.data.split('_')[-1])
     except Exception:
-        await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_020', 'Некорректный id'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_020'), show_alert=True)
         return
 
     tpl = await _get_template(db, template_id)
     if not tpl:
-        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND', 'Конкурс не найден.'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND'), show_alert=True)
         return
 
     lines = [
         f'🏷 <b>{tpl.name}</b> (slug: {tpl.slug})',
-        f'{texts.t("ADMIN_CONTEST_STATUS_ACTIVE", "🟢 Активен") if tpl.is_enabled else texts.t("ADMIN_CONTEST_STATUS_INACTIVE", "⚪️ Выключен")}',
-        texts.t('ADMIN_DAILY_CONTEST_UI_008', 'Тип приза: {value1} | Значение: {value2}').format(
-            value1=tpl.prize_type or 'days', value2=tpl.prize_value or '1'
-        ),
-        texts.t('ADMIN_DAILY_CONTEST_UI_009', 'Макс победителей: {value1}').format(value1=tpl.max_winners),
-        texts.t('ADMIN_DAILY_CONTEST_UI_010', 'Попыток/польз: {value1}').format(value1=tpl.attempts_per_user),
-        texts.t('ADMIN_DAILY_CONTEST_UI_011', 'Раундов в день: {value1}').format(value1=tpl.times_per_day),
-        texts.t('ADMIN_DAILY_CONTEST_UI_012', 'Расписание: {value1}').format(value1=tpl.schedule_times or '-'),
-        texts.t('ADMIN_DAILY_CONTEST_UI_013', 'Длительность раунда: {value1} ч.').format(value1=tpl.cooldown_hours),
+        f'{texts.t("ADMIN_CONTEST_STATUS_ACTIVE") if tpl.is_enabled else texts.t("ADMIN_CONTEST_STATUS_INACTIVE")}',
+        _prize_line(texts, tpl),
+        texts.t('ADMIN_DAILY_CONTEST_UI_009').format(value1=tpl.max_winners),
+        texts.t('ADMIN_DAILY_CONTEST_UI_010').format(value1=tpl.attempts_per_user),
+        texts.t('ADMIN_DAILY_CONTEST_UI_011').format(value1=tpl.times_per_day),
+        texts.t('ADMIN_DAILY_CONTEST_UI_012').format(value1=tpl.schedule_times or '-'),
+        texts.t('ADMIN_DAILY_CONTEST_UI_013').format(value1=tpl.cooldown_hours),
     ]
     await callback.message.edit_text(
         '\n'.join(lines),
@@ -157,11 +168,11 @@ async def toggle_daily_contest(
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:
-        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND', 'Конкурс не найден.'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND'), show_alert=True)
         return
     tpl.is_enabled = not tpl.is_enabled
     await db.commit()
-    await callback.answer(texts.t('ADMIN_UPDATED', 'Обновлено'))
+    await callback.answer(texts.t('ADMIN_UPDATED'))
     await show_daily_contest(callback, db_user, db)
 
 
@@ -176,7 +187,7 @@ async def start_round_now(
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:
-        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND', 'Конкурс не найден.'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND'), show_alert=True)
         return
 
     if not tpl.is_enabled:
@@ -199,7 +210,7 @@ async def start_round_now(
         now,
         ends,
     )
-    await callback.answer(texts.t('ADMIN_ROUND_STARTED', 'Раунд запущен'), show_alert=True)
+    await callback.answer(texts.t('ADMIN_ROUND_STARTED'), show_alert=True)
     await show_daily_contest(callback, db_user, db)
 
 
@@ -214,7 +225,7 @@ async def manual_start_round(
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:
-        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND', 'Конкурс не найден.'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND'), show_alert=True)
         return
 
     # Проверяем, есть ли уже активный раунд для этого шаблона
@@ -222,7 +233,7 @@ async def manual_start_round(
 
     exists = await get_active_round_by_template(db, tpl.id)
     if exists:
-        await callback.answer(texts.t('ADMIN_ROUND_ALREADY_ACTIVE', 'Раунд уже активен.'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_ROUND_ALREADY_ACTIVE'), show_alert=True)
         await show_daily_contest(callback, db_user, db)
         return
 
@@ -244,7 +255,7 @@ async def manual_start_round(
         now,
         ends,
     )
-    await callback.answer(texts.t('ADMIN_ROUND_STARTED', 'Тестовый раунд запущен'), show_alert=True)
+    await callback.answer(texts.t('ADMIN_ROUND_STARTED'), show_alert=True)
     await show_daily_contest(callback, db_user, db)
 
 
@@ -263,11 +274,11 @@ async def prompt_edit_field(
 
     tpl = await _get_template(db, template_id)
     if not tpl or field not in EDITABLE_FIELDS:
-        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND', 'Конкурс не найден.'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_daily_contest_field)
-    await state.update_data(template_id=template_id, field=field)
+    await state.update_data(template_id=template_id, field=field, pending_prize_type=None)
     kb = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -278,13 +289,12 @@ async def prompt_edit_field(
             ]
         ]
     )
-    await callback.message.edit_text(
-        texts.t(
-            'ADMIN_CONTEST_FIELD_PROMPT',
-            'Введите новое значение для {label}:',
-        ).format(label=_field_labels(texts).get(field, field)),
-        reply_markup=kb,
-    )
+    prompt = texts.t(
+        'ADMIN_CONTEST_FIELD_PROMPT',
+    ).format(label=_field_labels(texts).get(field, field))
+    if field == 'prize_value':
+        prompt = f'{prompt}\n{_prize_value_hint(texts, tpl.prize_type or PrizeType.DAYS.value)}'
+    await callback.message.edit_text(prompt, reply_markup=kb)
     await callback.answer()
 
 
@@ -307,7 +317,7 @@ async def process_edit_field(
 
     tpl = await _get_template(db, template_id)
     if not tpl:
-        await message.answer(texts.t('ADMIN_CONTEST_NOT_FOUND', 'Конкурс не найден.'))
+        await message.answer(texts.t('ADMIN_CONTEST_NOT_FOUND'))
         await state.clear()
         return
 
@@ -321,22 +331,46 @@ async def process_edit_field(
         else:
             value = raw.strip()
     except Exception:
-        await message.answer(texts.t('ADMIN_INVALID_NUMBER', 'Некорректное число'))
+        await message.answer(texts.t('ADMIN_INVALID_NUMBER'))
         await state.clear()
         return
 
-    await update_template_fields(db, tpl, **{field: value})
-    back_kb = types.InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                types.InlineKeyboardButton(
-                    text=texts.BACK,
-                    callback_data=f'admin_daily_contest_{template_id}',
-                )
-            ]
-        ]
-    )
-    await message.answer(texts.t('ADMIN_UPDATED', 'Обновлено'), reply_markup=back_kb)
+    updates = {field: value}
+    if field in ('prize_type', 'prize_value'):
+        # The pair that would be saved must be one the contest can pay out.
+        pending_type = data.get('pending_prize_type') if field == 'prize_value' else None
+        prize_type = value if field == 'prize_type' else (pending_type or tpl.prize_type or PrizeType.DAYS.value)
+        prize_value = value if field == 'prize_value' else tpl.prize_value
+        problem = None
+        if not is_valid_prize_type(prize_type):
+            problem = texts.t('ADMIN_CONTEST_INVALID_PRIZE_TYPE')
+        elif field == 'prize_type' and prize_type != (tpl.prize_type or PrizeType.DAYS.value):
+            # A new type changes the units of the stored value (days vs kopeks), and
+            # many numbers are valid in both. Nothing is saved until the value for
+            # the new type arrives; then both are saved together.
+            await state.update_data(field='prize_value', pending_prize_type=prize_type)
+            await message.answer(
+                texts.t(
+                    'ADMIN_CONTEST_PRIZE_TYPE_NEEDS_VALUE',
+                ).format(prize_type=prize_type, hint=_prize_value_hint(texts, prize_type)),
+                reply_markup=_back_to_template_kb(texts, template_id),
+            )
+            return
+        elif parse_prize_value(prize_type, prize_value) is None:
+            problem = texts.t('ADMIN_CONTEST_INVALID_PRIZE_VALUE').format(hint=_prize_value_hint(texts, prize_type))
+        if problem:
+            await message.answer(problem)
+            await state.clear()
+            return
+        if pending_type:
+            updates = {'prize_type': pending_type, 'prize_value': value}
+
+    await update_template_fields(db, tpl, **updates)
+    back_kb = _back_to_template_kb(texts, template_id)
+    confirmation = texts.t('ADMIN_UPDATED')
+    if field in ('prize_type', 'prize_value'):
+        confirmation = f'{confirmation}\n{_prize_line(texts, tpl)}'
+    await message.answer(confirmation, reply_markup=back_kb)
     await state.clear()
 
 
@@ -352,7 +386,7 @@ async def edit_payload(
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:
-        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND', 'Конкурс не найден.'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND'), show_alert=True)
         return
 
     await state.set_state(AdminStates.editing_daily_contest_value)
@@ -369,8 +403,7 @@ async def edit_payload(
         ]
     )
     await callback.message.edit_text(
-        texts.t('ADMIN_CONTEST_PAYLOAD_PROMPT', 'Отправьте JSON payload для игры (словарь настроек):\n')
-        + f'<code>{payload_json}</code>',
+        texts.t('ADMIN_CONTEST_PAYLOAD_PROMPT') + f'<code>{payload_json}</code>',
         reply_markup=kb,
     )
     await callback.answer()
@@ -397,13 +430,13 @@ async def process_payload(
         if not isinstance(payload, dict):
             raise ValueError
     except Exception:
-        await message.answer(texts.t('ADMIN_INVALID_JSON', 'Некорректный JSON'))
+        await message.answer(texts.t('ADMIN_INVALID_JSON'))
         await state.clear()
         return
 
     tpl = await _get_template(db, template_id)
     if not tpl:
-        await message.answer(texts.t('ADMIN_CONTEST_NOT_FOUND', 'Конкурс не найден.'))
+        await message.answer(texts.t('ADMIN_CONTEST_NOT_FOUND'))
         await state.clear()
         return
 
@@ -418,7 +451,7 @@ async def process_payload(
             ]
         ]
     )
-    await message.answer(texts.t('ADMIN_UPDATED', 'Обновлено'), reply_markup=back_kb)
+    await message.answer(texts.t('ADMIN_UPDATED'), reply_markup=back_kb)
     await state.clear()
 
 
@@ -432,7 +465,7 @@ async def start_all_contests(
     texts = get_texts(db_user.language)
     templates = await list_templates(db, enabled_only=True)
     if not templates:
-        await callback.answer(texts.t('ADMIN_CONTESTS_EMPTY', 'Нет активных конкурсов.'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_CONTESTS_EMPTY'), show_alert=True)
         return
 
     started_count = 0
@@ -460,7 +493,7 @@ async def start_all_contests(
         )
         started_count += 1
 
-    message = texts.t('ADMIN_DAILY_CONTEST_UI_000', 'Запущено конкурсов: {value1}').format(value1=started_count)
+    message = texts.t('ADMIN_DAILY_CONTEST_UI_000').format(value1=started_count)
     await callback.answer(message, show_alert=True)
     await show_daily_contests(callback, db_user, db)
 
@@ -477,7 +510,7 @@ async def close_all_rounds(
 
     active_rounds = await get_active_rounds(db)
     if not active_rounds:
-        await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_018', 'Нет активных раундов'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_018'), show_alert=True)
         return
 
     for rnd in active_rounds:
@@ -485,7 +518,7 @@ async def close_all_rounds(
     await db.commit()
 
     await callback.answer(
-        texts.t('ADMIN_DAILY_CONTEST_UI_014', 'Закрыто раундов: {value1}').format(value1=len(active_rounds)),
+        texts.t('ADMIN_DAILY_CONTEST_UI_014').format(value1=len(active_rounds)),
         show_alert=True,
     )
     await show_daily_contests(callback, db_user, db)
@@ -503,7 +536,7 @@ async def reset_all_attempts(
 
     active_rounds = await get_active_rounds(db)
     if not active_rounds:
-        await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_018', 'Нет активных раундов'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_018'), show_alert=True)
         return
 
     total_deleted = 0
@@ -512,7 +545,7 @@ async def reset_all_attempts(
         total_deleted += deleted
 
     await callback.answer(
-        texts.t('ADMIN_DAILY_CONTEST_UI_015', 'Попытки сброшены: {value1}').format(value1=total_deleted),
+        texts.t('ADMIN_DAILY_CONTEST_UI_015').format(value1=total_deleted),
         show_alert=True,
     )
     await show_daily_contests(callback, db_user, db)
@@ -529,19 +562,19 @@ async def reset_attempts(
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:
-        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND', 'Конкурс не найден.'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND'), show_alert=True)
         return
 
     from app.database.crud.contest import clear_attempts, get_active_round_by_template
 
     round_obj = await get_active_round_by_template(db, tpl.id)
     if not round_obj:
-        await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_019', 'Нет активного раунда'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_019'), show_alert=True)
         return
 
     deleted_count = await clear_attempts(db, round_obj.id)
     await callback.answer(
-        texts.t('ADMIN_DAILY_CONTEST_UI_015', 'Попытки сброшены: {value1}').format(value1=deleted_count),
+        texts.t('ADMIN_DAILY_CONTEST_UI_015').format(value1=deleted_count),
         show_alert=True,
     )
     await show_daily_contest(callback, db_user, db)
@@ -558,21 +591,21 @@ async def close_round(
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:
-        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND', 'Конкурс не найден.'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND'), show_alert=True)
         return
 
     from app.database.crud.contest import get_active_round_by_template
 
     round_obj = await get_active_round_by_template(db, tpl.id)
     if not round_obj:
-        await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_019', 'Нет активного раунда'), show_alert=True)
+        await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_019'), show_alert=True)
         return
 
     round_obj.status = 'finished'
     await db.commit()
     await db.refresh(round_obj)
 
-    await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_016', 'Раунд закрыт'), show_alert=True)
+    await callback.answer(texts.t('ADMIN_DAILY_CONTEST_UI_016'), show_alert=True)
     await show_daily_contest(callback, db_user, db)
 
 
@@ -594,13 +627,57 @@ def register_handlers(dp: Dispatcher):
     dp.message.register(process_payload, AdminStates.editing_daily_contest_value)
 
 
+def _back_to_template_kb(texts, template_id: int) -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(
+        inline_keyboard=[
+            [types.InlineKeyboardButton(text=texts.BACK, callback_data=f'admin_daily_contest_{template_id}')]
+        ]
+    )
+
+
+def _prize_value_display(prize_type: str | None, prize_value: str | None) -> str:
+    """The raw prize value, with the amount in currency for a balance prize."""
+    raw = (prize_value or '').strip()
+    if prize_type == PrizeType.BALANCE.value:
+        kopeks = parse_prize_value(prize_type, raw)
+        if isinstance(kopeks, int):
+            return f'{html.escape(raw)} = {settings.format_price(kopeks, round_kopeks=False)}'
+    if not raw:
+        return '1' if (prize_type or PrizeType.DAYS.value) == PrizeType.DAYS.value else '—'
+    return html.escape(raw)
+
+
+def _prize_line(texts, tpl: ContestTemplate) -> str:
+    return texts.t('ADMIN_DAILY_CONTEST_UI_008').format(
+        value1=html.escape(tpl.prize_type or PrizeType.DAYS.value),
+        value2=_prize_value_display(tpl.prize_type or PrizeType.DAYS.value, tpl.prize_value),
+    )
+
+
+def _prize_value_hint(texts, prize_type: str) -> str:
+    """What a prize value of this type means and which values are accepted."""
+    if prize_type == PrizeType.BALANCE.value:
+        return texts.t(
+            'ADMIN_CONTEST_PRIZE_HINT_BALANCE',
+        ).format(
+            max_kopeks=MAX_PRIZE_KOPEKS, example=settings.format_price(_BALANCE_EXAMPLE_KOPEKS, round_kopeks=False)
+        )
+    if prize_type == PrizeType.CUSTOM.value:
+        return texts.t(
+            'ADMIN_CONTEST_PRIZE_HINT_CUSTOM',
+        ).format(max_length=MAX_CUSTOM_PRIZE_LENGTH)
+    return texts.t(
+        'ADMIN_CONTEST_PRIZE_HINT_DAYS',
+    ).format(max_days=MAX_PRIZE_DAYS)
+
+
 def _field_labels(texts):
     return {
-        'prize_type': texts.t('ADMIN_DAILY_CONTEST_UI_001', 'тип приза (days/balance/custom)'),
-        'prize_value': texts.t('ADMIN_DAILY_CONTEST_UI_002', 'значение приза'),
-        'max_winners': texts.t('ADMIN_DAILY_CONTEST_UI_003', 'макс. победителей'),
-        'attempts_per_user': texts.t('ADMIN_DAILY_CONTEST_UI_004', 'попыток на пользователя'),
-        'times_per_day': texts.t('ADMIN_DAILY_CONTEST_UI_005', 'раундов в день'),
-        'schedule_times': texts.t('ADMIN_DAILY_CONTEST_UI_006', 'расписание HH:MM через запятую'),
-        'cooldown_hours': texts.t('ADMIN_DAILY_CONTEST_UI_007', 'длительность раунда (часы)'),
+        'prize_type': texts.t('ADMIN_DAILY_CONTEST_UI_001'),
+        'prize_value': texts.t('ADMIN_DAILY_CONTEST_UI_002'),
+        'max_winners': texts.t('ADMIN_DAILY_CONTEST_UI_003'),
+        'attempts_per_user': texts.t('ADMIN_DAILY_CONTEST_UI_004'),
+        'times_per_day': texts.t('ADMIN_DAILY_CONTEST_UI_005'),
+        'schedule_times': texts.t('ADMIN_DAILY_CONTEST_UI_006'),
+        'cooldown_hours': texts.t('ADMIN_DAILY_CONTEST_UI_007'),
     }

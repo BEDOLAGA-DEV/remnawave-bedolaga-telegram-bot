@@ -23,9 +23,14 @@ from sqlalchemy.orm import selectinload
 from starlette.websockets import WebSocketState
 
 from app.bot_factory import create_bot
-from app.cabinet.auth.jwt_handler import get_token_payload
+from app.cabinet.auth.jwt_handler import get_token_payload, token_matches_auth_version
 from app.cabinet.auth.registration_access import evaluate_public_registration
-from app.cabinet.auth.telegram_auth import validate_telegram_init_data
+from app.cabinet.auth.telegram_auth import (
+    IDENTITY_CHECK_INIT_DATA_MAX_AGE_SECONDS,
+    init_data_is_fresh,
+    validate_telegram_init_data,
+)
+from app.cabinet.ip_utils import resolve_client_ip
 from app.cabinet.routes.media import (
     _BLOCKED_UPLOAD_CONTENT_TYPES,
     _BLOCKED_UPLOAD_EXTENSIONS,
@@ -456,7 +461,9 @@ async def _apply_cabinet_account_guards(
     if settings.CHANNEL_IS_REQUIRED_SUB and user.telegram_id is not None and not is_user_admin_by_env(user).is_admin:
         from app.services.channel_subscription_service import channel_subscription_service
 
-        channels_with_status = await channel_subscription_service.get_channels_with_status(user.telegram_id)
+        channels_with_status = await channel_subscription_service.get_channels_with_status(
+            user.telegram_id, recheck_missing=True
+        )
         is_subscribed = (
             all(channel['is_subscribed'] for channel in channels_with_status) if channels_with_status else True
         )
@@ -498,18 +505,21 @@ async def _authenticate_ws(
     user = await get_user_by_id(db, user_id)
     if not user:
         return None, _shared_error('AUTH_REQUIRED', 'User was not found', resource_type='auth')
+    if not token_matches_auth_version(payload, user):
+        return None, _shared_error('AUTH_EXPIRED', 'Access token is invalid or expired', resource_type='auth')
 
     init_data_raw = websocket.headers.get('x-telegram-init-data')
     init_data_matches_user = False
     if init_data_raw and user.telegram_id is not None:
-        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=86400 * 30)
+        tg_user = validate_telegram_init_data(init_data_raw, max_age_seconds=IDENTITY_CHECK_INIT_DATA_MAX_AGE_SECONDS)
         if not tg_user or tg_user.get('id') != user.telegram_id:
             return None, _shared_error(
                 'AUTH_REQUIRED',
                 'Session belongs to a different Telegram account',
                 resource_type='auth',
             )
-        init_data_matches_user = True
+        # Stale initData still identifies the account, but only fresh data vouches for it.
+        init_data_matches_user = init_data_is_fresh(init_data_raw)
 
     account_error = await _apply_cabinet_account_guards(db, user, init_data_matches_user=init_data_matches_user)
     if account_error is not None:
@@ -524,11 +534,14 @@ async def _has_permission(db: AsyncSession, context: WsUserContext, permission: 
 
 
 def _ws_client_ip(websocket: WebSocket) -> str | None:
-    forwarded_for = websocket.headers.get('x-forwarded-for') if hasattr(websocket, 'headers') else None
-    if forwarded_for:
-        return forwarded_for.split(',', maxsplit=1)[0].strip()
     client = getattr(websocket, 'client', None)
-    return getattr(client, 'host', None)
+    peer_ip = getattr(client, 'host', None)
+    if not peer_ip:
+        return None
+    headers = getattr(websocket, 'headers', None)
+    if headers is None:
+        return peer_ip
+    return resolve_client_ip(peer_ip, headers)
 
 
 async def _log_ws_permission_audit(
@@ -834,6 +847,7 @@ async def _notify_ticket_reply_via_telegram(
     is_from_admin: bool,
     media_file_id: str | None = None,
     media_type: str | None = None,
+    media_items: list[dict[str, Any]] | None = None,
 ) -> None:
     """Send the same Telegram notification the HTTP reply routes send.
 
@@ -854,7 +868,9 @@ async def _notify_ticket_reply_via_telegram(
         else:
             from app.handlers.tickets import notify_admins_about_ticket_reply
 
-            await notify_admins_about_ticket_reply(ticket, body, db, media_file_id=media_file_id, media_type=media_type)
+            await notify_admins_about_ticket_reply(
+                ticket, body, db, media_file_id=media_file_id, media_type=media_type, media_items=media_items
+            )
     except Exception as exc:
         logger.warning('Support WS Telegram reply notification failed', ticket_id=ticket.id, error=str(exc))
 
@@ -960,7 +976,13 @@ async def _handle_ticket_reply(db: AsyncSession, session: SupportWsSession, payl
     # user replies push to the admin bot chat. Without this, replies sent from the
     # mobile app are invisible to anyone monitoring support over Telegram.
     await _notify_ticket_reply_via_telegram(
-        db, ticket, body, is_from_admin=is_from_admin, media_file_id=media_file_id, media_type=media_type
+        db,
+        ticket,
+        body,
+        is_from_admin=is_from_admin,
+        media_file_id=media_file_id,
+        media_type=media_type,
+        media_items=media_items or None,
     )
 
     event = _message_event(

@@ -263,6 +263,7 @@ class AutoPaymentVerificationService:
 
     def __init__(self) -> None:
         self._task: asyncio.Task[None] | None = None
+        self._reversal_task: asyncio.Task[None] | None = None
         self._payment_service: PaymentService | None = None
 
     def set_payment_service(self, payment_service: PaymentService) -> None:
@@ -273,6 +274,7 @@ class AutoPaymentVerificationService:
 
     async def start(self) -> None:
         await self.stop()
+        self._start_reversal_checks()
 
         if not settings.is_payment_verification_auto_check_enabled():
             logger.info('Автопроверка пополнений отключена настройками')
@@ -297,7 +299,45 @@ class AutoPaymentVerificationService:
             display_names=display_names,
         )
 
+    def _start_reversal_checks(self) -> None:
+        """Перепроверка неподтверждённых возвратов Overpay — независимо от автопроверки.
+
+        Overpay повторы вебхука не документирует, поэтому бот сам повторяет проверку
+        возврата по расписанию в платеже; это не опция, а часть обработки возврата.
+        """
+        if not self._payment_service:
+            return
+        # Цикл идёт всегда, Overpay проверяется внутри: включение провайдера на лету
+        # работает без перезапуска.
+        self._reversal_task = asyncio.create_task(self._reversal_check_loop())
+
+    async def _reversal_check_loop(self) -> None:
+        from app.services.payment.overpay import retry_overpay_reversal_checks
+
+        try:
+            while True:
+                try:
+                    if settings.is_overpay_enabled():
+                        async with AsyncSessionLocal() as session:
+                            await retry_overpay_reversal_checks(session, self._payment_service)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    logger.warning('Перепроверка возвратов Overpay не удалась', error=str(error))
+                await asyncio.sleep(REVERSAL_CHECK_INTERVAL_SECONDS)
+        except asyncio.CancelledError:
+            raise
+
     async def stop(self) -> None:
+        reversal_task = self._reversal_task
+        if reversal_task and not reversal_task.done():
+            reversal_task.cancel()
+            try:
+                await reversal_task
+            except asyncio.CancelledError:
+                # Задачу отменили мы сами.
+                pass
+        self._reversal_task = None
         if self._task and not self._task.done():
             self._task.cancel()
             try:
@@ -409,6 +449,9 @@ class AutoPaymentVerificationService:
                     await session.rollback()
                 raise
 
+
+# Шаг перепроверки возвратов Overpay: минимальная пауза расписания — 5 минут.
+REVERSAL_CHECK_INTERVAL_SECONDS = 60
 
 auto_payment_verification_service = AutoPaymentVerificationService()
 
@@ -601,10 +644,11 @@ def _parse_cryptobot_amount_kopeks(payment: CryptoBotPayment) -> int:
     return 0
 
 
-def _metadata_is_balance(payment: YooKassaPayment) -> bool:
+def _metadata_is_checkable(payment: YooKassaPayment) -> bool:
+    """Top-ups and paid trials: both are completed by the shared YooKassa success handler."""
     metadata = getattr(payment, 'metadata_json', {}) or {}
     payment_type = str(metadata.get('type') or metadata.get('payment_type') or '').lower()
-    return payment_type.startswith('balance_topup')
+    return payment_type.startswith('balance_topup') or payment_type == 'trial'
 
 
 def _build_record(
@@ -788,7 +832,7 @@ async def _fetch_yookassa_payments(db: AsyncSession, cutoff: datetime) -> list[P
     for payment in result.scalars().all():
         if payment.transaction_id:
             continue
-        if not _metadata_is_balance(payment):
+        if not _metadata_is_checkable(payment):
             continue
         if not _is_yookassa_pending(payment):
             continue
