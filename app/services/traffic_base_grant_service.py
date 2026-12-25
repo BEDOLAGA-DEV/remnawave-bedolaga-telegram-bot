@@ -91,6 +91,11 @@ async def stage_paid_base_grant(db, subscription, *, operation_key: str, reset_b
         # intact, and a later cleanup supersedes this intent again.
         state.phase = 'ready'
         state.activation_requested = True
+    elif subscription.status in {'active', 'trial'} and subscription.panel_disabled_at is None:
+        # The bot itself turns accounts off (expiry, admin reset, channel pause), and
+        # delivery cannot tell that DISABLED from a manual one. A disable made in the
+        # panel is marked by panel_disabled_at and is never lifted by a payment.
+        state.activation_requested = True
     # A new paid intent is durable work even before its allowance is applied.
     # Advance the worker CAS token so an older delivery result cannot replace
     # this wake-up with its stale backoff (including None -> None races).

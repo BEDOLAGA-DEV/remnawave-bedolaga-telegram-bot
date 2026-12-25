@@ -235,13 +235,26 @@ class TrafficAccountingWorker:
             async with asyncio.timeout(self.request_timeout):
                 async with self.service_factory().get_api_client() as api:
                     if phase in ('legacy', 'prepared'):
-                        await ensure_managed_account(
-                            self._factory(),
-                            api,
-                            subscription_id,
-                            now=operation_time,
-                            timezone=settings.REMNAWAVE_TRAFFIC_RESET_TIMEZONE,
-                        )
+                        try:
+                            await ensure_managed_account(
+                                self._factory(),
+                                api,
+                                subscription_id,
+                                now=operation_time,
+                                timezone=settings.REMNAWAVE_TRAFFIC_RESET_TIMEZONE,
+                            )
+                        except AccountingAccountMissing:
+                            from app.services.traffic_accounting_lifecycle import abandon_unstarted_migration
+
+                            async with self._factory()() as db, db.begin():
+                                abandoned = await abandon_unstarted_migration(db, subscription_id)
+                            if not abandoned:
+                                raise
+                            logger.warning(
+                                'Traffic accounting migration dropped: the panel account no longer exists',
+                                subscription_id=subscription_id,
+                            )
+                            return
                     if phase == 'recreating':
                         from app.services.traffic_accounting_recreation import ensure_account_recreated
 

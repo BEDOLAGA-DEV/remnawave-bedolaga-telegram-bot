@@ -580,6 +580,13 @@ class FortuneWheelService:
             if subscription and subscription.traffic_limit_gb > 0:
                 subscription.traffic_limit_gb += prize.prize_value
                 subscription.updated_at = datetime.now(UTC)
+                if getattr(subscription, 'traffic_accounting_mode', None) in ('managed', 'migrating'):
+                    # Учёт трафика выдаёт только записанные права: без гранта приз остался бы в цифре лимита.
+                    from app.services.traffic_base_grant_service import stage_paid_base_grant
+
+                    await stage_paid_base_grant(
+                        db, subscription, operation_key=f'wheel:{secrets.token_hex(16)}', reset_base=False
+                    )
                 logger.info('📊 Начислено трафика user_id', prize_value=prize.prize_value, user_id=user.id)
 
             else:
