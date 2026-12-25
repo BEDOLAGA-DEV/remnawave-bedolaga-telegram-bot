@@ -107,16 +107,17 @@ async def _shop(postgres_database, monkeypatch, *, phase='ready', mode='managed'
                 if phase == 'prepared'
                 else (Allowance('base:x', GIB, end, GIB), Allowance(f'purchase:{package.id}', GIB, end, GIB))
             )
-            state = await initialize_account(
-                db,
-                1,
-                TrafficAccount(accounting.read_counters(api.account).identity, 100, 30, allowances),
-                strategy='NO_RESET',
-                timezone='UTC',
-                anchor=now,
-                next_refresh_at=None,
-            )
-            state.phase = phase
+            if mode != 'legacy':
+                state = await initialize_account(
+                    db,
+                    1,
+                    TrafficAccount(accounting.read_counters(api.account).identity, 100, 30, allowances),
+                    strategy='NO_RESET',
+                    timezone='UTC',
+                    anchor=now,
+                    next_refresh_at=None,
+                )
+                state.phase = phase
             await db.commit()
         worker = TrafficAccountingWorker(maker, lambda: SimpleNamespace(get_api_client=client))
         yield SimpleNamespace(maker=maker, api=api, now=now, worker=worker)
