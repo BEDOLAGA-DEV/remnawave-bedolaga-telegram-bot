@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import and_, case, delete, func, inspect as sa_inspect, select, update
+from sqlalchemy import and_, case, delete, false, func, inspect as sa_inspect, not_, select, update
 from sqlalchemy.exc import IntegrityError, InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -15,6 +15,7 @@ from app.config import settings
 from app.database.constants import ALIVE_SUBSCRIPTION_STATUSES as _ALIVE_SUBSCRIPTION_STATUSES
 from app.database.crud.notification import clear_notifications
 from app.database.models import (
+    RequiredChannel,
     Subscription,
     SubscriptionServer,
     SubscriptionStatus,
@@ -22,6 +23,7 @@ from app.database.models import (
     Transaction,
     TransactionType,
     User,
+    UserChannelSubscription,
     UserStatus,
 )
 from app.utils.subscription_time import ends_within_days
@@ -3624,6 +3626,38 @@ async def get_daily_subscriptions_for_charge(db: AsyncSession) -> list[Subscript
     return list(subscriptions)
 
 
+def _channel_pause_in_force():
+    """Подписка на паузе за выход из канала, и человек туда ещё не вернулся.
+
+    Метка паузы одна не годится: после истёкших суток её никто не снимет, и вернувшийся
+    в канал остался бы без подписки. Поэтому смотрим и на записанное членство.
+    """
+    if not settings.CHANNEL_IS_REQUIRED_SUB:
+        return false()
+    return and_(
+        Subscription.channel_paused_at.is_not(None),
+        select(UserChannelSubscription.id)
+        .join(RequiredChannel, RequiredChannel.channel_id == UserChannelSubscription.channel_id)
+        .where(
+            UserChannelSubscription.telegram_id == User.telegram_id,
+            UserChannelSubscription.is_member.is_(False),
+            RequiredChannel.is_active.is_(True),
+        )
+        .correlate(User)
+        .exists(),
+    )
+
+
+async def get_channel_paused_subscription_ids(db: AsyncSession, user_id: int) -> set[int]:
+    """Подписки человека, которые нельзя возобновлять, пока он не вернулся в канал."""
+    result = await db.execute(
+        select(Subscription.id)
+        .join(User, Subscription.user_id == User.id)
+        .where(User.id == user_id, _channel_pause_in_force())
+    )
+    return set(result.scalars().all())
+
+
 async def get_disabled_daily_subscriptions_for_resume(
     db: AsyncSession,
 ) -> list[Subscription]:
@@ -3653,6 +3687,8 @@ async def get_disabled_daily_subscriptions_for_resume(
                 (Subscription.is_daily_paused.is_(False) | Subscription.is_daily_paused.is_(None)),
                 # Отключённую из панели возобновление не включит — и списывать за неё нельзя.
                 Subscription.panel_disabled_at.is_(None),
+                # Вышедшему из обязательного канала подписку вернёт возвращение в канал, а не оплата.
+                not_(_channel_pause_in_force()),
                 # Баланс пользователя > 0 (permissive pre-filter;
                 # actual discounted price check happens in _process_single_charge)
                 User.balance_kopeks > 0,
@@ -3698,6 +3734,7 @@ async def get_expired_daily_subscriptions_for_recovery(db: AsyncSession) -> list
                 # is_(False) не ловит NULL, поэтому добавляем OR is_(None)
                 (Subscription.is_daily_paused.is_(False) | Subscription.is_daily_paused.is_(None)),
                 Subscription.is_trial.is_(False),
+                not_(_channel_pause_in_force()),
                 # Только недавно экспайренные
                 Subscription.updated_at >= recovery_threshold,
                 # Баланс > 0 (permissive pre-filter;

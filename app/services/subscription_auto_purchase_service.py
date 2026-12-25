@@ -2930,7 +2930,11 @@ async def try_resume_disabled_daily_after_topup(
     Returns True if the subscription was successfully resumed and charged.
     """
     from app.cabinet.routes.websocket import notify_user_subscription_renewed
-    from app.database.crud.subscription import get_subscription_by_user_id, update_daily_charge_time
+    from app.database.crud.subscription import (
+        get_channel_paused_subscription_ids,
+        get_subscription_by_user_id,
+        update_daily_charge_time,
+    )
     from app.database.crud.user import lock_user_for_pricing
 
     if not user or not getattr(user, 'id', None):
@@ -2960,6 +2964,9 @@ async def try_resume_disabled_daily_after_topup(
             and not getattr(s, 'is_daily_paused', False)
             and getattr(s, 'panel_disabled_at', None) is None
         ]
+        if any(getattr(s, 'channel_paused_at', None) for s in disabled_daily):
+            held = await get_channel_paused_subscription_ids(db, user.id)
+            disabled_daily = [s for s in disabled_daily if s.id not in held]
         if not disabled_daily:
             subscription = None
         else:
@@ -2986,6 +2993,11 @@ async def try_resume_disabled_daily_after_topup(
         return False
     # Отключённую из панели пополнение не включит — и списывать за неё нельзя.
     if getattr(subscription, 'panel_disabled_at', None) is not None:
+        return False
+    # Вышедшему из обязательного канала подписку вернёт возвращение в канал, а не оплата.
+    if getattr(subscription, 'channel_paused_at', None) and subscription.id in (
+        await get_channel_paused_subscription_ids(db, user.id)
+    ):
         return False
 
     tariff = getattr(subscription, 'tariff', None)
