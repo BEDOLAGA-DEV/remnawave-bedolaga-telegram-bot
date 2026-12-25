@@ -1,10 +1,13 @@
 """Cabinet session lifecycle: refresh-token rotation and revoking every session.
 
-A cabinet session is one ``CabinetRefreshToken`` row. Each ``/refresh`` swaps the
-presented refresh token for a new one in the same row and remembers the hash of
+A cabinet session is one ``CabinetRefreshToken`` row. A ``/refresh`` from a client
+that stores the new token swaps the presented refresh token for a new one in the same row and remembers the hash of
 the one it replaced. A replaced token presented again means two parties hold the
 session, so every session of the user ends (reuse detection). A short grace
 period covers two tabs refreshing with the same token at once.
+
+Cabinet pages opened before an update do not store the new token and would present
+the old one again a few minutes later, so for them the token stays the same.
 """
 
 from __future__ import annotations
@@ -80,10 +83,12 @@ async def rotate_refresh_token(
     user: User,
     *,
     auth_method: str | None = None,
+    replace: bool = True,
 ) -> RotatedRefreshToken:
     """Replace ``presented`` with a new refresh token of the same session. Without commit.
 
     The session keeps its absolute expiry: rotation does not extend a login.
+    ``replace=False`` runs the same checks but leaves the token as it is.
     Raises ``RefreshTokenRejected``; on reuse the revocation of all sessions is
     committed before raising.
     """
@@ -105,6 +110,9 @@ async def rotate_refresh_token(
     now = datetime.now(UTC)
     if expires_at is None or expires_at <= now:
         raise RefreshTokenRejected('Refresh token is no longer valid')
+
+    if not replace:
+        return RotatedRefreshToken(token=presented, session_id=record.id)
 
     # The new token keeps the session's sign-in method and the account's current
     # session version, so revocation and method-bound checks keep applying to it.

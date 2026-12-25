@@ -30,7 +30,9 @@ class _SessionHandle:
         return False
 
 
-def _rows(*, balance_kopeks: int, promo_group_id: int | None = None, paid_until_hours: int = -1) -> list:
+def _rows(
+    *, balance_kopeks: int, promo_group_id: int | None = None, paid_until_hours: int = -1, status: str = 'disabled'
+) -> list:
     now = datetime.now(UTC)
     return [
         User(
@@ -58,7 +60,7 @@ def _rows(*, balance_kopeks: int, promo_group_id: int | None = None, paid_until_
             id=10,
             remnawave_short_id='day1',
             user_id=1,
-            status=SubscriptionStatus.DISABLED.value,
+            status=status,
             is_trial=False,
             is_daily_paused=False,
             start_date=now - timedelta(days=5),
@@ -132,3 +134,19 @@ async def test_paid_day_still_running_resumes_without_balance(monkeypatch):
 
     assert subscription.status == SubscriptionStatus.ACTIVE.value
     charge.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('balance_kopeks', 'status', 'charges'),
+    [(2600, SubscriptionStatus.DISABLED.value, 0), (3000, SubscriptionStatus.ACTIVE.value, 1)],
+)
+async def test_expired_by_the_panel_sync_is_not_switched_on_without_money(monkeypatch, balance_kopeks, status, charges):
+    """Синхронизация помечает остановленную подписку истёкшей: без денег она остаётся остановленной."""
+    async with memory_session(monkeypatch, TABLES) as db:
+        rows = _rows(balance_kopeks=balance_kopeks, status=SubscriptionStatus.EXPIRED.value)
+        stats, charge, subscription = await _run(db, monkeypatch, rows)
+
+    assert subscription.status == status
+    assert charge.await_count == charges
+    assert stats['recovered'] == charges

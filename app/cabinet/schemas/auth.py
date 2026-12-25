@@ -118,6 +118,10 @@ class RefreshTokenRequest(BaseModel):
     """Request to refresh access token."""
 
     refresh_token: str = Field(..., max_length=2048, description='Refresh token')
+    rotate: bool = Field(
+        default=False,
+        description='The client stores the refresh token from the response; without it the token is not replaced',
+    )
 
 
 class VerificationResendRequest(BaseModel):

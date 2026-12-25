@@ -970,6 +970,12 @@ class DailySubscriptionService:
                     expired_subs = await get_expired_daily_subscriptions_for_recovery(db)
                     for subscription in expired_subs:
                         try:
+                            if not await self._can_resume_disabled(db, subscription):
+                                # Синхронизация с панелью пометила остановленную подписку истёкшей.
+                                # Возвращаем остановку: включать её до пополнения незачем.
+                                subscription.status = SubscriptionStatus.DISABLED.value
+                                await db.commit()
+                                continue
                             # Восстанавливаем в ACTIVE — charge обновит end_date и last_daily_charge_at
                             _sub_id = subscription.id
                             subscription.status = SubscriptionStatus.ACTIVE.value
