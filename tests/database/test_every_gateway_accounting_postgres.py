@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
 from app.database import models
@@ -55,9 +56,13 @@ async def _stars(service, db, _payment):
 async def _tribute(_service, _db, _payment):
     from app.services.tribute_service import TributeService
 
-    await TributeService(AsyncMock())._handle_successful_payment(
-        {'user_id': 101, 'amount_kopeks': PRICE, 'payment_id': 'donation-1', 'trb_user_id': 9}
-    )
+    try:
+        await TributeService(AsyncMock())._handle_successful_payment(
+            {'user_id': 101, 'amount_kopeks': PRICE, 'payment_id': 'donation-1', 'trb_user_id': 9}
+        )
+    except IntegrityError as error:
+        # A copy delivered at the same instant is answered with 5xx and Tribute sends it again later.
+        assert 'uq_transaction_external_id_method' in str(error)
 
 
 ORDER = {'order_id': 'o-1'}
