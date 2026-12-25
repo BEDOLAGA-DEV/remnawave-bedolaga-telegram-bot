@@ -78,6 +78,8 @@ def _normalize_language_code(language: str | None, fallback: str = 'ru') -> str:
     normalized = (language or '').strip().lower()
     if '-' in normalized:
         normalized = normalized.split('-', 1)[0]
+    if normalized == 'uk':  # Telegram sends the ISO code, the bot's locale is called 'ua'
+        normalized = 'ua'
     return normalized or fallback
 
 

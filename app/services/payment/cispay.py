@@ -141,6 +141,7 @@ class CisPayPaymentMixin:
         try:
             capabilities = await cispay_service.get_store_capabilities(config=config)
             if capabilities.get('store_id') != config.shop_id or capabilities.get('is_active') is not True:
+                logger.warning('CisPay invoice not created: the store is inactive or does not match', user_id=user_id)
                 return None
             active_methods = {
                 item.get('payment_method')
@@ -149,6 +150,11 @@ class CisPayPaymentMixin:
             }
             if method not in active_methods:
                 if payment_method_type is not None:
+                    logger.warning(
+                        'CisPay invoice not created: the store has this method switched off',
+                        user_id=user_id,
+                        method=method,
+                    )
                     return None
                 allowed_methods = {option['id'].upper() for option in policy['options']}
                 method = next(
@@ -161,7 +167,8 @@ class CisPayPaymentMixin:
                     policy['max_amount_kopeks'], 2_147_483_647
                 ):
                     return None
-        except CisPayAPIError:
+        except CisPayAPIError as error:
+            logger.warning('CisPay invoice not created: store settings unavailable', user_id=user_id, error=str(error))
             return None
         if not policy['min_amount_kopeks'] <= amount_kopeks <= min(policy['max_amount_kopeks'], 2_147_483_647):
             return None
@@ -228,9 +235,9 @@ class CisPayPaymentMixin:
                 'is_sandbox': local.is_sandbox,
                 'expires_at': local.expires_at.isoformat() if local.expires_at else None,
             }
-        except (CisPayAPIError, ValueError):
+        except (CisPayAPIError, ValueError) as error:
             await db.rollback()
-            logger.warning('CisPay invoice creation unresolved', local_payment_id=local_id)
+            logger.warning('CisPay invoice creation unresolved', local_payment_id=local_id, error=str(error))
             return None
 
     async def process_cispay_callback(self, db: AsyncSession, payload: dict) -> bool:

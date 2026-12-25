@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from structlog.testing import capture_logs
 
 import app.services.payment.cispay as core
 from app.config import settings
@@ -351,3 +352,18 @@ async def test_generic_sbp_fallback_uses_sbp_minimum(service, creation, monkeypa
     remote.get_store_capabilities.return_value['payment_methods'] = [{'payment_method': 'SBP', 'is_active': True}]
     assert await service.create_cispay_payment(db, user_id=77, amount_kopeks=1000)
     assert remote.create_payment.await_args.kwargs['payment_method'] == 'SBP'
+
+
+@pytest.mark.parametrize('cause', ['unavailable', 'inactive', 'method off'])
+async def test_a_refused_invoice_leaves_the_reason_in_the_log(service, creation, cause):
+    db, remote = creation
+    if cause == 'unavailable':
+        remote.get_store_capabilities.side_effect = core.CisPayAPIError(502)
+    elif cause == 'inactive':
+        remote.get_store_capabilities.return_value['is_active'] = False
+    else:
+        remote.get_store_capabilities.return_value['payment_methods'] = []
+    with capture_logs() as logs:
+        result = await service.create_cispay_payment(db, user_id=77, amount_kopeks=50000, payment_method_type='sbp')
+    assert result is None
+    assert [row['event'].split(':')[0] for row in logs] == ['CisPay invoice not created']
