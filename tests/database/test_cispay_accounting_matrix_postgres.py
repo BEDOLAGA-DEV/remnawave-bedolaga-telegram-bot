@@ -24,7 +24,6 @@ from app.services.payment.cispay import CisPayPaymentMixin
 from tests.database.test_cispay_payments_postgres import payload
 from tests.database.test_cispay_recurrent_charges_postgres import REMOTE, payment as charge
 from tests.database.test_managed_traffic_paid_access_postgres import GIB, _deliver, _row, _shop
-from tests.database.test_topup_classic_cart_postgres import cart_service  # noqa: F401
 
 
 pytestmark = pytest.mark.postgres

@@ -15,7 +15,6 @@ from app.services import subscription_auto_purchase_service as auto
 from app.services.payment import common
 from app.services.payment_service import PaymentService
 from tests.database.test_managed_traffic_paid_access_postgres import _row, _shop
-from tests.database.test_topup_classic_cart_postgres import cart_service  # noqa: F401
 
 
 pytestmark = pytest.mark.postgres
@@ -293,7 +292,7 @@ def service(monkeypatch, cart_service):
         monkeypatch.setattr(gateway, 'verify_webhook_signature', lambda *a, **k: True)
     monkeypatch.setattr(freekassa_service, 'verify_webhook_ip', lambda *a: True)
     monkeypatch.setattr(overpay_service, 'get_payment', AsyncMock(return_value={'status': 'charged'}))
-    monkeypatch.setattr(payhot_service, 'snapshot', lambda: SimpleNamespace())
+    monkeypatch.setattr(payhot_service, 'snapshot', SimpleNamespace)
     monkeypatch.setattr(payhot_service, 'get_payment', AsyncMock(return_value={'payment': HOT}))
     monkeypatch.setattr(currency_converter, 'usd_to_rub', AsyncMock(return_value=RUB))
     actor = PaymentService(None)

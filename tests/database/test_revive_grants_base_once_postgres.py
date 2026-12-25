@@ -174,8 +174,8 @@ async def test_two_grants_of_one_revival_give_one_base(postgres_database, monkey
                 account, _ = await load_account(fresh, 10)
                 at = datetime.now(UTC)
                 left = {a.key: a.remaining_bytes for a in account.allowances if a.remaining_bytes and a.expires_at > at}
-                assert left.pop('purchase:1') == 50 * GIB
-                assert list(left.values()) == [100 * GIB]
+                bought = left.pop('purchase:1')
+                assert (bought, list(left.values())) == (50 * GIB, [100 * GIB])
                 assert (account.used_bytes, account.remaining_bytes(at)) == (80 * GIB, 150 * GIB)
                 assert panel.traffic_limit_bytes == (80 + 150) * GIB
                 states = list(await fresh.scalars(select(TrafficBaseGrantIntent.state)))

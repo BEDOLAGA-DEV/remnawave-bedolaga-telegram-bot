@@ -8,11 +8,13 @@ import pytest
 from app.services import remnawave_retry_queue as module
 
 
-class _Session(list):
+class _Session:
     def __init__(self):
-        super().__init__()
         self.rollback = AsyncMock()
         self.refresh = AsyncMock()
+
+    def __iter__(self):
+        return iter(())
 
 
 @pytest.fixture

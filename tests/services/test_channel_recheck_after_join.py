@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock
 import pytest
 
 import app.services.channel_subscription_service as module
-from app.services.channel_subscription_service import ChannelSubscriptionService
 
 
 CHANNELS = [{'channel_id': '-1001'}, {'channel_id': '-1002'}]
@@ -14,7 +13,7 @@ CHANNELS = [{'channel_id': '-1001'}, {'channel_id': '-1002'}]
 @pytest.fixture
 def make_service(monkeypatch):
     def make(stored: dict, telegram):
-        service = ChannelSubscriptionService(bot=AsyncMock())
+        service = module.ChannelSubscriptionService(bot=AsyncMock())
         monkeypatch.setattr(service, 'get_required_channels', AsyncMock(return_value=CHANNELS))
         monkeypatch.setattr(service, '_rate_limited_check', AsyncMock(return_value=telegram))
         monkeypatch.setattr(service, 'on_user_joined', AsyncMock())

@@ -4635,6 +4635,9 @@
 
 ### tests/database
 
+- `tests/database/conftest.py` — Python-модуль
+  Классы: нет
+  Функции: `cart_service`
 - `tests/database/crud/`
 - `tests/database/test_account_handover_postgres.py` — Python-модуль
   Классы: нет
@@ -5172,7 +5175,7 @@
   Функции: `test_ticket_messages_load_oldest_first_whatever_the_row_placement`
 - `tests/database/test_topup_classic_cart_postgres.py` — Python-модуль
   Классы: `CartStorage` (6 методов)
-  Функции: `cart_service`, `test_topup_finalizer_purchases_selected_classic`
+  Функции: `test_topup_finalizer_purchases_selected_classic`
 - `tests/database/test_topup_exact_amount_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_rejected_prefill_then_exact_retry_creates_exact_pending_invoice`
