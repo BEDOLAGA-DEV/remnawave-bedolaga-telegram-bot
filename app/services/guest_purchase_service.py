@@ -41,10 +41,10 @@ from app.database.models import (
     GuestPurchaseStatus,
     LandingPage,
     PaymentMethod,
+    Subscription,
     Tariff,
     Transaction,
     TransactionType,
-    Subscription,
     User,
     _aware,
 )
@@ -1903,9 +1903,7 @@ async def _deliver_to_panel(
     """Send an already delivered purchase to the panel and keep its links; a failed panel is left to the queue."""
     from app.services.remnawave_retry_queue import deliver_paid_change
 
-    await deliver_paid_change(
-        SubscriptionService(), db, subscription, user, create=True, reset_traffic=reset_traffic
-    )
+    await deliver_paid_change(SubscriptionService(), db, subscription, user, create=True, reset_traffic=reset_traffic)
     await db.refresh(subscription)
     purchase.subscription_url = subscription.subscription_url
     purchase.subscription_crypto_link = subscription.subscription_crypto_link

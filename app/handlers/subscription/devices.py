@@ -50,6 +50,7 @@ from app.utils.subscription_utils import (
 
 from .common import (
     _get_period_hint_from_subscription,
+    answer_saved,
     get_apps_for_platform_async,
     get_device_name,
     logger,
@@ -580,6 +581,7 @@ async def execute_change_devices(
         price = 0
 
     charge_transaction = None
+    saved = False
     try:
         if price > 0:
             success = await subtract_user_balance(
@@ -692,23 +694,23 @@ async def execute_change_devices(
                 )
                 return
 
+        if subscription.device_limit != new_devices_count:
+            from app.services.cispay_recurrent_guard import stage_cispay_cancellation
+
+            await stage_cispay_cancellation(db, subscription.id, reason='price_changed')
         subscription.device_limit = new_devices_count
         subscription.updated_at = datetime.now(UTC)
 
         await db.commit()
+        saved = True
 
         # Реактивируем подписку если она была DISABLED/EXPIRED (например, после LIMITED/EXPIRED в RemnaWave)
         from app.database.crud.subscription import reactivate_subscription
 
         await reactivate_subscription(db, subscription)
 
-        subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
-
-        # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
+        await _deliver_device_limit(db, subscription, db_user)
         panel_user_id = _get_panel_user_id(subscription, db_user)
-        if panel_user_id and subscription.status == 'active':
-            await subscription_service.enable_remnawave_user(panel_user_id)
 
         # При уменьшении лимита - удалить лишние устройства (последние подключённые)
         devices_reset_count = 0
@@ -786,8 +788,12 @@ async def execute_change_devices(
         )
 
     except Exception as e:
+        await db.rollback()
         logger.error('Ошибка изменения количества устройств', error=e)
-        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(db_user.language))
+        if saved:
+            await answer_saved(callback, texts)
+        else:
+            await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(texts.language))
 
     await callback.answer()
 
@@ -1366,12 +1372,46 @@ async def handle_all_devices_reset_from_management(
     await callback.answer()
 
 
+async def _deliver_device_limit(db: AsyncSession, subscription: Subscription, db_user: User) -> None:
+    """Довезти сохранённый лимит до панели (сбой забирает очередь) и сверить автопродление с новой ценой."""
+    from app.services.recurrent_amount import sync_recurrent_bindings_after_price_change
+    from app.services.remnawave_retry_queue import deliver_paid_change
+
+    subscription_service = SubscriptionService()
+    synced = await deliver_paid_change(subscription_service, db, subscription, db_user, create=False)
+    # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
+    panel_user_id = _get_panel_user_id(subscription, db_user)
+    if synced is not None and panel_user_id and subscription.status == 'active':
+        await subscription_service.enable_remnawave_user(panel_user_id)
+    await sync_recurrent_bindings_after_price_change(db, subscription.id)
+
+
+# Покупки «добавить устройства», которые ещё выполняются. Кнопка прибавляет к текущему числу,
+# и второе нажатие того же сообщения, дождавшись блокировки, купило бы устройства ещё раз.
+_running_device_purchases: set[tuple[int, int]] = set()
+
+
 async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None):
+    purchase = (db_user.id, callback.message.message_id)
+    if purchase in _running_device_purchases:
+        await callback.answer()
+        return
+    _running_device_purchases.add(purchase)
+    try:
+        await _add_devices(callback, db_user, db, state)
+    finally:
+        _running_device_purchases.discard(purchase)
+
+
+async def _add_devices(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None):
     devices_count = int(callback.data.split('_')[2])
     texts = get_texts(db_user.language)
+    # Блокировки User → Subscription до расчёта цены и до общего commit покупки.
+    db_user = await lock_user_for_pricing(db, db_user.id)
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
         return
+    await db.refresh(subscription, with_for_update=True)
 
     if subscription.device_limit == 0:
         await callback.answer(
@@ -1438,9 +1478,6 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
         chargeable_devices = devices_count
 
     devices_price_per_month = chargeable_devices * price_per_device
-
-    # TOCTOU: lock user row before reading promo/discount state
-    db_user = await lock_user_for_pricing(db, db_user.id)
 
     # Проверяем является ли тариф суточным
     is_daily_tariff = tariff and getattr(tariff, 'is_daily', False)
@@ -1545,10 +1582,10 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
         await callback.answer()
         return
 
+    saved = False
     try:
-        success = await subtract_user_balance(
-            db, db_user, price, f'Добавление {devices_count} устройств на {period_label}'
-        )
+        description = f'Добавление {devices_count} устройств на {period_label}'
+        success = await subtract_user_balance(db, db_user, price, description, commit=False)
 
         if not success:
             await callback.answer(
@@ -1557,63 +1594,37 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
             )
             return
 
-        # Re-lock subscription after subtract_user_balance committed (released all locks)
-        db_user = await lock_user_for_pricing(db, db_user.id)
-        relock_result = await db.execute(
-            select(Subscription)
-            .where(Subscription.id == subscription.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        subscription = relock_result.scalar_one()
-
-        # Re-validate max device limit after re-lock
-        actual_current = subscription.device_limit or 1
-        actual_new = actual_current + devices_count
-        tariff_max_recheck = getattr(tariff, 'max_device_limit', None) if tariff else None
-        max_devices = tariff_max_recheck or (settings.MAX_DEVICES_LIMIT if settings.MAX_DEVICES_LIMIT > 0 else None)
-        if subscription.device_limit == 0 or (max_devices and actual_new > max_devices):
-            # Concurrent purchase exceeded limit — refund
-            user_refund = await db.execute(
-                select(User).where(User.id == db_user.id).with_for_update().execution_options(populate_existing=True)
-            )
-            refund_user = user_refund.scalar_one()
-            refund_user.balance_kopeks += price
-            await db.commit()
-            await callback.answer(
-                (
-                    texts.t('SUBSCRIPTION_UI_DEVICES_UNLIMITED_REFUND')
-                    if subscription.device_limit == 0
-                    else texts.t('SUBSCRIPTION_UI_DEVICE_LIMIT_REFUNDED').format(limit=max_devices)
-                ),
-                show_alert=True,
-            )
-            return
-
-        subscription.device_limit = actual_new
-        subscription.updated_at = datetime.now(UTC)
-        await db.commit()
-
-        # Реактивируем подписку если она была DISABLED/EXPIRED (например, после LIMITED/EXPIRED в RemnaWave)
         from app.database.crud.subscription import reactivate_subscription
+        from app.database.crud.transaction import emit_transaction_side_effects
+        from app.services.cispay_recurrent_guard import stage_cispay_cancellation
 
-        await reactivate_subscription(db, subscription)
-
-        subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
-
-        # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
-        panel_user_id = _get_panel_user_id(subscription, db_user)
-        if panel_user_id and subscription.status == 'active':
-            await subscription_service.enable_remnawave_user(panel_user_id)
-
-        await create_transaction(
+        transaction = await create_transaction(
             db=db,
             user_id=db_user.id,
             type=TransactionType.SUBSCRIPTION_PAYMENT,
             amount_kopeks=price,
-            description=f'Добавление {devices_count} устройств на {period_label}',
+            description=description,
+            commit=False,
         )
+        await stage_cispay_cancellation(db, subscription.id, reason='price_changed')
+        subscription.device_limit = current_devices + devices_count
+        subscription.updated_at = datetime.now(UTC)
+        await db.commit()
+        saved = True
+
+        await emit_transaction_side_effects(
+            db,
+            transaction,
+            amount_kopeks=price,
+            user_id=db_user.id,
+            type=TransactionType.SUBSCRIPTION_PAYMENT,
+            description=description,
+        )
+
+        # Реактивируем подписку если она была DISABLED/EXPIRED (например, после LIMITED/EXPIRED в RemnaWave)
+        await reactivate_subscription(db, subscription)
+
+        await _deliver_device_limit(db, subscription, db_user)
 
         await db.refresh(db_user)
         await db.refresh(subscription)
@@ -1651,8 +1662,12 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
         )
 
     except Exception as e:
+        await db.rollback()
         logger.error('Ошибка добавления устройств', error=e)
-        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(db_user.language))
+        if saved:
+            await answer_saved(callback, texts)
+        else:
+            await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(texts.language))
 
     await callback.answer()
 

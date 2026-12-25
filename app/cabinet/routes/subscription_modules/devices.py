@@ -115,6 +115,9 @@ async def _charge_and_add_devices(
         payment_method=PaymentMethod.BALANCE,
         commit=False,
     )
+    from app.services.cispay_recurrent_guard import stage_cispay_cancellation
+
+    await stage_cispay_cancellation(db, subscription.id, reason='price_changed')
     subscription.device_limit = (subscription.device_limit or 1) + devices
     await db.commit()
     await db.refresh(subscription)
@@ -323,6 +326,9 @@ async def purchase_devices_legacy(
     except Exception as e:
         logger.error('Failed to sync devices with RemnaWave (legacy endpoint)', error=e)
     await finish_paid_sync(db, synced, subscription, user)
+    from app.services.recurrent_amount import sync_recurrent_bindings_after_price_change
+
+    await sync_recurrent_bindings_after_price_change(db, subscription.id)
 
     # Отправляем уведомление админам
     try:
@@ -558,6 +564,9 @@ async def purchase_devices(
         except Exception as e:
             logger.error('Failed to sync devices with RemnaWave', error=e)
         await finish_paid_sync(db, synced, subscription, user)
+        from app.services.recurrent_amount import sync_recurrent_bindings_after_price_change
+
+        await sync_recurrent_bindings_after_price_change(db, subscription.id)
 
         await db.refresh(user)
 

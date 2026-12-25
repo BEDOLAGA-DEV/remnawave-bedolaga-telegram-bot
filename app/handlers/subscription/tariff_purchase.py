@@ -1,4 +1,5 @@
 from app.services.pricing_engine import PricingEngine, TariffSwitchPricingUnavailableError
+from app.services.remnawave_retry_queue import deliver_paid_change
 
 
 """Покупка подписки по тарифам."""
@@ -2703,33 +2704,14 @@ async def confirm_daily_tariff_purchase(
 
     # Обновляем пользователя в Remnawave
     # При покупке тарифа ВСЕГДА сбрасываем трафик в панели
-    try:
-        subscription_service = SubscriptionService()
-        _should_create = await should_create_panel_account(db, subscription, db_user)
-
-        if _should_create:
-            await subscription_service.create_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=True,
-                reset_reason='покупка суточного тарифа',
-            )
-        else:
-            await subscription_service.update_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=True,
-                reset_reason='покупка суточного тарифа',
-            )
-    except Exception as e:
-        logger.error('Ошибка обновления Remnawave', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        remnawave_retry_queue.enqueue(
-            subscription_id=subscription.id,
-            user_id=db_user.id,
-            action='create',
-        )
+    await deliver_paid_change(
+        SubscriptionService(),
+        db,
+        subscription,
+        db_user,
+        reset_traffic=True,
+        reset_reason='покупка суточного тарифа',
+    )
 
     # Отправляем уведомление админу
     try:
@@ -4481,33 +4463,14 @@ async def confirm_daily_tariff_switch(
         )
 
         # Обновляем пользователя в Remnawave (сброс трафика по админ-настройке)
-        try:
-            subscription_service = SubscriptionService()
-            _should_create = await should_create_panel_account(db, subscription, db_user)
-
-            if _should_create:
-                await subscription_service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='смена на суточный тариф',
-                )
-            else:
-                await subscription_service.update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_used_traffic,
-                    reset_reason='смена на суточный тариф',
-                )
-        except Exception as e:
-            logger.error('Ошибка обновления Remnawave', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=db_user.id,
-                action='create',
-            )
+        await deliver_paid_change(
+            SubscriptionService(),
+            db,
+            subscription,
+            db_user,
+            reset_traffic=reset_used_traffic,
+            reset_reason='смена на суточный тариф',
+        )
 
         # Гарантированный сброс устройств при смене тарифа
         await db.refresh(db_user)

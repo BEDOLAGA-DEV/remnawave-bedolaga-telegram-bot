@@ -1104,23 +1104,19 @@ class CasheraPaymentMixin:
 
             # Синк панели — последним: при сбое update_remnawave_user делает rollback,
             # экспайрящий сессию, а продление уже закоммичено.
-            subscription_id_for_log = subscription.id
-            try:
-                from app.services.subscription_service import SubscriptionService
+            from app.database.models import User
+            from app.services.remnawave_retry_queue import deliver_paid_change
+            from app.services.subscription_service import SubscriptionService
 
-                await SubscriptionService().update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
-                    reset_reason=f'Автопродление {settings.get_cashera_display_name()}',
-                )
-            except Exception as sync_error:  # best-effort: продление уже в БД
-                logger.warning(
-                    'Cashera: синк панели после автопродления не удался',
-                    error=str(sync_error),
-                    subscription_id=subscription_id_for_log,
-                    source=source,
-                )
+            await deliver_paid_change(
+                SubscriptionService(),
+                db,
+                subscription,
+                await db.get(User, record.user_id),
+                create=False,
+                reset_traffic=settings.RESET_TRAFFIC_ON_PAYMENT,
+                reset_reason=f'Автопродление {settings.get_cashera_display_name()}',
+            )
             return True
 
         if status in cr.CHARGE_FAILED:

@@ -427,9 +427,10 @@ class FortuneWheelService:
                 days_changed = prize_type == WheelPrizeType.SUBSCRIPTION_DAYS.value and not daily
                 traffic_changed = prize_type == WheelPrizeType.TRAFFIC_GB.value and current.traffic_limit_gb > 0
                 if spent_days or days_changed or traffic_changed:
-                    result = await SubscriptionService().update_remnawave_user(sync_db, current)
-                    if result is None:
-                        logger.warning('Wheel subscription panel sync did not complete', user_id=user_id)
+                    from app.services.remnawave_retry_queue import deliver_paid_change
+
+                    owner = await sync_db.get(User, user_id)
+                    await deliver_paid_change(SubscriptionService(), sync_db, current, owner, create=False)
         except Exception as error:
             logger.warning('Wheel subscription panel sync failed after committed spin', error=str(error))
 

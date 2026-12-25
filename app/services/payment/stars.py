@@ -417,30 +417,10 @@ class TelegramStarsMixin:
         except Exception as promo_error:
             logger.warning('Ошибка потребления промо-оффера при Stars оплате', user_id=user.id, error=promo_error)
 
-        try:
-            from app.services.subscription_service import SubscriptionService
+        from app.services.remnawave_retry_queue import deliver_paid_change
+        from app.services.subscription_service import SubscriptionService
 
-            subscription_service = SubscriptionService()
-            remnawave_user = await subscription_service.create_remnawave_user(
-                db,
-                subscription,
-            )
-            if remnawave_user:
-                await db.refresh(subscription)
-        except Exception as sync_error:  # pragma: no cover - диагностический лог
-            logger.error(
-                'Ошибка синхронизации подписки с RemnaWave для пользователя',
-                user_id=user.id,
-                sync_error=sync_error,
-                exc_info=True,
-            )
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='create',
-            )
+        await deliver_paid_change(SubscriptionService(), db, subscription, user, create=True)
 
         period_display = period_days
         if not period_display and getattr(subscription, 'start_date', None) and getattr(subscription, 'end_date', None):

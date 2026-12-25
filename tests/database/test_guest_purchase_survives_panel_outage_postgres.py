@@ -142,9 +142,7 @@ async def test_landing_delivery_is_not_repeated(postgres_database, monkeypatch, 
     monkeypatch.setattr(
         guest,
         'evaluate_guest_purchase_registration',
-        AsyncMock(
-            return_value=(None, RegistrationAccessDecision(True, RegistrationAccessReason.INVITE_ONLY_DISABLED))
-        ),
+        AsyncMock(return_value=(None, RegistrationAccessDecision(True, RegistrationAccessReason.INVITE_ONLY_DISABLED))),
     )
     async with postgres_session(postgres_database, list(Base.metadata.sorted_tables)) as db:
         user = await _seed(db, status=GuestPurchaseStatus.PAID.value, days_left=days_left)

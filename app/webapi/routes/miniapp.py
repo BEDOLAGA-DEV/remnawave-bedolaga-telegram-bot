@@ -82,7 +82,7 @@ from app.services.promocode_service import PromoCodeService
 from app.services.public_offer_service import PublicOfferService
 from app.services.rbac_bootstrap_service import is_user_admin_by_env
 from app.services.referral_reward_service import format_reward_total
-from app.services.remnawave_retry_queue import finish_paid_sync
+from app.services.remnawave_retry_queue import deliver_paid_change, finish_paid_sync
 from app.services.remnawave_service import (
     RemnaWaveConfigurationError,
     RemnaWaveService,
@@ -5785,19 +5785,8 @@ async def _push_subscription_update_or_enqueue(
     ``update_remnawave_user`` сообщает о неудаче как исключением, так и ``None``;
     в обоих случаях оплаченное изменение должно дойти до панели позже.
     """
-    try:
-        result = await SubscriptionService().update_remnawave_user(db, subscription, sync_squads=sync_squads)
-    except Exception as error:
-        logger.warning(
-            'Panel update failed after committed Mini App change; queued for retry',
-            subscription_id=subscription.id,
-            error_type=type(error).__name__,
-        )
-        result = None
-    if result is None:
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        remnawave_retry_queue.enqueue(subscription_id=subscription.id, user_id=user_id, action='update')
+    user = await db.get(User, user_id)
+    await deliver_paid_change(SubscriptionService(), db, subscription, user, create=False, sync_squads=sync_squads)
 
 
 def _ensure_classic_sales_mode() -> None:
@@ -6636,6 +6625,10 @@ async def update_subscription_devices_endpoint(
                 },
             )
 
+    from app.services.cispay_recurrent_guard import stage_cispay_cancellation
+    from app.services.recurrent_amount import sync_recurrent_bindings_after_price_change
+
+    await stage_cispay_cancellation(db, subscription.id, reason='price_changed')
     subscription.device_limit = new_devices
     subscription.updated_at = datetime.now(UTC)
     await db.commit()
@@ -6652,6 +6645,7 @@ async def update_subscription_devices_endpoint(
     except Exception as error:
         logger.error('Ошибка синхронизации с RemnaWave при докупке устройств', error=error)
     await finish_paid_sync(db, synced, subscription, user)
+    await sync_recurrent_bindings_after_price_change(db, subscription.id)
 
     await with_admin_notification_service(
         lambda service: service.send_subscription_update_notification(
@@ -8254,72 +8248,45 @@ async def toggle_daily_subscription_pause_endpoint(
             tariff
         )
         reset_reason = 'суточное списание (возобновление)' if reset_traffic else None
-        try:
-            service = SubscriptionService()
-            # Гейт «обновлять или создавать» обязан смотреть на ту же идентичность,
-            # которой оперирует синк: в multi-tariff панель-юзер привязан к подписке,
-            # а User.remnawave_id не заполняется вовсе. Гейт только по User здесь
-            # означал бы новый панельный дубль на каждом возобновлении.
-            _panel_user_id = (
-                subscription.remnawave_id
-                if settings.is_multi_tariff_enabled() and subscription.remnawave_id
-                else getattr(user, 'remnawave_id', None)
-            )
-            if _panel_user_id:
-                await service.update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_traffic,
-                    reset_reason=reset_reason,
-                    sync_squads=True,
-                )
-            else:
-                await service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_traffic,
-                    reset_reason=reset_reason,
-                )
-                # POST /api/users may ignore activeInternalSquads —
-                # follow up with PATCH to ensure internal squads are assigned
-                await db.refresh(user)
-                await db.refresh(subscription)
-                _created_panel_user_id = (
-                    subscription.remnawave_id
-                    if settings.is_multi_tariff_enabled() and subscription.remnawave_id
-                    else getattr(user, 'remnawave_id', None)
-                )
-                if _created_panel_user_id and subscription.connected_squads:
-                    try:
-                        # Досыл сквадов — часть того же события оплаты:
-                        # счётчик уже обнулён вызовом выше, второй раз не надо.
-                        await service.update_remnawave_user(
-                            db,
-                            subscription,
-                            reset_traffic=False,
-                            sync_squads=True,
-                        )
-                    except Exception as squad_err:
-                        logger.warning('Failed to sync squads after user creation (miniapp)', error=squad_err)
+        service = SubscriptionService()
 
-            if reset_traffic:
-                # Счётчик бота ведут по данным панели, но до ближайшего прохода
-                # мониторинга он показывал бы исчерпанный трафик.
-                subscription.traffic_used_gb = 0.0
-                await db.commit()
-                if was_limited:
-                    # PATCH сам по себе статус «трафик исчерпан» не снимает.
-                    await lift_panel_traffic_limit(db, subscription, service=service)
-        except Exception as e:
-            logger.error('Ошибка синхронизации с RemnaWave при возобновлении', error=e)
-            from app.services.remnawave_retry_queue import remnawave_retry_queue
+        # Гейт «обновлять или создавать» обязан смотреть на ту же идентичность,
+        # которой оперирует синк: в multi-tariff панель-юзер привязан к подписке,
+        # а User.remnawave_id не заполняется вовсе. Гейт только по User здесь
+        # означал бы новый панельный дубль на каждом возобновлении.
+        def panel_user_id():
+            if settings.is_multi_tariff_enabled() and subscription.remnawave_id:
+                return subscription.remnawave_id
+            return getattr(user, 'remnawave_id', None)
 
-            if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-                remnawave_retry_queue.enqueue(
-                    subscription_id=subscription.id,
-                    user_id=subscription.user_id,
-                    action='update',
-                )
+        create = not panel_user_id()
+        synced = await deliver_paid_change(
+            service,
+            db,
+            subscription,
+            user,
+            create=create,
+            reset_traffic=reset_traffic,
+            reset_reason=reset_reason,
+        )
+        if create and synced is not None:
+            # POST /api/users may ignore activeInternalSquads —
+            # follow up with PATCH to ensure internal squads are assigned
+            await db.refresh(user)
+            await db.refresh(subscription)
+            if panel_user_id() and subscription.connected_squads:
+                # Досыл сквадов — часть того же события оплаты:
+                # счётчик уже обнулён вызовом выше, второй раз не надо.
+                await deliver_paid_change(service, db, subscription, user, create=False)
+
+        if reset_traffic:
+            # Счётчик бота ведут по данным панели, но до ближайшего прохода
+            # мониторинга он показывал бы исчерпанный трафик.
+            subscription.traffic_used_gb = 0.0
+            await db.commit()
+            if was_limited and synced is not None:
+                # PATCH сам по себе статус «трафик исчерпан» не снимает.
+                await lift_panel_traffic_limit(db, subscription, service=service)
 
         # Send admin notification about daily subscription resume
         if resume_transaction is not None:

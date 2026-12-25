@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query as QueryParam, stat
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import User
+from app.services.remnawave_retry_queue import deliver_paid_change
 from app.services.subscription_service import SubscriptionService
 
 from ...dependencies import get_cabinet_db, get_current_cabinet_user
@@ -181,6 +182,13 @@ async def update_countries(
     from app.database.crud.user import lock_user_for_pricing
 
     user = await lock_user_for_pricing(db, user.id)
+    # Recompute under the lock: a parallel request may have bought the same servers.
+    await db.refresh(subscription, with_for_update=True)
+    current_countries = subscription.connected_squads or []
+    added = [c for c in selected_countries if c not in current_countries]
+    removed = [c for c in current_countries if c not in selected_countries]
+    if not added and not removed:
+        return {'message': 'No changes detected', 'connected_squads': current_countries}
 
     # Calculate cost for added servers
     total_cost = 0
@@ -223,59 +231,61 @@ async def update_countries(
             detail=f'Insufficient balance. Need {total_cost / 100:.2f} RUB, have {user.balance_kopeks / 100:.2f} RUB',
         )
 
-    # Deduct balance and update subscription
+    # Debit, payment record and servers go in one commit under the locks above.
+    transaction = None
+    description = f'Adding countries to subscription: {", ".join(added_names)}'
     if added and total_cost > 0:
-        success = await subtract_user_balance(db, user, total_cost, f'Adding countries: {", ".join(added_names)}')
+        success = await subtract_user_balance(db, user, total_cost, description, commit=False)
         if not success:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail='Failed to charge balance',
             )
 
-        await create_transaction(
+        transaction = await create_transaction(
             db=db,
             user_id=user.id,
             type=TransactionType.SUBSCRIPTION_PAYMENT,
             amount_kopeks=total_cost,
-            description=f'Adding countries to subscription: {", ".join(added_names)}',
+            description=description,
+            commit=False,
         )
 
-    # Add servers to subscription
+    subscription.connected_squads = selected_countries
+    subscription.updated_at = datetime.now(UTC)
+    await db.flush()
+
     if added:
         added_server_ids = await get_server_ids_by_uuids(db, added)
         if added_server_ids:
-            await add_subscription_servers(db, subscription, added_server_ids, added_server_prices)
             try:
-                await add_user_to_servers(db, added_server_ids)
+                async with db.begin_nested():
+                    await add_user_to_servers(db, added_server_ids)
             except Exception as e:
                 logger.error('Ошибка обновления счётчика серверов', error=e)
-
-    # Update connected squads
-    subscription.connected_squads = selected_countries
-    subscription.updated_at = datetime.now(UTC)
+            # Commits everything flushed so far, the debit included.
+            await add_subscription_servers(db, subscription, added_server_ids, added_server_prices)
     await db.commit()
 
-    # Sync with RemnaWave
-    try:
-        subscription_service = SubscriptionService()
-        _has_panel = (
-            getattr(subscription, 'remnawave_id', None)
-            if settings.is_multi_tariff_enabled()
-            else getattr(user, 'remnawave_id', None)
-        )
-        if _has_panel:
-            await subscription_service.update_remnawave_user(db, subscription, sync_squads=True)
-        else:
-            await subscription_service.create_remnawave_user(db, subscription)
-    except Exception as e:
-        logger.error('Failed to sync countries with RemnaWave', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
+    if transaction is not None:
+        from app.database.crud.transaction import emit_transaction_side_effects
 
-        remnawave_retry_queue.enqueue(
-            subscription_id=subscription.id,
+        await emit_transaction_side_effects(
+            db,
+            transaction,
+            amount_kopeks=total_cost,
             user_id=user.id,
-            action='update' if _has_panel else 'create',
+            type=TransactionType.SUBSCRIPTION_PAYMENT,
+            description=description,
         )
+
+    # Sync with RemnaWave; a failed panel is left to the retry queue.
+    _has_panel = (
+        getattr(subscription, 'remnawave_id', None)
+        if settings.is_multi_tariff_enabled()
+        else getattr(user, 'remnawave_id', None)
+    )
+    await deliver_paid_change(SubscriptionService(), db, subscription, user, create=not _has_panel)
 
     await db.refresh(subscription)
 
