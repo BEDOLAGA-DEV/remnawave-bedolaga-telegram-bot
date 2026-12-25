@@ -181,3 +181,50 @@ async def test_filtered_list_page_past_the_end_renders_the_last_page(monkeypatch
     ]
     await _open_card(state)
     assert card_back == ['admin_users_ready_to_renew_filter']
+
+
+async def _open_balance_list(monkeypatch, state: FSMContext) -> None:
+    monkeypatch.setattr(mod.UserService, 'get_users_page', AsyncMock(return_value=_page(2)))
+    await _unwrap(mod.show_users_list_by_balance)(
+        _callback('admin_users_balance_list_page_2'), ADMIN, MagicMock(), state, 2
+    )
+
+
+async def test_back_keeps_list_and_page_after_a_balance_change(monkeypatch, card_back):
+    monkeypatch.setattr(mod.UserService, 'update_user_balance', AsyncMock(return_value=True))
+    state = _state()
+    await _open_balance_list(monkeypatch, state)
+    await _unwrap(mod.start_balance_edit)(_callback('admin_user_balance_42'), ADMIN, state)
+    message = MagicMock(text='100')
+    message.answer = AsyncMock()
+
+    await _unwrap(mod.process_balance_edit)(message, SimpleNamespace(**vars(ADMIN), full_name='A'), state, MagicMock())
+    await _open_card(state)
+
+    assert card_back == ['admin_users_balance_list_page_2']
+
+
+async def test_cancelled_balance_change_keeps_the_list_and_stops_waiting_for_a_number(monkeypatch, card_back):
+    state = _state()
+    await _open_balance_list(monkeypatch, state)
+    await _unwrap(mod.start_balance_edit)(_callback('admin_user_balance_42'), ADMIN, state)
+
+    await _open_card(state)
+
+    assert card_back == ['admin_users_balance_list_page_2']
+    assert await state.get_state() != mod.AdminStates.editing_user_balance.state
+
+
+@pytest.mark.parametrize(
+    'waiting', ['extending_subscription', 'adding_traffic', 'granting_subscription', 'editing_user_devices']
+)
+async def test_leaving_a_subscription_prompt_stops_waiting_for_a_number(monkeypatch, waiting):
+    monkeypatch.setattr(mod, '_render_user_subscription_overview', AsyncMock(return_value=True))
+    for handler, data in (
+        (mod.show_user_subscription, 'admin_user_subscription_42'),
+        (mod.admin_select_user_subscription, 'admin_user_sub_select_42_7'),
+    ):
+        state = _state()
+        await state.set_state(getattr(mod.AdminStates, waiting))
+        await _unwrap(handler)(_callback(data), ADMIN, MagicMock(), state=state)
+        assert await state.get_state() is None
