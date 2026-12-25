@@ -343,6 +343,13 @@ def _get_method_defaults(*, include_disabled_sub_options: bool = False) -> dict:
             'default_max': settings.CASHERA_MAX_AMOUNT_KOPEKS,
             'available_sub_options': _get_cashera_sub_options(),
         },
+        'lolzteam': {
+            'default_display_name': settings.get_lolzteam_display_name(),
+            'is_configured': settings.is_lolzteam_enabled(),
+            'default_min': settings.LOLZTEAM_MIN_AMOUNT_KOPEKS,
+            'default_max': settings.LOLZTEAM_MAX_AMOUNT_KOPEKS,
+            'available_sub_options': None,
+        },
     }
 
 
@@ -420,6 +427,7 @@ DEFAULT_METHOD_ORDER = [
     'tabpay',
     'paritypay',
     'cashera',
+    'lolzteam',
 ]
 
 

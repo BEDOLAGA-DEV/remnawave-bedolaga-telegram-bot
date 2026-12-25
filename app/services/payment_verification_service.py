@@ -32,6 +32,7 @@ from app.database.models import (
     JupiterPayment,
     KassaAiPayment,
     LavaPayment,
+    LolzteamPayment,
     MulenPayPayment,
     Pal24Payment,
     ParityPayPayment,
@@ -100,6 +101,7 @@ SUPPORTED_MANUAL_CHECK_METHODS: frozenset[PaymentMethod] = frozenset(
         PaymentMethod.TABPAY,
         PaymentMethod.PARITYPAY,
         PaymentMethod.CASHERA,
+        PaymentMethod.LOLZTEAM,
         # ETOPLATEZHI / JUPITER / DONUT / LAVA — webhook-driven,
         # без API-метода синхронизации БД, manual check не реализован.
     }
@@ -132,6 +134,7 @@ SUPPORTED_AUTO_CHECK_METHODS: frozenset[PaymentMethod] = frozenset(
         PaymentMethod.TABPAY,
         PaymentMethod.PARITYPAY,
         PaymentMethod.CASHERA,
+        PaymentMethod.LOLZTEAM,
     }
 )
 
@@ -192,6 +195,8 @@ def method_display_name(method: PaymentMethod) -> str:
         return settings.get_tabpay_display_name()
     if method == PaymentMethod.PARITYPAY:
         return settings.get_paritypay_display_name()
+    if method == PaymentMethod.LOLZTEAM:
+        return settings.get_lolzteam_display_name()
     if method == PaymentMethod.TELEGRAM_STARS:
         return 'Telegram Stars'
     return method.value
@@ -251,6 +256,8 @@ def _method_is_enabled(method: PaymentMethod) -> bool:
         return settings.is_tabpay_enabled()
     if method == PaymentMethod.PARITYPAY:
         return settings.is_paritypay_enabled()
+    if method == PaymentMethod.LOLZTEAM:
+        return settings.is_lolzteam_enabled()
     return False
 
 
@@ -631,6 +638,14 @@ def _is_tabpay_pending(payment: TabPayPayment) -> bool:
     from app.services.payment.tabpay import TABPAY_PENDING_STATUSES
 
     return (payment.status or '').lower() in TABPAY_PENDING_STATUSES
+
+
+def _is_lolzteam_pending(payment: LolzteamPayment) -> bool:
+    if payment.is_paid:
+        return False
+    from app.services.payment.lolzteam import LOLZTEAM_PENDING_STATUSES
+
+    return (payment.status or '').lower() in LOLZTEAM_PENDING_STATUSES
 
 
 def _parse_cryptobot_amount_kopeks(payment: CryptoBotPayment) -> int:
@@ -1244,6 +1259,32 @@ async def _fetch_tabpay_payments(db: AsyncSession, cutoff: datetime) -> list[Pen
     return records
 
 
+async def _fetch_lolzteam_payments(db: AsyncSession, cutoff: datetime) -> list[PendingPayment]:
+    stmt = (
+        select(LolzteamPayment)
+        .options(selectinload(LolzteamPayment.user))
+        .where(LolzteamPayment.created_at >= cutoff)
+        .order_by(desc(LolzteamPayment.created_at))
+    )
+    result = await db.execute(stmt)
+    records: list[PendingPayment] = []
+    for payment in result.scalars().all():
+        if not _is_lolzteam_pending(payment):
+            continue
+        record = _build_record(
+            PaymentMethod.LOLZTEAM,
+            payment,
+            identifier=payment.order_id,
+            amount_kopeks=payment.amount_kopeks,
+            status=payment.status or '',
+            is_paid=bool(payment.is_paid),
+            expires_at=getattr(payment, 'expires_at', None),
+        )
+        if record:
+            records.append(record)
+    return records
+
+
 async def _fetch_anore_payments(db: AsyncSession, cutoff: datetime) -> list[PendingPayment]:
     stmt = (
         select(AnorePayment)
@@ -1477,6 +1518,7 @@ async def list_recent_pending_payments(
         await _fetch_cispay_payments(db, cutoff),
         await _fetch_cashera_payments(db, cutoff),
         await _fetch_tabpay_payments(db, cutoff),
+        await _fetch_lolzteam_payments(db, cutoff),
         await _fetch_payhot_payments(db, cutoff),
         await _fetch_anore_payments(db, cutoff),
         await _fetch_paritypay_payments(db, cutoff),
@@ -1827,6 +1869,21 @@ async def get_payment_record(
             expires_at=getattr(payment, 'expires_at', None),
         )
 
+    if method == PaymentMethod.LOLZTEAM:
+        payment = await db.get(LolzteamPayment, local_payment_id)
+        if not payment:
+            return None
+        await db.refresh(payment, attribute_names=['user'])
+        return _build_record(
+            method,
+            payment,
+            identifier=payment.order_id,
+            amount_kopeks=payment.amount_kopeks,
+            status=payment.status or '',
+            is_paid=bool(payment.is_paid),
+            expires_at=getattr(payment, 'expires_at', None),
+        )
+
     if method == PaymentMethod.PAYHOT:
         payment = await db.get(PayHotPayment, local_payment_id)
         if not payment:
@@ -2020,6 +2077,13 @@ async def run_manual_check(
             tabpay_payment = await db.get(TabPayPayment, local_payment_id)
             if tabpay_payment:
                 result = await payment_service.check_tabpay_payment_status(db, tabpay_payment.order_id)
+                payment = result.get('payment') if result else None
+            else:
+                payment = None
+        elif method == PaymentMethod.LOLZTEAM:
+            lolzteam_payment = await db.get(LolzteamPayment, local_payment_id)
+            if lolzteam_payment:
+                result = await payment_service.check_lolzteam_payment_status(db, lolzteam_payment.order_id)
                 payment = result.get('payment') if result else None
             else:
                 payment = None
