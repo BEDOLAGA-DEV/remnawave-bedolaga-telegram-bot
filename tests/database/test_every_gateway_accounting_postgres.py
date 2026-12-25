@@ -30,6 +30,13 @@ def _by_payload(method, payload):
     return call
 
 
+def _by_keyword(method, payload):
+    async def call(service, db, _payment):
+        return await getattr(service, method)(db, payload=dict(payload))
+
+    return call
+
+
 async def _form(service, db, _payment, *, method):
     extra = {'client_ip': '127.0.0.1'} if method == 'freekassa' else {}
     return await getattr(service, f'process_{method}_webhook')(
@@ -47,8 +54,9 @@ async def _stars(service, db, _payment):
 
 ORDER = {'order_id': 'o-1'}
 CIS = {'store_id': 'shop', 'payment_method': 'CARD', 'currency': 'RUB', 'is_sandbox': False}
+HOT_ID = '11111111-1111-4111-8111-111111111111'
 HOT = {
-    'id': 'p-1',
+    'id': HOT_ID,
     'merchant_order_reference': 'o-1',
     'amount_minor': str(PRICE),
     'currency': 'RUB',
@@ -122,7 +130,7 @@ GATEWAYS = {
     'riopay': (
         'RioPayPayment',
         ORDER,
-        _by_payload('process_riopay_webhook', {'id': 'p-1', 'externalId': 'o-1', 'status': 'COMPLETED', 'amount': RUB}),
+        _by_keyword('process_riopay_webhook', {'id': 'p-1', 'externalId': 'o-1', 'status': 'COMPLETED', 'amount': RUB}),
     ),
     'severpay': (
         'SeverPayPayment',
@@ -217,7 +225,7 @@ GATEWAYS = {
     ),
     'payhot': (
         'PayHotPayment',
-        {**ORDER, 'payhot_payment_id': 'p-1', 'payment_method': 'sbp'},
+        {**ORDER, 'payhot_payment_id': HOT_ID, 'payment_method': 'sbp'},
         _by_payload('process_payhot_callback', {'event_type': 'payment.succeeded', 'event_id': 'e-1', 'data': HOT}),
     ),
     'paritypay': (
@@ -275,6 +283,7 @@ def service(monkeypatch, cart_service):
     monkeypatch.setattr(payhot_service, 'get_payment', AsyncMock(return_value={'payment': HOT}))
     monkeypatch.setattr(currency_converter, 'usd_to_rub', AsyncMock(return_value=RUB))
     actor = PaymentService(None)
+    monkeypatch.setattr(actor, '_pal24_bill_confirmed_paid', AsyncMock(return_value=True))
     monkeypatch.setattr(actor, 'carts', cart_service, raising=False)
     return actor
 

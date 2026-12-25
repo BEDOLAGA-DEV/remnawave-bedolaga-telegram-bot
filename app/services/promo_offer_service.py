@@ -156,9 +156,12 @@ class PromoOfferService:
         except Exception as error:
             logger.warning('Панель не приняла тестовый доступ', subscription_id=subscription_id, error=error)
         # Отказ откатывает сессию: всё, что держит вызывающий, перечитываем.
+        from app.services.remnawave_retry_queue import refresh_expired_rows
+
         await db.rollback()
         for row in rows:
             await db.refresh(row)
+        await refresh_expired_rows(db)
         if squads.issubset({str(item) for item in subscription.connected_squads or []}):
             # С учётом трафика доступ сохраняется до обращения к панели — довезёт очередь.
             from app.services.remnawave_retry_queue import remnawave_retry_queue

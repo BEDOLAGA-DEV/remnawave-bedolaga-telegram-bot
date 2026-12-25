@@ -388,6 +388,27 @@ async def send_cart_notification_after_topup(
     авто-действия (ручное пополнение с выключенным уведомлением). Провайдеры
     оставляют значение по умолчанию.
     """
+    try:
+        return await _run_after_topup(user, amount_kopeks, db, bot, notify_email=notify_email)
+    finally:
+        # Отказ в оформлении откатывает сессию, а деньги уже зачислены: провайдер дальше
+        # читает пользователя и платёж, поэтому погашенные откатом строки перечитываем.
+        from app.services.remnawave_retry_queue import refresh_expired_rows
+
+        try:
+            await refresh_expired_rows(db)
+        except Exception as error:
+            logger.warning('Не удалось перечитать данные после пополнения', error=error)
+
+
+async def _run_after_topup(
+    user: Any,
+    amount_kopeks: int,
+    db: AsyncSession,
+    bot: Any | None,
+    *,
+    notify_email: bool,
+) -> bool:
     # Единственная общая точка после зачисления во ВСЕХ провайдерах — поэтому
     # email/WS-канал для юзеров без Telegram подключён здесь, а не в 18+
     # webhook-обработчиках. Уходит до автопокупки, чтобы уведомления пришли в

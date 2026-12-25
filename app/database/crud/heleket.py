@@ -92,7 +92,13 @@ async def get_heleket_payment_by_id(
 
 
 async def get_heleket_payment_by_id_for_update(db: AsyncSession, payment_id: int) -> HeleketPayment | None:
-    result = await db.execute(select(HeleketPayment).where(HeleketPayment.id == payment_id).with_for_update())
+    # Второе уведомление ждёт первое здесь и должно увидеть уже зачисленный платёж, а не свою старую копию.
+    result = await db.execute(
+        select(HeleketPayment)
+        .where(HeleketPayment.id == payment_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     return result.scalar_one_or_none()
 
 
