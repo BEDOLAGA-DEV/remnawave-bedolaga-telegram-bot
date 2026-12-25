@@ -61,8 +61,8 @@ def _patch_user_lookup(monkeypatch, db):
     monkeypatch.setattr(auth_routes, 'get_user_by_id', _get_user_by_id)
 
 
-async def _refresh(db, token: str):
-    return await auth_routes.refresh_token(RefreshTokenRequest(refresh_token=token), db=db)
+async def _refresh(db, token: str, *, rotate: bool = True):
+    return await auth_routes.refresh_token(RefreshTokenRequest(refresh_token=token, rotate=rotate), db=db)
 
 
 async def test_refresh_returns_a_new_refresh_token_and_retires_the_old(monkeypatch):
@@ -143,6 +143,38 @@ async def test_concurrent_refresh_within_grace_revokes_nothing(monkeypatch):
 
         # The tab that won the race keeps its session.
         assert (await _refresh(db, rotated.refresh_token)).refresh_token
+
+
+async def test_page_opened_before_an_update_keeps_its_token(monkeypatch):
+    """Старая вкладка новый токен не сохраняет: ей он не выдаётся, и повтор старого не выход."""
+    async with memory_session(monkeypatch, TABLES) as db:
+        _patch_user_lookup(monkeypatch, db)
+        user = await _user(db)
+        token = await _session(db, user)
+
+        for _ in range(2):
+            assert (await _refresh(db, token, rotate=False)).refresh_token == token
+        row = (await db.execute(select(CabinetRefreshToken))).scalar_one()
+        assert row.rotated_at is None
+        assert row.revoked_at is None
+
+        # После перезагрузки страницы новая версия меняет токен как обычно.
+        assert (await _refresh(db, token)).refresh_token != token
+
+
+async def test_replaced_token_is_refused_without_the_rotate_flag_too(monkeypatch):
+    async with memory_session(monkeypatch, TABLES) as db:
+        _patch_user_lookup(monkeypatch, db)
+        user = await _user(db)
+        old = await _session(db, user)
+        await _refresh(db, old)
+        row = (await db.execute(select(CabinetRefreshToken))).scalar_one()
+        row.rotated_at = datetime.now(UTC) - timedelta(minutes=5)
+        await db.commit()
+
+        with pytest.raises(HTTPException) as reuse:
+            await _refresh(db, old, rotate=False)
+        assert 'reuse' in reuse.value.detail
 
 
 async def test_logged_out_token_is_refused_without_revoking_others(monkeypatch):

@@ -2226,7 +2226,7 @@ async def refresh_token(
             detail='Refresh token is no longer valid',
         )
 
-    # Every refresh hands out a new refresh token; a replaced one presented again
+    # A client that stores it gets a new refresh token; a replaced one presented again
     # ends all sessions of the user (see session_lifecycle).
     try:
         rotated = await rotate_refresh_token(
@@ -2234,6 +2234,7 @@ async def refresh_token(
             request.refresh_token,
             user,
             auth_method=token_auth_method(payload),
+            replace=request.rotate,
         )
     except RefreshTokenRejected as rejected:
         raise HTTPException(

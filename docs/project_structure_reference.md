@@ -4328,7 +4328,7 @@
   Функции: `allowed`, `stub_terms` — Ответ эндпоинта собирается тем же get_referral_terms — здесь он не предмет., `options`
 - `tests/cabinet/test_refresh_rotation_reuse_detected.py` — Python-модуль
   Классы: нет
-  Функции: `test_refresh_returns_a_new_refresh_token_and_retires_the_old`, `test_rotation_keeps_the_absolute_session_expiry`, `test_reused_old_token_ends_every_session`, `test_concurrent_refresh_within_grace_revokes_nothing`, `test_logged_out_token_is_refused_without_revoking_others`, `test_logout_all_signs_out_every_session`, `test_revoke_all_leaves_other_users_alone`, `test_two_rotations_in_one_second_do_not_collide`, `test_email_change_and_unlink_reissue_after_revoking` — Email change and provider unlink end every session and hand the client a new one., `test_revocation_call_sites` — Email change, provider unlink and admin block all end the user's sessions.
+  Функции: `test_refresh_returns_a_new_refresh_token_and_retires_the_old`, `test_rotation_keeps_the_absolute_session_expiry`, `test_reused_old_token_ends_every_session`, `test_concurrent_refresh_within_grace_revokes_nothing`, `test_page_opened_before_an_update_keeps_its_token` — Старая вкладка новый токен не сохраняет: ей он не выдаётся, и повтор старого не выход., `test_replaced_token_is_refused_without_the_rotate_flag_too`, `test_logged_out_token_is_refused_without_revoking_others`, `test_logout_all_signs_out_every_session`, `test_revoke_all_leaves_other_users_alone`, `test_two_rotations_in_one_second_do_not_collide`, `test_email_change_and_unlink_reissue_after_revoking` — Email change and provider unlink end every session and hand the client a new one., `test_revocation_call_sites` — Email change, provider unlink and admin block all end the user's sessions.
 - `tests/cabinet/test_remnawave_import_fallback.py` — Python-модуль
   Классы: нет
   Функции: `test_fallback_is_usable_in_except_clause`
@@ -6164,7 +6164,7 @@
   Функции: `test_reload_daily_subscription_refetches_and_returns_loaded_object`, `test_reload_query_eager_loads_user_and_tariff` — The re-fetch must carry selectinload options for user AND tariff.
 - `tests/services/test_daily_resume_needs_full_price.py` — Python-модуль
   Классы: нет
-  Функции: `test_balance_below_daily_price_leaves_the_subscription_stopped`, `test_balance_covering_the_day_resumes_and_charges`, `test_group_discount_counts_when_checking_the_balance` — Цена — та же, что у списания: со скидкой группы 10 % 27 ₽ хватает., `test_paid_day_still_running_resumes_without_balance` — Оплаченные сутки ещё идут: возобновление не требует денег.
+  Функции: `test_balance_below_daily_price_leaves_the_subscription_stopped`, `test_balance_covering_the_day_resumes_and_charges`, `test_group_discount_counts_when_checking_the_balance` — Цена — та же, что у списания: со скидкой группы 10 % 27 ₽ хватает., `test_paid_day_still_running_resumes_without_balance` — Оплаченные сутки ещё идут: возобновление не требует денег., `test_expired_by_the_panel_sync_is_not_switched_on_without_money` — Синхронизация помечает остановленную подписку истёкшей: без денег она остаётся остановленной.
 - `tests/services/test_daily_resume_promo_group.py` — Python-модуль
   Классы: нет
   Функции: `test_cabinet_toggle_with_promo_group`, `test_miniapp_resume_with_promo_group`
