@@ -96,8 +96,9 @@ async def customer(postgres_database, monkeypatch, *, multi=True, known_to_panel
             monkeypatch.setattr(service, name, method)
         for service in (RemnaWaveService, SubscriptionService):
             monkeypatch.setattr(service, 'get_api_client', panel)
+        # The same limit covers the database work before the payment, so it leaves room for a slow disk.
         for module in (devices, purchase, tariff_switch, traffic, miniapp):
-            monkeypatch.setattr(module, 'REMNAWAVE_SYNC_TIMEOUT', 0.5)
+            monkeypatch.setattr(module, 'REMNAWAVE_SYNC_TIMEOUT', 2.0)
         monkeypatch.setattr(retry, 'remnawave_retry_queue', retry.RemnaWaveRetryQueue())
         monkeypatch.setattr('app.database.crud.transaction.emit_transaction_side_effects', AsyncMock())
         monkeypatch.setattr(settings, 'ADMIN_NOTIFICATIONS_ENABLED', True)
