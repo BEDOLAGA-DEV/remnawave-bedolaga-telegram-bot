@@ -24,8 +24,8 @@ from app.database.crud.tariff import get_tariff_by_id
 from app.database.crud.transaction import create_transaction
 from app.database.crud.user import subtract_user_balance
 from app.database.models import TransactionType, User
-from app.services.panel_sync import should_create_panel_account
 from app.services.pricing_engine import pricing_engine
+from app.services.remnawave_retry_queue import deliver_paid_change
 from app.services.remnawave_service import RemnaWaveService
 from app.services.subscription_service import SubscriptionService
 from app.services.user_cart_service import user_cart_service
@@ -389,32 +389,19 @@ async def purchase_traffic(
     # HTTP-ответ открытым (из-за чего кнопка оплаты в кабинете крутится «бесконечно»).
     # Если синк не уложился в бюджет — отдаём ответ сразу, а синк уходит в
     # remnawave_retry_queue (та же ветка обработки, что и при ошибке).
-    try:
-        subscription_service = SubscriptionService()
-        _should_create = await should_create_panel_account(db, subscription, user)
-
-        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
-            if _should_create:
-                await subscription_service.create_remnawave_user(db, subscription)
-            else:
-                await subscription_service.update_remnawave_user(db, subscription)
-                if subscription.status == 'active':
-                    _enable_panel_user_id = (
-                        subscription.remnawave_id
-                        if settings.is_multi_tariff_enabled()
-                        else getattr(user, 'remnawave_id', None)
-                    )
-                    if _enable_panel_user_id:
-                        await subscription_service.enable_remnawave_user(_enable_panel_user_id)
-    except Exception as e:
-        logger.error('Failed to sync traffic with RemnaWave', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        remnawave_retry_queue.enqueue(
-            subscription_id=subscription.id,
-            user_id=user.id,
-            action='create' if _should_create else 'update',
+    subscription_service = SubscriptionService()
+    synced = await deliver_paid_change(subscription_service, db, subscription, user, timeout=REMNAWAVE_SYNC_TIMEOUT)
+    if synced is not None and subscription.status == 'active':
+        # PATCH сам по себе статус «трафик исчерпан» может не снять.
+        _enable_panel_user_id = (
+            subscription.remnawave_id if settings.is_multi_tariff_enabled() else getattr(user, 'remnawave_id', None)
         )
+        if _enable_panel_user_id:
+            try:
+                async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
+                    await subscription_service.enable_remnawave_user(_enable_panel_user_id)
+            except TimeoutError:
+                logger.warning('Panel enable after traffic purchase timed out', subscription_id=subscription.id)
 
     await db.refresh(user)
     await db.refresh(subscription)
@@ -631,7 +618,6 @@ async def switch_traffic_package(
 
     # Get available packages
     packages = settings.get_traffic_packages()
-    current_pkg = next((p for p in packages if p['gb'] == current_traffic and p.get('enabled', True)), None)
     new_pkg = next((p for p in packages if p['gb'] == new_traffic and p.get('enabled', True)), None)
 
     if not new_pkg:
@@ -641,7 +627,9 @@ async def switch_traffic_package(
         )
 
     # Calculate price difference (only charge for upgrade)
-    current_price = current_pkg['price'] if current_pkg else 0
+    # Докупки оплачены отдельно: вместе с ними лимит не совпал бы ни с одним пакетом,
+    # и доплата превратилась бы в полную цену нового.
+    current_price = settings.get_traffic_price(max(0, current_traffic - (subscription.purchased_traffic_gb or 0)))
     new_price = new_pkg['price']
 
     payment_transaction = None
@@ -717,28 +705,9 @@ async def switch_traffic_package(
 
     await finish_traffic_purchase(db, subscription, payment_transaction)
 
-    # Sync with RemnaWave (time-bounded — see REMNAWAVE_SYNC_TIMEOUT; product is
-    # already committed, defer slow syncs to remnawave_retry_queue).
-    _should_create = False
-    try:
-        subscription_service = SubscriptionService()
-        _should_create = await should_create_panel_account(db, subscription, user)
-
-        async with asyncio.timeout(REMNAWAVE_SYNC_TIMEOUT):
-            if _should_create:
-                await subscription_service.create_remnawave_user(db, subscription)
-            else:
-                await subscription_service.update_remnawave_user(db, subscription)
-    except Exception as e:
-        logger.error('Failed to sync traffic switch with RemnaWave', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        if hasattr(subscription, 'id') and hasattr(subscription, 'user_id'):
-            remnawave_retry_queue.enqueue(
-                subscription_id=subscription.id,
-                user_id=subscription.user_id,
-                action='create' if _should_create else 'update',
-            )
+    # Sync with RemnaWave (time-bounded — see REMNAWAVE_SYNC_TIMEOUT): the change is
+    # already committed, a slow or failing panel is left to remnawave_retry_queue.
+    await deliver_paid_change(SubscriptionService(), db, subscription, user, timeout=REMNAWAVE_SYNC_TIMEOUT)
 
     await db.refresh(user)
     await db.refresh(subscription)

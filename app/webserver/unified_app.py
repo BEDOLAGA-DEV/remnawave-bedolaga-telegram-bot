@@ -15,8 +15,10 @@ from starlette.middleware import Middleware
 
 from app.cabinet.apple_iap import apple_iap_only_router
 from app.config import settings
+from app.localization.texts import get_texts
 from app.services.disposable_email_service import disposable_email_service
 from app.services.payment_service import PaymentService
+from app.services.traffic_accounting import AccountingConflict
 from app.webapi.dependencies import has_valid_api_token
 from app.webapi.docs import add_docs_endpoints
 
@@ -102,8 +104,23 @@ def _create_base_app(lifespan: Any = None) -> FastAPI:
                 app.include_router(apple_iap_only_router)
 
     _install_body_limit(app)
+    app.add_exception_handler(AccountingConflict, _traffic_accounting_busy)
     _attach_docs_alias(app, app.docs_url)
     return app
+
+
+async def _traffic_accounting_busy(request: Request, error: Exception) -> JSONResponse:
+    """Nothing was charged: accounting refuses before the money moves, and a retry is safe."""
+    logger.warning('Traffic accounting refused the request', path=request.url.path, error=str(error))
+    return JSONResponse(
+        {
+            'detail': {
+                'code': 'traffic_accounting_busy',
+                'message': get_texts(settings.DEFAULT_LANGUAGE).t('SUBSCRIPTION_UI_TRAFFIC_BALANCE_RETRY'),
+            }
+        },
+        status_code=status.HTTP_409_CONFLICT,
+    )
 
 
 def _install_body_limit(app: FastAPI) -> None:

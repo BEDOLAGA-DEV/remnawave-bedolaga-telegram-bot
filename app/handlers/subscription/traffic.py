@@ -1,5 +1,6 @@
 import math
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from aiogram import types
 from aiogram.fsm.context import FSMContext
@@ -1165,17 +1166,29 @@ async def execute_switch_traffic(
         return
 
     from app.database.crud.user import lock_user_for_pricing
+    from app.services.remnawave_retry_queue import deliver_paid_change
+    from app.services.traffic_accounting import AccountingConflict
+    from app.services.traffic_accounting_service import change_managed_tariff_locked
+    from app.services.traffic_purchase_service import finish_traffic_purchase, prepare_user_tariff_switch
 
-    db_user = await lock_user_for_pricing(db, db_user.id)
-
-    texts = get_texts(db_user.language)
-    # Re-resolve after lock since db_user was refreshed
     subscription, _ = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
         return
     if await _reject_traffic_switch(callback, texts, db, subscription):
         return
     if await _reject_unoffered_switch_package(callback, texts, new_traffic_gb):
+        return
+    # Учёт трафика сводится до списания: он сам берёт блокировки User → Subscription и
+    # держит их до commit. Новый пакет ниже заменяет базу и в панели, а не только в боте.
+    try:
+        subscription, accounting_panel = await prepare_user_tariff_switch(db, subscription)
+    except (AccountingConflict, ValueError) as error:
+        await db.rollback()
+        logger.warning('Смена пакета трафика отложена', error=error)
+        await callback.answer(texts.t('SUBSCRIPTION_UI_TRAFFIC_BALANCE_RETRY'), show_alert=True)
+        return
+    db_user = await lock_user_for_pricing(db, db_user.id)
+    if subscription.user_id != db_user.id or await _reject_traffic_switch(callback, texts, db, subscription):
         return
     current_traffic = subscription.traffic_limit_gb
     if new_traffic_gb == current_traffic:
@@ -1243,26 +1256,19 @@ async def execute_switch_traffic(
         subscription.purchased_traffic_gb = 0
         subscription.traffic_reset_at = None  # Сбрасываем дату сброса трафика
         subscription.updated_at = datetime.now(UTC)
-
-        await db.commit()
-
-        if payment_transaction is not None:
-            from app.database.crud.transaction import emit_transaction_side_effects
-
-            await emit_transaction_side_effects(
-                db,
-                payment_transaction,
-                amount_kopeks=price_difference,
-                user_id=db_user.id,
-                type=TransactionType.SUBSCRIPTION_PAYMENT,
-                description=payment_transaction.description,
+        if accounting_panel is not None:
+            operation = payment_transaction.id if payment_transaction is not None else uuid4().hex
+            await change_managed_tariff_locked(
+                db, subscription, accounting_panel, operation_key=f'classic-traffic:{operation}', reset_base=False
             )
 
         # Реактивируем подписку если она была DISABLED/EXPIRED (например, после LIMITED/EXPIRED в RemnaWave)
-        await reactivate_subscription(db, subscription)
+        await reactivate_subscription(db, subscription, commit=False)
+        await db.commit()
+        await finish_traffic_purchase(db, subscription, payment_transaction)
 
         subscription_service = SubscriptionService()
-        await subscription_service.update_remnawave_user(db, subscription)
+        synced = await deliver_paid_change(subscription_service, db, subscription, db_user, create=False)
 
         # Явно включаем пользователя на панели (PATCH может не снять LIMITED-статус)
         _en_panel_id = (
@@ -1270,7 +1276,7 @@ async def execute_switch_traffic(
             if settings.is_multi_tariff_enabled() and subscription.remnawave_id
             else db_user.remnawave_id
         )
-        if _en_panel_id and subscription.status == 'active':
+        if synced is not None and _en_panel_id and subscription.status == 'active':
             await subscription_service.enable_remnawave_user(_en_panel_id)
 
         await db.refresh(db_user)

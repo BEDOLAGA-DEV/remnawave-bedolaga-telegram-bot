@@ -221,6 +221,9 @@ async def test_traffic_switch_execute_refuses_fixed_traffic_mode(monkeypatch, tr
 async def test_traffic_switch_execute_charges_current_price_not_callback_price(monkeypatch, traffic_env):
     sub = _sub()
     _resolve(monkeypatch, traffic_module, sub)
+    monkeypatch.setattr(
+        'app.services.traffic_purchase_service.prepare_user_tariff_switch', AsyncMock(return_value=(sub, None))
+    )
     callback = _callback('confirm_switch_traffic_100_1')
 
     await traffic_module.execute_switch_traffic(callback, traffic_env.user, AsyncMock(), None)

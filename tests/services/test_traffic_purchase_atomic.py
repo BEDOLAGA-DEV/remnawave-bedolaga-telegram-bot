@@ -217,7 +217,7 @@ async def test_purchase_commits_debit_package_and_ledger_together(monkeypatch, f
         monkeypatch.setattr(Settings, 'is_traffic_topup_enabled', lambda self: True)
         monkeypatch.setattr(Settings, 'get_traffic_topup_packages', lambda self: [{'gb': 5, 'price': 100}])
         monkeypatch.setattr(traffic, 'resolve_subscription', AsyncMock(return_value=sub))
-        monkeypatch.setattr(traffic, 'should_create_panel_account', AsyncMock(return_value=False))
+        monkeypatch.setattr('app.services.panel_sync.should_create_panel_account', AsyncMock(return_value=False))
         monkeypatch.setattr(traffic, 'SubscriptionService', lambda: AsyncMock())
         monkeypatch.setattr(
             traffic, '_apply_addon_discount', lambda *args: {'discounted': 100, 'percent': 0, 'discount': 0}
