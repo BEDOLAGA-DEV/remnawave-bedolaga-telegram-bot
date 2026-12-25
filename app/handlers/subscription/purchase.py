@@ -8,7 +8,9 @@ from aiogram import Dispatcher, F, types
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import InaccessibleMessage, InlineKeyboardButton, InlineKeyboardMarkup
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.database.crud.subscription import (
@@ -42,6 +44,7 @@ from app.keyboards.inline import (
 from app.localization.texts import Texts, get_texts
 from app.services.admin_notification_service import AdminNotificationService
 from app.services.pricing_engine import pricing_engine
+from app.services.remnawave_retry_queue import deliver_paid_change
 from app.services.remnawave_service import RemnaWaveConfigurationError
 from app.services.subscription_auto_purchase_service import ADDON_CART_MODES
 from app.services.subscription_checkout_service import (
@@ -1611,6 +1614,11 @@ async def return_to_saved_cart(callback: types.CallbackQuery, state: FSMContext,
     await callback.answer(texts.t('SUBSCRIPTION_UI_CART_RESTORED'))
 
 
+def _paid_until_stamp(subscription: Subscription) -> int:
+    """Срок, который клиент видел на экране продления: после оплаты он другой."""
+    return int(subscription.end_date.timestamp())
+
+
 async def handle_extend_subscription(
     callback: types.CallbackQuery,
     db_user: User,
@@ -1837,7 +1845,9 @@ async def handle_extend_subscription(
 
     await callback.message.edit_text(
         message_text,
-        reply_markup=get_extend_subscription_keyboard_with_prices(db_user.language, renewal_prices),
+        reply_markup=get_extend_subscription_keyboard_with_prices(
+            db_user.language, renewal_prices, _paid_until_stamp(subscription)
+        ),
         parse_mode='HTML',
     )
 
@@ -1853,7 +1863,9 @@ async def confirm_extend_subscription(
             show_alert=True,
         )
         return
-    days = int(callback.data.split('_')[2])
+    # extend_period_{days}_{paid_until}
+    parts = callback.data.split('_')
+    days = int(parts[2])
     texts = get_texts(db_user.language)
 
     # Block classic subscription renewal when tariff mode is active
@@ -1868,6 +1880,12 @@ async def confirm_extend_subscription(
     available_renewal_periods = settings.get_available_renewal_periods()
     if days not in available_renewal_periods:
         await callback.answer(texts.t('RENEWAL_PERIOD_NOT_AVAILABLE'), show_alert=True)
+        return
+
+    if len(parts) < 4:
+        # Кнопка из старого сообщения не знает срока, и повтор по ней не отличить
+        # от нового продления: не списываем, а показываем свежий экран.
+        await handle_extend_subscription(callback, db_user, db, state)
         return
 
     if settings.is_multi_tariff_enabled():
@@ -1899,6 +1917,20 @@ async def confirm_extend_subscription(
     from app.services.subscription_renewal_service import SubscriptionRenewalChargeError, SubscriptionRenewalService
 
     db_user = await lock_user_for_pricing(db, db_user.id)
+    # Первое нажатие могло продлить подписку, пока второе ждало кошелёк.
+    subscription = await db.scalar(
+        select(Subscription)
+        .where(Subscription.id == subscription.id, Subscription.user_id == db_user.id)
+        .options(selectinload(Subscription.tariff))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if subscription is None:
+        await callback.answer(texts.t('SUBSCRIPTION_UI_NO_ACTIVE_SUBSCRIPTION'), show_alert=True)
+        return
+    if parts[3:] != [str(_paid_until_stamp(subscription))]:
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
+        return
     months_in_period = calculate_months_from_days(days)
 
     try:
@@ -2413,10 +2445,15 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
         await callback.answer()
         return
 
-    purchase_completed = False
-    from sqlalchemy import select
+    # Состояние заказа забирает первое нажатие, пока держит кошелёк: второе дождётся
+    # блокировки, увидит пустой заказ и ничего не спишет.
+    if await state.get_data() != data:
+        await callback.answer(texts.t('PAYMENT_BUTTON_USED'), show_alert=True)
+        return
+    await state.clear()
 
-    from app.database.models import Subscription
+    purchase_completed = False
+    user_id = db_user.id
 
     existing_subscription = db_user.subscription
     if existing_subscription is not None:
@@ -2429,7 +2466,6 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
             )
         ).scalar_one()
     managed_purchase = getattr(existing_subscription, 'traffic_accounting_mode', None) in ('managed', 'migrating')
-    atomic_purchase = managed_purchase or bool(existing_subscription and existing_subscription.is_trial)
     purchase_language = db_user.language
 
     try:
@@ -2440,7 +2476,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
             f'Покупка подписки на {data["period_days"]} дней',
             consume_promo_offer=promo_offer_discount_value > 0,
             mark_as_paid_subscription=True,
-            commit=not atomic_purchase,
+            commit=False,
         )
 
         if not success:
@@ -2507,7 +2543,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                         payment_method='balance',
                         first_payment_amount_kopeks=final_price,
                         first_paid_period_days=period_days,
-                        commit=not atomic_purchase,
+                        commit=False,
                     )
                     logger.info(
                         'Записана конверсия: дн. триал → дн. платная за ₽',
@@ -2550,10 +2586,10 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                     data['countries'] = selected_countries  # чтобы далее использовать фактический список стран
 
             if not selected_countries:
-                texts = get_texts(db_user.language)
+                await db.rollback()
                 await callback.message.edit_text(
                     texts.t('COUNTRIES_MINIMUM_REQUIRED'),
-                    reply_markup=get_back_keyboard(db_user.language),
+                    reply_markup=get_back_keyboard(purchase_language),
                 )
                 await callback.answer()
                 return
@@ -2588,29 +2624,6 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
 
             existing_subscription.traffic_used_gb = 0.0
 
-            if atomic_purchase:
-                transaction = await create_transaction(
-                    db=db,
-                    user_id=db_user.id,
-                    type=TransactionType.SUBSCRIPTION_PAYMENT,
-                    amount_kopeks=final_price,
-                    description=f'Подписка на {period_days} дней ({months_in_period} мес)',
-                    commit=False,
-                )
-                if managed_purchase:
-                    from app.services.traffic_base_grant_service import stage_paid_base_grant
-
-                    # A trial's usage never carries into the paid quota; otherwise
-                    # the global payment-reset setting decides (#3384).
-                    await stage_paid_base_grant(
-                        db,
-                        existing_subscription,
-                        operation_key=f'classic-purchase:{transaction.id}',
-                        reset_base=bool(settings.RESET_TRAFFIC_ON_PAYMENT or was_trial_conversion),
-                    )
-
-            await db.commit()
-            await db.refresh(existing_subscription)
             subscription = existing_subscription
 
         else:
@@ -2635,10 +2648,10 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                 # Проверяем, была ли это покупка через интерфейс стран, и если да, то требуем хотя бы одну страну
                 # Если в данных явно указано, что это интерфейс стран, или есть другие признаки - требуем страну
                 # Для упрощения - проверим, что страна обязательна, если идет через UI стран
-                texts = get_texts(db_user.language)
+                await db.rollback()
                 await callback.message.edit_text(
                     texts.t('COUNTRIES_MINIMUM_REQUIRED'),
-                    reply_markup=get_back_keyboard(db_user.language),
+                    reply_markup=get_back_keyboard(purchase_language),
                 )
                 await callback.answer()
                 return
@@ -2650,19 +2663,46 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                 device_limit=resolved_device_limit,
                 connected_squads=new_subscription_countries,
                 traffic_gb=final_traffic_gb,
+                commit=False,
             )
 
-        if atomic_purchase:
-            from app.database.crud.transaction import emit_transaction_side_effects
+        purchase_description = f'Подписка на {period_days} дней ({months_in_period} мес)'
+        transaction = await create_transaction(
+            db=db,
+            user_id=user_id,
+            type=TransactionType.SUBSCRIPTION_PAYMENT,
+            amount_kopeks=final_price,
+            description=purchase_description,
+            commit=False,
+        )
+        if managed_purchase:
+            from app.services.traffic_base_grant_service import stage_paid_base_grant
 
-            await emit_transaction_side_effects(
+            # A trial's usage never carries into the paid quota; otherwise
+            # the global payment-reset setting decides (#3384).
+            await stage_paid_base_grant(
                 db,
-                transaction,
-                amount_kopeks=final_price,
-                user_id=db_user.id,
-                type=TransactionType.SUBSCRIPTION_PAYMENT,
-                description=f'Подписка на {period_days} дней ({months_in_period} мес)',
+                subscription,
+                operation_key=f'classic-purchase:{transaction.id}',
+                reset_base=bool(settings.RESET_TRAFFIC_ON_PAYMENT or was_trial_conversion),
             )
+
+        # Списание, срок и запись об оплате — одним коммитом: параллельный платёж
+        # не вклинится между ними, а сбой не оставит списание без подписки.
+        await db.commit()
+        purchase_completed = True
+        await db.refresh(subscription)
+
+        from app.database.crud.transaction import emit_transaction_side_effects
+
+        await emit_transaction_side_effects(
+            db,
+            transaction,
+            amount_kopeks=final_price,
+            user_id=user_id,
+            type=TransactionType.SUBSCRIPTION_PAYMENT,
+            description=purchase_description,
+        )
 
         from app.database.crud.server_squad import add_user_to_servers, get_server_ids_by_uuids
         from app.database.crud.subscription import add_subscription_servers
@@ -2670,10 +2710,15 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
         server_ids = await get_server_ids_by_uuids(db, data.get('countries', []))
 
         if server_ids:
-            await add_subscription_servers(db, subscription, server_ids, server_prices)
-            await add_user_to_servers(db, server_ids)
-
-            logger.info('Сохранены цены серверов за весь период', server_prices=server_prices)
+            try:
+                await add_subscription_servers(db, subscription, server_ids, server_prices)
+                await add_user_to_servers(db, server_ids)
+                logger.info('Сохранены цены серверов за весь период', server_prices=server_prices)
+            except Exception as error:
+                # Подписка уже оплачена: сбой учёта серверов не должен оставить её без панели.
+                await db.rollback()
+                await db.refresh(subscription)
+                logger.error('Не удалось сохранить цены серверов покупки', error=error)
 
         await db.refresh(db_user)
 
@@ -2684,49 +2729,15 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
         else:
             _should_create = not getattr(db_user, 'remnawave_id', None)
 
-        if _should_create:
-            remnawave_user = await subscription_service.create_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=True,
-                reset_reason='покупка подписки',
-            )
-        else:
-            remnawave_user = await subscription_service.update_remnawave_user(
-                db,
-                subscription,
-                reset_traffic=True,
-                reset_reason='покупка подписки',
-                sync_squads=True,
-            )
-
-        if not remnawave_user:
-            logger.error('Не удалось создать/обновить RemnaWave пользователя', telegram_id=db_user.telegram_id)
-            try:
-                remnawave_user = await subscription_service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=True,
-                    reset_reason='покупка подписки (повторная попытка)',
-                )
-            except Exception as retry_error:
-                logger.error('Повторная попытка создания RemnaWave пользователя не удалась', error=retry_error)
-                from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-                remnawave_retry_queue.enqueue(
-                    subscription_id=subscription.id,
-                    user_id=db_user.id,
-                    action='create',
-                )
-
-        if not atomic_purchase:
-            transaction = await create_transaction(
-                db=db,
-                user_id=db_user.id,
-                type=TransactionType.SUBSCRIPTION_PAYMENT,
-                amount_kopeks=final_price,
-                description=f'Подписка на {period_days} дней ({months_in_period} мес)',
-            )
+        remnawave_user = await deliver_paid_change(
+            subscription_service,
+            db,
+            subscription,
+            db_user,
+            create=_should_create,
+            reset_traffic=True,
+            reset_reason='покупка подписки',
+        )
 
         try:
             notification_service = AdminNotificationService(callback.bot)
@@ -2879,7 +2890,6 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                 reply_markup=get_back_keyboard(db_user.language),
             )
 
-        purchase_completed = True
         logger.info(
             'Пользователь купил подписку на дней за ₽',
             telegram_id=db_user.telegram_id,
@@ -2888,19 +2898,21 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
         )
 
     except asyncio.CancelledError:
-        if atomic_purchase:
-            await db.rollback()
+        await db.rollback()
         raise
     except Exception as e:
-        if atomic_purchase:
-            await db.rollback()
-        logger.error('Ошибка покупки подписки', error=e)
-        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(purchase_language))
+        await db.rollback()
+        logger.error('Ошибка покупки подписки', error=e, paid=purchase_completed)
+        if purchase_completed:
+            from .common import answer_saved
+
+            await answer_saved(callback, texts)
+        else:
+            await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(purchase_language))
 
     if purchase_completed:
-        await clear_subscription_checkout_draft(db_user.id)
+        await clear_subscription_checkout_draft(user_id)
 
-    await state.clear()
     await callback.answer()
 
 
@@ -2947,6 +2959,7 @@ async def create_paid_subscription_with_traffic_mode(
     device_limit: int | None,
     connected_squads: list[str],
     traffic_gb: int | None = None,
+    commit: bool = True,
 ):
     from app.config import settings
 
@@ -2966,6 +2979,7 @@ async def create_paid_subscription_with_traffic_mode(
         traffic_limit_gb=traffic_limit_gb,
         connected_squads=connected_squads,
         update_server_counters=False,
+        commit=commit,
     )
 
     if device_limit is not None:
@@ -3261,21 +3275,16 @@ async def handle_toggle_daily_subscription_pause(callback: types.CallbackQuery, 
                 if settings.is_multi_tariff_enabled() and subscription.remnawave_id
                 else getattr(db_user, 'remnawave_id', None)
             )
-            if _panel_user_id:
-                await subscription_service.update_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_traffic,
-                    reset_reason=reset_reason,
-                    sync_squads=True,
-                )
-            else:
-                await subscription_service.create_remnawave_user(
-                    db,
-                    subscription,
-                    reset_traffic=reset_traffic,
-                    reset_reason=reset_reason,
-                )
+            synced = await deliver_paid_change(
+                subscription_service,
+                db,
+                subscription,
+                db_user,
+                create=not _panel_user_id,
+                reset_traffic=reset_traffic,
+                reset_reason=reset_reason,
+            )
+            if synced is not None and not _panel_user_id:
                 # POST может игнорировать activeInternalSquads — отправляем PATCH
                 await db.refresh(db_user)
                 _panel_user_id = (
@@ -3284,19 +3293,11 @@ async def handle_toggle_daily_subscription_pause(callback: types.CallbackQuery, 
                     else getattr(db_user, 'remnawave_id', None)
                 )
                 if _panel_user_id and subscription.connected_squads:
-                    try:
-                        # Досыл сквадов — часть того же события оплаты:
-                        # счётчик уже обнулён вызовом выше, второй раз не надо.
-                        await subscription_service.update_remnawave_user(
-                            db,
-                            subscription,
-                            reset_traffic=False,
-                            sync_squads=True,
-                        )
-                    except Exception as patch_err:
-                        logger.warning('Не удалось синхронизировать сквады после создания', error=patch_err)
+                    # Досыл сквадов — часть того же события оплаты:
+                    # счётчик уже обнулён вызовом выше, второй раз не надо.
+                    await deliver_paid_change(subscription_service, db, subscription, db_user, create=False)
 
-            if reset_traffic:
+            if synced is not None and reset_traffic:
                 # Счётчик бота ведут по данным панели, но до ближайшего прохода
                 # мониторинга он показывал бы исчерпанный трафик.
                 subscription.traffic_used_gb = 0.0
@@ -3305,7 +3306,9 @@ async def handle_toggle_daily_subscription_pause(callback: types.CallbackQuery, 
                     # PATCH сам по себе статус «трафик исчерпан» не снимает.
                     await lift_panel_traffic_limit(db, subscription, service=subscription_service)
             logger.info(
-                '✅ Синхронизировано с Remnawave после возобновления суточной подписки', subscription_id=subscription.id
+                'Синхронизация с Remnawave после возобновления суточной подписки',
+                subscription_id=subscription.id,
+                synced=synced is not None,
             )
         except Exception as e:
             logger.error('Ошибка синхронизации с Remnawave при возобновлении', error=e)
@@ -4729,9 +4732,6 @@ async def _extend_simple_tariff_subscription(
     subscription: Subscription,
 ):
     """Renew the attached tariff without applying classic purchase defaults."""
-    from sqlalchemy import select
-    from sqlalchemy.orm import selectinload
-
     from app.database.crud.user import lock_user_for_pricing
     from app.services.subscription_renewal_service import SubscriptionRenewalChargeError, SubscriptionRenewalService
 
@@ -4844,10 +4844,7 @@ async def _extend_existing_subscription(
     from app.services.subscription_service import SubscriptionService
 
     db_user = await lock_user_for_pricing(db, db_user.id)
-    from sqlalchemy import select
-
     from app.database.crud.subscription import extend_subscription
-    from app.database.models import Subscription
 
     current_subscription = (
         await db.execute(
@@ -5001,26 +4998,15 @@ async def _extend_existing_subscription(
 
     # Обновляем пользователя в Remnawave
     subscription_service = SubscriptionService()
-    try:
-        remnawave_result = await subscription_service.update_remnawave_user(
-            db,
-            current_subscription,
-            reset_traffic=reset_traffic,
-            reset_reason='продление подписки',
-        )
-        if remnawave_result:
-            logger.info('✅ RemnaWave обновлен успешно')
-        else:
-            logger.error('⚠ ОШИБКА ОБНОВЛЕНИЯ REMNAWAVE')
-    except Exception as e:
-        logger.error('⚠ ИСКЛЮЧЕНИЕ ПРИ ОБНОВЛЕНИИ REMNAWAVE', error=e)
-        from app.services.remnawave_retry_queue import remnawave_retry_queue
-
-        remnawave_retry_queue.enqueue(
-            subscription_id=current_subscription.id,
-            user_id=db_user.id,
-            action='update',
-        )
+    await deliver_paid_change(
+        subscription_service,
+        db,
+        current_subscription,
+        db_user,
+        create=False,
+        reset_traffic=reset_traffic,
+        reset_reason='продление подписки',
+    )
 
     # Отправляем уведомление админу
     try:

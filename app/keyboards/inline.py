@@ -3379,7 +3379,8 @@ def get_specific_app_keyboard(
     )
 
 
-def get_extend_subscription_keyboard_with_prices(language: str, prices: dict) -> InlineKeyboardMarkup:
+def get_extend_subscription_keyboard_with_prices(language: str, prices: dict, paid_until: int) -> InlineKeyboardMarkup:
+    """``paid_until`` — срок подписки на момент показа: по нему повторное нажатие отличают от нового."""
     texts = get_texts(language)
     keyboard = []
 
@@ -3421,7 +3422,7 @@ def get_extend_subscription_keyboard_with_prices(language: str, prices: dict) ->
             add_exclamation=False,
         )
 
-        keyboard.append([InlineKeyboardButton(text=button_text, callback_data=f'extend_period_{days}')])
+        keyboard.append([InlineKeyboardButton(text=button_text, callback_data=f'extend_period_{days}_{paid_until}')])
 
     keyboard.append([InlineKeyboardButton(text=texts.BACK, callback_data='menu_subscription')])
 

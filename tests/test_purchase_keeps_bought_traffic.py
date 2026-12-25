@@ -134,7 +134,8 @@ async def test_classic_purchase_keeps_active_packages_and_honours_reset_setting(
         state = SimpleNamespace(
             get_data=AsyncMock(
                 return_value={'period_days': 30, 'total_price': 1000, 'devices': 2, 'countries': ['test-squad']}
-            )
+            ),
+            clear=AsyncMock(),
         )
         callback = SimpleNamespace(message=SimpleNamespace(edit_text=AsyncMock()), answer=AsyncMock())
         operation = m.confirm_purchase(callback, state, user, db)
