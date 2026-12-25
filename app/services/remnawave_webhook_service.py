@@ -158,6 +158,10 @@ _ADMIN_TORRENT_BLOCKER_EVENTS: dict[str, str] = {
 _ADMIN_NODE_CONNECTION_EVENTS = frozenset({'node.connection_lost', 'node.connection_restored'})
 
 
+class TrafficMigrationPending(Exception):
+    """The subscription has not finished moving to managed traffic accounting."""
+
+
 class RemnaWaveWebhookService:
     """Processes incoming webhooks from RemnaWave backend."""
 
@@ -445,6 +449,15 @@ class RemnaWaveWebhookService:
                 await db.rollback()
             except Exception:
                 pass
+            return True
+        except TrafficMigrationPending:
+            # The next attempt of the migration reads the account from the panel, status included.
+            logger.warning(
+                'RemnaWave webhook skipped: traffic accounting migration is unfinished',
+                event_name=event_name,
+                user_id=user_id,
+            )
+            await db.rollback()
             return True
         except Exception:
             logger.exception(
@@ -1294,6 +1307,23 @@ class RemnaWaveWebhookService:
             subscription=subscription,
         )
 
+    @staticmethod
+    async def _settled_accounting_mode(db, subscription) -> str | None:
+        """Accounting mode, after waiting for a migration that is under way.
+
+        The migration changes the panel account while it holds the accounting lease,
+        and the panel reports that change back before the migration commits.
+        """
+        mode = getattr(subscription, 'traffic_accounting_mode', None)
+        if mode != 'migrating':
+            return mode
+        from app.services.traffic_accounting_service import lock_accounting_subscription
+
+        subscription, _ = await lock_accounting_subscription(db, subscription.id)
+        if subscription.traffic_accounting_mode == 'migrating':
+            raise TrafficMigrationPending
+        return subscription.traffic_accounting_mode
+
     async def _reconcile_managed_status_event(self, db, subscription, *, detect_quota_drift=False):
         """Treat a managed status webhook as a hint to fetch current state.
 
@@ -1303,11 +1333,9 @@ class RemnaWaveWebhookService:
         hand in the panel is still overwritten by the projection, but the admins
         hear about it once a day per subscription.
         """
-        mode = getattr(subscription, 'traffic_accounting_mode', None)
-        if mode not in ('managed', 'migrating'):
+        if await self._settled_accounting_mode(db, subscription) != 'managed':
             return None
         from app.services.subscription_service import SubscriptionService
-        from app.services.traffic_accounting import AccountingConflict
         from app.services.traffic_accounting_service import (
             _fresh_panel,
             lock_accounting_subscription,
@@ -1316,8 +1344,6 @@ class RemnaWaveWebhookService:
         )
         from app.services.traffic_accounting_store import load_account
 
-        if mode == 'migrating':
-            raise AccountingConflict('Traffic accounting migration is not complete')
         subscription, grace_open = await lock_accounting_subscription(db, subscription.id)
         async with SubscriptionService().get_api_client() as api:
             panel = await _fresh_panel(db, api, subscription)
@@ -1544,13 +1570,9 @@ class RemnaWaveWebhookService:
             logger.info('Webhook user.traffic_reset: подписка не найдена в БД (уже удалена), пропуск', user_id=user.id)
             return
 
-        mode = getattr(subscription, 'traffic_accounting_mode', None)
-        if mode in ('managed', 'migrating'):
-            from app.services.traffic_accounting import AccountingConflict
+        if await self._settled_accounting_mode(db, subscription) == 'managed':
             from app.services.traffic_accounting_service import refresh_managed_account
 
-            if mode == 'migrating':
-                raise AccountingConflict('Traffic accounting migration is not complete')
             # Webhooks may be duplicated or delayed. Read actual cumulative usage;
             # a counter reset is never an entitlement grant or an enable request.
             await refresh_managed_account(db, subscription)

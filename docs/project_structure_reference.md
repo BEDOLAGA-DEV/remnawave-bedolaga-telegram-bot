@@ -1933,7 +1933,7 @@
   Классы: `RemnaWaveAutoSyncStatus`, `FullSyncAlreadyRunning` (1 методов), `RemnaWaveAutoSyncService` (12 методов)
   Функции: `is_full_sync_running`, `perform_full_sync` — Полная синхронизация — одна для бота, кабинета и расписания., `sync_servers_from_panel` — Сквады панели → серверы бота; кеш стран сбрасывается.
 - `app/services/remnawave_webhook_service.py` — Python-модуль
-  Классы: `RemnaWaveWebhookService` (53 методов)
+  Классы: `TrafficMigrationPending`, `RemnaWaveWebhookService` (54 методов)
   Функции: нет
 - `app/services/reporting_service.py` — Python-модуль
   Классы: `ReportingServiceError`, `ReportPeriod`, `ReportPeriodRange`, `ReportingService` (22 методов)
@@ -4900,6 +4900,9 @@
 - `tests/database/test_panel_import_subscription_identity_postgres.py` — Python-модуль
   Классы: нет
   Функции: `single_tariff`, `test_created_from_panel_carries_panel_id`, `test_update_from_panel_binds_row_left_empty_by_old_import`, `test_migration_binds_only_unambiguous_rows`
+- `tests/database/test_panel_webhook_during_traffic_migration_postgres.py` — Python-модуль
+  Классы: нет
+  Функции: `test_the_event_waits_for_the_running_migration`, `test_an_interrupted_migration_leaves_the_subscription_to_the_next_attempt`
 - `tests/database/test_parallel_purchases_add_both_periods_postgres.py` — Python-модуль
   Классы: нет
   Функции: `test_two_paid_renewals_at_once_add_both_periods`, `test_two_paid_conversions_of_a_trial_add_both_periods`, `test_disabled_in_the_panel_meanwhile_stays_disabled`
