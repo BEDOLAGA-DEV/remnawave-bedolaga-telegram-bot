@@ -629,7 +629,9 @@ async def _ensure_required_channels(telegram_id: int) -> None:
         return
     from app.services.channel_subscription_service import channel_subscription_service
 
-    channels_with_status = await channel_subscription_service.get_channels_with_status(telegram_id)
+    channels_with_status = await channel_subscription_service.get_channels_with_status(
+        telegram_id, recheck_missing=True
+    )
     is_subscribed = all(ch['is_subscribed'] for ch in channels_with_status) if channels_with_status else True
     if not is_subscribed:
         raise HTTPException(

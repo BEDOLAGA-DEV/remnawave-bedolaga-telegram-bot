@@ -271,7 +271,9 @@ async def get_current_cabinet_user(
             if not is_user_admin_by_env(user).is_admin:
                 from app.services.channel_subscription_service import channel_subscription_service
 
-                channels_with_status = await channel_subscription_service.get_channels_with_status(user.telegram_id)
+                channels_with_status = await channel_subscription_service.get_channels_with_status(
+                    user.telegram_id, recheck_missing=True
+                )
                 is_subscribed = (
                     all(ch['is_subscribed'] for ch in channels_with_status) if channels_with_status else True
                 )
