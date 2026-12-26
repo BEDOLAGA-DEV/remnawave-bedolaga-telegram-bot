@@ -424,6 +424,10 @@ def _request_timeout() -> aiohttp.ClientTimeout:
     )
 
 
+def _blank_to_none(value: str | None) -> str | None:
+    return (value or '').strip() or None
+
+
 class RemnaWaveAPI:
     # Remnawave 2.8.0 удалил POST /api/system/tools/happ/encrypt (панель теперь
     # генерирует crypt-ссылки на клиенте своего subpage). Клиент создаётся на каждый
@@ -455,7 +459,9 @@ class RemnaWaveAPI:
     # значение — сессия и event loop, на котором она создана. Без переиспользования каждый
     # вызов панели выполнял TLS-handshake заново и разгонял рост RSS у `rw-api` под HTTPS.
     # Сессия годна только на своём loop: на другом (тесты, asyncio.run в скриптах) она
-    # пересоздаётся. Живёт одна запись — при смене URL или ключа старая сессия закрывается.
+    # пересоздаётся. После смены URL или ключа прежняя сессия не закрывается: по ней ещё
+    # могут идти запросы. Простаивающие соединения закроет keepalive_timeout, саму сессию —
+    # close_shared_sessions().
     _shared_sessions: ClassVar[dict[tuple, tuple[aiohttp.ClientSession, asyncio.AbstractEventLoop]]] = {}
 
     @classmethod
@@ -493,13 +499,15 @@ class RemnaWaveAPI:
         caddy_token: str | None = None,
         auth_type: str = 'api_key',
     ):
-        self.base_url = base_url.rstrip('/')
-        self.api_key = api_key
-        self.secret_key = secret_key
-        self.username = username
-        self.password = password
-        self.caddy_token = caddy_token
-        self.auth_type = auth_type.lower() if auth_type else 'api_key'
+        # Пустая строка из `.env` и незаданное значение — одно и то же подключение:
+        # сервисы читают настройки по-разному, а сессия у них должна быть общая.
+        self.base_url = base_url.strip().rstrip('/')
+        self.api_key = api_key.strip()
+        self.secret_key = _blank_to_none(secret_key)
+        self.username = _blank_to_none(username)
+        self.password = _blank_to_none(password)
+        self.caddy_token = _blank_to_none(caddy_token)
+        self.auth_type = (_blank_to_none(auth_type) or 'api_key').lower()
         self.session: aiohttp.ClientSession | None = None
         self.authenticated = False
 
@@ -624,11 +632,16 @@ class RemnaWaveAPI:
 
         # Проверка и вставка без await между ними — атомарны в пределах loop, лок не нужен.
         session = self._build_session()
-        outdated = list(shared.values())
-        shared.clear()
+        unusable = {
+            old_key: old_entry
+            for old_key, old_entry in shared.items()
+            if old_entry[1] is not loop or old_entry[0].closed
+        }
+        for old_key in unusable:
+            del shared[old_key]
         shared[key] = (session, loop)
 
-        for old_session, old_loop in outdated:
+        for old_session, old_loop in unusable.values():
             await RemnaWaveAPI._dispose_session(old_session, old_loop)
         return session
 

@@ -14,6 +14,7 @@ from app.services.news_media_service import (
     delete_media_file,
     detect_file_type,
     ensure_upload_dirs,
+    is_storage_error,
     save_image,
     save_video,
 )
@@ -96,9 +97,8 @@ async def upload_media(
         )
 
     upload_path = settings.get_media_upload_path()
-    await asyncio.to_thread(ensure_upload_dirs, upload_path)
-
     try:
+        await asyncio.to_thread(ensure_upload_dirs, upload_path)
         if media_type == 'image':
             saved = await save_image(
                 data,
@@ -109,6 +109,16 @@ async def upload_media(
         else:
             saved = await save_video(data, upload_path)
     except (ValueError, OSError, PILImage.DecompressionBombError) as exc:
+        if is_storage_error(exc):
+            logger.error(
+                'Upload folder is not writable: check permissions and free space',
+                upload_path=str(upload_path),
+                error=str(exc),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail='Upload folder is not writable. Check its permissions and free space on the server.',
+            ) from None
         logger.warning('Failed to save uploaded media', media_type=media_type, error=str(exc))
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

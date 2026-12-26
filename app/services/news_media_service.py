@@ -99,6 +99,14 @@ def ensure_upload_dirs(upload_path: Path) -> None:
         (upload_path / subdir).mkdir(parents=True, exist_ok=True)
 
 
+def is_storage_error(exc: BaseException) -> bool:
+    """The disk refused (permissions, no space), as opposed to Pillow rejecting the file.
+
+    Pillow raises plain ``OSError`` for broken images, but without ``errno``.
+    """
+    return isinstance(exc, OSError) and exc.errno is not None
+
+
 MediaType = Literal['image', 'video']
 
 
