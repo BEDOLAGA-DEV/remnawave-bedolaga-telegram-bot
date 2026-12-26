@@ -39,7 +39,7 @@ from app.services.panel_sync import should_create_panel_account
 from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.subscription_service import SubscriptionService
 from app.services.user_cart_service import user_cart_service
-from app.utils.pricing_utils import drop_kopeks
+from app.utils.whole_rubles import drop_kopeks
 
 from ...dependencies import get_cabinet_db, get_current_cabinet_user
 from ...schemas.subscription import DevicePurchaseRequest

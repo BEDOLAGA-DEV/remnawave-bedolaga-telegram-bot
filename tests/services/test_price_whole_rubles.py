@@ -10,11 +10,8 @@ import pytest
 
 from app.config import settings
 from app.services.pricing_engine import PricingEngine
-from app.utils.pricing_utils import (
-    calculate_period_device_cost,
-    calculate_prorated_price,
-    drop_kopeks,
-)
+from app.utils.pricing_utils import calculate_period_device_cost, calculate_prorated_price
+from app.utils.whole_rubles import drop_kopeks
 
 
 @pytest.fixture

@@ -7,6 +7,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.utils.whole_rubles import drop_kopeks
 
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -14,16 +15,6 @@ if TYPE_CHECKING:  # pragma: no cover
     from app.services.pricing_engine import RenewalPricing
 
 logger = structlog.get_logger(__name__)
-
-
-def drop_kopeks(price_kopeks: int) -> int:
-    """Цена без копеек при PRICE_WHOLE_RUBLES_ENABLED: вниз до целого рубля.
-
-    Суммы меньше рубля не трогаем, чтобы цена не стала нулевой.
-    """
-    if not settings.PRICE_WHOLE_RUBLES_ENABLED or price_kopeks < 100:
-        return price_kopeks
-    return price_kopeks - price_kopeks % 100
 
 
 def calculate_months_from_days(days: int) -> int:

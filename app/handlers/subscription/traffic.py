@@ -38,9 +38,9 @@ from app.states import SubscriptionStates
 from app.utils.legacy_subscription import is_legacy_subscription
 from app.utils.pricing_utils import (
     calculate_prorated_price,
-    drop_kopeks,
 )
 from app.utils.subscription_time import local_days_until
+from app.utils.whole_rubles import drop_kopeks
 
 from .common import (
     _get_period_hint_from_subscription,

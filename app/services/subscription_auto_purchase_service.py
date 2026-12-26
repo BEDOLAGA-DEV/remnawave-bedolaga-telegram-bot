@@ -67,13 +67,14 @@ from app.services.traffic_reset_policy import (
 )
 from app.services.user_cart_service import cart_saved_at, user_cart_service
 from app.utils.formatters import format_days_declension
-from app.utils.pricing_utils import drop_kopeks, format_period_description
+from app.utils.pricing_utils import format_period_description
 from app.utils.subscription_utils import (
     resolve_daily_devices_billing_version,
     resolve_tariff_cart_traffic,
     resolve_tariff_purchase_device_limit,
 )
 from app.utils.timezone import format_local_datetime
+from app.utils.whole_rubles import drop_kopeks
 
 
 logger = structlog.get_logger(__name__)

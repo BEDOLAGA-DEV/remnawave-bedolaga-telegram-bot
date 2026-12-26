@@ -138,7 +138,6 @@ from app.utils.pricing_utils import (
     apply_percentage_discount,
     calculate_price_per_month,
     calculate_prorated_price,
-    drop_kopeks,
     format_period_description,
 )
 from app.utils.promo_offer import get_user_active_promo_discount_percent
@@ -159,6 +158,7 @@ from app.utils.user_utils import (
     get_effective_referral_commission_percent,
     get_user_referral_summary,
 )
+from app.utils.whole_rubles import drop_kopeks
 
 from ..dependencies import get_db_session
 from ..schemas.miniapp import (
