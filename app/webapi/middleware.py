@@ -24,8 +24,13 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
                 response = await call_next(request)
                 return response
             except (TimeoutError, ConnectionRefusedError, OSError, OperationalError, InterfaceError) as e:
+                # Only filesystem calls put a path into the exception; sockets and drivers do not.
+                is_file_error = isinstance(e, OSError) and e.filename is not None
                 logger.error(
-                    'Database connection error while handling request',
+                    'File system error while handling request'
+                    if is_file_error
+                    else 'Database connection error while handling request',
+                    error_type=type(e).__name__,
                     method=request.method,
                     path=request.url.path,
                     e=str(e)[:200],

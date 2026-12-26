@@ -1744,7 +1744,7 @@
   Функции: `send_nalogo_receipt_notifications` — Отправляет чек NaloGO покупателю и дублирует его в админский топик чеков.
 - `app/services/news_media_service.py` — Python-модуль
   Классы: `SavedMedia`
-  Функции: `ensure_upload_dirs` — Create images/, videos/, thumbnails/ subdirectories under upload_path., `detect_file_type` — Detect media type and extension from magic bytes., `save_image` — Validate, resize, and save an image file. Runs PIL operations in a thread., `save_video` — Validate and save a video file. Runs I/O in a thread., `delete_media_file` — Delete a media file by filename with path traversal protection.
+  Функции: `ensure_upload_dirs` — Create images/, videos/, thumbnails/ subdirectories under upload_path., `is_storage_error` — The disk refused (permissions, no space), as opposed to Pillow rejecting the file., `detect_file_type` — Detect media type and extension from magic bytes., `save_image` — Validate, resize, and save an image file. Runs PIL operations in a thread., `save_video` — Validate and save a video file. Runs I/O in a thread., `delete_media_file` — Delete a media file by filename with path traversal protection.
 - `app/services/notification_delivery_service.py` — Python-модуль
   Классы: `NotificationDeliveryService` (25 методов)
   Функции: нет
@@ -4455,6 +4455,9 @@
 - `tests/cabinet/test_unlink_forgets_provider_email.py` — Python-модуль
   Классы: нет
   Функции: `test_unlink_forgets_the_email_that_only_this_provider_attested`, `test_unlink_keeps_the_email_once_a_password_made_it_a_login`, `test_unlink_keeps_an_email_verified_elsewhere`, `test_unlinking_another_provider_leaves_the_email_alone`
+- `tests/cabinet/test_upload_storage_errors.py` — Python-модуль
+  Классы: нет
+  Функции: `test_unwritable_folder_is_named`, `test_broken_image_is_still_a_bad_file`, `test_request_log_names_the_failed_side`
 - `tests/cabinet/test_user_status_target_hierarchy.py` — Python-модуль
   Классы: нет
   Функции: `rbac`, `test_moderator_cannot_act_on_equal_or_higher_staff`, `test_env_owner_account_is_never_a_target`, `test_moderator_still_manages_regular_users`, `test_env_owner_manages_db_superadmin`

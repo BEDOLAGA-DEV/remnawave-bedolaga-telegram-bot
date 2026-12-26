@@ -211,7 +211,7 @@ async def upload_banner(
     """Баннер розыгрыша: то же хранилище MEDIA_UPLOAD_DIR, что у новостей. Только изображения."""
     from PIL import Image as PILImage
 
-    from app.services.news_media_service import detect_file_type, ensure_upload_dirs, save_image
+    from app.services.news_media_service import detect_file_type, ensure_upload_dirs, is_storage_error, save_image
     from app.utils.public_url import public_url
 
     max_bytes = settings.MEDIA_MAX_IMAGE_SIZE_MB * _BYTES_PER_MB
@@ -230,12 +230,21 @@ async def upload_banner(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail={'code': 'unsupported_media_type'}
         )
     upload_path = settings.get_media_upload_path()
-    await asyncio.to_thread(ensure_upload_dirs, upload_path)
     try:
+        await asyncio.to_thread(ensure_upload_dirs, upload_path)
         saved = await save_image(
             data, upload_path, max_dim=settings.MEDIA_IMAGE_MAX_DIMENSION, quality=settings.MEDIA_JPEG_QUALITY
         )
     except (ValueError, OSError, PILImage.DecompressionBombError) as exc:
+        if is_storage_error(exc):
+            logger.error(
+                'Нет записи в папку загрузок: проверьте права и свободное место',
+                upload_path=str(upload_path),
+                error=str(exc),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail={'code': 'media_storage_unavailable'}
+            ) from None
         logger.warning('Не удалось сохранить баннер розыгрыша', error=str(exc))
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail={'code': 'media_processing_failed'}
