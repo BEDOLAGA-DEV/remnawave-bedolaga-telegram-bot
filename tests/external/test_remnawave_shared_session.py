@@ -72,15 +72,47 @@ async def test_close_shared_sessions_closes_and_clears_everything():
     assert RemnaWaveAPI._shared_sessions == {}
 
 
-async def test_changed_credentials_close_the_outdated_session():
+async def test_changed_credentials_get_their_own_session_and_keep_the_one_in_use():
     async with _api(api_key='old-key') as old:
-        old_session = old.session
-    async with _api(api_key='new-key') as new:
-        new_session = new.session
+        async with _api(api_key='new-key') as new:
+            assert new.session is not old.session
+        # Запрос со старым ключом ещё не закончен: закрывать его сессию нельзя.
+        assert not old.session.closed
+        old_session, new_session = old.session, new.session
 
-    assert new_session is not old_session
+    await RemnaWaveAPI.close_shared_sessions()
     assert old_session.closed
-    assert len(RemnaWaveAPI._shared_sessions) == 1
+    assert new_session.closed
+
+
+@pytest.mark.parametrize('blank', ['', '   '])
+async def test_blank_and_missing_settings_are_the_same_connection(blank):
+    """Пустая настройка читается как пустая строка, а часть сервисов передаёт None."""
+    optional = ('secret_key', 'username', 'password', 'caddy_token')
+    from_env = RemnaWaveAPI('http://panel.local', 'key', **dict.fromkeys(optional, blank))
+    async with from_env, _api() as cleaned:
+        assert cleaned.session is from_env.session
+
+    await RemnaWaveAPI.close_shared_sessions()
+
+
+async def test_services_share_one_session_when_env_values_are_blank(monkeypatch):
+    from app.services.account_merge_service import _get_remnawave_api
+    from app.services.remnawave_service import RemnaWaveService
+    from app.services.subscription_service import SubscriptionService
+
+    monkeypatch.setattr(settings, 'REMNAWAVE_API_URL', 'http://panel.local')
+    monkeypatch.setattr(settings, 'REMNAWAVE_API_KEY', 'key')
+    for name in ('SECRET_KEY', 'USERNAME', 'PASSWORD', 'CADDY_TOKEN'):
+        monkeypatch.setattr(settings, f'REMNAWAVE_{name}', '')
+
+    async with (
+        RemnaWaveService().get_api_client() as panel,
+        SubscriptionService().get_api_client() as subscriptions,
+        _get_remnawave_api() as merge,
+    ):
+        assert panel.session is subscriptions.session is merge.session
+        assert not panel.session.closed
 
     await RemnaWaveAPI.close_shared_sessions()
 
