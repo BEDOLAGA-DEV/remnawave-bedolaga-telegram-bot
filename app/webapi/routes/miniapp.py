@@ -158,6 +158,7 @@ from app.utils.user_utils import (
     get_effective_referral_commission_percent,
     get_user_referral_summary,
 )
+from app.utils.whole_rubles import drop_kopeks
 
 from ..dependencies import get_db_session
 from ..schemas.miniapp import (
@@ -6338,7 +6339,7 @@ async def update_subscription_traffic_endpoint(
 
     payment_transaction = None
     if price_difference_per_month > 0:
-        total_price_difference = max(100, int(price_difference_per_month * days_remaining / 30))
+        total_price_difference = max(100, drop_kopeks(int(price_difference_per_month * days_remaining / 30)))
         if getattr(user, 'balance_kopeks', 0) < total_price_difference:
             missing = total_price_difference - getattr(user, 'balance_kopeks', 0)
             raise HTTPException(

@@ -74,6 +74,7 @@ from app.utils.subscription_utils import (
     resolve_tariff_purchase_device_limit,
 )
 from app.utils.timezone import format_local_datetime
+from app.utils.whole_rubles import drop_kopeks
 
 
 logger = structlog.get_logger(__name__)
@@ -1966,7 +1967,7 @@ async def _auto_add_devices(
         devices_price_per_month,
         devices_discount_percent,
     )
-    price_kopeks = int(discounted_per_month * days_left / 30)
+    price_kopeks = drop_kopeks(int(discounted_per_month * days_left / 30))
     price_kopeks = max(100, price_kopeks)
 
     if price_kopeks != cart_price_kopeks:

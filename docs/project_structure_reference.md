@@ -2740,6 +2740,9 @@
 - `app/utils/websocket_errors.py` — Python-модуль
   Классы: нет
   Функции: `is_client_gone` — Ушёл ли клиент — или это настоящая ошибка, которую надо показать.
+- `app/utils/whole_rubles.py` — Python-модуль
+  Классы: нет
+  Функции: `drop_kopeks` — Цена без копеек при PRICE_WHOLE_RUBLES_ENABLED: вниз до целого рубля.
 
 ### app/webapi
 
@@ -6642,6 +6645,9 @@
 - `tests/services/test_platega_subscription_service.py` — Python-модуль
   Классы: нет
   Функции: `test_create_subscription_posts_method_6`, `test_create_subscription_uses_v2_endpoint_when_configured`, `test_create_subscription_omits_description_when_not_provided`, `test_create_subscription_truncates_long_cyrillic_description`, `test_get_subscription_is_unversioned`, `test_list_subscriptions_builds_query_params`, `test_list_subscriptions_omits_none_params`, `test_cancel_subscription_posts_cancel`, `test_format_amount_integer_and_decimal`, `test_recurrent_gate`, `test_reconcile_unconfigured_platega_is_noop` — Неконфигурированный Platega (нет мерчанта/секрета) — no-op до БД., `test_reconcile_cancelled_sweep_runs_with_recurrent_flag_off` — Cancelled-свип (ретрай недошедших отмен) обязан работать и при, `test_reconcile_marks_stuck_pending_as_failed` — Safety net: a PENDING record that never got a platega_subscription_id back, `test_reconcile_recancels_remotely_active_cancelled_record` — Контрольный свип отменённых: локальный CANCELLED, но remote-статус, `test_reconcile_skips_cancelled_record_confirmed_remotely` — CANCELLED-запись, у которой remote-статус тоже cancelled, — свип не, `test_create_subscription_raises_actionable_error_on_val0001` — VAL_0001 с key=paymentMethod (формат запроса совпадает с доками) =, `test_create_subscription_transport_failure_returns_none` — Транспортный сбой (status=None) — прежний контракт: None, без исключения., `test_create_subscription_sends_payer_metadata` — СБП-подписка — тот же POST /transaction/process: metadata обязательна и здесь., `test_reconcile_throttles_repeat_polls_and_aborts_on_timeouts` — Повторный цикл сразу следом не опрашивает заново уже сверенные ACTIVE/CANCELLED, `test_cancelled_sweep_replays_paid_period_and_recovers_after_rollback` — Свип отменённых подписок доначисляет пропущенный оплаченный период и не, `test_cancelled_sweep_4xx_records_do_not_block_recancel` — Ответ 4xx по CANCELLED-записи — не транспортный сбой: такие записи не, `test_reconcile_prioritises_pending_and_due_charges_under_cap` — При лимите HTTP-вызовов на тик первыми сверяются PENDING и записи с
+- `tests/services/test_price_whole_rubles.py` — Python-модуль
+  Классы: нет
+  Функции: `whole_rubles`, `exact_kopeks`, `test_disabled_keeps_kopeks`, `test_drop_kopeks_never_turns_price_into_zero`, `test_discounted_price_is_whole`, `test_stacked_discounts_add_up`, `test_prorated_price_is_whole`, `test_period_device_cost_is_whole`
 - `tests/services/test_pricing_engine_unknown_period.py` — Python-модуль
   Классы: нет
   Функции: `test_pricing_rejects_period_missing_from_tariff`, `test_pricing_rejects_multi_day_period_of_daily_tariff`, `test_pricing_keeps_configured_periods_daily_day_and_custom_days`, `test_pricing_keeps_explicitly_free_period`

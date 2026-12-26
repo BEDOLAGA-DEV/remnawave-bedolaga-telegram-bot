@@ -11,6 +11,7 @@ from app.database.crud.server_squad import get_server_squads_by_uuids
 from app.services.tariff_period_validation import TariffPeriodError
 from app.utils.pricing_utils import calculate_months_from_days, calculate_period_device_cost
 from app.utils.promo_offer import get_user_active_promo_discount_percent
+from app.utils.whole_rubles import drop_kopeks
 
 
 if TYPE_CHECKING:
@@ -122,7 +123,8 @@ class PricingEngine:
         Clamps percent to [0, 100]. Uses floor division."""
         percent = max(0, min(100, percent))
         discount = amount_kopeks * percent // 100
-        return amount_kopeks - discount
+        result = amount_kopeks - discount
+        return drop_kopeks(result) if discount else result
 
     @staticmethod
     def apply_stacked_discounts(
@@ -185,7 +187,7 @@ class PricingEngine:
         if getattr(tariff, 'is_daily', False) and period_days <= 1:
             # The admin tariff price is monthly; only legacy daily checkout used
             # a full monthly unit per day. Preserve that path for version zero.
-            return extra * unit // 30 if daily_devices_billing_version == 1 else extra * unit
+            return drop_kopeks(extra * unit // 30) if daily_devices_billing_version == 1 else extra * unit
         return calculate_period_device_cost(unit, extra, period_days)
 
     @staticmethod
@@ -378,7 +380,7 @@ class PricingEngine:
 
         numerator = (new_price * cur_period - cur_price * new_period) * remaining_days
         denominator = new_period * cur_period
-        raw_cost = max(0, numerator // denominator)
+        raw_cost = drop_kopeks(max(0, numerator // denominator))
 
         if numerator <= 0:
             return TariffSwitchResult(

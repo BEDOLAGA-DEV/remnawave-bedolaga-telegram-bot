@@ -7,6 +7,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.utils.whole_rubles import drop_kopeks
 
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -22,7 +23,7 @@ def calculate_months_from_days(days: int) -> int:
 
 def calculate_period_device_cost(monthly_price: int, extra_devices: int, period_days: int) -> int:
     """Cost in kopeks for a periodic tariff's devices; one priced month is 30 days."""
-    return max(0, monthly_price) * max(0, extra_devices) * max(0, period_days) // 30
+    return drop_kopeks(max(0, monthly_price) * max(0, extra_devices) * max(0, period_days) // 30)
 
 
 def calculate_price_per_month(price_kopeks: int, period_days: int) -> int:
@@ -52,6 +53,7 @@ def calculate_prorated_price(monthly_price: int, end_date: datetime, min_charge_
     total_price = monthly_price * days_to_charge // 30
     if monthly_price > 0:
         total_price = max(100, total_price)  # Минимум 1 рубль
+    total_price = drop_kopeks(total_price)
 
     logger.debug(
         'Расчет пропорциональной цены',

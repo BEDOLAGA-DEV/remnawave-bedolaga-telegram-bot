@@ -40,6 +40,7 @@ from app.utils.pricing_utils import (
     calculate_prorated_price,
 )
 from app.utils.subscription_time import local_days_until
+from app.utils.whole_rubles import drop_kopeks
 
 from .common import (
     _get_period_hint_from_subscription,
@@ -1094,7 +1095,7 @@ async def confirm_switch_traffic(
     discount_savings_per_month = (new_price_per_month - old_price_per_month) - price_difference_per_month
 
     if price_difference_per_month > 0:
-        total_price_difference = int(price_difference_per_month * days_remaining / 30)
+        total_price_difference = drop_kopeks(int(price_difference_per_month * days_remaining / 30))
         total_price_difference = max(100, total_price_difference)
 
         if total_price_difference > 0 and db_user.balance_kopeks < total_price_difference:
@@ -1213,7 +1214,7 @@ async def execute_switch_traffic(
     discounted_new = PricingEngine.apply_discount(new_price_per_month, traffic_discount_percent)
     price_diff_per_month = discounted_new - discounted_old
     if price_diff_per_month > 0:
-        price_difference = int(price_diff_per_month * days_remaining / 30)
+        price_difference = drop_kopeks(int(price_diff_per_month * days_remaining / 30))
         price_difference = max(100, price_difference)
     else:
         price_difference = 0
