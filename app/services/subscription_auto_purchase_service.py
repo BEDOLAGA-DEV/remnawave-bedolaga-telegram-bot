@@ -67,7 +67,7 @@ from app.services.traffic_reset_policy import (
 )
 from app.services.user_cart_service import cart_saved_at, user_cart_service
 from app.utils.formatters import format_days_declension
-from app.utils.pricing_utils import format_period_description
+from app.utils.pricing_utils import drop_kopeks, format_period_description
 from app.utils.subscription_utils import (
     resolve_daily_devices_billing_version,
     resolve_tariff_cart_traffic,
@@ -1966,7 +1966,7 @@ async def _auto_add_devices(
         devices_price_per_month,
         devices_discount_percent,
     )
-    price_kopeks = int(discounted_per_month * days_left / 30)
+    price_kopeks = drop_kopeks(int(discounted_per_month * days_left / 30))
     price_kopeks = max(100, price_kopeks)
 
     if price_kopeks != cart_price_kopeks:

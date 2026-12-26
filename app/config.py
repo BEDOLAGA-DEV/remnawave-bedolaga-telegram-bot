@@ -1416,6 +1416,10 @@ class Settings(BaseSettings):
     # Округление цен при отображении (≤50 коп вниз, >50 коп вверх)
     PRICE_ROUNDING_ENABLED: bool = True
 
+    # Цены без копеек: цену после скидки и доплату за неполный период округлять вниз до рубля.
+    # В отличие от PRICE_ROUNDING_ENABLED меняет саму сумму списания, а не только её показ.
+    PRICE_WHOLE_RUBLES_ENABLED: bool = False
+
     LOG_LEVEL: str = 'INFO'
     LOG_FILE: str = 'logs/bot.log'
     LOG_COLORS: bool = True  # ANSI-цвета в консоли (false для plain-text вывода)

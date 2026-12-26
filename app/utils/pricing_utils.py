@@ -16,13 +16,23 @@ if TYPE_CHECKING:  # pragma: no cover
 logger = structlog.get_logger(__name__)
 
 
+def drop_kopeks(price_kopeks: int) -> int:
+    """Цена без копеек при PRICE_WHOLE_RUBLES_ENABLED: вниз до целого рубля.
+
+    Суммы меньше рубля не трогаем, чтобы цена не стала нулевой.
+    """
+    if not settings.PRICE_WHOLE_RUBLES_ENABLED or price_kopeks < 100:
+        return price_kopeks
+    return price_kopeks - price_kopeks % 100
+
+
 def calculate_months_from_days(days: int) -> int:
     return max(1, round(days / 30))
 
 
 def calculate_period_device_cost(monthly_price: int, extra_devices: int, period_days: int) -> int:
     """Cost in kopeks for a periodic tariff's devices; one priced month is 30 days."""
-    return max(0, monthly_price) * max(0, extra_devices) * max(0, period_days) // 30
+    return drop_kopeks(max(0, monthly_price) * max(0, extra_devices) * max(0, period_days) // 30)
 
 
 def calculate_price_per_month(price_kopeks: int, period_days: int) -> int:
@@ -52,6 +62,7 @@ def calculate_prorated_price(monthly_price: int, end_date: datetime, min_charge_
     total_price = monthly_price * days_to_charge // 30
     if monthly_price > 0:
         total_price = max(100, total_price)  # Минимум 1 рубль
+    total_price = drop_kopeks(total_price)
 
     logger.debug(
         'Расчет пропорциональной цены',

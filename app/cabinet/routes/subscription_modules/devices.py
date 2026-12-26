@@ -39,6 +39,7 @@ from app.services.panel_sync import should_create_panel_account
 from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.subscription_service import SubscriptionService
 from app.services.user_cart_service import user_cart_service
+from app.utils.pricing_utils import drop_kopeks
 
 from ...dependencies import get_cabinet_db, get_current_cabinet_user
 from ...schemas.subscription import DevicePurchaseRequest
@@ -228,7 +229,7 @@ async def purchase_devices_legacy(
     if end_date.tzinfo is None:
         end_date = end_date.replace(tzinfo=UTC)
     days_left = max(1, math.ceil((end_date - now).total_seconds() / 86400))
-    base_total_price = int(device_price * chargeable_devices * days_left / 30)
+    base_total_price = drop_kopeks(int(device_price * chargeable_devices * days_left / 30))
     if chargeable_devices > 0:
         base_total_price = max(100, base_total_price)  # Минимум 1 рубль
 
@@ -477,7 +478,7 @@ async def purchase_devices(
 
         # Calculate base price before discount
         base_price_per_month = device_price * chargeable_devices
-        base_price_prorated = int(base_price_per_month * effective_days / total_days)
+        base_price_prorated = drop_kopeks(int(base_price_per_month * effective_days / total_days))
         if chargeable_devices > 0:
             base_price_prorated = max(100, base_price_prorated)  # Minimum 1 ruble
 
@@ -730,7 +731,7 @@ async def save_devices_cart(
         else:
             chargeable_devices = request.devices
 
-    base_total_price = int(device_price * chargeable_devices * effective_days / total_days)
+    base_total_price = drop_kopeks(int(device_price * chargeable_devices * effective_days / total_days))
     if chargeable_devices > 0:
         base_total_price = max(100, base_total_price)  # Minimum 1 ruble
 
@@ -866,7 +867,7 @@ async def get_device_price(
             chargeable_devices = devices
 
     # Calculate base price before discount (total first, then floor)
-    base_total_price = int(device_price * chargeable_devices * effective_days / total_days)
+    base_total_price = drop_kopeks(int(device_price * chargeable_devices * effective_days / total_days))
     if chargeable_devices > 0:
         base_total_price = max(100, base_total_price)
 

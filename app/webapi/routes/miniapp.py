@@ -138,6 +138,7 @@ from app.utils.pricing_utils import (
     apply_percentage_discount,
     calculate_price_per_month,
     calculate_prorated_price,
+    drop_kopeks,
     format_period_description,
 )
 from app.utils.promo_offer import get_user_active_promo_discount_percent
@@ -6338,7 +6339,7 @@ async def update_subscription_traffic_endpoint(
 
     payment_transaction = None
     if price_difference_per_month > 0:
-        total_price_difference = max(100, int(price_difference_per_month * days_remaining / 30))
+        total_price_difference = max(100, drop_kopeks(int(price_difference_per_month * days_remaining / 30)))
         if getattr(user, 'balance_kopeks', 0) < total_price_difference:
             missing = total_price_difference - getattr(user, 'balance_kopeks', 0)
             raise HTTPException(
