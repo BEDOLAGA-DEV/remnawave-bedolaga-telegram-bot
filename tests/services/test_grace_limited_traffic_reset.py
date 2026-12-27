@@ -229,3 +229,105 @@ async def test_grace_keeps_running_while_the_traffic_is_not_reset(lab):
     assert status == 'limited'
     assert grace != 'completed'
     assert lab.panel.applied == []
+
+
+@pytest_asyncio.fixture
+async def paid_grace(lab, monkeypatch):
+    from app.database.models import Tariff
+    from app.services.traffic_paid_period import PaidPeriodResetScan
+
+    monkeypatch.setattr(lab.rt.settings, 'REMNAWAVE_TRAFFIC_RESET_TIMEZONE', 'UTC')
+    anchor = NOW - timedelta(days=32)
+    async with lab.maker() as db:
+        db.add(Tariff(id=7, name='Paid', traffic_limit_gb=50, traffic_reset_mode='MONTH_PAID_PERIOD'))
+        sub = await db.get(Subscription, 42)
+        sub.tariff_id = 7
+        sub.start_date = sub.traffic_cycle_anchor_at = sub.last_paid_reset_boundary_at = anchor
+        await db.commit()
+
+    panel = SimpleNamespace(id=PANEL_ID, last_traffic_reset_at_known=True, last_traffic_reset_at=anchor)
+    api = SimpleNamespace(
+        get_user_by_id=AsyncMock(return_value=panel),
+        reset_user_traffic=AsyncMock(return_value=SimpleNamespace(used_traffic_bytes=0)),
+    )
+
+    async def scan():
+        return await PaidPeriodResetScan().run(lab.maker, api, now=NOW)
+
+    return api, scan
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('multi', [False, True])
+async def test_paid_reset_restores_limited_grace(lab, paid_grace, monkeypatch, multi):
+    api, scan = paid_grace
+    monkeypatch.setattr(lab.rt.settings, 'MULTI_TARIFF_ENABLED', multi)
+    if not multi:
+        async with lab.maker() as db:
+            (await db.get(User, 1)).remnawave_id = PANEL_ID
+            (await db.get(Subscription, 42)).remnawave_id = None
+            await db.commit()
+
+    assert await scan() == 1
+    assert await scan() == 0
+    api.reset_user_traffic.assert_awaited_once_with(PANEL_ID, enrich=False)
+    await lab.runtime._process_open(42, drain=False, force_restore=False)
+    assert await _state(lab.maker) == ('active', 'completed')
+    assert lab.panel.applied[0].squad_uuids == (TARIFF_SQUAD,)
+    assert lab.panel.applied[0].traffic_limit_bytes == 50 * GIB
+
+
+@pytest.mark.asyncio
+async def test_lost_reset_response_rechecks_concurrent_usage_without_another_reset(lab, paid_grace):
+    api, scan = paid_grace
+    api.reset_user_traffic.side_effect = TimeoutError
+    assert await scan() == 0
+
+    panel = api.get_user_by_id.return_value
+    panel.last_traffic_reset_at = NOW
+    panel.user_traffic = SimpleNamespace(used_traffic_bytes=GIB // 4)
+
+    async def concurrent_sync(_user_id):
+        async with lab.maker() as db:
+            (await db.get(Subscription, 42)).traffic_used_gb = 50.5
+            await db.commit()
+        return panel
+
+    api.get_user_by_id.side_effect = concurrent_sync
+    assert await scan() == 0
+    async with lab.maker() as db:
+        assert (await db.get(Subscription, 42)).traffic_used_gb == 50.5
+    api.get_user_by_id.side_effect = None
+    assert await scan() == 0
+    api.reset_user_traffic.assert_awaited_once()
+    await lab.runtime._process_open(42, drain=False, force_restore=False)
+    assert await _state(lab.maker) == ('active', 'completed')
+    assert lab.panel.applied[0].used_traffic_bytes == GIB // 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('reason,state', [('expired', 'active'), ('limited', 'pending'), ('limited', 'restoring')])
+async def test_paid_reset_skips_other_grace_sessions(lab, paid_grace, reason, state):
+    api, scan = paid_grace
+    async with lab.maker() as db:
+        session = await db.scalar(select(GraceAccessSessionModel))
+        session.reason, session.state = reason, state
+        await db.commit()
+    assert await scan() == 0
+    api.get_user_by_id.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_paid_reset_rechecks_grace_after_panel_read(lab, paid_grace):
+    api, scan = paid_grace
+
+    async def start_restore(_user_id):
+        async with lab.maker() as db:
+            (await db.scalar(select(GraceAccessSessionModel))).state = 'restoring'
+            await db.commit()
+        return api.get_user_by_id.return_value
+
+    api.get_user_by_id.side_effect = start_restore
+    assert await scan() == 0
+    api.get_user_by_id.assert_awaited_once()
+    api.reset_user_traffic.assert_not_awaited()
