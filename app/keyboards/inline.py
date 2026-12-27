@@ -2393,6 +2393,18 @@ def get_payment_methods_keyboard(
         )
         has_direct_payment_methods = True
 
+    if settings.is_lolzteam_enabled():
+        lolzteam_name = settings.get_lolzteam_display_name()
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    text=texts.t('PAYMENT_LOLZTEAM', f'🟢 {lolzteam_name}'),
+                    callback_data=_build_callback('lolzteam'),
+                )
+            ]
+        )
+        has_direct_payment_methods = True
+
     if settings.is_paritypay_card_enabled():
         paritypay_card_name = settings.get_paritypay_card_display_name()
         keyboard.append(

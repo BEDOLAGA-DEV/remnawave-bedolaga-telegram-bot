@@ -86,6 +86,7 @@ async def is_test_payment_transaction(db: AsyncSession, transaction_id: int | No
         AppleTransaction,
         CisPayPayment,
         CloudPaymentsPayment,
+        LolzteamPayment,
         TabPayPayment,
         YooKassaPayment,
     )
@@ -102,6 +103,9 @@ async def is_test_payment_transaction(db: AsyncSession, transaction_id: int | No
         ),
         select(AnorePayment.id).where(AnorePayment.transaction_id == transaction_id, AnorePayment.is_test.is_(True)),
         select(TabPayPayment.id).where(TabPayPayment.transaction_id == transaction_id, TabPayPayment.is_test.is_(True)),
+        select(LolzteamPayment.id).where(
+            LolzteamPayment.transaction_id == transaction_id, LolzteamPayment.is_test.is_(True)
+        ),
         select(AppleTransaction.id).where(
             AppleTransaction.transaction_id_fk == transaction_id, AppleTransaction.environment == 'Sandbox'
         ),

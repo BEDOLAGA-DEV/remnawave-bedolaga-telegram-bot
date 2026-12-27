@@ -44,6 +44,7 @@ from app.services.payment.freekassa import FreekassaPaymentMixin
 from app.services.payment.jupiter import JupiterPaymentMixin
 from app.services.payment.kassa_ai import KassaAiPaymentMixin
 from app.services.payment.lava import LavaPaymentMixin
+from app.services.payment.lolzteam import LolzteamPaymentMixin
 from app.services.payment.overpay import OverpayPaymentMixin
 from app.services.payment.paritypay import ParityPayPaymentMixin
 from app.services.payment.payer_identity import resolve_guest_payer
@@ -740,6 +741,41 @@ async def link_tabpay_payment_to_transaction(*args, **kwargs):
     return await tabpay_crud.link_tabpay_payment_to_transaction(*args, **kwargs)
 
 
+async def create_lolzteam_payment(*args, **kwargs):
+    lolzteam_crud = import_module('app.database.crud.lolzteam')
+    return await lolzteam_crud.create_lolzteam_payment(*args, **kwargs)
+
+
+async def get_lolzteam_payment_by_order_id(*args, **kwargs):
+    lolzteam_crud = import_module('app.database.crud.lolzteam')
+    return await lolzteam_crud.get_lolzteam_payment_by_order_id(*args, **kwargs)
+
+
+async def get_lolzteam_payment_by_invoice_id(*args, **kwargs):
+    lolzteam_crud = import_module('app.database.crud.lolzteam')
+    return await lolzteam_crud.get_lolzteam_payment_by_invoice_id(*args, **kwargs)
+
+
+async def get_lolzteam_payment_by_id(*args, **kwargs):
+    lolzteam_crud = import_module('app.database.crud.lolzteam')
+    return await lolzteam_crud.get_lolzteam_payment_by_id(*args, **kwargs)
+
+
+async def get_lolzteam_payment_by_id_for_update(*args, **kwargs):
+    lolzteam_crud = import_module('app.database.crud.lolzteam')
+    return await lolzteam_crud.get_lolzteam_payment_by_id_for_update(*args, **kwargs)
+
+
+async def update_lolzteam_payment_status(*args, **kwargs):
+    lolzteam_crud = import_module('app.database.crud.lolzteam')
+    return await lolzteam_crud.update_lolzteam_payment_status(*args, **kwargs)
+
+
+async def link_lolzteam_payment_to_transaction(*args, **kwargs):
+    lolzteam_crud = import_module('app.database.crud.lolzteam')
+    return await lolzteam_crud.link_lolzteam_payment_to_transaction(*args, **kwargs)
+
+
 async def create_paritypay_payment(*args, **kwargs):
     paritypay_crud = import_module('app.database.crud.paritypay')
     return await paritypay_crud.create_paritypay_payment(*args, **kwargs)
@@ -834,6 +870,7 @@ class PaymentService(
     PayHotPaymentMixin,
     ParityPayPaymentMixin,
     CasheraPaymentMixin,
+    LolzteamPaymentMixin,
 ):
     """Основной интерфейс платежей, делегирующий работу специализированным mixin-ам."""
 
@@ -1566,6 +1603,28 @@ class PaymentService(
                     'payment_url': result.get('payment_url'),
                     'payment_id': result.get('order_id'),
                     'provider': 'tabpay',
+                }
+            return None
+
+        # --- Lolzteam ---------------------------------------------------------
+        if _base == 'lolzteam':
+            if not settings.is_lolzteam_enabled():
+                logger.warning('Lolzteam is not enabled, cannot create guest payment')
+                return None
+
+            result = await self.create_lolzteam_payment(
+                db=db,
+                user_id=None,
+                amount_kopeks=amount_kopeks,
+                description=description,
+                return_url=return_url,
+            )
+            if result:
+                await _patch_guest_metadata(result['local_payment_id'], 'lolzteam')
+                return {
+                    'payment_url': result.get('payment_url'),
+                    'payment_id': result.get('order_id'),
+                    'provider': 'lolzteam',
                 }
             return None
 

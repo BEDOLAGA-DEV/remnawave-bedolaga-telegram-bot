@@ -37,6 +37,7 @@ PROVIDERS = [
     'jupiter',
     'kassa_ai',
     'lava',
+    'lolzteam',
     'mulenpay',
     'overpay',
     'pal24',

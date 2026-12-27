@@ -1238,6 +1238,7 @@ class UserService:
                 EtoplatezhiPayment,
                 JupiterPayment,
                 LavaPayment,
+                LolzteamPayment,
                 OverpayPayment,
                 ParityPayPayment,
                 PayHotPayment,
@@ -1264,6 +1265,7 @@ class UserService:
                 TabPayPayment,
                 ParityPayPayment,
                 CasheraPayment,
+                LolzteamPayment,
             )
             for model in extra_payment_models:
                 try:

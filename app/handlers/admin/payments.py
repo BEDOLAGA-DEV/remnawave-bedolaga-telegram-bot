@@ -67,6 +67,8 @@ def _method_display(method: PaymentMethod, language: str = 'ru') -> str:
         return settings.get_tabpay_display_name()
     if method == PaymentMethod.PARITYPAY:
         return settings.get_paritypay_display_name()
+    if method == PaymentMethod.LOLZTEAM:
+        return settings.get_lolzteam_display_name()
     return method.value
 
 
@@ -78,6 +80,9 @@ def _status_info(
     status = (record.status or '').lower()
 
     if record.method == PaymentMethod.ANORE and bool(getattr(record.payment, 'is_test', False)):
+        return '🧪', texts.t('ADMIN_ANORE_SANDBOX')
+
+    if record.method == PaymentMethod.LOLZTEAM and bool(getattr(record.payment, 'is_test', False)):
         return '🧪', texts.t('ADMIN_ANORE_SANDBOX')
 
     if record.method == PaymentMethod.CISPAY and bool(getattr(record.payment, 'is_sandbox', False)):

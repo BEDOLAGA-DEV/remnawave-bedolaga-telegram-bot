@@ -2094,6 +2094,7 @@ class AdminNotificationService:
             'anore': f'💳 {settings.get_anore_display_name()}',
             'tabpay': f'💳 {settings.get_tabpay_display_name()}',
             'paritypay': f'💳 {settings.get_paritypay_display_name()}',
+            'lolzteam': f'🟢 {settings.get_lolzteam_display_name()}',
             'manual': texts.t('ADMIN_NOTIFY_031'),
             'balance': texts.t('ADMIN_NOTIFY_025'),
         }
