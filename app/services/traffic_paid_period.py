@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from math import isfinite
 from zoneinfo import ZoneInfo
 
 import structlog
@@ -162,7 +163,21 @@ def _paid_period_mode_condition():
     return and_(condition, or_(Tariff.id.is_(None), Tariff.is_daily.is_(False)))
 
 
-def is_reset_candidate(subscription, user, tariff, now: datetime) -> bool:
+def _active_limited_grace(subscription_id, now: datetime):
+    """Только действующий грейс по трафику. Возврат условий тарифа выполняет штатная сверка грейса."""
+    from sqlalchemy import exists
+
+    from app.database.models import GraceAccessSessionModel as Grace
+
+    return exists().where(
+        Grace.subscription_id == subscription_id,
+        Grace.reason == 'limited',
+        Grace.state == 'active',
+        Grace.grace_until > now,
+    )
+
+
+def is_reset_candidate(subscription, user, tariff, now: datetime, *, limited_grace: bool = False) -> bool:
     """Те же условия, что у выборки кандидатов, — для повторной проверки под блокировкой."""
     from app.services.panel_sync.traffic_strategy import get_business_reset_strategy
 
@@ -177,7 +192,7 @@ def is_reset_candidate(subscription, user, tariff, now: datetime) -> bool:
         and (subscription.traffic_limit_gb or 0) > 0
         and end is not None
         and end > now
-        and not subscription.grace_session_open
+        and (not subscription.grace_session_open or limited_grace)
         and not (tariff is not None and getattr(tariff, 'is_daily', False))
         and get_business_reset_strategy(tariff) == PAID_PERIOD_STRATEGY
         and (getattr(tariff, 'traffic_reset_mode', None) is not None or _inherited_mode_ready())
@@ -192,7 +207,7 @@ def _boundary_for(row, now: datetime, timezone: ZoneInfo) -> datetime | None:
 
 
 async def _candidate_page(db, now: datetime, after_id: int):
-    from sqlalchemy import and_, select
+    from sqlalchemy import and_, or_, select
 
     from app.database.models import Subscription, Tariff, User
 
@@ -204,6 +219,8 @@ async def _candidate_page(db, now: datetime, after_id: int):
             Subscription.traffic_cycle_anchor_at,
             Subscription.traffic_cycle_next_anchor_at,
             Subscription.last_paid_reset_boundary_at,
+            Subscription.grace_session_open,
+            Subscription.traffic_used_gb,
             Subscription.start_date,
             Subscription.created_at,
             User.remnawave_id.label('user_remnawave_id'),
@@ -219,7 +236,7 @@ async def _candidate_page(db, now: datetime, after_id: int):
                 Subscription.is_trial.is_(False),
                 Subscription.traffic_limit_gb > 0,
                 Subscription.end_date > now,
-                Subscription.grace_session_open.is_(False),
+                or_(Subscription.grace_session_open.is_(False), _active_limited_grace(Subscription.id, now)),
                 User.status == 'active',
             )
         )
@@ -264,12 +281,12 @@ async def _foreign_owner(session_factory, row, panel_id: int, multi: bool) -> bo
 
 
 async def _apply_reset(
-    session_factory, api, subscription_id: int, panel_id: int, boundary: datetime, now, timezone
+    session_factory, api, row, panel_id: int, boundary: datetime, now, timezone, *, confirmed_panel=None
 ) -> bool:
     """Под блокировкой User → Subscription заново проверить кандидата и сбросить счётчик.
 
     Запрос к панели за отметкой сброса уже сделан без блокировок; здесь только
-    применение. Миграция в управляемый учёт, грейс, истечение или смена режима,
+    применение. Миграция в управляемый учёт, неподходящий грейс, истечение или смена режима,
     случившиеся между чтением и блокировкой, сброс отменяют.
     """
     from sqlalchemy import select
@@ -277,6 +294,7 @@ async def _apply_reset(
     from app.database.models import Subscription, Tariff, User
     from app.services.panel_sync.writer import reset_panel_traffic_counter
 
+    subscription_id = row.id
     async with session_factory() as db:
         owner_id = await db.scalar(select(Subscription.user_id).where(Subscription.id == subscription_id))
         if owner_id is None:
@@ -295,8 +313,13 @@ async def _apply_reset(
             if subscription is not None and subscription.tariff_id
             else None
         )
+        limited_grace = bool(
+            subscription is not None
+            and subscription.grace_session_open
+            and await db.scalar(select(_active_limited_grace(subscription_id, now)))
+        )
         if (
-            not is_reset_candidate(subscription, user, tariff, now)
+            not is_reset_candidate(subscription, user, tariff, now, limited_grace=limited_grace)
             or _boundary_for(subscription, now, timezone) != boundary
         ):
             return False
@@ -306,12 +329,24 @@ async def _apply_reset(
         multi = settings.is_multi_tariff_enabled()
         if (subscription.remnawave_id if multi else user.remnawave_id) != panel_id:
             return False  # аккаунт сменился после чтения панели
-        async with asyncio.timeout(_RESET_TIMEOUT_SECONDS):
-            response = await reset_panel_traffic_counter(api, user_id=panel_id)
-        used = getattr(response, 'used_traffic_bytes', None)
+        if confirmed_panel is not None:
+            # Ответ на сброс мог потеряться. Сверке грейса нужен фактический расход
+            # после сброса. Если параллельная синхронизация изменила расход, перечитаем
+            # панель на следующем проходе, не закрывая границу по устаревшему снимку.
+            if not limited_grace or subscription.traffic_used_gb != row.traffic_used_gb:
+                return False
+            used = getattr(confirmed_panel.user_traffic, 'used_traffic_bytes', None)
+            if type(used) not in (int, float) or not isfinite(used) or used < 0:
+                return False
+        else:
+            async with asyncio.timeout(_RESET_TIMEOUT_SECONDS):
+                response = await reset_panel_traffic_counter(api, user_id=panel_id)
+            used = getattr(response, 'used_traffic_bytes', None)
         subscription.traffic_used_gb = (used or 0) / 1024**3
         subscription.last_paid_reset_boundary_at = boundary
         await db.commit()
+    if confirmed_panel is not None:
+        return False  # в этом проходе нового сброса не было
     logger.info('Paid-period traffic counter reset', subscription_id=subscription_id, boundary=boundary.isoformat())
     return True
 
@@ -336,10 +371,12 @@ async def _process_due(session_factory, api, row, boundary: datetime, now, timez
         logger.warning(
             'Paid-period traffic reset skipped: panel does not report lastTrafficResetAt', subscription_id=row.id
         )
-    if not due:
-        await _mark_boundary(session_factory, row.id, boundary)
-        return False
-    return await _apply_reset(session_factory, api, row.id, panel_id, boundary, now, timezone)
+    if due:
+        return await _apply_reset(session_factory, api, row, panel_id, boundary, now, timezone)
+    if due is False and row.grace_session_open and panel.last_traffic_reset_at is not None:
+        return await _apply_reset(session_factory, api, row, panel_id, boundary, now, timezone, confirmed_panel=panel)
+    await _mark_boundary(session_factory, row.id, boundary)
+    return False
 
 
 class PaidPeriodResetScan:
