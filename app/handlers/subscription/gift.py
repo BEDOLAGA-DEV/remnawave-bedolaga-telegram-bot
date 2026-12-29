@@ -28,7 +28,6 @@ from app.services.gift_claim_service import (
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
     GiftClaimRefundedError,
-    GiftClaimSelfActivationError,
     claim_gift_for_user,
 )
 from app.services.gift_history_service import (
@@ -1372,13 +1371,6 @@ async def handle_gift_code_input(
     except GiftClaimNotFoundError:
         await message.answer(
             texts.t('GIFT_ACTIVATION_NOT_FOUND'),
-            reply_markup=cancel_kb,
-            parse_mode='HTML',
-        )
-        return
-    except GiftClaimSelfActivationError:
-        await message.answer(
-            texts.t('GIFT_ACTIVATION_SELF_CLAIM_ERROR'),
             reply_markup=cancel_kb,
             parse_mode='HTML',
         )

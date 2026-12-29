@@ -621,9 +621,10 @@ async def try_fulfill_guest_purchase(
             # durable backstop copy to the buyer. Never blocks the payment flow.
             try:
                 from app.database.crud.tariff import get_tariff_by_id
-                from app.services.guest_purchase_service import notify_gift_claim_available
+                from app.services.guest_purchase_service import notify_admins_about_gift, notify_gift_claim_available
 
                 _gift_tariff = await get_tariff_by_id(db, existing.tariff_id)
+                await notify_admins_about_gift(db, existing, _gift_tariff.name if _gift_tariff else '')
                 await notify_gift_claim_available(
                     existing,
                     tariff_name=_gift_tariff.name if _gift_tariff else '',

@@ -5,7 +5,7 @@ Covers:
           inaccessible message handling, non-text input, FSM & Redis cart isolation,
           and registration order relative to promocode/coupon handlers.
 - Step 2: Input and result mapping: canonical code, Telegram URL, cabinet URL,
-          malformed code, insecure short code, unknown gift, buyer self-claim,
+          malformed code, insecure short code, unknown gift,
           gift owned by another user, already claimed by same user, non-activatable status,
           transient failure retryability, HTML escaping, and complete token confidentiality.
 """
@@ -546,8 +546,8 @@ class TestGiftCodeInputAndResultMapping:
             assert token[:12] not in ans_text
 
     @pytest.mark.asyncio
-    async def test_buyer_self_claim_rejected(self, monkeypatch):
-        """Buyer attempting to activate their own gift in bot is rejected with friendly error."""
+    async def test_buyer_activates_own_gift(self, monkeypatch):
+        """The buyer who enters the code of their own unclaimed gift gets the subscription."""
         async with memory_session(monkeypatch, _TABLES) as db:
             tariff = await _seed_test_tariffs_and_settings(db)
 
@@ -572,17 +572,17 @@ class TestGiftCodeInputAndResultMapping:
 
             msg = _make_message(text=raw_token, user_id=buyer.telegram_id)
 
-            await handle_gift_code_input(msg, buyer, db, state)
+            with patch('app.services.subscription_service.SubscriptionService.create_remnawave_user', AsyncMock()):
+                await handle_gift_code_input(msg, buyer, db, state)
 
-            # Purchase is still PAID
             res = await db.execute(select(GuestPurchase).where(GuestPurchase.token == raw_token))
             p = res.scalars().first()
-            assert p.status == GuestPurchaseStatus.PAID.value
-            assert p.user_id is None
+            assert p.status == GuestPurchaseStatus.DELIVERED.value
+            assert p.user_id == buyer.id
 
             msg.answer.assert_awaited_once()
             ans_text = msg.answer.call_args[0][0]
-            assert 'свой собственный подарок' in ans_text
+            assert 'Подарок активирован' in ans_text
             assert raw_token not in ans_text
 
     @pytest.mark.asyncio

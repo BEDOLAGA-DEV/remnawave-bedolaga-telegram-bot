@@ -29,6 +29,7 @@ from app.database.models import (
     AdvertisingCampaignRegistration,
     DiscountOffer,
     GuestPurchase,
+    GuestPurchaseStatus,
     PromoCodeType,
     PromoGroup,
     Subscription,
@@ -306,6 +307,11 @@ class AdminNotificationService:
             return f'📧 {html.escape(email)}'
 
         return f'User#{getattr(user, "id", "Unknown")}'
+
+    def _get_gift_account_display(self, user: User) -> str:
+        """Login as a link (or the name) plus the identifier: how to find the account in the bot."""
+        name = format_username_link(getattr(user, 'username', None), self._get_user_display(user))
+        return f'{name} ({self._get_user_identifier_display(user)})'
 
     def _get_user_identifier_label(self, user: User) -> str:
         """Get label for user identifier (Telegram ID or Email)."""
@@ -1856,17 +1862,23 @@ class AdminNotificationService:
         *,
         is_pending_activation: bool = False,
     ) -> bool:
-        """Send admin notification for a guest/gift purchase (landing or cabinet)."""
+        """Send admin notification for a guest purchase or a gift (landing, cabinet or bot).
+
+        A gift is reported twice: when it is paid and when somebody activates it.
+        """
         texts = await self._notification_texts()
         if not self._is_enabled():
             return False
 
         try:
-            is_cabinet = purchase.source == 'cabinet'
+            is_account_purchase = purchase.source in ('bot', 'cabinet')
+            is_activated_gift = purchase.is_gift and purchase.status == GuestPurchaseStatus.DELIVERED.value
 
             # Event title
-            if is_cabinet and purchase.is_gift:
-                event_title = texts.t('ADMIN_NOTIFY_085')
+            if is_activated_gift:
+                event_title = texts.t('ADMIN_NOTIFY_230')
+            elif purchase.is_gift and is_account_purchase:
+                event_title = texts.t('ADMIN_NOTIFY_231' if purchase.source == 'bot' else 'ADMIN_NOTIFY_085')
             elif is_pending_activation:
                 event_title = texts.t('ADMIN_NOTIFY_135')
             elif purchase.is_gift:
@@ -1885,16 +1897,11 @@ class AdminNotificationService:
                 '',
             ]
 
-            if is_cabinet:
-                # Cabinet gift: show buyer with link to user profile
+            if is_account_purchase:
+                # Bought from an account: show the buyer, not a landing page
                 buyer = getattr(purchase, 'buyer', None)
                 if buyer:
-                    if buyer.username:
-                        buyer_display = format_username_link(buyer.username)
-                    else:
-                        buyer_name = buyer.email or f'id:{buyer.id}'
-                        buyer_display = f'<code>{html.escape(buyer_name)}</code>'
-                    message_lines.append(texts.t('ADMIN_NOTIFY_184').format(v0=buyer_display))
+                    message_lines.append(texts.t('ADMIN_NOTIFY_184').format(v0=self._get_gift_account_display(buyer)))
                 else:
                     message_lines.append(texts.t('ADMIN_NOTIFY_137').format(v0=contact_icon, v1=contact_display))
             else:
@@ -1917,8 +1924,12 @@ class AdminNotificationService:
                     recipient_icon = '📧' if purchase.gift_recipient_type == 'email' else '📱'
                     recipient_value = html.escape(purchase.gift_recipient_value)
                     message_lines.append(texts.t('ADMIN_NOTIFY_185').format(v0=recipient_icon, v1=recipient_value))
-                else:
+                elif not is_activated_gift:
                     message_lines.append(texts.t('ADMIN_NOTIFY_186'))
+                if is_activated_gift and purchase.user:
+                    message_lines.append(
+                        texts.t('ADMIN_NOTIFY_232').format(v0=self._get_gift_account_display(purchase.user))
+                    )
                 if purchase.gift_message:
                     raw_msg = purchase.gift_message[:100]
                     suffix = '…' if len(purchase.gift_message) > 100 else ''

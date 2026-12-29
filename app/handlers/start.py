@@ -57,7 +57,6 @@ from app.services.gift_claim_service import (
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
     GiftClaimRefundedError,
-    GiftClaimSelfActivationError,
     claim_gift_for_user,
 )
 from app.services.guest_purchase_service import TariffChoiceRequiredError
@@ -458,12 +457,6 @@ async def _activate_pending_gift_after_registration(
             from app.handlers.gift_activation import gift_tariff_choice_markup, gift_tariff_choice_text
 
             await answer_func(gift_tariff_choice_text(texts), reply_markup=gift_tariff_choice_markup(texts, required))
-            return
-        except GiftClaimSelfActivationError:
-            await answer_func(
-                texts.t('GIFT_ACTIVATION_SELF_CLAIM_ERROR'),
-                parse_mode=ParseMode.HTML,
-            )
             return
         except GiftClaimAlreadyOwnedError:
             await answer_func(

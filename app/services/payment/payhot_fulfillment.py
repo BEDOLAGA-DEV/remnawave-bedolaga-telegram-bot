@@ -146,6 +146,7 @@ async def fulfill_payhot_payment(db, service, payment_id):
             _create_nalogo_receipt_for_purchase,
             fulfill_purchase,
             is_delivered_to_existing_account,
+            notify_admins_about_gift,
             notify_gift_claim_available,
         )
 
@@ -176,6 +177,7 @@ async def fulfill_payhot_payment(db, service, payment_id):
                     .where(GuestPurchase.id == state['target_id'])
                     .options(selectinload(GuestPurchase.tariff))
                 )
+            await notify_admins_about_gift(db, purchase, purchase.tariff.name if purchase.tariff else '')
             await notify_gift_claim_available(
                 purchase, tariff_name=purchase.tariff.name if purchase.tariff else '', period_days=purchase.period_days
             )

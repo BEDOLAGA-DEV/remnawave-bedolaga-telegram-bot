@@ -24,7 +24,6 @@ from app.services.gift_claim_service import (
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
     GiftClaimRefundedError,
-    GiftClaimSelfActivationError,
     claim_gift_for_user,
 )
 from app.services.gift_history_service import list_sender_gifts
@@ -798,11 +797,6 @@ async def activate_gift_by_code(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail='Gift not found',
-        ) from exc
-    except GiftClaimSelfActivationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Cannot activate your own gift',
         ) from exc
     except GiftClaimRefundedError as exc:
         from app.services.guest_purchase_service import GuestPurchaseRefundedError
