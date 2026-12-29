@@ -2240,7 +2240,6 @@
   "GIFT_AUTO_PURCHASE_FAILED": "❌ Could not automatically complete gift purchase: selected tariff or service is no longer available.",
   "GIFT_ACTIVATION_SUCCESS_TEXT": "🎁 <b>Gift activated!</b>\n{tariff_name} — {period_days} days\n\nYour subscription has been updated.",
   "GIFT_ACTIVATION_CALLBACK_SUCCESS_TEXT": "✅ <b>Gift activated!</b>\n{tariff_text}\n\nYour subscription has been updated.",
-  "GIFT_ACTIVATION_SELF_CLAIM_ERROR": "⚠️ You cannot activate your own gift.\nSend the code to a friend!",
   "GIFT_ACTIVATION_ALREADY_OWNED_ERROR": "ℹ️ This gift has already been activated.",
   "GIFT_ACTIVATION_NOT_ACTIVATABLE_ERROR": "❌ This gift cannot be activated.",
   "GIFT_ACTIVATION_GENERIC_ERROR": "❌ An error occurred while activating the gift. Please try activating via the personal cabinet.",

@@ -2240,7 +2240,6 @@
   "GIFT_AUTO_PURCHASE_FAILED": "❌ Не удалось автоматически оформить подарок: выбранный тариф или услуга более недоступны.",
   "GIFT_ACTIVATION_SUCCESS_TEXT": "🎁 <b>Подарок активирован!</b>\n{tariff_name} — {period_days} дн.\n\nВаша подписка обновлена.",
   "GIFT_ACTIVATION_CALLBACK_SUCCESS_TEXT": "✅ <b>Подарок активирован!</b>\n{tariff_text}\n\nВаша подписка обновлена.",
-  "GIFT_ACTIVATION_SELF_CLAIM_ERROR": "⚠️ Нельзя активировать свой собственный подарок.\nОтправьте код другу!",
   "GIFT_ACTIVATION_ALREADY_OWNED_ERROR": "ℹ️ Этот подарок уже был активирован.",
   "GIFT_ACTIVATION_NOT_ACTIVATABLE_ERROR": "❌ Этот подарок невозможно активировать.",
   "GIFT_ACTIVATION_GENERIC_ERROR": "❌ Произошла ошибка при активации подарка. Попробуйте активировать через личный кабинет.",

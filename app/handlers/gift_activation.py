@@ -15,7 +15,6 @@ from app.services.gift_claim_service import (
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
     GiftClaimRefundedError,
-    GiftClaimSelfActivationError,
     claim_bound_gift_for_user,
 )
 from app.services.guest_purchase_service import GuestPurchaseError, TariffChoiceRequiredError
@@ -114,12 +113,6 @@ async def handle_gift_activate(callback: types.CallbackQuery, db_user: User | No
         except (GiftClaimNotFoundError, GiftClaimAlreadyOwnedError):
             await callback.message.edit_text(
                 texts.t('GIFT_ACTIVATION_NOT_FOUND'),
-                parse_mode=None,
-            )
-            return
-        except GiftClaimSelfActivationError:
-            await callback.message.edit_text(
-                texts.t('GIFT_ACTIVATION_SELF_CLAIM_ERROR'),
                 parse_mode=None,
             )
             return

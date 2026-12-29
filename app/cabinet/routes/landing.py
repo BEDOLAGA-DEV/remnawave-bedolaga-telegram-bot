@@ -29,7 +29,6 @@ from app.services.gift_claim_service import (
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
     GiftClaimRefundedError,
-    GiftClaimSelfActivationError,
     claim_gift_for_user,
 )
 from app.services.guest_purchase_service import (
@@ -897,13 +896,8 @@ async def claim_gift(
         )
 
     # Resolve the activator by email WITHOUT creating an account yet, so a
-    # rejected claim (self-gift / already-claimed) never leaves an orphan account.
+    # rejected claim (already claimed) never leaves an orphan account.
     existing_user = await get_user_by_email(db, body.email)
-
-    # Self-activation guard — only meaningful for cabinet-originated gifts where
-    # the buyer is a known account (landing buyers are anonymous → inert).
-    if existing_user is not None and purchase.buyer_user_id is not None and purchase.buyer_user_id == existing_user.id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Cannot activate your own gift')
 
     # Ownership guard — already claimed by a different account.
     if purchase.user_id is not None and (existing_user is None or purchase.user_id != existing_user.id):
@@ -972,8 +966,6 @@ async def claim_gift(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Gift not found') from exc
     except GiftClaimAlreadyOwnedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='This gift has already been claimed') from exc
-    except GiftClaimSelfActivationError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Cannot activate your own gift') from exc
     except GiftClaimRefundedError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=GuestPurchaseRefundedError().as_detail()

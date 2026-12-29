@@ -2240,7 +2240,6 @@
   "GIFT_AUTO_PURCHASE_FAILED": "❌ 无法自动完成礼物购买：所选套餐或服务已不可用。",
   "GIFT_ACTIVATION_SUCCESS_TEXT": "🎁 <b>礼物已激活！</b>\n{tariff_name} — {period_days} 天\n\n您的订阅已更新。",
   "GIFT_ACTIVATION_CALLBACK_SUCCESS_TEXT": "✅ <b>礼物已激活！</b>\n{tariff_text}\n\n您的订阅已更新。",
-  "GIFT_ACTIVATION_SELF_CLAIM_ERROR": "⚠️ 无法激活您自己购买的礼物。\n请将代码发送给朋友！",
   "GIFT_ACTIVATION_ALREADY_OWNED_ERROR": "ℹ️ 该礼物已被激活。",
   "GIFT_ACTIVATION_NOT_ACTIVATABLE_ERROR": "❌ 该礼物无法激活。",
   "GIFT_ACTIVATION_GENERIC_ERROR": "❌ 激活礼物时出错。请尝试通过个人中心激活。",

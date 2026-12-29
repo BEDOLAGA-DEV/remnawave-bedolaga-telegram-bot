@@ -66,7 +66,6 @@ from app.handlers.subscription.gift import (
 )
 from app.services.gift_claim_service import (
     GiftClaimAlreadyOwnedError,
-    GiftClaimSelfActivationError,
     claim_bound_gift_for_user,
 )
 from app.services.gift_history_service import list_sender_gifts
@@ -205,7 +204,7 @@ async def _seed_scenario(db) -> tuple[Tariff, User, User, User]:
 async def test_lifecycle_bot_purchase_to_bot_activation(monkeypatch):
     """1. Bot purchase -> Bot activation:
     Buyer purchases with balance in bot, claimant activates via bot message input.
-    Verifies subscription delivery, no balance debit for claimant, and rejection of self/competing claims.
+    Verifies subscription delivery, no balance debit for claimant, and rejection of competing claims.
     """
     async with memory_session(monkeypatch, _TABLES) as db:
         tariff, buyer, claimant1, claimant2 = await _seed_scenario(db)
@@ -223,18 +222,7 @@ async def test_lifecycle_bot_purchase_to_bot_activation(monkeypatch):
         token = p_res.purchase.token
         canonical_code = build_gift_public_code(token)
 
-        # 1a. Buyer attempts self-claim in bot -> rejected
-        buyer_state = _make_fsm_context(buyer.telegram_id)
-        await buyer_state.set_state(GiftActivationStates.waiting_for_code)
-        buyer_msg = _make_message(text=canonical_code, user_id=buyer.telegram_id, username=buyer.username)
-        await handle_gift_code_input(buyer_msg, buyer, db, buyer_state)
-
-        buyer_msg.answer.assert_awaited_once()
-        ans_text = buyer_msg.answer.call_args[0][0]
-        assert 'свой собственный подарок' in ans_text
-        assert token not in ans_text
-
-        # Purchase remains in PAID status, unassigned
+        # 1a. The paid gift waits for a claim, unassigned
         p_db = (await db.execute(select(GuestPurchase).where(GuestPurchase.token == token))).scalar_one()
         assert p_db.status == GuestPurchaseStatus.PAID.value
         assert p_db.user_id is None
@@ -295,7 +283,7 @@ async def test_lifecycle_bot_purchase_to_bot_activation(monkeypatch):
 async def test_lifecycle_bot_purchase_to_cabinet_activation(monkeypatch):
     """2. Bot purchase -> Cabinet activation:
     Buyer purchases in bot, claimant activates via cabinet /gift/activate endpoint.
-    Verifies self-claim rejection, successful delivery, and competing claim rejection.
+    Verifies successful delivery and competing claim rejection.
     """
     monkeypatch.setattr('app.utils.cache.RateLimitCache.is_rate_limited', AsyncMock(return_value=False))
     fake_activate = AsyncMock()
@@ -317,17 +305,7 @@ async def test_lifecycle_bot_purchase_to_cabinet_activation(monkeypatch):
         token = p_res.purchase.token
         canonical_code = build_gift_public_code(token)
 
-        # 2a. Buyer attempts self-claim in cabinet -> 400
-        with pytest.raises(HTTPException) as exc_self:
-            await cabinet_gift_routes.activate_gift_by_code(
-                body=ActivateGiftRequest(code=canonical_code),
-                user=buyer,
-                db=db,
-            )
-        assert exc_self.value.status_code == 400
-        assert exc_self.value.detail == 'Cannot activate your own gift'
-
-        # 2b. Claimant 1 activates in cabinet -> succeeds
+        # 2a. Claimant 1 activates in cabinet -> succeeds
         res = await cabinet_gift_routes.activate_gift_by_code(
             body=ActivateGiftRequest(code=canonical_code),
             user=claimant1,
@@ -342,7 +320,7 @@ async def test_lifecycle_bot_purchase_to_cabinet_activation(monkeypatch):
         p_db = (await db.execute(select(GuestPurchase).where(GuestPurchase.token == token))).scalar_one()
         assert p_db.user_id == claimant1.id
 
-        # 2c. Competing Claimant 2 attempts activation in cabinet -> 404 (prevents token existence oracle)
+        # 2b. Competing Claimant 2 attempts activation in cabinet -> 404 (prevents token existence oracle)
         with pytest.raises(HTTPException) as exc_comp:
             await cabinet_gift_routes.activate_gift_by_code(
                 body=ActivateGiftRequest(code=canonical_code),
@@ -507,16 +485,6 @@ async def test_lifecycle_cabinet_purchase_to_cabinet_activation(monkeypatch):
         resp = await cabinet_gift_routes.create_gift_purchase(body=req, user=buyer, db=db)
         assert resp.status == 'ok'
         canonical_code = resp.gift_code
-
-        # Self-claim rejected
-        with pytest.raises(HTTPException) as exc_self:
-            await cabinet_gift_routes.activate_gift_by_code(
-                body=ActivateGiftRequest(code=canonical_code),
-                user=buyer,
-                db=db,
-            )
-        assert exc_self.value.status_code == 400
-        assert exc_self.value.detail == 'Cannot activate your own gift'
 
         # Claimant 1 activates
         res = await cabinet_gift_routes.activate_gift_by_code(
@@ -787,7 +755,7 @@ async def test_backward_compat_directed_gift_callbacks_and_landing_public_email(
         with pytest.raises(GiftClaimAlreadyOwnedError):
             await claim_bound_gift_for_user(db, claimant_user_id=claimant2.id, purchase_id=directed_p.id)
 
-        with pytest.raises(GiftClaimSelfActivationError):
+        with pytest.raises(GiftClaimAlreadyOwnedError):
             await claim_bound_gift_for_user(db, claimant_user_id=buyer.id, purchase_id=directed_p.id)
 
         # Correct claimant claims directed gift

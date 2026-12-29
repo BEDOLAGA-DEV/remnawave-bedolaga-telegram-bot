@@ -3,7 +3,7 @@
 Encapsulates:
 - Input parsing and security threshold checks via `app.utils.gift_links`.
 - Row-level locking (SELECT ... FOR UPDATE).
-- Ownership verification and buyer self-claim rejection.
+- Ownership verification; the buyer may activate a gift nobody has claimed yet.
 - First-claimant binding on unowned gifts.
 - Status transition (PAID -> PENDING_ACTIVATION -> DELIVERED).
 - Idempotent invocation of `activate_purchase`.
@@ -31,10 +31,6 @@ class GiftClaimError(Exception):
 
 class GiftClaimNotFoundError(GiftClaimError, ValueError):
     """Raised when a gift cannot be found by token/code, or input is malformed/short."""
-
-
-class GiftClaimSelfActivationError(GiftClaimError, ValueError):
-    """Raised when the buyer attempts to activate their own gift."""
 
 
 class GiftClaimAlreadyOwnedError(GiftClaimError, ValueError):
@@ -77,7 +73,6 @@ async def claim_gift_for_user(
 
     Raises:
         GiftClaimNotFoundError: If input is invalid, malformed, or purchase does not exist.
-        GiftClaimSelfActivationError: If the buyer attempts to activate their own gift.
         GiftClaimAlreadyOwnedError: If the gift is already bound to or claimed by someone else.
         GiftClaimNotActivatableError: If the gift is in a non-activatable status.
         GuestPurchaseError: If underlying subscription provisioning fails.
@@ -109,10 +104,6 @@ async def claim_gift_for_user(
 
     if purchase is None or not purchase.is_gift:
         raise GiftClaimNotFoundError('Gift not found')
-
-    # Buyer self-activation guard
-    if purchase.buyer_user_id is not None and purchase.buyer_user_id == claimant_user_id:
-        raise GiftClaimSelfActivationError('Buyer cannot claim their own gift')
 
     # Ownership guard: already bound/owned by a different user
     if purchase.user_id is not None and purchase.user_id != claimant_user_id:
@@ -210,7 +201,6 @@ async def claim_bound_gift_for_user(
 
     Raises:
         GiftClaimNotFoundError: If purchase does not exist.
-        GiftClaimSelfActivationError: If the buyer attempts to activate their own gift.
         GiftClaimAlreadyOwnedError: If the gift is not bound to claimant_user_id.
         GiftClaimNotActivatableError: If the gift is in a non-activatable status.
         GuestPurchaseError: If underlying subscription provisioning fails.
@@ -232,10 +222,6 @@ async def claim_bound_gift_for_user(
 
     if purchase is None or not purchase.is_gift:
         raise GiftClaimNotFoundError('Gift not found')
-
-    # Buyer self-activation guard
-    if purchase.buyer_user_id is not None and purchase.buyer_user_id == claimant_user_id:
-        raise GiftClaimSelfActivationError('Buyer cannot claim their own gift')
 
     # Must be bound to claimant
     if purchase.user_id is None or purchase.user_id != claimant_user_id:

@@ -7,7 +7,7 @@ Covers:
 - Error conditions:
   - Malformed / too-short input -> GiftClaimNotFoundError
   - Non-existent token -> GiftClaimNotFoundError
-  - Self-claim by buyer -> GiftClaimSelfActivationError
+  - Buyer activates their own unclaimed gift -> DELIVERED
   - Gift pre-bound to another user -> GiftClaimAlreadyOwnedError
   - Gift already delivered to another user -> GiftClaimAlreadyOwnedError
   - Non-activatable statuses (PENDING, FAILED, REFUNDED) -> GiftClaimNotActivatableError
@@ -50,7 +50,6 @@ from app.services.gift_claim_service import (
     GiftClaimAlreadyOwnedError,
     GiftClaimNotActivatableError,
     GiftClaimNotFoundError,
-    GiftClaimSelfActivationError,
     claim_bound_gift_for_user,
     claim_gift_for_user,
 )
@@ -270,10 +269,10 @@ async def test_legacy_short_code_support_flag(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_self_claim_rejected(monkeypatch):
-    """Buyer attempting to claim their own gift raises GiftClaimSelfActivationError and does not mutate purchase."""
+async def test_buyer_activates_own_unclaimed_gift(monkeypatch):
+    """A gift nobody has claimed can be activated by the person who paid for it."""
     async with memory_session(monkeypatch, _TABLES) as db:
-        tariff, buyer, _, _ = await _seed_setup(db)
+        tariff, buyer, claimant, _ = await _seed_setup(db)
 
         token = generate_purchase_token()
         purchase = GuestPurchase(
@@ -290,13 +289,18 @@ async def test_self_claim_rejected(monkeypatch):
         db.add(purchase)
         await db.commit()
 
-        with pytest.raises(GiftClaimSelfActivationError):
+        with patch('app.services.subscription_service.SubscriptionService.create_remnawave_user', AsyncMock()):
             await claim_gift_for_user(db, claimant_user_id=buyer.id, claim_input=token)
 
-        # Invariant: purchase remains unmutated in PAID status with user_id=None
         await db.refresh(purchase)
-        assert purchase.status == GuestPurchaseStatus.PAID.value
-        assert purchase.user_id is None
+        assert purchase.status == GuestPurchaseStatus.DELIVERED.value
+        assert purchase.user_id == buyer.id
+        subscription = (await db.execute(select(Subscription).where(Subscription.user_id == buyer.id))).scalar_one()
+        assert subscription.tariff_id == tariff.id
+
+        # The gift is spent: its link gives nobody a second subscription.
+        with pytest.raises(GiftClaimAlreadyOwnedError):
+            await claim_gift_for_user(db, claimant_user_id=claimant.id, claim_input=token)
 
 
 @pytest.mark.asyncio
@@ -442,8 +446,8 @@ async def test_claim_bound_gift_for_user_directed_callback(monkeypatch):
         with pytest.raises(GiftClaimAlreadyOwnedError):
             await claim_bound_gift_for_user(db, claimant_user_id=claimant2.id, purchase_id=purchase.id)
 
-        # Buyer self-activation fails
-        with pytest.raises(GiftClaimSelfActivationError):
+        # The buyer cannot take back a gift that is already bound to somebody
+        with pytest.raises(GiftClaimAlreadyOwnedError):
             await claim_bound_gift_for_user(db, claimant_user_id=buyer.id, purchase_id=purchase.id)
 
         # Correct claimant succeeds

@@ -3,7 +3,7 @@
 Covers:
 - Step 1: Canonical /start GIFT_<prefix> deep-link claiming by existing and new users.
 - Step 1: First-claimant binding (PAID -> PENDING_ACTIVATION -> DELIVERED).
-- Step 1: Buyer self-claim refusal, duplicate claim refusal, short/invalid prefix rejection.
+- Step 1: Buyer activates an own gift, duplicate claim refusal, short/invalid prefix rejection.
 - Step 1: Complete token confidentiality across all bot responses.
 - Step 1: Telegram notification inline callback button activation (gift_activate:{id}).
 - Step 2: Multi-tariff subscription activation semantics (active extend, expired replace, new tariff create).
@@ -270,8 +270,8 @@ class TestGiftDeeplinkActivation:
             assert raw_token not in response_text
 
     @pytest.mark.asyncio
-    async def test_buyer_self_claim_refusal(self, monkeypatch):
-        """The buyer attempting to activate their own gift is refused and gift remains unconsumed."""
+    async def test_buyer_activates_own_gift(self, monkeypatch):
+        """The buyer who opens the link of their own unclaimed gift gets the subscription."""
         async with memory_session(monkeypatch, _TABLES) as db:
             t1, _ = await _seed_tariffs_and_settings(db)
 
@@ -296,17 +296,16 @@ class TestGiftDeeplinkActivation:
             msg = _make_message(f'/start {start_param}', user_id=buyer.telegram_id, username='buyer')
             state = _make_fsm_context(buyer.telegram_id)
 
-            await cmd_start(msg, state, db, db_user=buyer)
+            with patch('app.services.subscription_service.SubscriptionService.create_remnawave_user', AsyncMock()):
+                await cmd_start(msg, state, db, db_user=buyer)
 
-            # Assert purchase NOT delivered and still has no user_id
             res = await db.execute(select(GuestPurchase).where(GuestPurchase.token == raw_token))
             updated_purchase = res.scalars().first()
-            assert updated_purchase.status == GuestPurchaseStatus.PAID.value
-            assert updated_purchase.user_id is None
+            assert updated_purchase.status == GuestPurchaseStatus.DELIVERED.value
+            assert updated_purchase.user_id == buyer.id
 
-            # Assert refusal response sent
             answered_texts = [call.args[0] for call in msg.answer.call_args_list if call.args]
-            assert any('Нельзя активировать свой собственный подарок' in txt for txt in answered_texts)
+            assert any('Подарок активирован' in txt for txt in answered_texts)
             assert not any(raw_token in txt for txt in answered_texts)
 
     @pytest.mark.asyncio

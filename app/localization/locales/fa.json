@@ -2240,7 +2240,6 @@
   "GIFT_AUTO_PURCHASE_FAILED": "❌ خرید خودکار هدیه انجام نشد: تعرفه یا سرویس انتخاب‌شده دیگر در دسترس نیست.",
   "GIFT_ACTIVATION_SUCCESS_TEXT": "🎁 <b>هدیه فعال شد!</b>\n{tariff_name} — {period_days} روز\n\nاشتراک شما به‌روز شد.",
   "GIFT_ACTIVATION_CALLBACK_SUCCESS_TEXT": "✅ <b>هدیه فعال شد!</b>\n{tariff_text}\n\nاشتراک شما به‌روز شد.",
-  "GIFT_ACTIVATION_SELF_CLAIM_ERROR": "⚠️ شما نمی‌توانید هدیه خود را فعال کنید.\nکد را برای یک دوست ارسال کنید!",
   "GIFT_ACTIVATION_ALREADY_OWNED_ERROR": "ℹ️ این هدیه قبلاً فعال شده است.",
   "GIFT_ACTIVATION_NOT_ACTIVATABLE_ERROR": "❌ این هدیه قابل فعال‌سازی نیست.",
   "GIFT_ACTIVATION_GENERIC_ERROR": "❌ خطایی هنگام فعال‌سازی هدیه رخ داد. لطفاً از طریق پنل کاربری اقدام کنید.",
