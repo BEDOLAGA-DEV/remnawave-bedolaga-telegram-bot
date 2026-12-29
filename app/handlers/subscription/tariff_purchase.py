@@ -1941,6 +1941,18 @@ async def handle_custom_traffic_change(
     await callback.answer()
 
 
+async def _drop_older_cart(user_id: int, subscription: Subscription) -> None:
+    """Тариф куплен с витрины: корзина, отложенная раньше, предлагала бы заплатить за него ещё раз."""
+    if settings.is_multi_tariff_enabled():
+        await user_cart_service.delete_subscription_cart(user_id, subscription.id)
+        older = await user_cart_service.get_user_cart(user_id) or {}
+        # Меню смотрит на общий ключ; там может лежать и корзина другой подписки.
+        source, tariff_id = older.get('subscription_id'), older.get('tariff_id')
+        if source != subscription.id and (source is not None or tariff_id != subscription.tariff_id):
+            return
+    await user_cart_service.delete_user_cart(user_id)
+
+
 async def _confirm_tariff_checkout(callback, state, db_user, db, tariff, period) -> bool:
     """Confirm a bound period attempt through the shared durable payment reservation."""
     data = await state.get_data() if state else {}
@@ -2071,6 +2083,8 @@ async def _confirm_tariff_checkout(callback, state, db_user, db, tariff, period)
     if subscription is None or subscription.tariff_id != tariff_id:
         await callback.message.edit_text(texts.t('TARIFF_PURCHASE_ERROR'))
         return True
+    if not cart.get('_cart_revision'):  # корзину с ревизией автопокупка убрала сама
+        await _drop_older_cart(user_id, subscription)
     await db.refresh(tariff)
     await state.clear()
     # Keep the completed identity for old callback replay; a new selection clears it.
