@@ -24,7 +24,7 @@ from app.database.models import (
     TransactionType,
     User,
 )
-from app.services.guest_purchase_service import create_purchase
+from app.services.guest_purchase_service import create_purchase, notify_admins_about_gift
 from app.services.pricing_engine import RenewalPricing, pricing_engine
 from app.services.tariff_period_validation import TariffPeriodError, is_tariff_period_offered
 
@@ -539,6 +539,7 @@ async def purchase_gift_from_balance(
         external_id=external_id,
         description=tx_description,
     )
+    await notify_admins_about_gift(db, purchase, fresh_quote.tariff_name)
 
     return GiftPurchaseResult(
         purchase=purchase,

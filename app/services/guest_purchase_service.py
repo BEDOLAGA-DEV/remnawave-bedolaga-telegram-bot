@@ -176,6 +176,20 @@ async def _send_admin_notification(
         logger.warning('Failed to send admin notification for guest purchase', purchase_id=purchase.id, exc_info=True)
 
 
+async def notify_admins_about_gift(db: AsyncSession, purchase: GuestPurchase, tariff_name: str) -> None:
+    """Tell admins that a gift was paid or activated (best-effort, call after commit).
+
+    ``purchase.status`` decides which of the two it is. The buyer and the activator are
+    assigned by id, so the relationships loaded earlier are stale and are reloaded here.
+    """
+    try:
+        await db.refresh(purchase, attribute_names=['buyer', 'user'])
+    except Exception:
+        logger.warning('Failed to load gift accounts for admin notification', purchase_id=purchase.id, exc_info=True)
+        return
+    await _send_admin_notification(purchase, tariff_name)
+
+
 CLAIMABLE_GIFT_STATUSES = (
     GuestPurchaseStatus.PAID.value,
     GuestPurchaseStatus.PENDING_ACTIVATION.value,
@@ -2166,7 +2180,10 @@ async def activate_purchase(
             except Exception:
                 logger.exception('Failed to send delivery notification after activation', purchase_id=purchase.id)
 
-        await _send_admin_notification(purchase, notification_tariff_name, is_pending_activation=False)
+        if purchase.is_gift:
+            await notify_admins_about_gift(db, purchase, notification_tariff_name)
+        else:
+            await _send_admin_notification(purchase, notification_tariff_name, is_pending_activation=False)
 
         # Clear plaintext password after email delivery
         if purchase.cabinet_password:
