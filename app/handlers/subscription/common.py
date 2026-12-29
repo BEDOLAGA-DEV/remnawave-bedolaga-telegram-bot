@@ -52,7 +52,7 @@ async def finish_paid_sync(db: AsyncSession, synced: object | None, retry: dict,
     if synced is None:
         from app.services.remnawave_retry_queue import remnawave_retry_queue
 
-        remnawave_retry_queue.enqueue(**retry)
+        remnawave_retry_queue.enqueue(**retry, reset_attempts=True)
     for row in rows:
         await db.refresh(row)
 

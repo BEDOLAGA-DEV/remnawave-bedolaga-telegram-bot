@@ -5,9 +5,12 @@ import inspect
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.base import StorageKey
+from aiogram.fsm.storage.memory import MemoryStorage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -15,10 +18,10 @@ from app.config import settings
 from app.database.crud import user as user_crud
 from app.database.crud.user import get_user_by_id
 from app.database.models import Subscription, Tariff, TrafficPurchase, Transaction, User
-from app.handlers.subscription import tariff_purchase as telegram, traffic
+from app.handlers.subscription import common, tariff_purchase as telegram, traffic
 from app.handlers.subscription.addon_cart import resume_addon_cart_from_button
 from app.localization.texts import get_texts
-from app.services import subscription_auto_purchase_service as auto
+from app.services import remnawave_retry_queue as retry, subscription_auto_purchase_service as auto
 from app.services.subscription_service import SubscriptionService
 from app.services.traffic_accounting import TrafficAccount
 from app.services.traffic_accounting_delivery import deliver_account_projection
@@ -262,6 +265,54 @@ async def test_direct_traffic_purchase_drops_only_the_postponed_one(postgres_dat
         await shop.press(traffic.add_traffic, 'add_traffic_10_100')
         assert (await shop.state()).payments == 1
         assert shop.carts.cart is (None if mode == 'add_traffic' else cart)
+
+
+@pytest.mark.parametrize(
+    ('bought_from', 'multi', 'source', 'kept'),
+    [
+        ('storefront', False, 10, False),
+        ('storefront', True, 10, False),
+        ('storefront', True, None, False),
+        ('storefront', True, 99, True),
+        ('saved cart', False, 10, True),
+        ('saved cart', True, 10, True),
+    ],
+)
+async def test_tariff_purchase_drops_only_an_older_cart(
+    postgres_database, monkeypatch, bought_from, multi, source, kept
+):
+    other = {'cart_mode': 'tariff_purchase', 'tariff_id': 1, 'period_days': 30, 'subscription_id': source}
+    async with _shop(postgres_database, monkeypatch, tariff_id=None, cart=other) as shop:
+        shop.c.state = FSMContext(storage=MemoryStorage(), key=StorageKey(bot_id=1, chat_id=1, user_id=1))
+        monkeypatch.setattr(settings, 'MULTI_TARIFF_ENABLED', multi)
+        own = AsyncMock()
+        monkeypatch.setattr(auto.user_cart_service, 'delete_subscription_cart', own)
+        await shop.c.state.update_data(target_subscription_id=10, active_subscription_id=10)
+        if bought_from == 'storefront':
+            shown = await shop.press(telegram.select_tariff_period, 'tariff_period:1:30')
+        else:  # корзину с экрана уже забрали, а эта сохранена позже: она клиенту ещё нужна
+            mine = other | {'_cart_revision': 'older', 'total_price': 30000}
+            shown = await shop.press(
+                lambda callback, user, db, state: telegram.return_to_saved_tariff_cart(callback, state, user, db, mine),
+                'return_to_saved_cart',
+            )
+        rows = shown.message.edit_text.await_args.kwargs['reply_markup'].inline_keyboard
+        button = next(b.callback_data for row in rows for b in row if (b.callback_data or '').startswith('tariff_conf'))
+        await shop.press(telegram.confirm_tariff_purchase, button)
+        assert (await shop.state()).payments == 1
+        assert shop.carts.cart is (other if kept else None)
+        assert own.await_args_list == ([call(1, 10)] if multi and bought_from == 'storefront' else [])
+
+
+async def test_new_payment_gets_all_the_delivery_attempts(monkeypatch):
+    queue = retry.RemnaWaveRetryQueue()
+    monkeypatch.setattr(retry, 'remnawave_retry_queue', queue)
+    change = {'subscription_id': 1, 'user_id': 1, 'action': 'update'}
+    await common.finish_paid_sync(AsyncMock(), None, change)
+    queue._queue[0].attempts = 4  # панель уже давно не отвечает
+    await common.finish_paid_sync(AsyncMock(), None, change | {'reset_traffic': True})
+    (item,) = queue._queue
+    assert (item.attempts, item.reset_traffic) == (0, True)
 
 
 @pytest.mark.parametrize('flow', ['renewal', 'move to a tariff', 'instant switch', 'traffic'])

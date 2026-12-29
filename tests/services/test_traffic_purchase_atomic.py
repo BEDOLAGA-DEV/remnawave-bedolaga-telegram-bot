@@ -386,5 +386,5 @@ async def test_telegram_topup_queues_panel_retry_when_sync_fails(monkeypatch, pa
         await db.refresh(sub)
         assert user.balance_kopeks == 9900
         assert sub.traffic_limit_gb == 15
-        enqueue.assert_called_once_with(subscription_id=1, user_id=1, action='update')
+        enqueue.assert_called_once_with(subscription_id=1, user_id=1, action='update', reset_attempts=True)
         enable.assert_not_awaited()
