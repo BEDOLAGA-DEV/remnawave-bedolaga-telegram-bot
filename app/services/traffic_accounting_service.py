@@ -849,8 +849,15 @@ async def restore_managed_grace(db, subscription_id, api, *, now=None):
     # PENDING/RESTORING checkpoint owns quota disabling before this PATCH.
     if state.phase == 'ready' and account.remaining_bytes(moment) == 0 and not state.quota_disabled:
         raise AccountingConflict('Grace restore needs a committed quota-disable checkpoint')
+    # Грейс мог навесить свой внешний сквад — восстановление обязано заменить его
+    # сквадом тарифа или снять, как это делает legacy-путь.
     return await write_managed_payload_locked(
-        api, panel.id, payload, now=moment, panel_current=getattr(panel, 'expire_at', None)
+        api,
+        panel.id,
+        payload,
+        now=moment,
+        panel_current=getattr(panel, 'expire_at', None),
+        replace_external_squad=True,
     )
 
 
