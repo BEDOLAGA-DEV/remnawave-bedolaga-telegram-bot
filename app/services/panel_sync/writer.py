@@ -719,13 +719,19 @@ async def reset_managed_devices_once(api, panel_id, *, enabled):
         logger.warning('Managed device reset failed', panel_user_id=panel_id, error_type=type(error).__name__)
 
 
-async def write_managed_payload_locked(api, panel_user_id, payload, *, now, panel_current=None, only_fields=None):
-    """Delivery-only write after the coordinator committed its quota intent."""
-    return await _update_with_device_limit(
-        api,
-        api.update_user,
-        **payload.update_kwargs(user_id=panel_user_id, now=now, panel_current=panel_current, only_fields=only_fields),
-    )
+async def write_managed_payload_locked(
+    api, panel_user_id, payload, *, now, panel_current=None, only_fields=None, replace_external_squad=False
+):
+    """Delivery-only write after the coordinator committed its quota intent.
+
+    ``replace_external_squad`` отправляет внешний сквад всегда, в том числе null:
+    нужно там, где в панели стоит чужой сквад (снятие грейса), а обычная сборка
+    при «без внешнего сквада» не шлёт поле вовсе.
+    """
+    kwargs = payload.update_kwargs(user_id=panel_user_id, now=now, panel_current=panel_current, only_fields=only_fields)
+    if replace_external_squad:
+        kwargs['external_squad_uuid'] = payload.external_squad_uuid
+    return await _update_with_device_limit(api, api.update_user, **kwargs)
 
 
 async def create_managed_replacement(api, user, subscription, account, *, username, now):
