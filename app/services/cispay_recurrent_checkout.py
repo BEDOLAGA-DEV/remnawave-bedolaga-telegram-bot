@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.database.models import (
@@ -14,6 +15,7 @@ from app.database.models import (
     Subscription,
     Tariff,
     User,
+    UserPromoGroup,
 )
 from app.services.cispay_recurrent import cispay_tariff_terms, get_cispay_recurrent_policy, resolve_cispay_period
 
@@ -198,7 +200,14 @@ async def purchase_cispay_quote(db, *, user, quote_id: str, checkout_id: str, ch
     checkout_id, quote_id = str(UUID(str(checkout_id))), str(UUID(str(quote_id)))
     try:
         user = await db.scalar(
-            select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True)
+            select(User)
+            .where(User.id == user.id)
+            .options(
+                selectinload(User.promo_group),
+                selectinload(User.user_promo_groups).selectinload(UserPromoGroup.promo_group),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if user is None or user.status != 'active' or user.restriction_subscription or user.restriction_topup:
             raise ValueError('user_restricted')

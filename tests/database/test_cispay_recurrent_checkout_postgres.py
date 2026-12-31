@@ -3,18 +3,19 @@ from uuid import UUID
 
 import pytest
 
-from app.database.models import Base, Subscription, Tariff, User
+from app.database.models import Base, PromoGroup, Subscription, Tariff, User, UserPromoGroup
 from tests.fixtures.postgres_db import postgres_sessions
 
 
 pytestmark = pytest.mark.postgres
 
 
+@pytest.mark.parametrize('group_source', ['legacy', 'membership'])
 @pytest.mark.parametrize('multi', [False, True])
 @pytest.mark.parametrize('devices', [0, 2])
 @pytest.mark.parametrize('custom_period', [False, True])
 async def test_quote_then_create_never_grants_before_payment(
-    postgres_database, monkeypatch, custom_period, devices, multi
+    postgres_database, monkeypatch, custom_period, devices, multi, group_source
 ):
     from app.config import settings
     from app.services import cispay_recurrent_checkout as checkout, tariff_purchase_quote as quotes
@@ -57,12 +58,19 @@ async def test_quote_then_create_never_grants_before_payment(
     create = AsyncMock(return_value=remote)
     monkeypatch.setattr(cispay_service, 'create_subscription', create)
     async with postgres_sessions(postgres_database, list(Base.metadata.sorted_tables)) as (db, _):
-        user = User(id=1, telegram_id=1, status='active')
+        legacy = PromoGroup(id=1, name='Legacy')
+        user = User(id=1, telegram_id=1, status='active', promo_group=legacy, user_promo_groups=[])
+        allowed_groups = []
+        if group_source == 'membership':
+            group = PromoGroup(id=2, name='Primary', priority=10)
+            user.user_promo_groups.append(UserPromoGroup(promo_group=group))
+            allowed_groups.append(group)
         db.add(user)
         db.add(
             Tariff(
                 id=1,
                 name='Test',
+                allowed_promo_groups=allowed_groups,
                 device_limit=devices,
                 period_prices={} if custom_period else {'10': 10000},
                 traffic_limit_gb=0,
@@ -76,6 +84,9 @@ async def test_quote_then_create_never_grants_before_payment(
         quote = await checkout.quote_cispay_purchase(db, user=user, tariff_id=1, period_days=10, channel='cabinet')
         assert quote['amount_kopeks'] == 10000
         assert quote['first_payment_required'] is True
+        # Purchase runs in a separate request. Do not let the quote's identity map hide lazy loads.
+        db.expunge_all()
+        user = await db.get(User, user.id)
         result = await checkout.purchase_cispay_quote(
             db,
             user=user,
