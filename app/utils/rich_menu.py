@@ -11,13 +11,13 @@ telegram-bot-api) модуль запоминает недоступность �
 пытается. Ошибки конкретного рендера (например, неотредактированное сообщение)
 на флаг не влияют — просто отдаём False и меню рисуется классикой.
 
-Ограничение: у rich-сообщения нет фото, поэтому при ENABLE_LOGO_MODE главное
-меню в rich-режиме показывается без логотипа, а переходы меню <-> разделы с
-логотипом идут через delete+send (существующие fallback-и photo_message).
+Шапка rich-меню — блок внутри сообщения. При возврате из раздела с отдельным
+фото старое сообщение удаляется, затем отправляется rich-меню.
 """
 
 import html
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
@@ -52,7 +52,7 @@ from app.utils.logo_fingerprint import logo_version
 from app.utils.miniapp_buttons import build_miniapp_startapp_url
 from app.utils.promo_offer import build_promo_offer_hint, build_test_access_hint
 from app.utils.rich_buttons import render_keyboard_as_rich_html
-from app.utils.rich_media import prepare_rich_message
+from app.utils.rich_media import is_rich_media_url, prepare_rich_message, render_rich_logo, rich_error_text
 from app.utils.subscription_time import local_days_until
 from app.utils.subscription_utils import get_happ_cryptolink_redirect_link
 from app.utils.timezone import format_local_datetime
@@ -63,6 +63,10 @@ logger = structlog.get_logger(__name__)
 
 _RTL_LANGUAGES = frozenset({'ar', 'fa', 'he'})
 _PROGRESS_BAR_LENGTH = 10
+
+# logger.error в except автоматически включает traceback, даже с exc_info=False.
+# Пустая тройка исключает подписанные URL из всей цепочки ошибок Telegram.
+_NO_TRACEBACK = (None, None, None)
 
 # Сервер не поддерживает rich-сообщения (устаревший self-hosted bot-api).
 # Взводится один раз до рестарта — по образцу _happ_encrypt_unavailable.
@@ -90,7 +94,17 @@ _MEDIA_FETCH_ERROR_MARKERS = (
     'http url',
     'webpage_',
     'media_empty',
+    'file is too big',
+    'file too big',
+    'rich_message_media_invalid',
+    'rich_message_photo_no_media_found',
     'photo_invalid',
+    'video_invalid',
+    'video_file_invalid',
+    'animation_invalid',
+    'gif_invalid',
+    'rich_message_video_',
+    'rich_message_animation_',
     'image_process',
     'wrong type of the web page',
 )
@@ -119,7 +133,7 @@ def _reset_rich_menu_availability() -> None:
     _logo_url_warned = False
 
 
-def _warn_bad_logo_url_once(value: str) -> None:
+def _warn_bad_logo_url_once() -> None:
     global _logo_url_warned
     if _logo_url_warned:
         return
@@ -127,7 +141,6 @@ def _warn_bad_logo_url_once(value: str) -> None:
     logger.warning(
         'MAIN_MENU_RICH_LOGO_URL не похож на http(s)-ссылку — rich-меню отправляется без логотипа. '
         'Чтобы убрать логотип намеренно, укажите none',
-        value=value[:100],
     )
 
 
@@ -153,59 +166,57 @@ def _resolve_rich_logo_url() -> str:
     if explicit:
         if explicit.lower() in _LOGO_DISABLED_VALUES:
             return ''
-        if not explicit.lower().startswith(('http://', 'https://')):
-            _warn_bad_logo_url_once(explicit)
+        if not is_rich_media_url(explicit):
+            _warn_bad_logo_url_once()
             return ''
         return explicit
 
     webhook_url = (settings.WEBHOOK_URL or '').strip()
     if not webhook_url or not settings.LOGO_FILE or not Path(settings.LOGO_FILE).is_file():
         return ''
-    parsed = urlparse(webhook_url)
-    if not parsed.scheme or not parsed.netloc:
+    if not is_rich_media_url(webhook_url):
         return ''
+    parsed = urlparse(webhook_url)
     version = logo_version(Path(settings.LOGO_FILE))
     if version is None:
         return ''
     return f'{parsed.scheme}://{parsed.netloc}/cabinet/branding/bot-logo?v={version}'
 
 
+def _telegram_error_description(error: Exception) -> str:
+    """Ищем причину отказа только в тексте ответа, без имён файлов и параметров URL."""
+    return re.sub(r'https?://\S+', '', str(error).lower())
+
+
 def _is_media_fetch_error(error: Exception) -> bool:
-    text = str(error).lower()
+    text = _telegram_error_description(error)
     return any(marker in text for marker in _MEDIA_FETCH_ERROR_MARKERS)
 
 
-def _retry_without_logo(error: Exception) -> bool:
-    """True — логотип был в меню, выключаем его и повторяем отправку.
+def _menu_has_logo(rich_html: str, logo_url: str) -> bool:
+    """Сверяем шапку конкретного запроса с адресом на момент сборки.
 
-    Картинку по URL качает сам Telegram, и это самая частая причина отказа.
-    Известные маркеры ловим по тексту, но у rich-сообщений коды ошибок свои и
-    список заведомо неполон: раньше при незнакомой ошибке меню целиком уезжало
-    в классику («рич не включается»), хотя достаточно было убрать картинку.
-    Повтор ровно один — _mark_logo_unavailable_once взводит флаг до рестарта.
+    Пока ждали Telegram, другой запрос мог уже отключить логотип. Другое
+    медиа в теле сообщения не повод отключать шапку или повторять запрос.
     """
-    if not _resolve_rich_logo_url():
-        return False
-    if not _is_media_fetch_error(error):
-        logger.warning(
-            'Rich-меню отклонено незнакомой ошибкой — повторяем без логотипа',
-            error=str(error)[:200],
-        )
-    return _mark_logo_unavailable_once(error)
+    header = render_rich_logo(logo_url)
+    return bool(header) and rich_html.startswith(header)
 
 
-def _mark_logo_unavailable_once(error: Exception) -> bool:
-    """Взводит флаг «логотип не загружается». True — если флаг только что взвёлся
-    (можно один раз пересобрать меню без логотипа и повторить отправку)."""
+def _mark_logo_unavailable_once(error: Exception) -> None:
+    """Отключает шапку для следующих сборок и предупреждает один раз до рестарта."""
     global _logo_unavailable
     if _logo_unavailable:
-        return False
+        return
     _logo_unavailable = True
+    # Список кодов Telegram неполон. Для главного меню пробуем убрать шапку
+    # и при неизвестной ошибке, чтобы сохранить rich-рендер.
     logger.warning(
-        'Telegram не смог загрузить логотип rich-меню по URL — меню отправляется без логотипа',
-        error=str(error),
+        'Telegram не смог загрузить логотип rich-меню по URL — меню отправляется без логотипа'
+        if _is_media_fetch_error(error)
+        else 'Rich-меню отклонено незнакомой ошибкой — повторяем без логотипа',
+        error=rich_error_text(error)[:200],
     )
-    return True
 
 
 def _mark_rich_unavailable(error: Exception) -> None:
@@ -213,7 +224,7 @@ def _mark_rich_unavailable(error: Exception) -> None:
     if not _rich_unavailable:
         logger.warning(
             'Bot API сервер не поддерживает rich-сообщения — главное меню переключено на классический рендер',
-            error=str(error),
+            error=rich_error_text(error),
         )
     _rich_unavailable = True
 
@@ -226,7 +237,7 @@ def _looks_like_unsupported(error: Exception) -> bool:
     """
     if isinstance(error, TelegramNotFound):
         return True
-    text = str(error).lower()
+    text = _telegram_error_description(error)
     return 'unknown method' in text or 'method not found' in text or 'text is empty' in text
 
 
@@ -562,7 +573,7 @@ async def build_main_menu_rich_html(user: User, texts, db: AsyncSession) -> str:
 
     logo_url = _resolve_rich_logo_url()
     if logo_url:
-        blocks.append(f'<img src="{html.escape(logo_url, quote=True)}"/>')
+        blocks.append(render_rich_logo(logo_url))
 
     # full_name подставляет username, когда имени нет (см. User.full_name), — только
     # в этом случае показываем логин ссылкой на профиль, а не голым текстом.
@@ -641,7 +652,7 @@ _TG_TIME_TAG_RE = re.compile(r'<tg-time\b[^>]*>(.*?)</tg-time>', re.DOTALL | re.
 
 
 def _is_rich_date_error(error: Exception) -> bool:
-    return 'rich_message_date_invalid' in str(error).lower()
+    return 'rich_message_date_invalid' in _telegram_error_description(error)
 
 
 def _strip_tg_time(rich_html: str) -> str:
@@ -696,49 +707,71 @@ async def _send_rich_menu(
     rich_html: str,
     keyboard: InlineKeyboardMarkup,
     language: str | None,
+    *,
+    logo_url: str = '',
+    edit_message_id: int | None = None,
 ) -> Message | None:
+    """Отправляет или правит меню, сохраняя уже исправленную разметку при повторе."""
     global _effect_unavailable
 
-    rich_html, keyboard = _apply_inline_buttons(rich_html, keyboard)
+    editing = edit_message_id is not None
+    rich_html, reply_markup = _apply_inline_buttons(rich_html, keyboard, for_edit=editing)
     effect_id = (settings.MAIN_MENU_RICH_EFFECT_ID or '').strip() or None
-    if _effect_unavailable:
+    if _effect_unavailable or editing:
         effect_id = None
+    effect_kwargs = {'message_effect_id': effect_id}
+    stripped_dates = False
 
-    try:
-        return await bot.send_rich_message(
-            chat_id=chat_id,
-            rich_message=_input_rich_message(rich_html, language),
-            reply_markup=keyboard,
-            message_effect_id=effect_id,
-        )
-    except TelegramBadRequest as error:
-        if _is_rich_date_error(error):
-            logger.warning(
-                'Сервер отклонил дату в rich-меню — повтор без tg-time',
-                error=str(error),
-                chat_id=chat_id,
-            )
+    # Не более одного повтора на каждую причину: дата, эффект, шапка.
+    # Выходим из except до повтора, чтобы ошибка не унаследовала подписанный URL.
+    while True:
+        try:
+            rich = _input_rich_message(rich_html, language)
+            if editing:
+                # Иначе дефолтный parse_mode бота сериализуется рядом с rich_message.
+                await bot(
+                    EditMessageText(
+                        chat_id=chat_id,
+                        message_id=edit_message_id,
+                        rich_message=rich,
+                        reply_markup=reply_markup,
+                        parse_mode=None,
+                    )
+                )
+                return None
             return await bot.send_rich_message(
                 chat_id=chat_id,
-                rich_message=_input_rich_message(_strip_tg_time(rich_html), language),
-                reply_markup=keyboard,
-                message_effect_id=effect_id,
+                rich_message=rich,
+                reply_markup=reply_markup,
+                **effect_kwargs,
             )
-        # Невалидный/отключённый эффект не должен ронять rich-меню в классику —
-        # повторяем без эффекта и больше его не шлём до рестарта.
-        if effect_id and 'effect' in str(error).lower():
-            _effect_unavailable = True
-            logger.warning(
-                'Сервер отклонил message_effect_id — меню отправляется без эффекта',
-                effect_id=effect_id,
-                error=str(error),
-            )
-            return await bot.send_rich_message(
-                chat_id=chat_id,
-                rich_message=_input_rich_message(rich_html, language),
-                reply_markup=keyboard,
-            )
-        raise
+        except TelegramBadRequest as error:
+            if _looks_like_unsupported(error) or 'message is not modified' in str(error).lower():
+                raise
+            if _is_rich_date_error(error):
+                if stripped_dates:
+                    raise
+                stripped_dates = True
+                rich_html = _strip_tg_time(rich_html)
+                logger.warning(
+                    'Сервер отклонил дату в rich-меню — повтор без tg-time',
+                    error=rich_error_text(error),
+                    chat_id=chat_id,
+                )
+            elif effect_kwargs.get('message_effect_id') and 'effect' in _telegram_error_description(error):
+                _effect_unavailable = True
+                effect_kwargs.clear()
+                logger.warning(
+                    'Сервер отклонил message_effect_id — меню отправляется без эффекта',
+                    effect_id=effect_id,
+                    error=rich_error_text(error),
+                )
+            elif _menu_has_logo(rich_html, logo_url) and (not stripped_dates or _is_media_fetch_error(error)):
+                _mark_logo_unavailable_once(error)
+                rich_html = rich_html.removeprefix(render_rich_logo(logo_url))
+                logo_url = ''
+            else:
+                raise
 
 
 async def try_send_rich_main_menu(
@@ -754,13 +787,19 @@ async def try_send_rich_main_menu(
         return False
 
     try:
+        logo_url = _resolve_rich_logo_url()
         rich_html = await build_main_menu_rich_html(db_user, texts, db)
     except Exception as error:
-        logger.error('Ошибка сборки rich-меню', error=error, user_id=getattr(db_user, 'id', None))
+        logger.error(
+            'Ошибка сборки rich-меню',
+            error=rich_error_text(error),
+            exc_info=_NO_TRACEBACK,
+            user_id=getattr(db_user, 'id', None),
+        )
         return False
 
     try:
-        sent = await _send_rich_menu(bot, chat_id, rich_html, keyboard, db_user.language)
+        sent = await _send_rich_menu(bot, chat_id, rich_html, keyboard, db_user.language, logo_url=logo_url)
         await remember_live_menu(chat_id, getattr(sent, 'message_id', None), db_user, texts)
         return True
     except TelegramForbiddenError:
@@ -770,23 +809,27 @@ async def try_send_rich_main_menu(
     except (TelegramNotFound, TelegramBadRequest) as error:
         if _looks_like_unsupported(error):
             _mark_rich_unavailable(error)
-        elif _retry_without_logo(error):
-            # Логотип не скачался — единственный повтор уже без него (флаг взведён).
-            return await try_send_rich_main_menu(bot, chat_id, db_user, texts, db, keyboard)
         else:
-            logger.error('Не удалось отправить rich-меню', error=error, chat_id=chat_id)
+            logger.error(
+                'Не удалось отправить rich-меню', error=rich_error_text(error), exc_info=_NO_TRACEBACK, chat_id=chat_id
+            )
         return False
     except TelegramNetworkError as error:
-        logger.warning('Сетевая ошибка при отправке rich-меню', error=str(error), chat_id=chat_id)
+        logger.warning('Сетевая ошибка при отправке rich-меню', error=rich_error_text(error), chat_id=chat_id)
         return False
-    except Exception:
+    except Exception as error:
         # Всё, что не является ошибкой Telegram API, тоже не должно ронять хендлер.
         # Свежий сервер может вернуть тип rich-блока, которого установленная aiogram
         # ещё не знает: строгий discriminated union RichBlock отвергает его, aiogram
         # оборачивает это в ClientDecodeError, а он наследуется от AiogramError, а НЕ
         # от TelegramAPIError — то есть пролетает мимо всех except выше. Сообщение при
         # этом уже доставлено, но пользователь не увидел бы ни rich, ни классики.
-        logger.exception('Непредвиденная ошибка rich-меню, фоллбек на классику', chat_id=chat_id)
+        logger.error(
+            'Непредвиденная ошибка rich-меню, фоллбек на классику',
+            chat_id=chat_id,
+            error=type(error).__name__,
+            exc_info=_NO_TRACEBACK,
+        )
         return False
 
 
@@ -804,12 +847,21 @@ async def try_answer_rich_main_menu(
     return await try_send_rich_main_menu(bot, message.chat.id, db_user, texts, db, keyboard)
 
 
+@dataclass(slots=True)
+class MenuEditState:
+    """Результат удаления исходного сообщения для классического меню в том же вызове."""
+
+    original_deleted: bool = False
+
+
 async def try_edit_rich_main_menu(
     callback: CallbackQuery,
     db_user: User,
     texts,
     db: AsyncSession,
     keyboard: InlineKeyboardMarkup,
+    *,
+    edit_state: MenuEditState | None = None,
 ) -> bool:
     """Rich-аналог edit_or_answer_photo для callback-навигации. False — рисовать классику."""
     if not is_rich_menu_enabled():
@@ -821,14 +873,19 @@ async def try_edit_rich_main_menu(
         return False
 
     try:
+        logo_url = _resolve_rich_logo_url()
         rich_html = await build_main_menu_rich_html(db_user, texts, db)
     except Exception as error:
-        logger.error('Ошибка сборки rich-меню', error=error, user_id=getattr(db_user, 'id', None))
+        logger.error(
+            'Ошибка сборки rich-меню',
+            error=rich_error_text(error),
+            exc_info=_NO_TRACEBACK,
+            user_id=getattr(db_user, 'id', None),
+        )
         return False
 
     chat_id = message.chat.id
     language = db_user.language
-    rich_html, keyboard = _apply_inline_buttons(rich_html, keyboard, for_edit=True)
 
     is_editable_as_rich = (
         not isinstance(message, InaccessibleMessage)
@@ -838,16 +895,8 @@ async def try_edit_rich_main_menu(
 
     try:
         if is_editable_as_rich:
-            # parse_mode=None явно: иначе дефолтный parse_mode бота (HTML) сериализуется
-            # в запрос рядом с rich_message.
-            await bot(
-                EditMessageText(
-                    chat_id=chat_id,
-                    message_id=message.message_id,
-                    rich_message=_input_rich_message(rich_html, language),
-                    reply_markup=keyboard,
-                    parse_mode=None,
-                )
+            await _send_rich_menu(
+                bot, chat_id, rich_html, keyboard, language, logo_url=logo_url, edit_message_id=message.message_id
             )
             menu_message_id = message.message_id
         else:
@@ -857,13 +906,15 @@ async def try_edit_rich_main_menu(
             if not isinstance(message, InaccessibleMessage):
                 try:
                     await message.delete()
+                    if edit_state is not None:
+                        edit_state.original_deleted = True
                 except (TelegramBadRequest, TelegramForbiddenError) as delete_error:
                     # Например, сообщению больше 48 часов — deleteMessage запрещён, хотя
                     # редактирование ещё работает. Отдаём классическому рендеру: он
                     # отредактирует уцелевшее сообщение на месте и не наплодит дублей.
-                    logger.debug('Не удалось удалить сообщение перед rich-меню', error=str(delete_error))
+                    logger.debug('Не удалось удалить сообщение перед rich-меню', error=rich_error_text(delete_error))
                     return False
-            sent = await _send_rich_menu(bot, chat_id, rich_html, keyboard, language)
+            sent = await _send_rich_menu(bot, chat_id, rich_html, keyboard, language, logo_url=logo_url)
             menu_message_id = getattr(sent, 'message_id', None)
         await remember_live_menu(chat_id, menu_message_id, db_user, texts)
         return True
@@ -874,46 +925,31 @@ async def try_edit_rich_main_menu(
         if 'message is not modified' in str(error).lower():
             await remember_live_menu(chat_id, message.message_id, db_user, texts)
             return True
-        if _is_rich_date_error(error) and is_editable_as_rich:
-            # Та же страховка, что и в _send_rich_menu: дата вне диапазона роняет
-            # всё сообщение, поэтому повторяем один раз без tg-time.
-            logger.warning('Сервер отклонил дату в rich-меню — правка без tg-time', error=str(error))
-            try:
-                await bot(
-                    EditMessageText(
-                        chat_id=chat_id,
-                        message_id=message.message_id,
-                        rich_message=_input_rich_message(_strip_tg_time(rich_html), language),
-                        reply_markup=keyboard,
-                        parse_mode=None,
-                    )
-                )
-                await remember_live_menu(chat_id, message.message_id, db_user, texts)
-                return True
-            except TelegramBadRequest as retry_error:
-                logger.warning('Повтор rich-меню без tg-time не удался', error=str(retry_error))
-                return False
         if _looks_like_unsupported(error):
             _mark_rich_unavailable(error)
-        elif _retry_without_logo(error):
-            # Логотип не скачался — единственный повтор уже без него (флаг взведён).
-            return await try_edit_rich_main_menu(callback, db_user, texts, db, keyboard)
         else:
             # Правка не удалась (сообщение удалено/устарело и т.п.) — классический
             # рендер разрулит своей цепочкой фоллбеков (edit_or_answer_photo).
             logger.warning(
-                'Не удалось отредактировать rich-меню, фоллбек на классику', error=str(error), chat_id=chat_id
+                'Не удалось отредактировать rich-меню, фоллбек на классику',
+                error=rich_error_text(error),
+                chat_id=chat_id,
             )
         return False
     except TelegramNetworkError as error:
-        logger.warning('Сетевая ошибка при показе rich-меню', error=str(error), chat_id=chat_id)
+        logger.warning('Сетевая ошибка при показе rich-меню', error=rich_error_text(error), chat_id=chat_id)
         return False
-    except Exception:
+    except Exception as error:
         # Всё, что не является ошибкой Telegram API, тоже не должно ронять хендлер.
         # Свежий сервер может вернуть тип rich-блока, которого установленная aiogram
         # ещё не знает: строгий discriminated union RichBlock отвергает его, aiogram
         # оборачивает это в ClientDecodeError, а он наследуется от AiogramError, а НЕ
         # от TelegramAPIError — то есть пролетает мимо всех except выше. Сообщение при
         # этом уже доставлено, но пользователь не увидел бы ни rich, ни классики.
-        logger.exception('Непредвиденная ошибка rich-меню, фоллбек на классику', chat_id=chat_id)
+        logger.error(
+            'Непредвиденная ошибка rich-меню, фоллбек на классику',
+            chat_id=chat_id,
+            error=type(error).__name__,
+            exc_info=_NO_TRACEBACK,
+        )
         return False

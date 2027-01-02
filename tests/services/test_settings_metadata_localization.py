@@ -30,6 +30,23 @@ def test_static_hints_are_localized_without_mutating_source(translated_metadata)
     assert service.SETTING_HINTS['CISPAY_RECURRENT_ENABLED'] == source
 
 
+@pytest.mark.parametrize('language', ['ru', 'en', 'ua', 'zh', 'fa'])
+def test_rich_header_hint_describes_animated_formats(language):
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    raw = json.loads((root / 'app' / 'localization' / 'locales' / f'{language}.json').read_text(encoding='utf-8'))
+    hint = service.get_setting_guidance('MAIN_MENU_RICH_LOGO_URL', language=language)
+    for field in ('description', 'format', 'warning'):
+        assert hint[field] == raw[f'SETTINGS_HINT_MAIN_MENU_RICH_LOGO_URL_{field.upper()}']
+    for word in ('GIF', 'MP4', 'none'):
+        assert word in hint['format']
+    assert 'MIME' in hint['warning']
+    mode = service.get_setting_guidance('MAIN_MENU_RICH_ENABLED', language=language)
+    assert 'MAIN_MENU_RICH_LOGO_URL' in mode['warning']
+
+
 def test_choice_values_and_shared_labels_do_not_change(translated_metadata):
     original = list(service.get_choice_options('SALES_MODE'))
     translated = service.get_choice_options('SALES_MODE', language='en')

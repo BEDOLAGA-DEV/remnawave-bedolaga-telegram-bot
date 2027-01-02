@@ -113,11 +113,12 @@ async def edit_or_answer_photo(
     parse_mode: str | None = 'HTML',
     *,
     force_text: bool = False,
+    send_new: bool = False,
 ) -> None:
     resolved_parse_mode = parse_mode or 'HTML'
 
-    # Если сообщение недоступно, отправляем новое сообщение
-    if isinstance(callback.message, InaccessibleMessage):
+    # Исходное сообщение недоступно или уже удалено при попытке показать rich-меню.
+    if send_new or isinstance(callback.message, InaccessibleMessage):
         try:
             if settings.ENABLE_LOGO_MODE and LOGO_PATH.exists():
                 result = await callback.message.answer_photo(
@@ -134,7 +135,7 @@ async def edit_or_answer_photo(
                     parse_mode=resolved_parse_mode,
                 )
         except Exception as e:
-            logger.warning('Не удалось отправить новое сообщение для InaccessibleMessage', e=e)
+            logger.warning('Не удалось отправить новое сообщение взамен недоступного', e=e)
             try:
                 await callback.message.answer(
                     caption,

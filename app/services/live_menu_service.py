@@ -34,6 +34,7 @@ from app.localization.texts import get_texts
 from app.services.broadcast_service import broadcast_service
 from app.services.subscription_service import SubscriptionService
 from app.utils.cache import cache
+from app.utils.rich_media import rich_error_text
 from app.utils.rich_menu import (
     _apply_inline_buttons,
     _input_rich_message,
@@ -42,6 +43,7 @@ from app.utils.rich_menu import (
     _looks_like_unsupported,
     _mark_logo_unavailable_once,
     _mark_rich_unavailable,
+    _menu_has_logo,
     _resolve_rich_logo_url,
     _strip_tg_time,
     build_main_menu_rich_html,
@@ -153,11 +155,15 @@ async def refresh_live_menus(bot, subscription_service) -> bool:
             result = await _refresh_one(bot, key, used_bytes, fetched_at)
         except (TelegramRetryAfter, TelegramNetworkError, TelegramServerError) as error:
             logger.warning(
-                'Живое меню: проход прерван', reason='telegram', error=str(error), done=index, tracked=len(keys)
+                'Живое меню: проход прерван',
+                reason='telegram',
+                error=rich_error_text(error),
+                done=index,
+                tracked=len(keys),
             )
             return True
         except Exception as error:
-            logger.warning('Живое меню: не удалось обновить меню', key=key, error=str(error))
+            logger.warning('Живое меню: не удалось обновить меню', key=key, error=rich_error_text(error))
             throttled = True
             continue
         if result == 'unsupported':
@@ -213,6 +219,7 @@ async def _refresh_one(bot, key: str, used_bytes: dict[int, int], fetched_at: da
         from app.handlers.menu import build_main_menu_keyboard  # menu.py сам импортирует rich_menu
 
         keyboard = await build_main_menu_keyboard(user, db)
+        logo_url = _resolve_rich_logo_url()
         rich_html = await build_main_menu_rich_html(user, texts, db)
         language = user.language
     rich_html, keyboard = _apply_inline_buttons(rich_html, keyboard, for_edit=True)
@@ -242,11 +249,11 @@ async def _refresh_one(bot, key: str, used_bytes: dict[int, int], fetched_at: da
             if _looks_like_unsupported(error):
                 _mark_rich_unavailable(error)
                 return 'unsupported'
-            if _resolve_rich_logo_url() and _is_media_fetch_error(error):
+            if _is_media_fetch_error(error) and _menu_has_logo(rich_html, logo_url):
                 _mark_logo_unavailable_once(error)  # следующий проход уже без логотипа, ключ живёт
                 return None
             await cache.delete(key)  # удалено, заблокирован, нельзя править
-            logger.info('Живое меню: меню больше не отслеживается', chat_id=chat_id, error=str(error)[:200])
+            logger.info('Живое меню: меню больше не отслеживается', chat_id=chat_id, error=rich_error_text(error)[:200])
             return 'dropped'
     except ClientDecodeError:
         pass  # правка дошла, aiogram не разобрал rich-ответ (см. except Exception в try_send_rich_main_menu)

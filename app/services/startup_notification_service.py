@@ -32,6 +32,7 @@ from app.database.models import (
 )
 from app.external.remnawave_api import RemnaWaveAPI, test_api_connection
 from app.localization.texts import Texts, get_texts
+from app.utils.rich_media import rich_error_text
 from app.utils.timezone import format_local_datetime
 
 
@@ -237,12 +238,13 @@ def render_startup_rich(stats: _StartupStats, texts: Texts | None = None) -> str
     """Rich-вид (Bot API 10.1): те же разделы таблицами."""
     texts = texts or get_texts(settings.DEFAULT_LANGUAGE)
     from app.utils.rich_admin import rich_footer_now, rich_kv_table
+    from app.utils.rich_media import render_rich_logo
     from app.utils.rich_menu import _resolve_rich_logo_url
 
     blocks: list[str] = []
     logo_url = _resolve_rich_logo_url()
     if logo_url:
-        blocks.append(f'<img src="{html.escape(logo_url, quote=True)}"/>')
+        blocks.append(render_rich_logo(logo_url))
     blocks += [
         f'<h5>🚀 Remnawave Bedolaga Bot · v{html.escape(stats.version)}</h5>',
         texts.t('STARTUP_NOTICE_007'),
@@ -443,7 +445,7 @@ class StartupNotificationService:
                     logger.info('Rich-стартовое уведомление отправлено в чат', chat_id=self.chat_id)
                     return True
             except Exception as rich_error:
-                logger.warning('Сбой rich-рендера стартового уведомления', error=str(rich_error))
+                logger.warning('Сбой rich-рендера стартового уведомления', error=rich_error_text(rich_error))
 
             message_kwargs: dict = {
                 'chat_id': self.chat_id,

@@ -326,6 +326,84 @@ async def test_telegram_errors(env, error, expected_result, kept):
     assert rich_menu.is_rich_menu_enabled() is True
 
 
+@pytest.mark.parametrize(
+    ('ext', 'reason'),
+    [
+        ('gif', 'ANIMATION_INVALID'),
+        ('gif', 'GIF_INVALID'),
+        ('gif', 'RICH_MESSAGE_ANIMATION_NO_MEDIA_FOUND'),
+        ('mp4', 'VIDEO_INVALID'),
+        ('mp4', 'VIDEO_FILE_INVALID'),
+        ('mp4', 'RICH_MESSAGE_VIDEO_NO_MEDIA_FOUND'),
+        ('mp4', 'file is too big'),
+        ('mp4', 'file too big'),
+        ('gif', 'RICH_MESSAGE_MEDIA_INVALID'),
+        ('png', 'RICH_MESSAGE_PHOTO_NO_MEDIA_FOUND'),
+    ],
+)
+@pytest.mark.parametrize('concurrent', [False, True])
+async def test_live_media_error_preserves_tracking(env, monkeypatch, ext, reason, concurrent):
+    from app.utils.rich_media import render_rich_logo
+
+    async def build(user, texts, db):
+        return render_rich_logo(rich_menu._resolve_rich_logo_url()) + '<p>menu</p>'
+
+    await _track(env)
+    previous = await env.cache.get(KEY)
+    monkeypatch.setattr(live, 'build_main_menu_rich_html', build)
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', f'https://cdn.example.org/logo.{ext}')
+    now = datetime.now(UTC)
+    assert await live._refresh_one(env.bot, KEY, {}, now) is None
+    env.bot.assert_not_awaited()
+    env.user.balance_kopeks += 100
+
+    def reject_first_attempt(method):
+        if env.bot.await_count == 1:
+            if concurrent:
+                rich_menu._mark_logo_unavailable_once(TelegramBadRequest(method=None, message='VIDEO_INVALID'))
+            raise TelegramBadRequest(method=None, message=reason)
+
+    env.bot.side_effect = reject_first_attempt
+    assert await live._refresh_one(env.bot, KEY, {}, now) is None
+    assert await env.cache.get(KEY) == previous
+    assert env.bot.await_args.args[0].rich_message.media
+    assert await live._refresh_one(env.bot, KEY, {}, now) == 'edited'
+    method = env.bot.await_args.args[0]
+    assert method.message_id == 42
+    assert not method.rich_message.media
+    assert (await env.cache.get(KEY))['fp'] != previous['fp']
+
+
+async def test_live_unrelated_media_does_not_disable_logo(env, monkeypatch):
+    await _track(env)
+    url = 'https://cdn.example.org/logo.mp4'
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', url)
+    live.build_main_menu_rich_html.return_value = '<p>menu</p><video src="https://cdn.example.org/other.mp4"></video>'
+    env.user.balance_kopeks += 100
+    env.bot.side_effect = TelegramBadRequest(method=None, message='VIDEO_INVALID')
+    assert await live._refresh_one(env.bot, KEY, {}, datetime.now(UTC)) == 'dropped'
+    assert await env.cache.get(KEY) is None
+    assert rich_menu._resolve_rich_logo_url() == url
+
+
+@pytest.mark.parametrize('failure', ['network', 'unknown', 'deleted'])
+async def test_live_media_error_does_not_log_signed_url(env, monkeypatch, failure):
+    from aiogram.exceptions import TelegramNetworkError
+
+    await _track(env)
+    log = MagicMock()
+    monkeypatch.setattr(live, 'logger', log)
+    url = 'https://cdn.example.org/logo.gif?sig=private-query'
+    env.bot.side_effect = {
+        'network': TelegramNetworkError(method=None, message=url),
+        'unknown': RuntimeError(url),
+        'deleted': TelegramBadRequest(method=None, message=f'message to edit not found {url}'),
+    }[failure]
+    assert await live.refresh_live_menus(env.bot, _panel(32 * GIB)) == (failure != 'deleted')
+    env.bot.assert_awaited_once()
+    assert 'private-query' not in str(log.mock_calls)
+
+
 async def test_flood_limit_aborts_the_pass(env):
     await _track(env)
     await _track(env, key='live_menu:200')
