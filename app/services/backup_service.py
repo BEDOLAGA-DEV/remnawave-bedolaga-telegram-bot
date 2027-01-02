@@ -7,6 +7,7 @@ import os
 import shutil
 import tarfile
 import tempfile
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from datetime import UTC, date as dt_date, datetime, time as dt_time, timedelta
 from decimal import Decimal
@@ -156,6 +157,9 @@ from app.database.models import (
     tariff_promo_groups,
 )
 from app.services.backup_restore_safety import resolve_archive_member, validate_psql_script
+from app.services.backup_s3_config import DeliveryResult, S3Target, load_s3_targets
+from app.services.backup_s3_service import upload_to_s3
+from app.utils.backup_io import run_file_operation
 from app.utils.timezone import format_local_datetime
 
 
@@ -632,13 +636,6 @@ class BackupService:
 
             logger.info(message)
 
-            if self.bot:
-                await self._send_backup_notification('success', message, str(backup_path))
-
-                await self._send_backup_file_to_chat(str(backup_path))
-
-            return True, message, str(backup_path)
-
         except Exception as e:
             error_msg = f'❌ Ошибка создания бекапа: {e!s}'
             logger.error(error_msg, exc_info=True)
@@ -647,6 +644,15 @@ class BackupService:
                 await self._send_backup_notification('error', error_msg)
 
             return False, error_msg, None
+
+        # Внешняя доставка не меняет результат создания локальной копии.
+        try:
+            if self.bot and not settings.BACKUP_S3_ENABLED:
+                await self._send_backup_notification('success', message, str(backup_path))
+            await self._deliver_backup(backup_path, message)
+        except Exception:
+            logger.warning('Локальный бекап создан, не удалось завершить доставку')
+        return True, message, str(backup_path)
 
     @staticmethod
     def _invalidate_restored_caches() -> None:
@@ -2252,10 +2258,16 @@ class BackupService:
             if not settings.is_admin_notifications_enabled():
                 return
 
-            icons = {'success': '✅', 'error': '❌', 'restore_success': '🔥', 'restore_error': '❌'}
+            icons = {
+                'success': '✅',
+                'delivery': '✅',
+                'error': '❌',
+                'restore_success': '🔥',
+                'restore_error': '❌',
+            }
 
             icon = icons.get(event_type, 'ℹ️')
-            safe_message = html_lib.escape(message) if 'error' in event_type else message
+            safe_message = html_lib.escape(message) if 'error' in event_type or event_type == 'delivery' else message
             notification_text = f'{icon} <b>СИСТЕМА БЕКАПОВ</b>\n\n{safe_message}'
 
             if file_path:
@@ -2263,103 +2275,127 @@ class BackupService:
 
             notification_text += f'\n\n⏰ <i>{format_local_datetime(datetime.now(UTC), "%d.%m.%Y %H:%M:%S")}</i>'
 
-            try:
-                from app.services.admin_notification_service import AdminNotificationService, NotificationCategory
+            from app.services.admin_notification_service import AdminNotificationService, NotificationCategory
 
-                admin_service = AdminNotificationService(self.bot)
-                await admin_service.send_admin_notification(
-                    notification_text, category=NotificationCategory.INFRASTRUCTURE
-                )
-            except Exception as e:
-                logger.error('Ошибка отправки уведомления через AdminNotificationService', error=e)
+            admin_service = AdminNotificationService(self.bot)
+            await admin_service.send_admin_notification(notification_text, category=NotificationCategory.INFRASTRUCTURE)
+        except Exception:
+            logger.warning('Ошибка отправки уведомления о бекапе')
 
-        except Exception as e:
-            logger.error('Ошибка отправки уведомления о бекапе', error=e)
+    async def _create_password_protected_archive(
+        self, source: Path, password: str, temporary_files: ExitStack
+    ) -> Path | None:
+        def write_zip() -> Path:
+            folder = temporary_files.enter_context(tempfile.TemporaryDirectory(prefix='bedolaga-delivery-'))
+            destination = Path(folder) / (source.stem + '.zip')
+            with pyzipper.AESZipFile(
+                destination, 'w', compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES
+            ) as output:
+                output.setpassword(password.encode('utf-8'))
+                output.write(source, arcname=source.name)
+            return destination
 
-    async def _send_backup_file_to_chat(self, file_path: str):
-        temp_zip_path: str | None = None
         try:
-            if not settings.is_backup_send_enabled():
-                return
-
-            chat_id = settings.get_backup_send_chat_id()
-            if not chat_id:
-                return
-
-            # Дамп содержит персональные данные и секреты, введённые через интерфейс:
-            # в чат он уходит только зашифрованным. Без пароля или при сбое
-            # шифрования отправка отменяется, а админы получают предупреждение.
-            password = settings.get_backup_archive_password()
-            if not password:
-                logger.warning('Бекап не отправлен в чат: не задан BACKUP_ARCHIVE_PASSWORD', chat_id=chat_id)
-                await self._send_backup_notification(
-                    'error',
-                    'Бекап не отправлен в чат: задайте BACKUP_ARCHIVE_PASSWORD. '
-                    'Без пароля дамп с данными пользователей в чат не уходит.',
-                    file_path,
-                )
-                return
-
-            temp_zip_path = await self._create_password_protected_archive(file_path, password)
-            if not temp_zip_path:
-                logger.warning('Бекап не отправлен в чат: не удалось зашифровать архив', chat_id=chat_id)
-                await self._send_backup_notification(
-                    'error',
-                    'Бекап не отправлен в чат: не удалось создать зашифрованный архив.',
-                    file_path,
-                )
-                return
-
-            caption = '📦 <b>Резервная копия</b>\n\n'
-            caption += '🔐 <b>Архив защищён паролем</b>\n\n'
-            caption += f'⏰ <i>{format_local_datetime(datetime.now(UTC), "%d.%m.%Y %H:%M:%S")}</i>'
-
-            send_kwargs = {
-                'chat_id': chat_id,
-                'document': FSInputFile(temp_zip_path),
-                'caption': caption,
-                'parse_mode': 'HTML',
-            }
-
-            if settings.BACKUP_SEND_TOPIC_ID:
-                send_kwargs['message_thread_id'] = settings.BACKUP_SEND_TOPIC_ID
-
-            await self.bot.send_document(**send_kwargs)
-            logger.info('Бекап отправлен в чат', chat_id=chat_id)
-
-        except Exception as e:
-            logger.error('Ошибка отправки бекапа в чат', error=e)
-        finally:
-            if temp_zip_path and await asyncio.to_thread(Path(temp_zip_path).exists):
-                try:
-                    await asyncio.to_thread(Path(temp_zip_path).unlink)
-                except Exception as cleanup_error:
-                    logger.warning('Не удалось удалить временный архив', cleanup_error=cleanup_error)
-
-    async def _create_password_protected_archive(self, file_path: str, password: str) -> str | None:
-        try:
-            source_path = Path(file_path)
-            if not await asyncio.to_thread(source_path.exists):
-                logger.error('Исходный файл бекапа не найден', file_path=file_path)
-                return None
-
-            zip_filename = source_path.stem + '.zip'
-            zip_path = source_path.parent / zip_filename
-
-            def create_zip():
-                with pyzipper.AESZipFile(
-                    zip_path, 'w', compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES
-                ) as zf:
-                    zf.setpassword(password.encode('utf-8'))
-                    zf.write(source_path, arcname=source_path.name)
-
-            await asyncio.to_thread(create_zip)
-            logger.info('Создан защищённый паролем архив', zip_path=zip_path)
-            return str(zip_path)
-
-        except Exception as e:
-            logger.error('Ошибка создания защищённого архива', error=e)
+            return await run_file_operation(write_zip)
+        except Exception:
             return None
+
+    async def _send_encrypted_to_chat(self, archive: Path, chat_id: int) -> DeliveryResult:
+        try:
+            caption = (
+                '📦 <b>Резервная копия</b>\n\n'
+                '🔐 <b>Архив защищён паролем</b>\n\n'
+                f'⏰ <i>{format_local_datetime(datetime.now(UTC), "%d.%m.%Y %H:%M:%S")}</i>'
+            )
+            await self.bot.send_document(
+                chat_id=chat_id,
+                document=FSInputFile(str(archive)),
+                caption=caption,
+                parse_mode='HTML',
+                message_thread_id=settings.BACKUP_SEND_TOPIC_ID or None,
+            )
+        except Exception:
+            return DeliveryResult('Telegram', False, 'Ошибка отправки документа')
+        return DeliveryResult('Telegram', True)
+
+    async def _dispatch_encrypted(
+        self, archive: Path, chat_id: int | None, targets: list[S3Target]
+    ) -> list[DeliveryResult]:
+        async def send_s3() -> list[DeliveryResult]:
+            try:
+                return await upload_to_s3(archive, targets)
+            except Exception:
+                return [DeliveryResult(target.name, False, 'Сбой S3') for target in targets]
+
+        async with asyncio.TaskGroup() as group:
+            telegram = group.create_task(self._send_encrypted_to_chat(archive, chat_id)) if chat_id else None
+            storage = group.create_task(send_s3()) if targets else None
+        results = [telegram.result()] if telegram else []
+        if storage:
+            results.extend(storage.result())
+        return results
+
+    async def _delivery_results(self, source: Path) -> list[DeliveryResult]:
+        targets: list[S3Target] = []
+        results: list[DeliveryResult] = []
+        if settings.BACKUP_S3_ENABLED:
+            try:
+                targets, results = await asyncio.to_thread(load_s3_targets)
+            except Exception:
+                results = [DeliveryResult('S3', False, 'Не удалось прочитать настройки S3')]
+
+        chat_id = settings.get_backup_send_chat_id() if self.bot and settings.is_backup_send_enabled() else None
+        if settings.BACKUP_SEND_ENABLED and not chat_id and settings.BACKUP_S3_ENABLED:
+            results.append(DeliveryResult('Telegram', False, 'Нет бота или чата для отправки'))
+        if not chat_id and not targets:
+            return results
+
+        # Дамп содержит персональные данные и секреты. Оба канала получают только один и тот же AES ZIP.
+        password = settings.get_backup_archive_password()
+        if password:
+            # Даже при отмене во время создания каталога он останется доступен для очистки.
+            temporary_files = ExitStack()
+            try:
+                archive = await self._create_password_protected_archive(source, password, temporary_files)
+                if archive is not None:
+                    results.extend(await self._dispatch_encrypted(archive, chat_id, targets))
+                    return results
+            finally:
+                try:
+                    await run_file_operation(temporary_files.close)
+                except OSError:
+                    logger.warning('Не удалось удалить временный ZIP бекапа')
+            reason = 'не удалось создать зашифрованный архив.'
+        else:
+            reason = 'задайте BACKUP_ARCHIVE_PASSWORD.'
+
+        if not settings.BACKUP_S3_ENABLED:
+            # В прежнем режиме администратору отдельно сообщаем только об отказе шифрования.
+            warning = f'Бекап не отправлен в чат: {reason}'
+            if not password:
+                warning += ' Без пароля дамп с данными пользователей в чат не уходит.'
+            await self._send_backup_notification('error', warning, str(source))
+        names = (['Telegram'] if chat_id else []) + [target.name for target in targets]
+        results.extend(DeliveryResult(name, False, reason) for name in names)
+        return results
+
+    async def _deliver_backup(self, source: Path, message: str) -> None:
+        try:
+            results = await self._delivery_results(source)
+        except Exception:
+            results = [DeliveryResult('Доставка', False, 'Не удалось завершить отправку')]
+
+        lines = []
+        for result in results:
+            marker = '✅' if result.uploaded else '❌'
+            note = f' — {result.detail}' if result.detail else ''
+            lines.append(f'{marker} {result.name}{note}')
+            write = logger.info if result.uploaded and not result.detail else logger.warning
+            write('Доставка бекапа', target=result.name, uploaded=result.uploaded, detail=result.detail)
+
+        if self.bot and settings.BACKUP_S3_ENABLED and lines:
+            event = 'delivery' if all(result.uploaded for result in results) else 'error'
+            await self._send_backup_notification(event, '\n'.join([message, *lines]), str(source))
 
 
 backup_service = BackupService()
