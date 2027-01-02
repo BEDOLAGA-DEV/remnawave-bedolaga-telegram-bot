@@ -1623,6 +1623,7 @@ class Settings(BaseSettings):
     BACKUP_INCLUDE_LOGS: bool = False
     BACKUP_LOCATION: str = '/app/data/backups'
     BACKUP_SEND_ENABLED: bool = False
+    BACKUP_S3_ENABLED: bool = False
     BACKUP_SEND_CHAT_ID: str | None = None
     BACKUP_SEND_TOPIC_ID: int | None = None
     BACKUP_ARCHIVE_PASSWORD: str | None = None

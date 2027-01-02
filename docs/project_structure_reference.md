@@ -1562,6 +1562,9 @@
 - `app/services/backup_restore_safety.py` — Python-модуль
   Классы: `UnsafeBackupError`
   Функции: `resolve_archive_member` — Путь внутри распакованного архива; всё, что уводит наружу, — ошибка., `validate_psql_script_lines` — Отвергает SQL-дамп, в котором ``psql`` выполнил бы мета-команду., `validate_psql_script` — Проверяет файл дампа построчно, не читая его в память целиком.
+- `app/services/backup_s3_config.py` — Python-модуль
+  Классы: `DeliveryResult`, `S3Target` (5 методов)
+  Функции: `load_s3_targets` — Синхронно читает цели из окружения и .env, не раскрывая исходные значения в ошибках.
 - `app/services/backup_service.py` — Python-модуль
   Классы: `BackupMetadata`, `BackupSettings`, `BackupService` (57 методов)
   Функции: нет
@@ -6090,6 +6093,9 @@
 - `tests/services/test_backup_restore_safety.py` — Python-модуль
   Классы: нет
   Функции: `test_plain_pg_dump_is_accepted`, `test_meta_commands_are_rejected`, `test_copy_lookalikes_do_not_open_a_data_block`, `test_restrict_must_stand_alone`, `test_archive_member_outside_is_rejected`, `test_archive_member_inside_is_resolved`, `test_absolute_database_path_is_not_restored`, `test_parent_database_path_is_not_restored`, `test_psql_runs_without_psqlrc_and_stops_on_error`, `test_unsafe_dump_is_rejected_before_schema_is_dropped`
+- `tests/services/test_backup_s3_config.py` — Python-модуль
+  Классы: нет
+  Функции: `isolated_s3`, `configure`, `test_disabled_by_default_and_skips_invalid_count`, `test_defaults_and_no_export`, `test_dotenv_overrides_and_independent_targets`, `test_bad_count_returns_one_safe_error`, `test_five_slots_do_not_share_credentials`, `test_invalid_first_target_does_not_block_second`, `test_unreadable_dotenv_has_safe_error`, `test_empty_environment_values_override_dotenv`, `test_endpoints_strip_trailing_slashes`
 - `tests/services/test_backup_schedule_skip.py` — Python-модуль
   Классы: нет
   Функции: `test_skips_all_missed_hourly_slots_in_one_step`, `test_skips_missed_15min_slots`, `test_future_next_run_advances_by_one_interval`

@@ -131,6 +131,7 @@ class BotConfigurationService:
         'WEBHOOK_SECRET_TOKEN',
         # Смена ключа шифрования анкет из UI сделала бы их нечитаемыми.
         'RAFFLE_PII_ENCRYPTION_KEY',
+        'BACKUP_S3_ENABLED',
     }
 
     READ_ONLY_KEYS: set[str] = set()
