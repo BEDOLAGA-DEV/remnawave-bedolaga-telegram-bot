@@ -1569,7 +1569,7 @@
   Классы: нет
   Функции: `upload_to_s3` — Последовательно загружает зашифрованный ZIP и возвращает результат для каждого хранилища.
 - `app/services/backup_service.py` — Python-модуль
-  Классы: `BackupMetadata`, `BackupSettings`, `BackupService` (60 методов)
+  Классы: `BackupMetadata`, `BackupSettings`, `BackupService` (61 методов)
   Функции: нет
 - `app/services/ban_notification_service.py` — Python-модуль
   Классы: `BanNotificationService` (9 методов)
@@ -6096,7 +6096,7 @@
   Функции: `test_every_payment_table_is_exported`, `test_export_list_has_no_phantom_payment_tables` — Обратная сторона: модель в списке, а таблицы уже нет., `test_payment_table_is_cleared_on_restore` — Восстановление «с заменой» должно чистить и таблицы платежей.
 - `tests/services/test_backup_delivery.py` — Python-модуль
   Классы: нет
-  Функции: `delivery`, `test_delivery_matrix`, `test_encryption_failure_keeps_local_copy`, `test_no_local_archive_no_delivery`, `test_one_channel_failing_does_not_cancel_the_other`, `test_s3_start_does_not_wait_for_telegram`, `test_web_task_without_bot`, `test_cancel_releases_temporary_archive`, `test_report_escapes_once_and_logs_safe_failure`, `test_scheduler_uses_same_delivery`, `test_invalid_chat_does_not_skip_valid_s3_targets`, `test_zip_write_error_removes_partial_output`, `test_telegram_only_api_failure_keeps_original_notification`, `test_failed_notification_does_not_change_local_success`, `test_temporary_directory_failure_reports_skipped_channels`, `test_same_second_backups_keep_distinct_archives`
+  Функции: `delivery`, `test_delivery_matrix`, `test_encryption_failure_keeps_local_copy`, `test_no_local_archive_no_delivery`, `test_one_channel_failing_does_not_cancel_the_other`, `test_s3_start_does_not_wait_for_telegram`, `test_web_task_without_bot`, `test_cancel_releases_temporary_archive`, `test_report_escapes_once_and_logs_safe_failure`, `test_scheduler_uses_same_delivery`, `test_invalid_chat_does_not_skip_valid_s3_targets`, `test_zip_write_error_removes_partial_output`, `test_telegram_only_api_failure_keeps_original_notification`, `test_failed_notification_does_not_change_local_success`, `test_temporary_directory_failure_reports_skipped_channels`, `test_same_second_backups_keep_distinct_archives`, `test_local_rotation_waits_until_previous_zip_is_ready`
 - `tests/services/test_backup_log_file_confinement.py` — Python-модуль
   Классы: нет
   Функции: `app_root`, `test_log_file_from_admin_outside_app_dir_is_skipped`, `test_log_file_inside_app_dir_is_included`

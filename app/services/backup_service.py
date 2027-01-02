@@ -238,6 +238,7 @@ class BackupService:
         # первый цикл осиротевает и живёт параллельно. Осиротевшие циклы
         # одновременно пишут один gzip-архив и рвут его (#3030).
         self._scheduler_lock = asyncio.Lock()
+        self._backup_lock = asyncio.Lock()
         self._settings = self._load_settings()
 
         self._base_backup_models = [
@@ -566,6 +567,13 @@ class BackupService:
 
     async def create_backup(
         self, created_by: int | None = None, compress: bool = True, include_logs: bool = None
+    ) -> tuple[bool, str, str | None]:
+        # Ротация следующего запуска не должна удалить TAR, пока он нужен для доставки.
+        async with self._backup_lock:
+            return await self._create_backup(created_by, compress, include_logs)
+
+    async def _create_backup(
+        self, created_by: int | None, compress: bool, include_logs: bool | None
     ) -> tuple[bool, str, str | None]:
         try:
             logger.info('📄 Начинаем создание бекапа...')

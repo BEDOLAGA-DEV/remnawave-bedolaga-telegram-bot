@@ -381,3 +381,32 @@ async def test_same_second_backups_keep_distinct_archives(delivery, monkeypatch,
         assert Path(name).stem + '.zip' in sent
         with tarfile.open(name) as archive:
             assert json.load(archive.extractfile('metadata.json'))['created_by'] == owner
+
+
+@pytest.mark.asyncio
+async def test_local_rotation_waits_until_previous_zip_is_ready(delivery, monkeypatch):
+    service, _, uploader = delivery
+    service._settings.max_backups_keep = 1
+    monkeypatch.setattr(settings, 'BACKUP_SEND_ENABLED', False)
+    encrypt = service._create_password_protected_archive
+    reading = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_first_archive(*args):
+        reading.set()
+        await release.wait()
+        return await encrypt(*args)
+
+    monkeypatch.setattr(service, '_create_password_protected_archive', hold_first_archive)
+    async with asyncio.timeout(10), asyncio.TaskGroup() as jobs:
+        first = jobs.create_task(service.create_backup(created_by=1))
+        await reading.wait()
+        second = jobs.create_task(service.create_backup(created_by=2))
+        await asyncio.sleep(0)
+        started = service._collect_database_overview.await_count
+        release.set()
+
+    assert started == 1
+    assert first.result()[0] and second.result()[0]
+    assert uploader.await_count == 2
+    assert len(await service.get_backup_list()) == 1
