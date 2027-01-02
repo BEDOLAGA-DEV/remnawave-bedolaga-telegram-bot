@@ -43,6 +43,7 @@ from app.utils.rich_menu import (
     _looks_like_unsupported,
     _mark_logo_unavailable_once,
     _mark_rich_unavailable,
+    _menu_has_logo,
     _resolve_rich_logo_url,
     _strip_tg_time,
     build_main_menu_rich_html,
@@ -218,6 +219,7 @@ async def _refresh_one(bot, key: str, used_bytes: dict[int, int], fetched_at: da
         from app.handlers.menu import build_main_menu_keyboard  # menu.py сам импортирует rich_menu
 
         keyboard = await build_main_menu_keyboard(user, db)
+        logo_url = _resolve_rich_logo_url()
         rich_html = await build_main_menu_rich_html(user, texts, db)
         language = user.language
     rich_html, keyboard = _apply_inline_buttons(rich_html, keyboard, for_edit=True)
@@ -247,7 +249,7 @@ async def _refresh_one(bot, key: str, used_bytes: dict[int, int], fetched_at: da
             if _looks_like_unsupported(error):
                 _mark_rich_unavailable(error)
                 return 'unsupported'
-            if _resolve_rich_logo_url() and _is_media_fetch_error(error):
+            if _is_media_fetch_error(error) and _menu_has_logo(rich_html, logo_url):
                 _mark_logo_unavailable_once(error)  # следующий проход уже без логотипа, ключ живёт
                 return None
             await cache.delete(key)  # удалено, заблокирован, нельзя править

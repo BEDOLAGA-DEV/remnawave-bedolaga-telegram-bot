@@ -183,37 +183,30 @@ def _is_media_fetch_error(error: Exception) -> bool:
     return any(marker in text for marker in _MEDIA_FETCH_ERROR_MARKERS)
 
 
-def _retry_without_logo(error: Exception) -> bool:
-    """True — логотип был в меню, выключаем его и повторяем отправку.
+def _menu_has_logo(rich_html: str, logo_url: str) -> bool:
+    """Сверяем шапку конкретного запроса с адресом на момент сборки.
 
-    Картинку по URL качает сам Telegram, и это самая частая причина отказа.
-    Известные маркеры ловим по тексту, но у rich-сообщений коды ошибок свои и
-    список заведомо неполон: раньше при незнакомой ошибке меню целиком уезжало
-    в классику («рич не включается»), хотя достаточно было убрать картинку.
-    Повтор ровно один — _mark_logo_unavailable_once взводит флаг до рестарта.
+    Пока ждали Telegram, другой запрос мог уже отключить логотип. Другое
+    медиа в теле сообщения не повод отключать шапку или повторять запрос.
     """
-    if not _resolve_rich_logo_url():
-        return False
-    if not _is_media_fetch_error(error):
-        logger.warning(
-            'Rich-меню отклонено незнакомой ошибкой — повторяем без логотипа',
-            error=rich_error_text(error)[:200],
-        )
-    return _mark_logo_unavailable_once(error)
+    header = render_rich_logo(logo_url)
+    return bool(header) and rich_html.startswith(header)
 
 
-def _mark_logo_unavailable_once(error: Exception) -> bool:
-    """Взводит флаг «логотип не загружается». True — если флаг только что взвёлся
-    (можно один раз пересобрать меню без логотипа и повторить отправку)."""
+def _mark_logo_unavailable_once(error: Exception) -> None:
+    """Отключает шапку для следующих сборок и предупреждает один раз до рестарта."""
     global _logo_unavailable
     if _logo_unavailable:
-        return False
+        return
     _logo_unavailable = True
+    # Список кодов Telegram неполон. Для главного меню пробуем убрать шапку
+    # и при неизвестной ошибке, чтобы сохранить rich-рендер.
     logger.warning(
-        'Telegram не смог загрузить логотип rich-меню по URL — меню отправляется без логотипа',
-        error=rich_error_text(error),
+        'Telegram не смог загрузить логотип rich-меню по URL — меню отправляется без логотипа'
+        if _is_media_fetch_error(error)
+        else 'Rich-меню отклонено незнакомой ошибкой — повторяем без логотипа',
+        error=rich_error_text(error)[:200],
     )
-    return True
 
 
 def _mark_rich_unavailable(error: Exception) -> None:
@@ -762,6 +755,7 @@ async def try_send_rich_main_menu(
         return False
 
     try:
+        logo_url = _resolve_rich_logo_url()
         rich_html = await build_main_menu_rich_html(db_user, texts, db)
     except Exception as error:
         logger.error(
@@ -784,11 +778,12 @@ async def try_send_rich_main_menu(
         if _looks_like_unsupported(error):
             _mark_rich_unavailable(error)
             return False
-        if not _retry_without_logo(error):
+        if not _menu_has_logo(rich_html, logo_url):
             logger.error(
                 'Не удалось отправить rich-меню', error=rich_error_text(error), exc_info=_NO_TRACEBACK, chat_id=chat_id
             )
             return False
+        _mark_logo_unavailable_once(error)
     except TelegramNetworkError as error:
         logger.warning('Сетевая ошибка при отправке rich-меню', error=rich_error_text(error), chat_id=chat_id)
         return False
@@ -842,6 +837,7 @@ async def try_edit_rich_main_menu(
         return False
 
     try:
+        logo_url = _resolve_rich_logo_url()
         rich_html = await build_main_menu_rich_html(db_user, texts, db)
     except Exception as error:
         logger.error(
@@ -922,7 +918,7 @@ async def try_edit_rich_main_menu(
         if _looks_like_unsupported(error):
             _mark_rich_unavailable(error)
             return False
-        if not _retry_without_logo(error):
+        if not _menu_has_logo(rich_html, logo_url):
             # Правка не удалась (сообщение удалено/устарело и т.п.) — классический
             # рендер разрулит своей цепочкой фоллбеков (edit_or_answer_photo).
             logger.warning(
@@ -931,6 +927,7 @@ async def try_edit_rich_main_menu(
                 chat_id=chat_id,
             )
             return False
+        _mark_logo_unavailable_once(error)
     except TelegramNetworkError as error:
         logger.warning('Сетевая ошибка при показе rich-меню', error=rich_error_text(error), chat_id=chat_id)
         return False

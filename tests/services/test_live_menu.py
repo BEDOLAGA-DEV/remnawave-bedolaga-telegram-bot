@@ -332,11 +332,13 @@ async def test_telegram_errors(env, error, expected_result, kept):
         ('gif', 'ANIMATION_INVALID'),
         ('gif', 'GIF_INVALID'),
         ('gif', 'RICH_MESSAGE_ANIMATION_NO_MEDIA_FOUND'),
+        ('mp4', 'VIDEO_INVALID'),
         ('mp4', 'VIDEO_FILE_INVALID'),
         ('mp4', 'RICH_MESSAGE_VIDEO_NO_MEDIA_FOUND'),
     ],
 )
-async def test_live_media_error_preserves_tracking(env, monkeypatch, ext, reason):
+@pytest.mark.parametrize('concurrent', [False, True])
+async def test_live_media_error_preserves_tracking(env, monkeypatch, ext, reason, concurrent):
     from app.utils.rich_media import render_rich_logo
 
     async def build(user, texts, db):
@@ -350,7 +352,14 @@ async def test_live_media_error_preserves_tracking(env, monkeypatch, ext, reason
     assert await live._refresh_one(env.bot, KEY, {}, now) is None
     env.bot.assert_not_awaited()
     env.user.balance_kopeks += 100
-    env.bot.side_effect = [TelegramBadRequest(method=None, message=reason), None]
+
+    def reject_first_attempt(method):
+        if env.bot.await_count == 1:
+            if concurrent:
+                rich_menu._mark_logo_unavailable_once(TelegramBadRequest(method=None, message='VIDEO_INVALID'))
+            raise TelegramBadRequest(method=None, message=reason)
+
+    env.bot.side_effect = reject_first_attempt
     assert await live._refresh_one(env.bot, KEY, {}, now) is None
     assert await env.cache.get(KEY) == previous
     assert env.bot.await_args.args[0].rich_message.media
@@ -359,6 +368,18 @@ async def test_live_media_error_preserves_tracking(env, monkeypatch, ext, reason
     assert method.message_id == 42
     assert not method.rich_message.media
     assert (await env.cache.get(KEY))['fp'] != previous['fp']
+
+
+async def test_live_unrelated_media_does_not_disable_logo(env, monkeypatch):
+    await _track(env)
+    url = 'https://cdn.example.org/logo.mp4'
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', url)
+    live.build_main_menu_rich_html.return_value = '<p>menu</p><video src="https://cdn.example.org/other.mp4"></video>'
+    env.user.balance_kopeks += 100
+    env.bot.side_effect = TelegramBadRequest(method=None, message='VIDEO_INVALID')
+    assert await live._refresh_one(env.bot, KEY, {}, datetime.now(UTC)) == 'dropped'
+    assert await env.cache.get(KEY) is None
+    assert rich_menu._resolve_rich_logo_url() == url
 
 
 @pytest.mark.parametrize('failure', ['network', 'unknown', 'deleted'])

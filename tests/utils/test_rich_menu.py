@@ -898,7 +898,8 @@ async def test_logo_auto_url_from_webhook(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize('flow', ['open', 'edit', 'replace'])
 @pytest.mark.parametrize('inline', [True, False])
-async def test_media_retry_keeps_buttons_and_does_not_delete_twice(monkeypatch, flow, inline):
+@pytest.mark.parametrize('concurrent', [False, True])
+async def test_media_retry_keeps_buttons_and_does_not_delete_twice(monkeypatch, flow, inline, concurrent):
     _patch_content_sources(monkeypatch)
     monkeypatch.setattr(type(settings), 'is_multi_tariff_enabled', lambda self: False)
     monkeypatch.setattr(settings, 'MAIN_MENU_RICH_INLINE_BUTTONS', inline)
@@ -910,10 +911,16 @@ async def test_media_retry_keeps_buttons_and_does_not_delete_twice(monkeypatch, 
     callback = _make_callback(text=None, photo=[MagicMock()]) if flow == 'replace' else _make_callback()
     bot = callback.bot
     target = bot if flow == 'edit' else bot.send_rich_message
-    target.side_effect = [
-        TelegramBadRequest(method=None, message=f'Bad Request: VIDEO_INVALID {url}'),
-        SimpleNamespace(message_id=77),
-    ]
+
+    def reject_first_attempt(*args, **kwargs):
+        if target.await_count == 1:
+            if concurrent:
+                # Ответ на другой запрос уже отключил шапку, пока этот запрос был в пути.
+                rich_menu._mark_logo_unavailable_once(TelegramBadRequest(method=None, message='VIDEO_INVALID'))
+            raise TelegramBadRequest(method=None, message=f'Bad Request: VIDEO_INVALID {url}')
+        return SimpleNamespace(message_id=77)
+
+    target.side_effect = reject_first_attempt
     args = (_make_user(None), DummyTexts(), AsyncMock(), _make_keyboard())
     if flow == 'open':
         assert await rich_menu.try_send_rich_main_menu(bot, 100, *args)
@@ -944,7 +951,26 @@ async def test_media_retry_keeps_buttons_and_does_not_delete_twice(monkeypatch, 
             assert keyboard.inline_keyboard[0][0].callback_data == 'y'
     assert rich_menu.is_rich_menu_enabled()
     assert rich_menu._resolve_rich_logo_url() == ''
+    log.warning.assert_called_once()
     assert 'private-query' not in str(log.mock_calls)
+
+
+@pytest.mark.parametrize('flow', ['open', 'edit'])
+async def test_unrelated_media_does_not_disable_menu_logo(monkeypatch, flow):
+    url = 'https://cdn.example.org/logo.mp4'
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', url)
+    content = '<video src="https://cdn.example.org/other.mp4"></video><h4>menu</h4>'
+    monkeypatch.setattr(rich_menu, 'build_main_menu_rich_html', AsyncMock(return_value=content))
+    callback = _make_callback()
+    target = callback.bot if flow == 'edit' else callback.bot.send_rich_message
+    target.side_effect = TelegramBadRequest(method=None, message='VIDEO_INVALID')
+    args = (_make_user(None), DummyTexts(), AsyncMock(), _make_keyboard())
+    if flow == 'open':
+        assert not await rich_menu.try_send_rich_main_menu(callback.bot, 100, *args)
+    else:
+        assert not await rich_menu.try_edit_rich_main_menu(callback, *args)
+    target.assert_awaited_once()
+    assert rich_menu._resolve_rich_logo_url() == url
 
 
 @pytest.mark.parametrize('flow', ['open', 'edit', 'replace'])
@@ -1059,6 +1085,8 @@ async def test_unknown_send_error_retries_without_logo(monkeypatch):
     monkeypatch.setattr(type(settings), 'is_multi_tariff_enabled', lambda self: False)
     monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', 'https://example.com/page.html', raising=False)
 
+    log = MagicMock()
+    monkeypatch.setattr(rich_menu, 'logger', log)
     bot = AsyncMock()
     calls: list[str] = []
 
@@ -1077,6 +1105,7 @@ async def test_unknown_send_error_retries_without_logo(monkeypatch):
 
     assert sent is True, 'меню ушло в классику вместо повтора без логотипа'
     assert len(calls) == 2
+    log.warning.assert_called_once()
     assert '<img' in calls[0]
     assert '<img' not in calls[1]
     assert rich_menu.is_rich_menu_enabled() is True
