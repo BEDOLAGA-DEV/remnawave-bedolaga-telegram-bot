@@ -544,7 +544,11 @@ class DeviceInfo(BaseModel):
     hwid: str
     platform: str = ''
     device_model: str = ''
+    # VPN client parsed from the panel's User-Agent, e.g. "Happ 4.12.0".
+    client_app: str | None = None
     created_at: str | None = None
+    # Last subscription refresh from this device.
+    updated_at: str | None = None
     # User-set local alias (per `user_device_aliases`). None when the user
     # hasn't renamed this device — clients fall back to platform/device_model.
     local_name: str | None = None

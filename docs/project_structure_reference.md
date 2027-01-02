@@ -2575,6 +2575,9 @@
 - `app/utils/decorators.py` — Python-модуль
   Классы: нет
   Функции: `admin_required`, `auth_required` — Простая проверка на наличие пользователя в апдейте. Middleware уже подтягивает db_user,, `error_handler`, `state_cleanup`, `typing_action`, `rate_limit`
+- `app/utils/device_client.py` — Python-модуль
+  Классы: нет
+  Функции: `parse_client_app` — Вернуть «Happ 4.12.0» или ``None``, если приложение не определить.
 - `app/utils/display_mode.py` — Python-модуль
   Классы: нет
   Функции: `normalize_display_mode`, `is_visible_in_bot`, `is_visible_in_web`, `next_display_mode`, `display_mode_label`
@@ -4068,6 +4071,9 @@
 - `tests/cabinet/test_device_addon_prorate.py` — Python-модуль
   Классы: нет
   Функции: `test_device_addon_prorates_to_full_remaining_period` — Device add-on scales with the actual remaining days — no one-month cap., `test_no_upper_cap_long_subscription_costs_more_than_one_month` — A year-long subscription must charge ~12× the monthly rate, not a flat month., `test_short_remainder_is_prorated_down` — 5 days left → pay for ~5 days, not a full month., `test_one_ruble_floor_for_paid_devices` — Tiny prorated amounts floor to 1₽ (100 kopeks)., `test_free_devices_cost_nothing` — Zero chargeable monthly price → free, no floor applied., `test_multi_device_scales_linearly` — N devices = N × per-device prorated price., `test_bot_and_cabinet_formulas_agree` — The bot (calculate_prorated_price) and the cabinet inline math must match.
+- `tests/cabinet/test_device_client_app.py` — Python-модуль
+  Классы: нет
+  Функции: `panel`, `test_device_rows_carry_app_and_both_dates`
 - `tests/cabinet/test_device_info_reason_codes.py` — Python-модуль
   Классы: `TestReductionInfo` (3 методов), `TestDevicePrice` (4 методов)
   Функции: `multi_tariff`, `test_every_unavailable_answer_carries_a_code` — Сторож: новый отказ без кода снова покажет человеку фразу на чужом языке.
@@ -7363,6 +7369,9 @@
 - `tests/utils/test_decorator_localization.py` — Python-модуль
   Классы: нет
   Функции: `test_denied_admin_action_uses_account_language_without_calling_handler`, `test_error_message_uses_positional_account_or_telegram_language`
+- `tests/utils/test_device_client.py` — Python-модуль
+  Классы: нет
+  Функции: `test_client_app_is_read_from_user_agent`, `test_unusable_user_agent_gives_no_app`, `test_long_user_agent_is_capped`
 - `tests/utils/test_display_mode.py` — Python-модуль
   Классы: нет
   Функции: `test_normalize_display_mode_known_values`, `test_normalize_display_mode_fallback_to_both`, `test_visibility_matrix`, `test_next_display_mode_cycles_through_all_modes`, `test_display_mode_label_known_for_all_modes`, `test_config_defaults_are_both`, `test_settings_registered_in_info_pages_category`
