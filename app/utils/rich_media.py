@@ -1,17 +1,46 @@
-"""Attach external rich-HTML images using the Bot API media-reference contract."""
+"""Attach external photos, animations and videos to Telegram rich messages."""
 
 import html
 import re
 from collections.abc import Iterator
+from urllib.parse import urlsplit
 
-from aiogram.types import InputMediaPhoto, InputRichMessage, InputRichMessageMedia
-
-
-_PHOTO_ID_RE = re.compile(r'tg://photo\?id=([A-Za-z0-9_-]+)')
+from aiogram.types import InputMediaAnimation, InputMediaPhoto, InputMediaVideo, InputRichMessage, InputRichMessageMedia
 
 
-def _image_source_spans(markup: str) -> Iterator[tuple[int, int]]:
-    """Scan quoted image attributes once, without regex retries or reserializing HTML."""
+_MEDIA_ID_RE = re.compile(r'tg://(?:photo|video|audio|document)\?id=([A-Za-z0-9_-]+)')
+
+
+def is_rich_media_url(url: str) -> bool:
+    if not url.lower().startswith(('http://', 'https://')) or any(char.isspace() for char in url):
+        return False
+    try:
+        parsed = urlsplit(url)
+        return bool(parsed.hostname) and parsed.port != 0
+    except ValueError:
+        return False
+
+
+def _logo_media_type(url: str) -> type[InputMediaAnimation] | type[InputMediaVideo] | type[InputMediaPhoto]:
+    path = urlsplit(url).path.lower()
+    if path.endswith('.gif'):
+        return InputMediaAnimation
+    if path.endswith('.mp4'):
+        return InputMediaVideo
+    return InputMediaPhoto
+
+
+def render_rich_logo(url: str) -> str:
+    if not is_rich_media_url(url):
+        return ''
+    source = html.escape(url, quote=True)
+    if _logo_media_type(url) is InputMediaPhoto:
+        return f'<img src="{source}"/>'
+    return f'<video src="{source}"></video>'
+
+
+def _media_source_spans(markup: str) -> Iterator[tuple[str, int, int]]:
+    """Scan quoted src attributes once, preserving the original markup."""
     cursor = 0
     size = len(markup)
     while cursor < size:
@@ -28,7 +57,7 @@ def _image_source_spans(markup: str) -> Iterator[tuple[int, int]]:
         name_start = cursor
         while cursor < size and not markup[cursor].isspace() and markup[cursor] not in '/>':
             cursor += 1
-        is_image = markup[name_start:cursor].lower() == 'img'
+        tag = markup[name_start:cursor].lower()
         found_source = False
         while cursor < size and markup[cursor] != '>':
             if markup[cursor].isspace() or markup[cursor] in '/=':
@@ -57,41 +86,40 @@ def _image_source_spans(markup: str) -> Iterator[tuple[int, int]]:
             if value_end < 0:
                 return
             cursor = value_end + 1
-            if is_image and attribute == 'src' and not found_source:
+            if tag in {'img', 'video'} and attribute == 'src' and not found_source:
                 found_source = True
-                yield value_start, value_end
+                yield tag, value_start, value_end
         cursor += 1
 
 
 def prepare_rich_message(rich_html: str, *, is_rtl: bool | None = None) -> InputRichMessage:
-    """Replace HTTP image sources with matching tg://photo references and media.
-
-    Keep the rest of the markup intact, including existing Telegram references.
-    Repeated URLs share an attachment; generated IDs avoid existing references.
-    Telegram fetches the supplied URLs, so this does not download files locally.
-    """
+    """Bind each distinct media type and URL once. Telegram downloads the original URLs."""
     media: list[InputRichMessageMedia] = []
-    image_ids: dict[str, str] = {}
-    used_ids = set(_PHOTO_ID_RE.findall(rich_html))
-
+    ids: dict[tuple[type, str], str] = {}
+    used_ids = set(_MEDIA_ID_RE.findall(rich_html))
     parts: list[str] = []
     copied_until = 0
-    for start, end in _image_source_spans(rich_html):
+    index = 0
+    for tag, start, end in _media_source_spans(rich_html):
         source = html.unescape(rich_html[start:end])
-        if not source.lower().startswith(('http://', 'https://')):
+        if not is_rich_media_url(source):
             continue
-        if source not in image_ids:
-            index = len(media)
-            while (image_id := f'photo_{index}') in used_ids:
+        scheme = 'photo' if tag == 'img' else 'video'
+        factory = InputMediaPhoto
+        if tag == 'video':
+            factory = InputMediaAnimation if _logo_media_type(source) is InputMediaAnimation else InputMediaVideo
+        key = (factory, source)
+        if key not in ids:
+            while (media_id := f'{scheme}_{index}') in used_ids:
                 index += 1
-            used_ids.add(image_id)
-            image_ids[source] = image_id
-            media.append(InputRichMessageMedia(id=image_id, media=InputMediaPhoto(media=source)))
+            index += 1
+            used_ids.add(media_id)
+            ids[key] = media_id
+            media.append(InputRichMessageMedia(id=media_id, media=factory(media=source)))
         parts.append(rich_html[copied_until:start])
-        parts.append(f'tg://photo?id={image_ids[source]}')
+        parts.append(f'tg://{scheme}?id={ids[key]}')
         copied_until = end
     parts.append(rich_html[copied_until:])
-
     return InputRichMessage(
         html=''.join(parts),
         media=media or None,

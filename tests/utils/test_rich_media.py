@@ -147,8 +147,9 @@ def test_text_only_and_escaped_image_text_stay_unchanged():
         '<img' + '\t' * 30_000 + '>',
         '<img ' + 'src= ' * 30_000 + '>',
         '<img ' * 30_000,
+        '<video ' * 30_000,
     ],
-    ids=['whitespace', 'missing-quoted-values', 'unclosed-tags'],
+    ids=['whitespace', 'missing-quoted-values', 'unclosed-tags', 'unclosed-video'],
 )
 def test_pathological_image_markup_stays_fast(content):
     import time
@@ -203,6 +204,14 @@ def test_image_sources_preserve_attribute_boundaries_and_markup(content, expecte
         '<image src="https://logo.example/a.png">',
         '<img.custom src="https://logo.example/a.png">',
         '<img src="https://logo.example/unclosed.png>',
+        '<!-- <video src="https://cdn.example.org/v.mp4"></video> -->',
+        '&lt;video src="https://cdn.example.org/v.mp4"&gt;',
+        '<video data-src="https://cdn.example.org/v.gif"></video>',
+        '<video src="tg://video?id=old" src="https://cdn.example.org/v.gif"></video>',
+        '<video src="https://[broken/v.gif"></video>',
+        '<span title=\'<video src="https://cdn.example.org/v.mp4"></video>\'>text</span>',
+        '<img src="https://cdn.example.org:0/v.png">',
+        '<img src="https://cdn.example.org/a b.png">',
     ],
 )
 def test_non_external_sources_and_image_text_are_preserved(content):
@@ -212,3 +221,83 @@ def test_non_external_sources_and_image_text_are_preserved(content):
 
     assert message.html == content
     assert not message.media
+
+
+@pytest.mark.parametrize(
+    ('path', 'kind', 'scheme'),
+    [
+        ('banner.GiF?mode=1&sig=a%2Bb#v', 'animation', 'video'),
+        ('banner.MP4?v=3&sig=a%2Bb', 'video', 'video'),
+        ('banner.png?name=banner.mp4', 'photo', 'photo'),
+        ('banner.jpg', 'photo', 'photo'),
+        ('banner.webp', 'photo', 'photo'),
+        ('asset?v=2#banner.gif', 'photo', 'photo'),
+    ],
+)
+def test_rich_header_type_and_url(path, kind, scheme):
+    from app.utils.rich_media import prepare_rich_message, render_rich_logo
+
+    url = f'https://cdn.example.org/{path}'
+    markup = render_rich_logo(url)
+    assert markup.startswith('<video ' if scheme == 'video' else '<img ')
+    if '&' in url:
+        assert '&amp;' in markup
+    message = prepare_rich_message(markup, is_rtl=True)
+    assert message.media
+    (item,) = message.media
+    assert item.media.type == kind
+    assert item.media.media == url
+    reference = f'tg://{scheme}?id={item.id}'
+    expected = f'<video src="{reference}"></video>' if scheme == 'video' else f'<img src="{reference}"/>'
+    assert message.html == expected
+    assert message.is_rtl is True
+    assert message.skip_entity_detection is True
+
+
+def test_rich_video_mixed_sources_keep_markup_and_share_only_matching_types():
+    from app.utils.rich_media import prepare_rich_message
+
+    src = 'https://cdn.example.org/v.gif?a=1&amp;b=2'
+    prefix = '<audio src="tg://audio?id=video_0"></audio><img src="tg://photo?id=photo_1"/>'
+    content = (
+        prefix
+        + f'<VIDEO title="a > b" SRC="{src}"></VIDEO>'
+        + f"<video src='{src}'></video>"
+        + f'<img src="{src}"/>'
+        + '<video src="https://cdn.example.org/v.mp4"></video>'
+    )
+    message = prepare_rich_message(content)
+    assert len(message.media) == 3
+    animation, photo, video = message.media
+    assert [entry.media.type for entry in message.media] == ['animation', 'photo', 'video']
+    assert animation.media.media == photo.media.media == 'https://cdn.example.org/v.gif?a=1&b=2'
+    ids = {entry.id for entry in message.media}
+    assert len(ids) == 3 and ids.isdisjoint({'video_0', 'photo_1'})
+    assert message.html == (
+        prefix
+        + f'<VIDEO title="a > b" SRC="tg://video?id={animation.id}"></VIDEO>'
+        + f"<video src='tg://video?id={animation.id}'></video>"
+        + f'<img src="tg://photo?id={photo.id}"/>'
+        + f'<video src="tg://video?id={video.id}"></video>'
+    )
+
+
+def test_explicit_video_without_file_extension_stays_video():
+    from app.utils.rich_media import prepare_rich_message
+
+    url = 'http://cdn.example.org/stream?file=image.gif'
+    message = prepare_rich_message(f'<video src="{url}"></video>')
+    assert message.media
+    (item,) = message.media
+    assert item.media.type == 'video'
+    assert item.media.media == url
+    assert message.html == f'<video src="tg://video?id={item.id}"></video>'
+
+
+@pytest.mark.parametrize(
+    'url', ['ftp://cdn.example.org/v.gif', 'https://[broken/v.gif', 'https://cdn.example.org:bad/']
+)
+def test_invalid_rich_header_url_is_omitted(url):
+    from app.utils.rich_media import render_rich_logo
+
+    assert render_rich_logo(url) == ''
