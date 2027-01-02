@@ -39,6 +39,7 @@ from app.services.panel_sync import should_create_panel_account
 from app.services.remnawave_retry_queue import finish_paid_sync
 from app.services.subscription_service import SubscriptionService
 from app.services.user_cart_service import user_cart_service
+from app.utils.device_client import parse_client_app
 
 from ...dependencies import get_cabinet_db, get_current_cabinet_user
 from ...schemas.subscription import DevicePurchaseRequest
@@ -958,14 +959,15 @@ async def get_devices(
                 hwid = device.get('hwid') or device.get('deviceId') or device.get('id')
                 platform = device.get('platform') or device.get('platformType') or 'Unknown'
                 model = device.get('deviceModel') or device.get('model') or device.get('name') or 'Unknown'
-                created_at = device.get('updatedAt') or device.get('lastSeen') or device.get('createdAt')
 
                 formatted_devices.append(
                     {
                         'hwid': hwid,
                         'platform': platform,
                         'device_model': model,
-                        'created_at': created_at,
+                        'client_app': parse_client_app(device.get('userAgent')),
+                        'created_at': device.get('createdAt'),
+                        'updated_at': device.get('updatedAt') or device.get('lastSeen'),
                         # Локальное имя, заданное юзером. None — алиаса нет,
                         # фронт фоллбэчит на platform/device_model.
                         'local_name': aliases.get(hwid) or None,

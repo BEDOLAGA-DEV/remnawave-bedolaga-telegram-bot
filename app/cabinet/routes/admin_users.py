@@ -69,6 +69,7 @@ from app.services.panel_sync.fields import narrow_push_fields
 from app.services.permission_service import PermissionService
 from app.services.rbac_bootstrap_service import has_proven_email
 from app.services.user_activity_service import UnknownActivityTypes, UserActivityResponse, collect_user_activity
+from app.utils.device_client import parse_client_app
 from app.utils.subscription_time import local_days_until
 from app.utils.subscription_utils import coerce_panel_device_limit
 from app.utils.timezone import local_day_start, panel_datetime_to_utc
@@ -2954,7 +2955,9 @@ async def get_user_devices(
                         hwid=hwid,
                         platform=d.get('platform') or d.get('platformType') or '',
                         device_model=d.get('deviceModel') or d.get('model') or d.get('name') or '',
-                        created_at=d.get('updatedAt') or d.get('lastSeen') or d.get('createdAt'),
+                        client_app=parse_client_app(d.get('userAgent')),
+                        created_at=d.get('createdAt'),
+                        updated_at=d.get('updatedAt') or d.get('lastSeen'),
                         local_name=aliases.get(hwid) or None,
                     )
                 )
