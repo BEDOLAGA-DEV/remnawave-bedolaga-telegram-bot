@@ -1562,8 +1562,14 @@
 - `app/services/backup_restore_safety.py` — Python-модуль
   Классы: `UnsafeBackupError`
   Функции: `resolve_archive_member` — Путь внутри распакованного архива; всё, что уводит наружу, — ошибка., `validate_psql_script_lines` — Отвергает SQL-дамп, в котором ``psql`` выполнил бы мета-команду., `validate_psql_script` — Проверяет файл дампа построчно, не читая его в память целиком.
+- `app/services/backup_s3_config.py` — Python-модуль
+  Классы: `DeliveryResult`, `S3Target` (5 методов)
+  Функции: `load_s3_targets` — Синхронно читает цели из окружения и .env, не раскрывая исходные значения в ошибках.
+- `app/services/backup_s3_service.py` — Python-модуль
+  Классы: нет
+  Функции: `upload_to_s3` — Последовательно загружает зашифрованный ZIP и возвращает результат для каждого хранилища.
 - `app/services/backup_service.py` — Python-модуль
-  Классы: `BackupMetadata`, `BackupSettings`, `BackupService` (57 методов)
+  Классы: `BackupMetadata`, `BackupSettings`, `BackupService` (61 методов)
   Функции: нет
 - `app/services/ban_notification_service.py` — Python-модуль
   Классы: `BanNotificationService` (9 методов)
@@ -2545,6 +2551,9 @@
 - `app/utils/__init__.py` — Python-модуль
   Классы: нет
   Функции: нет
+- `app/utils/backup_io.py` — Python-модуль
+  Классы: нет
+  Функции: `run_file_operation` — Выполняет файловую операцию в потоке и при отмене ждёт освобождения файла.
 - `app/utils/bot_identity.py` — Python-модуль
   Классы: нет
   Функции: `sync_bot_username` — Sync settings.BOT_USERNAME from the live bot (token-authoritative).
@@ -3057,6 +3066,7 @@
 - `docs/apple-iap-consumable-topups.md` — файл
 - `docs/apple-iap-ios-requirements.md` — файл
 - `docs/autopay-concurrency.md` — файл
+- `docs/backup-s3.md` — файл
 - `docs/broadcast_audiences.md` — файл
 - `docs/cabinet-renewal-idempotency.md` — файл
 - `docs/cispay-recurring.md` — файл
@@ -6084,12 +6094,21 @@
 - `tests/services/test_backup_covers_all_payments.py` — Python-модуль
   Классы: нет
   Функции: `test_every_payment_table_is_exported`, `test_export_list_has_no_phantom_payment_tables` — Обратная сторона: модель в списке, а таблицы уже нет., `test_payment_table_is_cleared_on_restore` — Восстановление «с заменой» должно чистить и таблицы платежей.
+- `tests/services/test_backup_delivery.py` — Python-модуль
+  Классы: нет
+  Функции: `delivery`, `test_delivery_matrix`, `test_encryption_failure_keeps_local_copy`, `test_no_local_archive_no_delivery`, `test_one_channel_failing_does_not_cancel_the_other`, `test_s3_start_does_not_wait_for_telegram`, `test_web_task_without_bot`, `test_cancel_releases_temporary_archive`, `test_report_escapes_once_and_logs_safe_failure`, `test_scheduler_uses_same_delivery`, `test_invalid_chat_does_not_skip_valid_s3_targets`, `test_zip_write_error_removes_partial_output`, `test_telegram_only_api_failure_keeps_original_notification`, `test_failed_notification_does_not_change_local_success`, `test_temporary_directory_failure_reports_skipped_channels`, `test_same_second_backups_keep_distinct_archives`, `test_local_rotation_waits_until_previous_zip_is_ready`
 - `tests/services/test_backup_log_file_confinement.py` — Python-модуль
   Классы: нет
   Функции: `app_root`, `test_log_file_from_admin_outside_app_dir_is_skipped`, `test_log_file_inside_app_dir_is_included`
 - `tests/services/test_backup_restore_safety.py` — Python-модуль
   Классы: нет
   Функции: `test_plain_pg_dump_is_accepted`, `test_meta_commands_are_rejected`, `test_copy_lookalikes_do_not_open_a_data_block`, `test_restrict_must_stand_alone`, `test_archive_member_outside_is_rejected`, `test_archive_member_inside_is_resolved`, `test_absolute_database_path_is_not_restored`, `test_parent_database_path_is_not_restored`, `test_psql_runs_without_psqlrc_and_stops_on_error`, `test_unsafe_dump_is_rejected_before_schema_is_dropped`
+- `tests/services/test_backup_s3_config.py` — Python-модуль
+  Классы: нет
+  Функции: `isolated_s3`, `configure`, `test_disabled_by_default_and_skips_invalid_count`, `test_defaults_and_no_export`, `test_dotenv_overrides_and_independent_targets`, `test_bad_count_returns_one_safe_error`, `test_five_slots_do_not_share_credentials`, `test_invalid_first_target_does_not_block_second`, `test_unreadable_dotenv_has_safe_error`, `test_empty_environment_values_override_dotenv`, `test_endpoints_strip_trailing_slashes`, `test_startup_error_does_not_expose_dotenv_credentials`
+- `tests/services/test_backup_s3_service.py` — Python-модуль
+  Классы: нет
+  Функции: `target`, `archive`, `sdk`, `test_client_options_and_no_listing_without_limit_or_retention`, `test_three_attempts_do_not_repeat_other_targets`, `test_retry_stops_on_success`, `test_cancel_waits_for_current_reader_without_retry`, `test_cancellation_during_client_creation_still_closes_it`, `test_sdk_debug_records_are_suppressed_even_with_debug_root`, `test_client_setup_failure_does_not_skip_other_targets`, `item`, `page`, `listing`, `test_cancel_during_listing_never_starts_cleanup`, `test_cancel_during_delete_finishes_only_current_request`, `test_overlapping_uploads_keep_one_copy_on_timestamp_tie`, `test_count_uses_all_pages_and_protects_current_on_tie`, `test_days_in_bucket_root`, `test_limit_counts_nested_files_and_preserves_last_copy`, `test_preclean_then_remeasure_and_no_postclean_after_failure`, `test_exact_limit_with_retention_only_deletes_after_success`, `test_still_over_limit_after_deletion`, `test_long_retention_does_not_bypass_known_limit`, `test_incomplete_listing_never_deletes_and_does_not_block_upload`, `test_delete_failure_keeps_success_and_reports_warning`
 - `tests/services/test_backup_schedule_skip.py` — Python-модуль
   Классы: нет
   Функции: `test_skips_all_missed_hourly_slots_in_one_step`, `test_skips_missed_15min_slots`, `test_future_next_run_advances_by_one_interval`

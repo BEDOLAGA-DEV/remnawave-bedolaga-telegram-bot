@@ -23,6 +23,8 @@ dependencies = [
     'bcrypt==5.0.0',
     'pyjwt==2.15.1',
     'pyzipper==0.4.0',
+    'boto3==1.45.5',
+    'botocore==1.45.11',
     'structlog==26.1.0',
     'rich==15.0.0',
     'aiohttp-socks==0.12.0',

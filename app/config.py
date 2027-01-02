@@ -1623,6 +1623,7 @@ class Settings(BaseSettings):
     BACKUP_INCLUDE_LOGS: bool = False
     BACKUP_LOCATION: str = '/app/data/backups'
     BACKUP_SEND_ENABLED: bool = False
+    BACKUP_S3_ENABLED: bool = False
     BACKUP_SEND_CHAT_ID: str | None = None
     BACKUP_SEND_TOPIC_ID: int | None = None
     BACKUP_ARCHIVE_PASSWORD: str | None = None
@@ -4680,7 +4681,13 @@ class Settings(BaseSettings):
     def get_bschek_api_url(self) -> str:
         return (self.BSCHEK_API_URL or 'https://bsbord.com/v1').rstrip('/')
 
-    model_config = {'env_file': '.env', 'env_file_encoding': 'utf-8', 'extra': 'ignore'}
+    model_config = {
+        'env_file': '.env',
+        'env_file_encoding': 'utf-8',
+        'extra': 'ignore',
+        # При ошибке запуска не выводим входные значения из .env вместе с ключами хранилищ.
+        'hide_input_in_errors': True,
+    }
 
     @field_validator('TIMEZONE', 'REMNAWAVE_TRAFFIC_RESET_TIMEZONE')
     @classmethod

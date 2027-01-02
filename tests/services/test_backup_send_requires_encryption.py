@@ -26,6 +26,7 @@ def service(monkeypatch: pytest.MonkeyPatch) -> BackupService:
     svc.bot = AsyncMock()
     svc._send_backup_notification = AsyncMock()
     monkeypatch.setattr(settings, 'BACKUP_SEND_ENABLED', True, raising=False)
+    monkeypatch.setattr(settings, 'BACKUP_S3_ENABLED', False)
     monkeypatch.setattr(settings, 'BACKUP_SEND_CHAT_ID', '-100123', raising=False)
     monkeypatch.setattr(settings, 'BACKUP_SEND_TOPIC_ID', None, raising=False)
     return svc
@@ -43,7 +44,7 @@ async def test_without_password_nothing_is_sent(
 ) -> None:
     monkeypatch.setattr(settings, 'BACKUP_ARCHIVE_PASSWORD', '', raising=False)
 
-    await service._send_backup_file_to_chat(str(backup_file))
+    await service._deliver_backup(backup_file, 'Локальная копия создана')
 
     service.bot.send_document.assert_not_awaited()
     service._send_backup_notification.assert_awaited_once()
@@ -56,7 +57,7 @@ async def test_encryption_failure_does_not_fall_back_to_plaintext(
     monkeypatch.setattr(settings, 'BACKUP_ARCHIVE_PASSWORD', 'long-random-password', raising=False)
     service._create_password_protected_archive = AsyncMock(return_value=None)
 
-    await service._send_backup_file_to_chat(str(backup_file))
+    await service._deliver_backup(backup_file, 'Локальная копия создана')
 
     service.bot.send_document.assert_not_awaited()
     service._send_backup_notification.assert_awaited_once()
@@ -68,7 +69,7 @@ async def test_encrypted_archive_is_sent(
 ) -> None:
     monkeypatch.setattr(settings, 'BACKUP_ARCHIVE_PASSWORD', 'long-random-password', raising=False)
 
-    await service._send_backup_file_to_chat(str(backup_file))
+    await service._deliver_backup(backup_file, 'Локальная копия создана')
 
     service.bot.send_document.assert_awaited_once()
     sent = service.bot.send_document.await_args.kwargs['document']
