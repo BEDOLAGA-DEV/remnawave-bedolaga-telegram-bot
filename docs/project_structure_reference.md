@@ -6812,7 +6812,7 @@
   Функции: `test_identity_and_auth_secrets_are_excluded`, `test_excluded_keys_have_no_editable_definition`
 - `tests/services/test_settings_metadata_localization.py` — Python-модуль
   Классы: `MetadataTexts` (2 методов)
-  Функции: `translated_metadata`, `test_static_hints_are_localized_without_mutating_source`, `test_choice_values_and_shared_labels_do_not_change`, `test_serialization_keeps_secrets_masked_and_uses_requested_metadata_language`, `test_requested_language_overrides_saved_admin_language`, `test_metadata_language_is_allowlisted`, `test_dynamic_choices_keep_values_and_do_not_contaminate_cache`, `test_operator_content_is_not_translated`, `test_real_metadata_translations_cover_static_hints_categories_and_choices`, `test_brand_substitution_does_not_interpret_other_template_placeholders`
+  Функции: `translated_metadata`, `test_static_hints_are_localized_without_mutating_source`, `test_rich_header_hint_describes_animated_formats`, `test_choice_values_and_shared_labels_do_not_change`, `test_serialization_keeps_secrets_masked_and_uses_requested_metadata_language`, `test_requested_language_overrides_saved_admin_language`, `test_metadata_language_is_allowlisted`, `test_dynamic_choices_keep_values_and_do_not_contaminate_cache`, `test_operator_content_is_not_translated`, `test_real_metadata_translations_cover_static_hints_categories_and_choices`, `test_brand_substitution_does_not_interpret_other_template_placeholders`
 - `tests/services/test_settings_numeric_units.py` — Python-модуль
   Классы: нет
   Функции: `test_devices_selection_disabled_amount_is_not_a_price`, `test_devices_selection_disabled_amount_zero_stays_plain`, `test_money_keys_keep_currency_formatting`
