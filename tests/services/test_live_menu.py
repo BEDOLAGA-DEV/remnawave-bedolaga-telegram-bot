@@ -335,6 +335,10 @@ async def test_telegram_errors(env, error, expected_result, kept):
         ('mp4', 'VIDEO_INVALID'),
         ('mp4', 'VIDEO_FILE_INVALID'),
         ('mp4', 'RICH_MESSAGE_VIDEO_NO_MEDIA_FOUND'),
+        ('mp4', 'file is too big'),
+        ('mp4', 'file too big'),
+        ('gif', 'RICH_MESSAGE_MEDIA_INVALID'),
+        ('png', 'RICH_MESSAGE_PHOTO_NO_MEDIA_FOUND'),
     ],
 )
 @pytest.mark.parametrize('concurrent', [False, True])

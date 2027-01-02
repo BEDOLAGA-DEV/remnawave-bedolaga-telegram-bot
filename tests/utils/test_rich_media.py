@@ -192,15 +192,25 @@ async def test_notice_and_startup_share_the_header(monkeypatch, ext, kind):
     assert plain.kwargs['rich_message'].media is None
 
 
+@pytest.mark.parametrize(
+    ('ext', 'reason'),
+    [
+        ('mp4', 'VIDEO_INVALID'),
+        ('mp4', 'file is too big'),
+        ('mp4', 'file too big'),
+        ('gif', 'RICH_MESSAGE_MEDIA_INVALID'),
+        ('png', 'RICH_MESSAGE_PHOTO_NO_MEDIA_FOUND'),
+    ],
+)
 @pytest.mark.parametrize('concurrent', [False, True])
-async def test_video_rejected_by_telegram_keeps_notice_and_startup_text(monkeypatch, concurrent):
-    url = 'https://cdn.example.org/head.mp4?sig=private-query'
+async def test_media_rejected_by_telegram_keeps_notice_and_startup_text(monkeypatch, ext, reason, concurrent):
+    url = f'https://cdn.example.org/head.{ext}?sig=private-query'
     monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', url)
     log = MagicMock()
     for module in (rich_menu, rich_admin, rich_notify, startup):
         monkeypatch.setattr(module, 'logger', log)
     bot = AsyncMock()
-    failure = TelegramBadRequest(method=None, message=f'Bad Request: VIDEO_INVALID {url}')
+    failure = TelegramBadRequest(method=None, message=f'Bad Request: {reason} {url}')
 
     def reject_first_attempt(**kwargs):
         if bot.send_rich_message.await_count == 1:
@@ -212,6 +222,7 @@ async def test_video_rejected_by_telegram_keeps_notice_and_startup_text(monkeypa
     assert await rich_notify.try_send_rich_notification(bot, 123, 'Текст', with_logo=True)
     assert bot.send_rich_message.await_count == 2
     assert not bot.send_rich_message.await_args.kwargs['rich_message'].media
+    assert rich_menu._resolve_rich_logo_url() == ''
     log.warning.assert_called_once()
     rich_menu._reset_rich_menu_availability()
     bot = AsyncMock()

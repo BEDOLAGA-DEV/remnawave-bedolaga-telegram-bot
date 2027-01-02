@@ -994,8 +994,7 @@ async def test_media_retry_logs_exclude_signed_url_from_tracebacks(monkeypatch, 
     target = callback.bot if flow == 'edit' else callback.bot.send_rich_message
     args = (_make_user(None), DummyTexts(), AsyncMock(), _make_keyboard())
     if retry:
-        # Сбой при сборке повтора не должен получить URL из контекста первой ошибки.
-        monkeypatch.setattr(rich_menu, 'get_random_active_message', AsyncMock(side_effect=[None, RuntimeError('db')]))
+        # Ошибка повтора не должна унаследовать URL из контекста первого отказа.
         target.side_effect = [
             TelegramBadRequest(method=None, message=f'VIDEO_INVALID {url}'),
             TelegramBadRequest(method=None, message='cannot send'),
@@ -1094,7 +1093,7 @@ async def test_unknown_send_error_retries_without_logo(monkeypatch):
         calls.append(kwargs['rich_message'].html)
         if '<img' in kwargs['rich_message'].html:
             # текст, которого нет в _MEDIA_FETCH_ERROR_MARKERS
-            raise TelegramBadRequest(method=None, message='Bad Request: RICH_MESSAGE_MEDIA_INVALID')
+            raise TelegramBadRequest(method=None, message='Bad Request: RICH_MESSAGE_UNKNOWN_ERROR')
         return SimpleNamespace(message_id=77)
 
     bot.send_rich_message.side_effect = _reject_logo
@@ -1369,6 +1368,87 @@ async def test_send_retries_without_tg_time_on_date_error():
     assert '<tg-time' in calls[0]
     assert '<tg-time' not in calls[1]
     assert '01.01.2099' in calls[1], 'текст даты должен остаться'
+
+
+@pytest.mark.parametrize('flow', ['open', 'edit', 'replace'])
+@pytest.mark.parametrize('inline', [True, False])
+async def test_date_then_media_retry_preserves_stripped_menu(monkeypatch, flow, inline):
+    _patch_content_sources(monkeypatch)
+    monkeypatch.setattr(type(settings), 'is_multi_tariff_enabled', lambda self: False)
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_INLINE_BUTTONS', inline)
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_EFFECT_ID', '123')
+    remember = AsyncMock()
+    monkeypatch.setattr(rich_menu, 'remember_live_menu', remember)
+    # Имя файла не должно маскировать ошибку медиа под отказ эффекта.
+    url = 'https://cdn.example.org/effects.mp4?sig=private-query'
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', url)
+    log = MagicMock()
+    monkeypatch.setattr(rich_menu, 'logger', log)
+    callback = _make_callback(text=None, photo=[MagicMock()]) if flow == 'replace' else _make_callback()
+    target = callback.bot if flow == 'edit' else callback.bot.send_rich_message
+    target.side_effect = [
+        TelegramBadRequest(method=None, message=f'RICH_MESSAGE_DATE_INVALID {url}'),
+        TelegramBadRequest(method=None, message=f'VIDEO_INVALID {url}'),
+        SimpleNamespace(message_id=77),
+    ]
+    user = _make_user(_make_subscription(datetime.now(UTC)))
+    keyboard = _make_keyboard()
+    texts = DummyTexts()
+    args = (user, texts, AsyncMock(), keyboard)
+    if flow == 'open':
+        assert await rich_menu.try_send_rich_main_menu(callback.bot, 100, *args)
+    else:
+        assert await rich_menu.try_edit_rich_main_menu(callback, *args)
+    assert callback.message.delete.await_count == int(flow == 'replace')
+    remember.assert_awaited_once_with(100, 42 if flow == 'edit' else 77, user, texts)
+    assert target.await_count == 3
+    for attempt, call in enumerate(target.await_args_list):
+        if flow == 'edit':
+            method = call.args[0]
+            assert method.message_id == 42
+            rich, markup = method.rich_message, method.reply_markup
+            callback.bot.send_rich_message.assert_not_awaited()
+        else:
+            rich, markup = call.kwargs['rich_message'], call.kwargs['reply_markup']
+            assert call.kwargs['message_effect_id'] == '123'
+        assert ('<tg-time' in rich.html) == (attempt == 0)
+        assert bool(rich.media) == (attempt < 2)
+        assert rich.html.count('data="y"') == int(inline)
+        if not inline:
+            assert markup == keyboard
+        elif flow == 'edit':
+            assert markup.inline_keyboard == []
+        else:
+            assert markup is None
+    assert rich_menu._resolve_rich_logo_url() == ''
+    assert rich_menu.is_rich_menu_enabled()
+    assert 'private-query' not in str(log.mock_calls)
+
+
+@pytest.mark.parametrize('failure', ['network', 'decode', 'date'])
+async def test_edit_date_retry_failure_returns_false_and_hides_signed_url(monkeypatch, failure):
+    from aiogram.exceptions import ClientDecodeError, TelegramNetworkError
+
+    _patch_content_sources(monkeypatch)
+    monkeypatch.setattr(type(settings), 'is_multi_tariff_enabled', lambda self: False)
+    url = 'https://cdn.example.org/banner.mp4?sig=private-query'
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', url)
+    log = MagicMock()
+    monkeypatch.setattr(rich_menu, 'logger', log)
+    callback = _make_callback()
+    callback.bot.side_effect = [
+        TelegramBadRequest(method=None, message=f'RICH_MESSAGE_DATE_INVALID {url}'),
+        {
+            'network': TelegramNetworkError(method=None, message=url),
+            'decode': ClientDecodeError('bad response', ValueError('bad block'), {'url': url}),
+            'date': TelegramBadRequest(method=None, message=f'RICH_MESSAGE_DATE_INVALID {url}'),
+        }[failure],
+    ]
+    user = _make_user(_make_subscription(datetime.now(UTC)))
+    assert not await rich_menu.try_edit_rich_main_menu(callback, user, DummyTexts(), AsyncMock(), _make_keyboard())
+    assert callback.bot.await_count == 2
+    assert rich_menu._resolve_rich_logo_url() == url
+    assert 'private-query' not in str(log.mock_calls)
 
 
 def test_tg_time_keeps_past_dates():
