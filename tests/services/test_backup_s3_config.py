@@ -62,11 +62,23 @@ def test_defaults_and_no_export(monkeypatch):
             BotConfigurationService.get_definition(key)
 
 
-def test_dotenv_overrides_and_independent_targets(monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    ('name', 'expected_name'),
+    [
+        (None, 'S3 #2'),
+        ('', 'S3 #2'),
+        ('A' * 64, 'A' * 64),
+        ('A' * 65, 'S3 #2'),
+        ('Primary\nSecond', 'S3 #2'),
+    ],
+)
+def test_dotenv_overrides_and_independent_targets(monkeypatch, tmp_path, name, expected_name):
+    name_line = f'BACKUP_S3_2_NAME="{name}"\n' if name is not None else ''
     (tmp_path / '.env').write_text(
         'BACKUP_S3_COUNT=2\nBACKUP_S3_NAME=Primary\nBACKUP_S3_BUCKET=first-bucket\n'
         'BACKUP_S3_ACCESS_KEY=first-id\nBACKUP_S3_SECRET_KEY=first-secret\n'
         'BACKUP_S3_PREFIX=/nightly/bot/\nBACKUP_S3_REGION=eu-west-1\nBACKUP_S3_ENDPOINT=\n'
+        f'{name_line}'
         'BACKUP_S3_2_BUCKET=second-bucket\nBACKUP_S3_2_PREFIX=\nBACKUP_S3_2_LIMIT_GB=\n'
         'BACKUP_S3_2_ACCESS_KEY=second-id\nBACKUP_S3_2_SECRET_KEY=second-secret\n'
         'BACKUP_S3_2_RETAIN_UNIT=count\nBACKUP_S3_2_RETAIN_DAYS=0\n'
@@ -80,7 +92,7 @@ def test_dotenv_overrides_and_independent_targets(monkeypatch, tmp_path):
     first, second = targets
     assert (first.name, first.bucket, first.prefix) == ('Primary', 'environment-bucket', 'nightly/bot')
     assert (first.region, first.limit_gb, first.endpoint) == ('eu-west-1', 12, None)
-    assert (second.name, second.bucket, second.prefix) == ('S3 #2', 'second-bucket', '')
+    assert (second.name, second.bucket, second.prefix) == (expected_name, 'second-bucket', '')
     assert (second.region, second.limit_gb, second.endpoint) == ('us-east-1', 0, 'http://127.0.0.1:9000')
     assert (second.retain_unit, second.retain_days) == ('count', 0)
     assert second.secret_key.get_secret_value() == 'second-secret'
@@ -111,8 +123,6 @@ def test_five_slots_do_not_share_credentials(monkeypatch):
 @pytest.mark.parametrize(
     ('field', 'value'),
     [
-        ('NAME', 'A' * 65),
-        ('NAME', 'Primary\nSecond'),
         ('REGION', ' '),
         ('BUCKET', ' '),
         ('ACCESS_KEY', ''),

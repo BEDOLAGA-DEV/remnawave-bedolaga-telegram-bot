@@ -32,7 +32,7 @@ class _S3Count(_S3Settings):
 
 
 class S3Target(_S3Settings):
-    name: str = Field(default='', max_length=64)
+    name: str = ''
     bucket: str = Field(min_length=1)
     access_key: SecretStr = Field(exclude=True, repr=False)
     secret_key: SecretStr = Field(exclude=True, repr=False)
@@ -45,10 +45,9 @@ class S3Target(_S3Settings):
 
     @field_validator('name')
     @classmethod
-    def check_name(cls, value: str) -> str:
-        if not value.isprintable():
-            raise ValueError('Укажите имя хранилища без управляющих символов')
-        return value
+    def normalize_name(cls, value: str) -> str:
+        # Имя нужно только для отчёта. Если оно непригодно, загрузчик подставит номер цели.
+        return value if len(value) <= 64 and value.isprintable() else ''
 
     @field_validator('access_key', 'secret_key', mode='before')
     @classmethod
