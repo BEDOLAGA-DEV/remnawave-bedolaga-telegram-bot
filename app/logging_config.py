@@ -247,6 +247,10 @@ def _configure_noisy_loggers() -> None:
         'aiohttp.internal': logging.WARNING,
         'app.external.remnawave_api': logging.WARNING,
         'aiogram': logging.WARNING,
+        # SDK debug logs include signed S3 requests and raw provider responses.
+        'boto3': logging.WARNING,
+        'botocore': logging.WARNING,
+        's3transfer': logging.WARNING,
         'uvicorn.access': logging.ERROR,
         'uvicorn.error': logging.WARNING,
         'uvicorn.protocols.websockets.websockets_impl': logging.WARNING,

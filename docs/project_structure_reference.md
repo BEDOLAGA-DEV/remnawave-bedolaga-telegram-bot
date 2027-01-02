@@ -1565,6 +1565,9 @@
 - `app/services/backup_s3_config.py` — Python-модуль
   Классы: `DeliveryResult`, `S3Target` (5 методов)
   Функции: `load_s3_targets` — Синхронно читает цели из окружения и .env, не раскрывая исходные значения в ошибках.
+- `app/services/backup_s3_service.py` — Python-модуль
+  Классы: нет
+  Функции: `upload_to_s3` — Последовательно загружает зашифрованный ZIP и возвращает результат для каждого хранилища.
 - `app/services/backup_service.py` — Python-модуль
   Классы: `BackupMetadata`, `BackupSettings`, `BackupService` (57 методов)
   Функции: нет
@@ -2548,6 +2551,9 @@
 - `app/utils/__init__.py` — Python-модуль
   Классы: нет
   Функции: нет
+- `app/utils/backup_io.py` — Python-модуль
+  Классы: нет
+  Функции: `run_file_operation` — Выполняет файловую операцию в потоке и при отмене ждёт освобождения файла.
 - `app/utils/bot_identity.py` — Python-модуль
   Классы: нет
   Функции: `sync_bot_username` — Sync settings.BOT_USERNAME from the live bot (token-authoritative).
@@ -6096,6 +6102,9 @@
 - `tests/services/test_backup_s3_config.py` — Python-модуль
   Классы: нет
   Функции: `isolated_s3`, `configure`, `test_disabled_by_default_and_skips_invalid_count`, `test_defaults_and_no_export`, `test_dotenv_overrides_and_independent_targets`, `test_bad_count_returns_one_safe_error`, `test_five_slots_do_not_share_credentials`, `test_invalid_first_target_does_not_block_second`, `test_unreadable_dotenv_has_safe_error`, `test_empty_environment_values_override_dotenv`, `test_endpoints_strip_trailing_slashes`
+- `tests/services/test_backup_s3_service.py` — Python-модуль
+  Классы: нет
+  Функции: `target`, `archive`, `sdk`, `test_client_options_and_no_listing_without_limit_or_retention`, `test_three_attempts_do_not_repeat_other_targets`, `test_retry_stops_on_success`, `test_cancel_waits_for_current_reader_without_retry`, `test_sdk_debug_records_are_suppressed_even_with_debug_root`, `test_client_setup_failure_does_not_skip_other_targets`, `item`, `page`, `listing`, `test_count_uses_all_pages_and_protects_current_on_tie`, `test_days_in_bucket_root`, `test_limit_counts_nested_files_and_preserves_last_copy`, `test_preclean_then_remeasure_and_no_postclean_after_failure`, `test_exact_limit_with_retention_only_deletes_after_success`, `test_still_over_limit_after_deletion`, `test_long_retention_does_not_bypass_known_limit`, `test_incomplete_listing_never_deletes_and_does_not_block_upload`, `test_delete_failure_keeps_success_and_reports_warning`
 - `tests/services/test_backup_schedule_skip.py` — Python-модуль
   Классы: нет
   Функции: `test_skips_all_missed_hourly_slots_in_one_step`, `test_skips_missed_15min_slots`, `test_future_next_run_advances_by_one_interval`
