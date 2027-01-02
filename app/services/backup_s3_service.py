@@ -1,6 +1,6 @@
 import re
-from asyncio import sleep
-from contextlib import suppress
+from asyncio import Lock, sleep
+from contextlib import ExitStack, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -13,11 +13,12 @@ from app.utils.backup_io import run_file_operation
 
 
 _ARCHIVE = re.compile(r'backup_[0-9]{8}_[0-9]{6}(?:\.tar)?\.zip')
+_upload_lock = Lock()
 type Candidate = tuple[datetime, str]
 
 
-def _client(target: S3Target) -> BaseClient:
-    return boto3.session.Session().client(
+def _client(target: S3Target, cleanup: ExitStack) -> BaseClient:
+    client = boto3.session.Session().client(
         's3',
         aws_access_key_id=target.access_key.get_secret_value(),
         aws_secret_access_key=target.secret_key.get_secret_value(),
@@ -33,6 +34,9 @@ def _client(target: S3Target) -> BaseClient:
             response_checksum_validation='when_required',
         ),
     )
+    # При отмене вызывающая задача дождётся потока, но уже не получит его результат.
+    cleanup.callback(client.close)
+    return client
 
 
 def _prefix(target: S3Target) -> str:
@@ -73,21 +77,21 @@ def _old_keys(target: S3Target, objects: list[Candidate], current: str, keep: in
     return [key for modified, key in objects if modified < cutoff and key != current]
 
 
-def _remove(client: BaseClient, target: S3Target, keys: list[str], warnings: list[str]) -> None:
+async def _remove(client: BaseClient, target: S3Target, keys: list[str], warnings: list[str]) -> None:
     failures = 0
     for key in keys:
         try:
-            client.delete_object(Bucket=target.bucket, Key=key)
+            await run_file_operation(client.delete_object, Bucket=target.bucket, Key=key)
         except Exception:
             failures += 1
     if failures:
         warnings.append(f'Ошибок удаления старых копий — {failures}')
 
 
-def _fits(client: BaseClient, target: S3Target, key: str, size: int, warnings: list[str]) -> bool:
+async def _fits(client: BaseClient, target: S3Target, key: str, size: int, warnings: list[str]) -> bool:
     limit = target.limit_gb * 1024**3
     try:
-        used, objects = _snapshot(client, target)
+        used, objects = await run_file_operation(_snapshot, client, target)
         if used + size <= limit:
             return True
         keep = target.retain_days
@@ -99,30 +103,31 @@ def _fits(client: BaseClient, target: S3Target, key: str, size: int, warnings: l
         keys = _old_keys(target, objects, key, keep)
         if not keys:
             return False
-        _remove(client, target, keys, warnings)
-        used, _ = _snapshot(client, target)
+        await _remove(client, target, keys, warnings)
+        used, _ = await run_file_operation(_snapshot, client, target)
         return used + size <= limit
     except Exception:
         warnings.append('Не удалось проверить занимаемый объём')
         return True
 
 
-def _rotate(client: BaseClient, target: S3Target, key: str, warnings: list[str]) -> None:
+async def _rotate(client: BaseClient, target: S3Target, key: str, warnings: list[str]) -> None:
     try:
-        _, objects = _snapshot(client, target)
-        _remove(client, target, _old_keys(target, objects, key, target.retain_days), warnings)
+        _, objects = await run_file_operation(_snapshot, client, target)
+        await _remove(client, target, _old_keys(target, objects, key, target.retain_days), warnings)
     except Exception:
         warnings.append('Не удалось выполнить ротацию')
 
 
 async def _upload_one(archive: Path, target: S3Target) -> DeliveryResult:
-    client = await run_file_operation(_client, target)
+    cleanup = ExitStack()
     key = _prefix(target) + archive.name
     warnings: list[str] = []
     try:
+        client = await run_file_operation(_client, target, cleanup)
         if target.limit_gb:
             size = (await run_file_operation(archive.stat)).st_size
-            if not await run_file_operation(_fits, client, target, key, size, warnings):
+            if not await _fits(client, target, key, size, warnings):
                 warnings.append('Недостаточно места в хранилище')
                 return DeliveryResult(target.name, False, '. '.join(warnings))
 
@@ -137,20 +142,22 @@ async def _upload_one(archive: Path, target: S3Target) -> DeliveryResult:
                 await sleep(30)
 
         if target.retain_days:
-            await run_file_operation(_rotate, client, target, key, warnings)
+            await _rotate(client, target, key, warnings)
         return DeliveryResult(target.name, True, '. '.join(warnings))
     finally:
         with suppress(Exception):
-            await run_file_operation(client.close)
+            await run_file_operation(cleanup.close)
 
 
 async def upload_to_s3(archive: Path, targets: list[S3Target]) -> list[DeliveryResult]:
     """Последовательно загружает зашифрованный ZIP и возвращает результат для каждого хранилища."""
     results = []
-    for target in targets:
-        try:
-            result = await _upload_one(archive, target)
-        except Exception:
-            result = DeliveryResult(target.name, False, 'Ошибка подготовки загрузки')
-        results.append(result)
+    # При одинаковом LastModified параллельные ротации могут удалить копии друг друга.
+    async with _upload_lock:
+        for target in targets:
+            try:
+                result = await _upload_one(archive, target)
+            except Exception:
+                result = DeliveryResult(target.name, False, 'Ошибка подготовки загрузки')
+            results.append(result)
     return results

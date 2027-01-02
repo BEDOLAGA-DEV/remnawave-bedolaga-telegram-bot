@@ -121,6 +121,28 @@ async def test_cancel_waits_for_current_reader_without_retry(sdk, archive):
     client.close.assert_called_once()
 
 
+async def test_cancellation_during_client_creation_still_closes_it(sdk, archive):
+    factory, client, _ = sdk
+    started, release = threading.Event(), threading.Event()
+
+    def connect(*args, **kwargs):
+        started.set()
+        release.wait(5)
+        return client
+
+    factory.side_effect = connect
+    job = asyncio.create_task(s3.upload_to_s3(archive, [target()]))
+    try:
+        assert await asyncio.to_thread(started.wait, 2)
+        job.cancel()
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await job
+    client.close.assert_called_once()
+    client.upload_file.assert_not_called()
+
+
 def test_sdk_debug_records_are_suppressed_even_with_debug_root(monkeypatch):
     loggers = logging.Manager(logging.RootLogger(logging.DEBUG))
     with monkeypatch.context() as patch:
@@ -159,6 +181,86 @@ def listing(client, *scans):
     paginator = client.get_paginator.return_value
     paginator.paginate.side_effect = scans
     return paginator.paginate
+
+
+@pytest.mark.parametrize('limit_gb', [1, 0], ids=['preflight', 'rotation'])
+async def test_cancel_during_listing_never_starts_cleanup(sdk, archive, limit_gb):
+    _, client, _ = sdk
+    started, release = threading.Event(), threading.Event()
+
+    def delayed_listing():
+        started.set()
+        release.wait(5)
+        yield page(item(OLD, days=31, size=GIB))
+
+    listing(client, delayed_listing())
+    job = asyncio.create_task(s3.upload_to_s3(archive, [target(limit_gb=limit_gb, retain_days=30)]))
+    try:
+        assert await asyncio.to_thread(started.wait, 2)
+        job.cancel()
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await job
+    client.delete_object.assert_not_called()
+    assert client.upload_file.call_count == (0 if limit_gb else 1)
+    client.close.assert_called_once()
+
+
+async def test_cancel_during_delete_finishes_only_current_request(sdk, archive):
+    _, client, _ = sdk
+    started, release = threading.Event(), threading.Event()
+
+    def delayed_delete(**kwargs):
+        started.set()
+        release.wait(5)
+
+    listing(client, [page(item(OLD, days=31), item(NEW, days=31))])
+    client.delete_object.side_effect = delayed_delete
+    job = asyncio.create_task(s3.upload_to_s3(archive, [target(retain_days=30)]))
+    try:
+        assert await asyncio.to_thread(started.wait, 2)
+        job.cancel()
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await job
+    client.delete_object.assert_called_once()
+    client.close.assert_called_once()
+
+
+async def test_overlapping_uploads_keep_one_copy_on_timestamp_tie(sdk, archive):
+    _, client, _ = sdk
+    second = archive.with_name(NEW)
+    second.write_bytes(b'next')
+    options = target(retain_unit='count', retain_days=1)
+    timestamp = datetime.now(UTC)
+    keys = set()
+    barrier = threading.Barrier(2, timeout=0.2)
+
+    def sync_if_parallel():
+        # При параллельной ротации оба запуска видят обе копии до начала удаления.
+        try:
+            barrier.wait()
+        except threading.BrokenBarrierError:
+            pass
+
+    def upload(path, bucket, key):
+        keys.add(key)
+        sync_if_parallel()
+
+    def scan(**kwargs):
+        snapshot = page(*(item(key, prefix='', modified=timestamp) for key in keys))
+        sync_if_parallel()
+        return [snapshot]
+
+    client.upload_file.side_effect = upload
+    client.get_paginator.return_value.paginate.side_effect = scan
+    client.delete_object.side_effect = lambda **kwargs: keys.discard(kwargs['Key'])
+
+    results = await asyncio.gather(s3.upload_to_s3(archive, [options]), s3.upload_to_s3(second, [options]))
+    assert results == [[DeliveryResult('main', True)], [DeliveryResult('main', True)]]
+    assert keys == {'bot/' + second.name}
 
 
 async def test_count_uses_all_pages_and_protects_current_on_tie(sdk, archive):
