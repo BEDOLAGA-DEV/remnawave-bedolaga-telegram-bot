@@ -177,3 +177,17 @@ def test_endpoints_strip_trailing_slashes(monkeypatch, endpoint):
     (target,), errors = load_s3_targets()
     assert not errors
     assert target.endpoint == endpoint.rstrip('/')
+
+
+def test_startup_error_does_not_expose_dotenv_credentials(tmp_path):
+    from unittest.mock import patch
+
+    from pydantic import ValidationError
+
+    (tmp_path / '.env').write_text('BACKUP_S3_ACCESS_KEY=fixture-id\nBACKUP_S3_SECRET_KEY=fixture-secret\n')
+    with patch.dict(os.environ, {}, clear=True), pytest.raises(ValidationError) as failure:
+        Settings()
+    diagnostic = str(failure.value)
+    assert 'BOT_TOKEN' in diagnostic
+    assert 'fixture-secret' not in diagnostic
+    assert 'fixture-id' not in diagnostic

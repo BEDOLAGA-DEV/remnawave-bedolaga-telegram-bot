@@ -356,3 +356,28 @@ async def test_temporary_directory_failure_reports_skipped_channels(delivery, mo
     if s3:
         assert '❌ Telegram' in report and '❌ west' in report
     assert 'private-test-token' not in repr(records) + message + report
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('compress', [True, False])
+async def test_same_second_backups_keep_distinct_archives(delivery, monkeypatch, compress):
+    from datetime import UTC, datetime
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 1, 2, 12, 0, 0, tzinfo=UTC).astimezone(tz)
+
+    service, _, uploader = delivery
+    monkeypatch.setattr(module, 'datetime', FixedClock)
+    monkeypatch.setattr(settings, 'BACKUP_SEND_ENABLED', False)
+    first, second = await asyncio.gather(
+        service.create_backup(created_by=1, compress=compress), service.create_backup(created_by=2, compress=compress)
+    )
+    assert first[0] and second[0]
+    assert first[2] != second[2]
+    sent = {call.args[0].name for call in uploader.await_args_list}
+    for owner, (_, _, name) in enumerate((first, second), 1):
+        assert Path(name).stem + '.zip' in sent
+        with tarfile.open(name) as archive:
+            assert json.load(archive.extractfile('metadata.json'))['created_by'] == owner

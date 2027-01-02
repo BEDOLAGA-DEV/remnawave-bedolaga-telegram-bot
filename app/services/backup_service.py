@@ -575,10 +575,8 @@ class BackupService:
 
             overview = await self._collect_database_overview()
 
-            timestamp = datetime.now(UTC).strftime('%Y%m%d_%H%M%S')
+            timestamp = datetime.now(UTC)
             archive_suffix = '.tar.gz' if compress else '.tar'
-            filename = f'backup_{timestamp}{archive_suffix}'
-            backup_path = self.backup_dir / filename
 
             with tempfile.TemporaryDirectory() as temp_dir:
                 temp_path = Path(temp_dir)
@@ -610,16 +608,23 @@ class BackupService:
                 async with aiofiles.open(metadata_path, 'w', encoding='utf-8') as meta_file:
                     await meta_file.write(json_lib.dumps(metadata, ensure_ascii=False, indent=2))
 
-                mode = 'w:gz' if compress else 'w'
+                def _write_archive() -> Path:
+                    # Ручной и плановый запуски могут попасть в одну секунду.
+                    # Резервируем имя при открытии, не перезаписывая уже создаваемый TAR.
+                    moment = timestamp
+                    while True:
+                        path = self.backup_dir / f'backup_{moment:%Y%m%d_%H%M%S}{archive_suffix}'
+                        try:
+                            with tarfile.open(path, 'x:gz' if compress else 'x') as archive:
+                                for item in staging_dir.iterdir():
+                                    archive.add(item, arcname=item.name)
+                        except FileExistsError:
+                            moment += timedelta(seconds=1)
+                        else:
+                            return path
 
-                def _write_archive() -> None:
-                    # tar.add reads + gzip-compresses each file; running it inline froze the
-                    # whole event loop (and thus the bot) for the duration of every auto-backup.
-                    with tarfile.open(backup_path, mode) as tar:
-                        for item in staging_dir.iterdir():
-                            tar.add(item, arcname=item.name)
-
-                await asyncio.to_thread(_write_archive)
+                backup_path = await run_file_operation(_write_archive)
+                filename = backup_path.name
 
             file_size = (await asyncio.to_thread(backup_path.stat)).st_size
 
