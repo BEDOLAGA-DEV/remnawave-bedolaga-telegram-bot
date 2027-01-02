@@ -119,6 +119,8 @@ async def _rights(db) -> tuple[int, int, list[int]]:
 
 
 async def test_unlimited_tariff_keeps_the_package_for_the_way_back(postgres_database, monkeypatch):
+    # Сброс базы раньше срока пакета: расход идёт из тарифа. С MONTH это зависело бы от числа месяца.
+    monkeypatch.setattr(settings, 'DEFAULT_TRAFFIC_RESET_STRATEGY', 'WEEK')
     async with stand(postgres_database, monkeypatch) as (db, _now):
         sub = await db.get(Subscription, 10)
         for tariff_id, expected in ((2, (250, 50, [1])), (3, (0, 0, [1])), (1, (150, 50, [1]))):
