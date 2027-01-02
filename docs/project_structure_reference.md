@@ -3066,6 +3066,7 @@
 - `docs/apple-iap-consumable-topups.md` — файл
 - `docs/apple-iap-ios-requirements.md` — файл
 - `docs/autopay-concurrency.md` — файл
+- `docs/backup-s3.md` — файл
 - `docs/broadcast_audiences.md` — файл
 - `docs/cabinet-renewal-idempotency.md` — файл
 - `docs/cispay-recurring.md` — файл
