@@ -45,7 +45,7 @@ from app.utils.promo_offer import (
     build_test_access_hint,
     get_user_active_promo_discount_percent,
 )
-from app.utils.rich_menu import try_edit_rich_main_menu
+from app.utils.rich_menu import MenuEditState, try_edit_rich_main_menu
 from app.utils.subscription_time import local_days_until
 from app.utils.telegram_html import (
     html_to_telegram,
@@ -229,13 +229,15 @@ async def show_main_menu(
 
     keyboard = await build_main_menu_keyboard(db_user, db)
 
-    if not await try_edit_rich_main_menu(callback, db_user, texts, db, keyboard):
+    edit_state = MenuEditState()
+    if not await try_edit_rich_main_menu(callback, db_user, texts, db, keyboard, edit_state=edit_state):
         menu_text = await get_main_menu_text(db_user, texts, db)
         await edit_or_answer_photo(
             callback=callback,
             caption=menu_text,
             keyboard=keyboard,
             parse_mode='HTML',
+            send_new=edit_state.original_deleted,
         )
     if not skip_callback_answer:
         await callback.answer()
@@ -1132,13 +1134,15 @@ async def handle_back_to_menu(callback: types.CallbackQuery, state: FSMContext, 
 
     keyboard = await build_main_menu_keyboard(db_user, db)
 
-    if not await try_edit_rich_main_menu(callback, db_user, texts, db, keyboard):
+    edit_state = MenuEditState()
+    if not await try_edit_rich_main_menu(callback, db_user, texts, db, keyboard, edit_state=edit_state):
         menu_text = await get_main_menu_text(db_user, texts, db)
         await edit_or_answer_photo(
             callback=callback,
             caption=menu_text,
             keyboard=keyboard,
             parse_mode='HTML',
+            send_new=edit_state.original_deleted,
         )
     await callback.answer()
 

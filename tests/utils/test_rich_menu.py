@@ -703,6 +703,71 @@ async def test_show_main_menu_prefers_rich_and_falls_back(monkeypatch):
     assert rich_menu.is_rich_menu_enabled() is True
 
 
+@pytest.mark.parametrize('handler', ['show_main_menu', 'handle_back_to_menu'])
+@pytest.mark.parametrize('scenario', ['failed_photo', 'failed_text', 'delete_denied', 'rich_disabled'])
+async def test_classic_fallback_respects_original_photo(monkeypatch, tmp_path, handler, scenario):
+    import app.handlers.menu as menu_mod
+    from app.utils import photo_message
+
+    url = 'https://cdn.example.org/banner.mp4'
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', url)
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_ENABLED', scenario != 'rich_disabled')
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_INLINE_BUTTONS', True)
+    monkeypatch.setattr(settings, 'ENABLE_LOGO_MODE', scenario != 'failed_text')
+    logo = tmp_path / 'logo.png'
+    logo.touch()
+    monkeypatch.setattr(photo_message, 'LOGO_PATH', logo)
+    monkeypatch.setattr(photo_message, 'get_logo_media', lambda: 'logo-id')
+    content = rich_menu.render_rich_logo(url) + '<p>menu</p>'
+    monkeypatch.setattr(rich_menu, 'build_main_menu_rich_html', AsyncMock(return_value=content))
+    keyboard = _make_keyboard()
+    monkeypatch.setattr(menu_mod, 'build_main_menu_keyboard', AsyncMock(return_value=keyboard))
+    monkeypatch.setattr(menu_mod, 'get_main_menu_text', AsyncMock(return_value='classic menu'))
+    callback = _make_callback(text=None, photo=[MagicMock()])
+    callback.answer = AsyncMock()
+    message = callback.message
+    message.caption = 'old menu'
+    message.answer = AsyncMock()
+    message.answer_photo = AsyncMock(return_value=None)
+    message.edit_media = AsyncMock()
+    message.edit_text = AsyncMock()
+    if scenario == 'delete_denied':
+        message.delete.side_effect = TelegramBadRequest(method=None, message="message can't be deleted")
+    callback.bot.send_rich_message.side_effect = [
+        TelegramBadRequest(method=None, message='VIDEO_INVALID'),
+        TelegramBadRequest(method=None, message='cannot send'),
+    ]
+
+    user, db = _make_user(None), AsyncMock()
+    if handler == 'show_main_menu':
+        await menu_mod.show_main_menu(callback, user, db)
+    else:
+        await menu_mod.handle_back_to_menu(callback, AsyncMock(), user, db)
+
+    callback.answer.assert_awaited_once_with()
+    callback.bot.assert_not_awaited()
+    message.edit_text.assert_not_awaited()
+    assert message.delete.await_count == int(scenario != 'rich_disabled')
+    if scenario in ('delete_denied', 'rich_disabled'):
+        callback.bot.send_rich_message.assert_not_awaited()
+        message.edit_media.assert_awaited_once()
+        assert message.edit_media.await_args.kwargs['reply_markup'] is keyboard
+        message.answer.assert_not_awaited()
+        message.answer_photo.assert_not_awaited()
+        return
+
+    assert callback.bot.send_rich_message.await_count == 2
+    message.edit_media.assert_not_awaited()
+    if scenario == 'failed_photo':
+        message.answer_photo.assert_awaited_once_with(
+            photo='logo-id', caption='classic menu', reply_markup=keyboard, parse_mode='HTML'
+        )
+        message.answer.assert_not_awaited()
+    else:
+        message.answer.assert_awaited_once_with('classic menu', reply_markup=keyboard, parse_mode='HTML')
+        message.answer_photo.assert_not_awaited()
+
+
 async def test_expired_subscription_renew_link_in_cabinet_mode(monkeypatch):
     """Истёкшая подписка в cabinet-режиме получает ссылку «Продлить» в кабинет."""
     _patch_content_sources(monkeypatch)

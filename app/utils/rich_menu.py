@@ -17,6 +17,7 @@ telegram-bot-api) модуль запоминает недоступность �
 
 import html
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
@@ -846,12 +847,21 @@ async def try_answer_rich_main_menu(
     return await try_send_rich_main_menu(bot, message.chat.id, db_user, texts, db, keyboard)
 
 
+@dataclass(slots=True)
+class MenuEditState:
+    """Результат удаления исходного сообщения для классического меню в том же вызове."""
+
+    original_deleted: bool = False
+
+
 async def try_edit_rich_main_menu(
     callback: CallbackQuery,
     db_user: User,
     texts,
     db: AsyncSession,
     keyboard: InlineKeyboardMarkup,
+    *,
+    edit_state: MenuEditState | None = None,
 ) -> bool:
     """Rich-аналог edit_or_answer_photo для callback-навигации. False — рисовать классику."""
     if not is_rich_menu_enabled():
@@ -896,6 +906,8 @@ async def try_edit_rich_main_menu(
             if not isinstance(message, InaccessibleMessage):
                 try:
                     await message.delete()
+                    if edit_state is not None:
+                        edit_state.original_deleted = True
                 except (TelegramBadRequest, TelegramForbiddenError) as delete_error:
                     # Например, сообщению больше 48 часов — deleteMessage запрещён, хотя
                     # редактирование ещё работает. Отдаём классическому рендеру: он
