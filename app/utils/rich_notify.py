@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import asyncio
-import html
 import re
 
 import structlog
@@ -33,7 +32,7 @@ from app.config import settings
 # а не наше — держим его в одном месте, чтобы значения не разъехались.
 from app.utils.rich_admin import RICH_TEXT_LIMIT
 from app.utils.rich_buttons import render_keyboard_as_rich_html
-from app.utils.rich_media import prepare_rich_message
+from app.utils.rich_media import prepare_rich_message, render_rich_logo
 from app.utils.rich_menu import (
     _is_media_fetch_error,
     _looks_like_unsupported,
@@ -100,7 +99,7 @@ def build_notification_rich_html(text: str, *, logo_url: str = '') -> str | None
 
     blocks: list[str] = []
     if logo_url:
-        blocks.append(f'<img src="{html.escape(logo_url, quote=True)}"/>')
+        blocks.append(render_rich_logo(logo_url))
 
     # Заголовок отделяем, только если под ним реально есть содержимое: иначе
     # однострочное уведомление превратилось бы в заголовок без текста.
@@ -139,7 +138,7 @@ async def try_send_rich_notification(
     среди переносимых кнопок допустим.
 
     ``with_logo`` вставляет шапку с логотипом тем же способом, что и rich-меню:
-    публичный URL передаётся в ``media``, а ``<img>`` ссылается на его ID.
+    публичный URL передаётся в ``media``, а ``<img>`` или ``<video>`` ссылается на его ID.
     Так уведомления мониторинга не теряют логотип при переходе на rich.
 
     ``timeout`` ограничивает ОДНУ попытку. Он обязателен там, где отправка идёт

@@ -11,9 +11,8 @@ telegram-bot-api) модуль запоминает недоступность �
 пытается. Ошибки конкретного рендера (например, неотредактированное сообщение)
 на флаг не влияют — просто отдаём False и меню рисуется классикой.
 
-Ограничение: у rich-сообщения нет фото, поэтому при ENABLE_LOGO_MODE главное
-меню в rich-режиме показывается без логотипа, а переходы меню <-> разделы с
-логотипом идут через delete+send (существующие fallback-и photo_message).
+Шапка rich-меню — блок внутри сообщения. При возврате из раздела с отдельным
+фото старое сообщение удаляется, затем отправляется rich-меню.
 """
 
 import html
@@ -52,7 +51,7 @@ from app.utils.logo_fingerprint import logo_version
 from app.utils.miniapp_buttons import build_miniapp_startapp_url
 from app.utils.promo_offer import build_promo_offer_hint, build_test_access_hint
 from app.utils.rich_buttons import render_keyboard_as_rich_html
-from app.utils.rich_media import prepare_rich_message
+from app.utils.rich_media import is_rich_media_url, prepare_rich_message, render_rich_logo
 from app.utils.subscription_time import local_days_until
 from app.utils.subscription_utils import get_happ_cryptolink_redirect_link
 from app.utils.timezone import format_local_datetime
@@ -119,7 +118,7 @@ def _reset_rich_menu_availability() -> None:
     _logo_url_warned = False
 
 
-def _warn_bad_logo_url_once(value: str) -> None:
+def _warn_bad_logo_url_once() -> None:
     global _logo_url_warned
     if _logo_url_warned:
         return
@@ -127,7 +126,6 @@ def _warn_bad_logo_url_once(value: str) -> None:
     logger.warning(
         'MAIN_MENU_RICH_LOGO_URL не похож на http(s)-ссылку — rich-меню отправляется без логотипа. '
         'Чтобы убрать логотип намеренно, укажите none',
-        value=value[:100],
     )
 
 
@@ -153,17 +151,17 @@ def _resolve_rich_logo_url() -> str:
     if explicit:
         if explicit.lower() in _LOGO_DISABLED_VALUES:
             return ''
-        if not explicit.lower().startswith(('http://', 'https://')):
-            _warn_bad_logo_url_once(explicit)
+        if not is_rich_media_url(explicit):
+            _warn_bad_logo_url_once()
             return ''
         return explicit
 
     webhook_url = (settings.WEBHOOK_URL or '').strip()
     if not webhook_url or not settings.LOGO_FILE or not Path(settings.LOGO_FILE).is_file():
         return ''
-    parsed = urlparse(webhook_url)
-    if not parsed.scheme or not parsed.netloc:
+    if not is_rich_media_url(webhook_url):
         return ''
+    parsed = urlparse(webhook_url)
     version = logo_version(Path(settings.LOGO_FILE))
     if version is None:
         return ''
@@ -562,7 +560,7 @@ async def build_main_menu_rich_html(user: User, texts, db: AsyncSession) -> str:
 
     logo_url = _resolve_rich_logo_url()
     if logo_url:
-        blocks.append(f'<img src="{html.escape(logo_url, quote=True)}"/>')
+        blocks.append(render_rich_logo(logo_url))
 
     # full_name подставляет username, когда имени нет (см. User.full_name), — только
     # в этом случае показываем логин ссылкой на профиль, а не голым текстом.

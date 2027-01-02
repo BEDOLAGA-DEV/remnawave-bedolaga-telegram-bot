@@ -859,6 +859,29 @@ async def test_logo_included_from_explicit_url(monkeypatch):
     assert html_out.startswith('<img src="https://example.com/logo.png"/>')
 
 
+@pytest.mark.parametrize('bad_url', ['https:///lost.gif', 'https://[bad/v.mp4', 'https://a:bad/v.mp4', 'ftp://a/v.mp4'])
+async def test_invalid_rich_logo_keeps_menu_and_hides_signed_url(monkeypatch, bad_url):
+    _patch_content_sources(monkeypatch)
+    monkeypatch.setattr(type(settings), 'is_multi_tariff_enabled', lambda self: False)
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', bad_url + '?sig=private-query')
+    log = MagicMock()
+    monkeypatch.setattr(rich_menu, 'logger', log)
+    assert rich_menu._resolve_rich_logo_url() == ''
+    markup = await rich_menu.build_main_menu_rich_html(_make_user(None), DummyTexts(), AsyncMock())
+    assert markup.startswith('<h4>')
+    log.warning.assert_called_once()
+    assert 'private-query' not in str(log.mock_calls)
+
+
+def test_invalid_rich_logo_webhook_skips_local_file(monkeypatch, tmp_path):
+    logo = tmp_path / 'logo.png'
+    logo.write_bytes(b'png')
+    monkeypatch.setattr(settings, 'LOGO_FILE', str(logo))
+    monkeypatch.setattr(settings, 'WEBHOOK_URL', 'https://[invalid/webhook')
+
+    assert rich_menu._resolve_rich_logo_url() == ''
+
+
 async def test_logo_auto_url_from_webhook(monkeypatch, tmp_path):
     logo = tmp_path / 'logo.png'
     logo.write_bytes(b'png')

@@ -237,12 +237,13 @@ def render_startup_rich(stats: _StartupStats, texts: Texts | None = None) -> str
     """Rich-вид (Bot API 10.1): те же разделы таблицами."""
     texts = texts or get_texts(settings.DEFAULT_LANGUAGE)
     from app.utils.rich_admin import rich_footer_now, rich_kv_table
+    from app.utils.rich_media import render_rich_logo
     from app.utils.rich_menu import _resolve_rich_logo_url
 
     blocks: list[str] = []
     logo_url = _resolve_rich_logo_url()
     if logo_url:
-        blocks.append(f'<img src="{html.escape(logo_url, quote=True)}"/>')
+        blocks.append(render_rich_logo(logo_url))
     blocks += [
         f'<h5>🚀 Remnawave Bedolaga Bot · v{html.escape(stats.version)}</h5>',
         texts.t('STARTUP_NOTICE_007'),
