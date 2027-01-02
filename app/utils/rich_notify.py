@@ -32,7 +32,7 @@ from app.config import settings
 # а не наше — держим его в одном месте, чтобы значения не разъехались.
 from app.utils.rich_admin import RICH_TEXT_LIMIT
 from app.utils.rich_buttons import render_keyboard_as_rich_html
-from app.utils.rich_media import prepare_rich_message, render_rich_logo
+from app.utils.rich_media import prepare_rich_message, render_rich_logo, rich_error_text
 from app.utils.rich_menu import (
     _is_media_fetch_error,
     _looks_like_unsupported,
@@ -187,19 +187,22 @@ async def try_send_rich_notification(
             # Логотип не скачался — единственный повтор уже без него, флаг взводится
             # глобально, как в rich-меню, чтобы не долбить недоступную ссылку.
             _mark_logo_unavailable_once(error)
-            return await try_send_rich_notification(
-                bot, chat_id, text, keyboard=keyboard, with_logo=False, timeout=timeout
-            )
-        if _looks_like_unsupported(error):
+        elif _looks_like_unsupported(error):
             # Сервер не знает про rich — гасим его глобально тем же флагом, что и меню.
             # Без этого рассылка на тысячи получателей удвоила бы число запросов:
             # каждому сначала неудачный rich, потом классика.
             _mark_rich_unavailable(error)
             return False
-        logger.warning('Rich-уведомление не отправлено, фоллбек на классику', error=str(error), chat_id=chat_id)
-        return False
+        else:
+            logger.warning(
+                'Rich-уведомление не отправлено, фоллбек на классику', error=rich_error_text(error), chat_id=chat_id
+            )
+            return False
     except Exception as error:
         # В том числе ClientDecodeError: он наследуется от AiogramError, а не от
         # TelegramAPIError, и иначе прошёл бы мимо всех except выше.
-        logger.warning('Непредвиденная ошибка rich-уведомления', error=str(error), chat_id=chat_id)
+        logger.warning('Непредвиденная ошибка rich-уведомления', error=rich_error_text(error), chat_id=chat_id)
         return False
+
+    # Вне except: таймаут повтора не должен унаследовать подписанный URL.
+    return await try_send_rich_notification(bot, chat_id, text, keyboard=keyboard, with_logo=False, timeout=timeout)

@@ -830,7 +830,7 @@ async def test_rejected_effect_degrades_and_resends(monkeypatch):
     def _reject_effect(**kwargs):
         if kwargs.get('message_effect_id'):
             raise TelegramBadRequest(method=None, message='Bad Request: wrong message effect identifier')
-        return AsyncMock()()
+        return SimpleNamespace(message_id=77)
 
     bot.send_rich_message.side_effect = _reject_effect
 
@@ -896,6 +896,95 @@ async def test_logo_auto_url_from_webhook(monkeypatch, tmp_path):
     assert rich_menu._resolve_rich_logo_url() == ''
 
 
+@pytest.mark.parametrize('flow', ['open', 'edit', 'replace'])
+@pytest.mark.parametrize('inline', [True, False])
+async def test_media_retry_keeps_buttons_and_does_not_delete_twice(monkeypatch, flow, inline):
+    _patch_content_sources(monkeypatch)
+    monkeypatch.setattr(type(settings), 'is_multi_tariff_enabled', lambda self: False)
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_INLINE_BUTTONS', inline)
+    monkeypatch.setattr(settings, 'MAIN_MENU_LIVE_ENABLED', False)
+    url = 'https://cdn.example.org/logo.mp4?sig=private-query'
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', url)
+    log = MagicMock()
+    monkeypatch.setattr(rich_menu, 'logger', log)
+    callback = _make_callback(text=None, photo=[MagicMock()]) if flow == 'replace' else _make_callback()
+    bot = callback.bot
+    target = bot if flow == 'edit' else bot.send_rich_message
+    target.side_effect = [
+        TelegramBadRequest(method=None, message=f'Bad Request: VIDEO_INVALID {url}'),
+        SimpleNamespace(message_id=77),
+    ]
+    args = (_make_user(None), DummyTexts(), AsyncMock(), _make_keyboard())
+    if flow == 'open':
+        assert await rich_menu.try_send_rich_main_menu(bot, 100, *args)
+    else:
+        assert await rich_menu.try_edit_rich_main_menu(callback, *args)
+    assert callback.message.delete.await_count == int(flow == 'replace')
+    assert target.await_count == 2
+    for attempt, call in enumerate(target.await_args_list):
+        if flow == 'edit':
+            method = call.args[0]
+            assert method.message_id == 42
+            rich, keyboard = method.rich_message, method.reply_markup
+            bot.send_rich_message.assert_not_awaited()
+        else:
+            rich, keyboard = call.kwargs['rich_message'], call.kwargs['reply_markup']
+        if attempt == 0:
+            assert rich.media[0].media.media == url
+        else:
+            assert not rich.media and '<video' not in rich.html
+        if inline:
+            assert rich.html.count('data="y"') == 1
+            if flow == 'edit':
+                assert keyboard.inline_keyboard == []
+            else:
+                assert keyboard is None
+        else:
+            assert '<tg-button ' not in rich.html
+            assert keyboard.inline_keyboard[0][0].callback_data == 'y'
+    assert rich_menu.is_rich_menu_enabled()
+    assert rich_menu._resolve_rich_logo_url() == ''
+    assert 'private-query' not in str(log.mock_calls)
+
+
+@pytest.mark.parametrize('flow', ['open', 'edit', 'replace'])
+@pytest.mark.parametrize('retry', [False, True])
+async def test_media_retry_logs_exclude_signed_url_from_tracebacks(monkeypatch, flow, retry):
+    import structlog
+    from aiogram.exceptions import ClientDecodeError
+    from structlog.testing import LogCapture
+
+    from app.logging_config import _auto_capture_exc_info
+    from app.logging_safety import render_safe_exception
+
+    _patch_content_sources(monkeypatch)
+    monkeypatch.setattr(type(settings), 'is_multi_tariff_enabled', lambda self: False)
+    url = 'https://cdn.example.org/logo.mp4?sig=private-query'
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', url)
+    capture = LogCapture()
+    log = structlog.wrap_logger(MagicMock(), processors=[_auto_capture_exc_info, render_safe_exception, capture])
+    monkeypatch.setattr(rich_menu, 'logger', log)
+    callback = _make_callback(text=None, photo=[MagicMock()]) if flow == 'replace' else _make_callback()
+    target = callback.bot if flow == 'edit' else callback.bot.send_rich_message
+    args = (_make_user(None), DummyTexts(), AsyncMock(), _make_keyboard())
+    if retry:
+        # Сбой при сборке повтора не должен получить URL из контекста первой ошибки.
+        monkeypatch.setattr(rich_menu, 'get_random_active_message', AsyncMock(side_effect=[None, RuntimeError('db')]))
+        target.side_effect = [
+            TelegramBadRequest(method=None, message=f'VIDEO_INVALID {url}'),
+            TelegramBadRequest(method=None, message='cannot send'),
+        ]
+    else:
+        target.side_effect = ClientDecodeError('bad response', ValueError('bad block'), {'url': url})
+    if flow == 'open':
+        assert not await rich_menu.try_send_rich_main_menu(callback.bot, 100, *args)
+    else:
+        assert not await rich_menu.try_edit_rich_main_menu(callback, *args)
+    assert target.await_count == (2 if retry else 1)
+    assert capture.entries
+    assert 'private-query' not in str(capture.entries)
+
+
 async def test_logo_fetch_failure_degrades_and_resends(monkeypatch):
     """Telegram не скачал логотип: единственный повтор без логотипа, флаг до рестарта."""
     _patch_content_sources(monkeypatch)
@@ -909,7 +998,7 @@ async def test_logo_fetch_failure_degrades_and_resends(monkeypatch):
         calls.append(kwargs['rich_message'].html)
         if '<img' in kwargs['rich_message'].html:
             raise TelegramBadRequest(method=None, message='Bad Request: failed to get HTTP URL content')
-        return AsyncMock()()
+        return SimpleNamespace(message_id=77)
 
     bot.send_rich_message.side_effect = _reject_logo
 
@@ -978,7 +1067,7 @@ async def test_unknown_send_error_retries_without_logo(monkeypatch):
         if '<img' in kwargs['rich_message'].html:
             # текст, которого нет в _MEDIA_FETCH_ERROR_MARKERS
             raise TelegramBadRequest(method=None, message='Bad Request: RICH_MESSAGE_MEDIA_INVALID')
-        return AsyncMock()()
+        return SimpleNamespace(message_id=77)
 
     bot.send_rich_message.side_effect = _reject_logo
 

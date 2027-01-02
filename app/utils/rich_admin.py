@@ -27,7 +27,7 @@ from aiogram.types import InlineKeyboardMarkup
 
 from app.config import settings
 from app.utils.rich_buttons import render_keyboard_as_rich_html
-from app.utils.rich_media import prepare_rich_message
+from app.utils.rich_media import prepare_rich_message, rich_error_text
 from app.utils.rich_menu import _looks_like_unsupported
 from app.utils.timezone import format_local_datetime
 
@@ -94,7 +94,7 @@ def _mark_rich_admin_unavailable(error: Exception) -> None:
     if not _rich_unavailable:
         logger.warning(
             'Bot API сервер не поддерживает rich-сообщения — админ-уведомления переключены на классический вид',
-            error=str(error),
+            error=rich_error_text(error),
         )
     _rich_unavailable = True
 
@@ -231,13 +231,13 @@ async def try_send_rich_admin_message(
         if _looks_like_unsupported(error):
             _mark_rich_admin_unavailable(error)
         else:
-            logger.warning('Не удалось отправить rich-сообщение в админ-чат', error=str(error))
+            logger.warning('Не удалось отправить rich-сообщение в админ-чат', error=rich_error_text(error))
         return False
     except TelegramForbiddenError as error:
         # Бот не может писать в чат — классический путь упрётся в то же самое,
         # но пусть отработает его штатная обработка.
-        logger.warning('Rich-сообщение в админ-чат запрещено', error=str(error))
+        logger.warning('Rich-сообщение в админ-чат запрещено', error=rich_error_text(error))
         return False
     except Exception as error:
-        logger.warning('Ошибка отправки rich-сообщения в админ-чат', error=str(error))
+        logger.warning('Ошибка отправки rich-сообщения в админ-чат', error=rich_error_text(error))
         return False

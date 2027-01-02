@@ -1,11 +1,12 @@
 import json
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
 from aiogram import Bot
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import InputMediaPhoto
 from aiohttp import web
 
@@ -189,6 +190,45 @@ async def test_notice_and_startup_share_the_header(monkeypatch, ext, kind):
         assert item.media.media == url
         assert payload.html.startswith(f'<video src="tg://video?id={item.id}"></video>')
     assert plain.kwargs['rich_message'].media is None
+
+
+async def test_video_rejected_by_telegram_keeps_notice_and_startup_text(monkeypatch):
+    url = 'https://cdn.example.org/head.mp4?sig=private-query'
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', url)
+    log = MagicMock()
+    for module in (rich_menu, rich_admin, rich_notify, startup):
+        monkeypatch.setattr(module, 'logger', log)
+    bot = AsyncMock()
+    failure = TelegramBadRequest(method=None, message=f'Bad Request: VIDEO_INVALID {url}')
+    bot.send_rich_message.side_effect = [failure, None]
+    assert await rich_notify.try_send_rich_notification(bot, 123, 'Текст', with_logo=True)
+    assert bot.send_rich_message.await_count == 2
+    assert not bot.send_rich_message.await_args.kwargs['rich_message'].media
+    rich_menu._reset_rich_menu_availability()
+    bot = AsyncMock()
+    bot.send_rich_message.side_effect = failure
+    service = startup.StartupNotificationService(bot)
+    service.enabled = True
+    service.chat_id = -100123
+    service.topic_id = 7
+    monkeypatch.setattr(service, '_collect_stats', AsyncMock(return_value=_stats()))
+    assert await service.send_startup_notification()
+    bot.send_rich_message.assert_awaited_once()
+    bot.send_message.assert_awaited_once()
+    assert bot.send_message.await_args.kwargs['message_thread_id'] == 7
+    assert 'private-query' not in str(log.mock_calls)
+
+
+async def test_media_retry_timeout_does_not_expose_signed_url_to_caller(monkeypatch):
+    from traceback import format_exception
+
+    url = 'https://cdn.example.org/head.gif?sig=private-query'
+    monkeypatch.setattr(settings, 'MAIN_MENU_RICH_LOGO_URL', url)
+    bot = AsyncMock()
+    bot.send_rich_message.side_effect = [TelegramBadRequest(method=None, message=f'GIF_INVALID {url}'), TimeoutError()]
+    with pytest.raises(TimeoutError) as timeout:
+        await rich_notify.try_send_rich_notification(bot, 123, 'Текст', with_logo=True)
+    assert 'private-query' not in ''.join(format_exception(timeout.value))
 
 
 def test_rich_image_attachment_deduplicates_and_avoids_existing_ids():

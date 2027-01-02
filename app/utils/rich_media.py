@@ -11,6 +11,12 @@ from aiogram.types import InputMediaAnimation, InputMediaPhoto, InputMediaVideo,
 _MEDIA_ID_RE = re.compile(r'tg://(?:photo|video|audio|document)\?id=([A-Za-z0-9_-]+)')
 
 
+def rich_error_text(error: Exception) -> str:
+    """Do not copy a signed media URL from a Telegram error into the log."""
+    text = str(error)
+    return type(error).__name__ if '://' in text else text
+
+
 def is_rich_media_url(url: str) -> bool:
     if not url.lower().startswith(('http://', 'https://')) or any(char.isspace() for char in url):
         return False

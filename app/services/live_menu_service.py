@@ -34,6 +34,7 @@ from app.localization.texts import get_texts
 from app.services.broadcast_service import broadcast_service
 from app.services.subscription_service import SubscriptionService
 from app.utils.cache import cache
+from app.utils.rich_media import rich_error_text
 from app.utils.rich_menu import (
     _apply_inline_buttons,
     _input_rich_message,
@@ -153,11 +154,15 @@ async def refresh_live_menus(bot, subscription_service) -> bool:
             result = await _refresh_one(bot, key, used_bytes, fetched_at)
         except (TelegramRetryAfter, TelegramNetworkError, TelegramServerError) as error:
             logger.warning(
-                'Живое меню: проход прерван', reason='telegram', error=str(error), done=index, tracked=len(keys)
+                'Живое меню: проход прерван',
+                reason='telegram',
+                error=rich_error_text(error),
+                done=index,
+                tracked=len(keys),
             )
             return True
         except Exception as error:
-            logger.warning('Живое меню: не удалось обновить меню', key=key, error=str(error))
+            logger.warning('Живое меню: не удалось обновить меню', key=key, error=rich_error_text(error))
             throttled = True
             continue
         if result == 'unsupported':
@@ -246,7 +251,7 @@ async def _refresh_one(bot, key: str, used_bytes: dict[int, int], fetched_at: da
                 _mark_logo_unavailable_once(error)  # следующий проход уже без логотипа, ключ живёт
                 return None
             await cache.delete(key)  # удалено, заблокирован, нельзя править
-            logger.info('Живое меню: меню больше не отслеживается', chat_id=chat_id, error=str(error)[:200])
+            logger.info('Живое меню: меню больше не отслеживается', chat_id=chat_id, error=rich_error_text(error)[:200])
             return 'dropped'
     except ClientDecodeError:
         pass  # правка дошла, aiogram не разобрал rich-ответ (см. except Exception в try_send_rich_main_menu)

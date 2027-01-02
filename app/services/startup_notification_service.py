@@ -32,6 +32,7 @@ from app.database.models import (
 )
 from app.external.remnawave_api import RemnaWaveAPI, test_api_connection
 from app.localization.texts import Texts, get_texts
+from app.utils.rich_media import rich_error_text
 from app.utils.timezone import format_local_datetime
 
 
@@ -444,7 +445,7 @@ class StartupNotificationService:
                     logger.info('Rich-стартовое уведомление отправлено в чат', chat_id=self.chat_id)
                     return True
             except Exception as rich_error:
-                logger.warning('Сбой rich-рендера стартового уведомления', error=str(rich_error))
+                logger.warning('Сбой rich-рендера стартового уведомления', error=rich_error_text(rich_error))
 
             message_kwargs: dict = {
                 'chat_id': self.chat_id,
